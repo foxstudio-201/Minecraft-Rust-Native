@@ -2013,6 +2013,17 @@ impl World {
             self.seed,
         ));
     }
+    fn spawn_falling_drop(&mut self, b: crate::falling::Body) {
+        self.drop_sequence = self.drop_sequence.wrapping_add(1);
+        let mut item = crate::drops::spawn_block(
+            (b.x, b.y.floor() as i32, b.z),
+            ItemStack::new(b.b, 1),
+            self.drop_sequence,
+            self.seed,
+        );
+        item.body.pos = crate::falling::drop_position(b);
+        self.drops.push(item);
+    }
     pub fn wheat_loot(&mut self, b: u8) -> Vec<ItemStack> {
         if b != WHEAT_END {
             return vec![ItemStack::new(WHEAT_SEEDS, 1)];
@@ -2109,7 +2120,7 @@ impl World {
                 {
                     self.set(p, b.b);
                 } else {
-                    self.spawn_drop(p, ItemStack::new(b.b, 1));
+                    self.spawn_falling_drop(b);
                 }
             } else if b.time > 600
                 || b.time > 100 && (b.y < self.min_y() as f64 || b.y >= self.max_y() as f64)

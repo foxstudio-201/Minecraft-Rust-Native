@@ -1552,5 +1552,15 @@
     "verifiedExeSha256": "0C0BFA4AE38B2ECB0AE5D78FE3091BD3CE845F0982ADDD7637C442EA94EFE791",
     "replayTicks": 20,
     "delay": 2
+  },
+  "fallingShapes": {
+    "checkpoint": "9.4-dev",
+    "sourcePartialMotion": 214,
+    "sourceMismatches": 0,
+    "liveShapes": 6,
+    "sourceFailedPlacements": 4,
+    "verifiedExeSha256": "DF8FA08EFCC91A47CE47D3B58D6AAD29797CEB0B66CF0FCA42A81407227702D8",
+    "pickupSave": true,
+    "sourceDropCases": 64
   }
 }

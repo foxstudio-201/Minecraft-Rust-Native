@@ -133,6 +133,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    falling_shapes_reference: Option<PathBuf>,
     falling_reference: Option<PathBuf>,
     growth_reference: Option<PathBuf>,
     wheat_reference: Option<PathBuf>,
@@ -216,6 +217,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut falling_shapes_reference = None;
     let mut falling_reference = None;
     let mut growth_reference = None;
     let mut wheat_reference = None;
@@ -273,6 +275,11 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-falling-shapes-reference" => {
+                falling_shapes_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing falling shapes source")?,
+                ));
             }
             "--native-falling-reference" => {
                 falling_reference = Some(PathBuf::from(it.next().ok_or("Missing falling source")?));
@@ -626,6 +633,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        falling_shapes_reference,
         falling_reference,
         growth_reference,
         wheat_reference,
@@ -1091,6 +1099,80 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.falling_shapes_reference.as_ref() {
+                    let report = falling::verify_shapes(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.x = 5.5;
+                    actor.y = 2.5;
+                    actor.z = 11.5;
+                    actor.yaw = 0.;
+                    actor.pitch = -18.;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    for (i, f) in falling::SHAPE_FLOORS.into_iter().enumerate() {
+                        let x = 2 * i as i32;
+                        scene.set((x, 1, 0), f);
+                        scene.set((x, 7, 0), if i % 2 == 0 { SAND } else { world::GRAVEL });
+                    }
+                    scene.load_chunk((0, 0));
+                    for _ in 0..22 {
+                        scene.advance_falling_tick();
+                    }
+                    assert!(scene.falling.bodies.is_empty());
+                    for i in 0..6 {
+                        let x = 2 * i;
+                        let b = if i % 2 == 0 { SAND } else { world::GRAVEL };
+                        assert_eq!(scene.get(x, 2, 0), if i == 1 || i == 5 { AIR } else { b });
+                    }
+                    assert_eq!(scene.drops.len(), 2);
+                    let want = [(2.5, 1.5), (10.5, 1.9375)];
+                    for (d, (x, y)) in scene.drops.iter().zip(want) {
+                        assert_eq!(d.body.pos, [x, y, 0.5]);
+                        assert_eq!(d.body.delay, 10);
+                        assert_eq!(d.body.velocity[1], 0.2);
+                    }
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-fall-shapes-landed.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("fall-shape-drops.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(scene.drops.len(), 2);
+                    for _ in 0..25 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    for _ in 0..10 {
+                        if let Some(d) = scene.drops.first() {
+                            actor.x = d.body.pos[0] as f32;
+                            actor.y = d.body.pos[1] as f32;
+                            actor.z = d.body.pos[2] as f32;
+                            actor.motion_position = None;
+                            scene.tick_drops(&mut actor);
+                        } else {
+                            break;
+                        }
+                    }
+                    assert!(scene.drops.is_empty());
+                    assert!(
+                        (0..36)
+                            .map(|i| actor.inventory_stack(i))
+                            .any(|s| s.id == world::GRAVEL && s.count == 2)
+                    );
+                    fs::write(dir.join("native-fall-shapes-proof.txt"),format!("{report}live_shapes=6\nfailed_placements_item_position=true\nitem_save_reopen_pickup=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.falling_reference.as_ref() {
                     let report = falling::verify(path)?;
                     let mut scene = World::new_flat(
@@ -6008,6 +6090,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.falling_shapes_reference {
+        fs::write(
+            dir.join("original-fall-shapes-proof.txt"),
+            falling::verify_shapes(path)?,
         )
         .map_err(|e| e.to_string())?;
     }
