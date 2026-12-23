@@ -22,6 +22,7 @@ pub(crate) fn item_id(name: &str) -> Option<u8> {
         "flint" => Some(FLINT),
         "glowstone_dust" => Some(GLOWSTONE_DUST),
         "wheat_seeds" => Some(WHEAT_SEEDS),
+        "oak_sapling" => Some(OAK_SAPLING_ITEM),
         "apple" => Some(APPLE),
         "bread" => Some(BREAD),
         "cooked_beef" => Some(COOKED_BEEF),

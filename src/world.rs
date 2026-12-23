@@ -148,6 +148,7 @@ pub const RAW_COPPER: u8 = 209;
 pub const FLINT: u8 = 210;
 pub const GLOWSTONE_DUST: u8 = 211;
 pub const WHEAT_SEEDS: u8 = 212;
+pub const OAK_SAPLING_ITEM: u8 = 213;
 pub fn tool_item(id: u8) -> bool {
     matches!(id, WOODEN_PICKAXE | STONE_PICKAXE)
 }
@@ -164,7 +165,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 63] = [
+pub const CATALOG: [u8; 64] = [
     GRASS,
     DIRT,
     STONE,
@@ -228,6 +229,7 @@ pub const CATALOG: [u8; 63] = [
     FLINT,
     GLOWSTONE_DUST,
     WHEAT_SEEDS,
+    OAK_SAPLING_ITEM,
 ];
 pub fn plant(b: u8) -> bool {
     b == SHORT_GRASS || b == DANDELION
@@ -1902,6 +1904,13 @@ impl World {
             self.seed,
         ));
     }
+    pub fn leaf_loot(&mut self) -> Vec<ItemStack> {
+        let seed = self.seed;
+        let rng = self.random_loot.entry(LEAVES).or_insert_with(|| {
+            crate::worldgen::Xoroshiro::keyed_sequence(seed, "minecraft:blocks/oak_leaves")
+        });
+        crate::mining::leaf_roll(rng)
+    }
     pub fn random_loot(&mut self, b: u8) -> ItemStack {
         let seed = self.seed;
         let name = crate::mining::random_key(b).expect("unsupported loot");
@@ -3037,7 +3046,7 @@ impl World {
                 return Err(invalid());
             }
             let n = row[1].parse::<usize>().map_err(|_| invalid())?;
-            if n == 0 || n > 4 {
+            if n == 0 || n > 5 {
                 return Err(invalid());
             }
             for _ in 0..n {

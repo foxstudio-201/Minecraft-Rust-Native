@@ -1473,5 +1473,22 @@
     "checkpoint": "8.7-dev",
     "sourceMismatches": 0,
     "sourceFlatItems": 13
+  },
+  "oakLeafLoot": {
+    "liveTotals": [
+      30,
+      14,
+      1
+    ],
+    "liveBlocks": 512,
+    "sourceMultiPools": 2,
+    "checkpoint": "8.8-dev",
+    "leafSequenceSave": true,
+    "verifiedExeSha256": "EA351E676983C6B113B3553DD19E8F42F408D8B16A9F2A90D1C9312C4F6B601D",
+    "sourceFlatItems": 14,
+    "sourceQuads": 582,
+    "sourceEdges": 554,
+    "sourceMismatches": 0,
+    "sourceCases": 3072
   }
 }

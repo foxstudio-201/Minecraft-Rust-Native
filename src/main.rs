@@ -131,6 +131,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    leaf_reference: Option<PathBuf>,
     random_reference: Option<PathBuf>,
     copper_reference: Option<PathBuf>,
     flat_reference: Option<PathBuf>,
@@ -208,6 +209,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut leaf_reference = None;
     let mut random_reference = None;
     let mut copper_reference = None;
     let mut flat_reference = None;
@@ -259,6 +261,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-leaf-reference" => {
+                leaf_reference = Some(PathBuf::from(it.next().ok_or("Missing leaf source")?));
             }
             "--native-random-reference" => {
                 random_reference = Some(PathBuf::from(it.next().ok_or("Missing random source")?));
@@ -594,6 +599,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        leaf_reference,
         random_reference,
         copper_reference,
         flat_reference,
@@ -1053,6 +1059,90 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.leaf_reference.as_ref() {
+                    let loot = loot.as_ref().ok_or("Missing source loot")?;
+                    let report = loot.verify_leaf(&path.join("source-leaf.tsv"))?
+                        + &flat::verify(path, flat_items.as_ref().ok_or("Missing flat items")?)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = 0.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    let mut rng = crate::worldgen::Xoroshiro::keyed_sequence(
+                        cfg.seed,
+                        "minecraft:blocks/oak_leaves",
+                    );
+                    let mut totals = [0u32; 3];
+                    let mut captures = [false; 3];
+                    for i in 0..512 {
+                        actor.pitch = 0.;
+                        scene.set((0, 2, 0), world::LEAVES);
+                        let want = mining::leaf_roll(&mut rng);
+                        let mut c = mining::Controller::default();
+                        for _ in 0..40 {
+                            if scene.get(0, 2, 0) == AIR {
+                                break;
+                            }
+                            c.tick(&mut scene, &mut actor, true, loot);
+                        }
+                        assert_eq!(scene.get(0, 2, 0), AIR);
+                        assert_eq!(
+                            scene.drops.iter().map(|d| d.stack).collect::<Vec<_>>(),
+                            want
+                        );
+                        for (k, id) in [world::OAK_SAPLING_ITEM, world::STICK, world::APPLE]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            if let Some(d) = want.iter().find(|d| d.id == id) {
+                                totals[k] += d.count as u32;
+                                if !captures[k] {
+                                    for _ in 0..12 {
+                                        scene.tick_drops(&mut actor);
+                                    }
+                                    actor.pitch = -25.;
+                                    renderer.sync(&mut scene, &actor);
+                                    renderer.draw(&scene, &actor, 1280, 720);
+                                    Renderer::capture(
+                                        &dir.join(
+                                            [
+                                                "native-leaf-sapling.bmp",
+                                                "native-leaf-stick.bmp",
+                                                "native-leaf-apple.bmp",
+                                            ][k],
+                                        ),
+                                        1280,
+                                        720,
+                                    )
+                                    .map_err(|e| e.to_string())?;
+                                    captures[k] = true;
+                                }
+                            }
+                        }
+                        scene.drops.clear();
+                        if i == 255 {
+                            let save = dir.join("leaf-rng.xyo");
+                            scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                            (scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                        }
+                    }
+                    assert_eq!(captures, [true; 3]);
+                    fs::write(dir.join("native-leaf-proof.txt"),format!("{report}live_leaf_blocks=512\nlive_totals={totals:?}\nleaf_rng_save_reopen=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.random_reference.as_ref() {
                     let loot = loot.as_ref().ok_or("Missing random loot")?;
                     let report = loot.verify_random(&path.join("source-random.tsv"))?
@@ -5456,6 +5546,15 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.leaf_reference {
+        let loot = mining::Loot::load(&mut reference);
+        let items = flat::load(&mut reference)?;
+        fs::write(
+            dir.join("original-leaf-proof.txt"),
+            loot.verify_leaf(&path.join("source-leaf.tsv"))? + &flat::verify(path, &items)?,
         )
         .map_err(|e| e.to_string())?;
     }

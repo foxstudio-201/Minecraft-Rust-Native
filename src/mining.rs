@@ -80,6 +80,7 @@ pub fn consume_placement(count: u8, success: bool) -> u8 {
 // Original loot tables read from installed JAR, deterministic hand context only; unsupported random/effect branches remain explicit.
 pub struct Loot {
     copper: bool,
+    leaf: bool,
     random: std::collections::BTreeSet<u8>,
     by_state: BTreeMap<u8, Option<Vec<ItemStack>>>,
     by_tool: BTreeMap<u8, Option<Vec<ItemStack>>>,
@@ -156,6 +157,7 @@ fn entry(v: &Value, b: u8) -> Option<(bool, Vec<ItemStack>)> {
 }
 pub fn random_key(b: u8) -> Option<&'static str> {
     match b {
+        LEAVES => Some("minecraft:blocks/oak_leaves"),
         GRAVEL => Some("minecraft:blocks/gravel"),
         GLOWSTONE => Some("minecraft:blocks/glowstone"),
         SHORT_GRASS => Some("minecraft:blocks/short_grass"),
@@ -187,6 +189,56 @@ pub fn random_roll(b: u8, rng: &mut crate::worldgen::Xoroshiro) -> ItemStack {
         }
         _ => ItemStack::EMPTY,
     }
+}
+pub fn leaf_roll(rng: &mut crate::worldgen::Xoroshiro) -> Vec<ItemStack> {
+    let mut items = vec![];
+    if rng.next_float() < 0.05 {
+        items.push(ItemStack::new(OAK_SAPLING_ITEM, 1));
+    }
+    if rng.next_float() < 0.02 {
+        items.push(ItemStack::new(STICK, (rng.next_int(2) + 1) as u8));
+    }
+    if rng.next_float() < 0.005 {
+        items.push(ItemStack::new(APPLE, 1));
+    }
+    items
+}
+fn leaf_schema(r: &mut Reference) -> Option<bool> {
+    let v: Value = serde_json::from_slice(
+        &r.read("data/minecraft/loot_table/blocks/oak_leaves.json")
+            .ok()?,
+    )
+    .ok()?;
+    let p = v["pools"].as_array()?;
+    if p.len() != 3
+        || v["random_sequence"] != "minecraft:blocks/oak_leaves"
+        || p.iter()
+            .any(|p| p["rolls"] != 1 || p["entries"].as_array().is_none_or(|e| e.len() != 1))
+    {
+        return Some(false);
+    }
+    let a = &p[0]["entries"][0];
+    let b = &p[1]["entries"][0];
+    let c = &p[2]["entries"][0];
+    let m = &b["modifier"][0];
+    Some(
+        a["type"] == "minecraft:alternatives"
+            && a["children"].as_array()?.len() == 2
+            && a["children"][0]["condition"]["type"] == "minecraft:any_of"
+            && a["children"][0]["condition"]["terms"]
+                == serde_json::json!(["minecraft:tool/can_shear", "minecraft:tool/can_silk_touch"])
+            && a["children"][1]["name"] == "minecraft:oak_sapling"
+            && a["children"][1]["condition"]["terms"][1]["chances"][0] == 0.05
+            && p[1]["condition"]["type"] == "minecraft:inverted"
+            && p[2]["condition"] == p[1]["condition"]
+            && b["name"] == "minecraft:stick"
+            && b["condition"]["chances"][0] == 0.02
+            && m["type"] == "minecraft:set_count"
+            && m["count"]["min"] == 1
+            && m["count"]["max"] == 2
+            && c["name"] == "minecraft:apple"
+            && c["condition"]["terms"][1]["chances"][0] == 0.005,
+    )
 }
 fn random_schema(r: &mut Reference, b: u8) -> Option<bool> {
     let key = random_key(b)?;
@@ -347,12 +399,53 @@ impl Loot {
             .filter(|&b| random_schema(r, b) == Some(true))
             .collect();
         Self {
+            leaf: leaf_schema(r) == Some(true),
             copper,
             random,
             by_state,
             by_tool,
             by_stone,
         }
+    }
+    pub fn verify_leaf(&self, path: &Path) -> Result<String, String> {
+        if !self.leaf {
+            return Err("Unsupported leaf schema".into());
+        }
+        let mut prev = None;
+        let mut rng = None;
+        let mut n = 0;
+        let mut multi = 0;
+        for l in std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())?
+            .lines()
+        {
+            let p = l.split_whitespace().collect::<Vec<_>>();
+            let seed = p[0].parse::<i64>().map_err(|e| e.to_string())?;
+            if prev != Some(seed) {
+                prev = Some(seed);
+                rng = Some(crate::worldgen::Xoroshiro::keyed_sequence(
+                    seed as u64,
+                    "minecraft:blocks/oak_leaves",
+                ));
+            }
+            let a = leaf_roll(rng.as_mut().unwrap());
+            if a.len() > 1 {
+                multi += 1;
+            }
+            for (i, id) in [OAK_SAPLING_ITEM, STICK, APPLE].into_iter().enumerate() {
+                let count = a.iter().find(|s| s.id == id).map(|s| s.count).unwrap_or(0);
+                if p[2 + i].parse::<u8>().ok() != Some(count) || p[2 + i] != p[5 + i] {
+                    return Err(format!("Leaf mismatch {l}"));
+                }
+            }
+            n += 1;
+        }
+        if n != 3072 || multi != 2 {
+            return Err(format!("Incomplete leaf oracle {n}/{multi}"));
+        }
+        Ok(format!(
+            "source_leaf_cases={n}\nsource_leaf_multi_pool={multi}\nsource_leaf_mismatches=0\n"
+        ))
     }
     pub fn verify_random(&self, path: &Path) -> Result<String, String> {
         if self.random.len() != 3 {
@@ -548,8 +641,9 @@ impl Controller {
             return false;
         };
         let copper = loot.copper && name == "minecraft:copper_ore" && selected.id == STONE_PICKAXE;
+        let leaf = loot.leaf && state == LEAVES;
         let random = loot.random.contains(&state);
-        let Some(items) = (if copper || random {
+        let Some(items) = (if copper || random || leaf {
             Some(&[][..])
         } else if tool_item(selected.id) {
             loot.tool_drops_for(state, selected.id)
@@ -587,6 +681,11 @@ impl Controller {
                     27 + p.selected,
                     crate::tool::after_mining(selected, hardness(name).unwrap().0),
                 );
+            }
+            if leaf {
+                for item in w.leaf_loot() {
+                    w.spawn_drop(pos, item);
+                }
             }
             if random {
                 let item = w.random_loot(state);
