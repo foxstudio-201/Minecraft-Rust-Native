@@ -732,6 +732,7 @@ pub struct World {
     copper_rng: Option<crate::worldgen::Xoroshiro>,
     random_loot: BTreeMap<u8, crate::worldgen::Xoroshiro>,
     pub farm_random: Option<crate::farm::FarmRandom>,
+    pub falling: crate::falling::Falling,
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
     pub(crate) fast_lava: bool,
@@ -947,6 +948,7 @@ impl World {
             copper_rng: None,
             random_loot: BTreeMap::new(),
             farm_random: None,
+            falling: crate::falling::Falling::default(),
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
             fast_lava: false,
@@ -1080,6 +1082,22 @@ impl World {
             }
         }
 
+        for q in [
+            p,
+            (x + 1, y, z),
+            (x - 1, y, z),
+            (x, y + 1, z),
+            (x, y - 1, z),
+            (x, y, z + 1),
+            (x, y, z - 1),
+        ] {
+            let id = self.get(q.0, q.1, q.2);
+            if crate::falling::gravity_block(id)
+                && crate::falling::free(self.get(q.0, q.1 - 1, q.2))
+            {
+                self.falling.schedule(q, id);
+            }
+        }
         true
     }
     fn react_lava_at(&mut self, p: Pos) -> bool {
@@ -2052,6 +2070,56 @@ impl World {
         true
     }
     /// Source section random-tick selection, restricted to loaded sections containing native crops/farmland.
+    pub fn advance_falling_tick(&mut self) {
+        if self.falling.pending.is_empty() && self.falling.bodies.is_empty() {
+            return;
+        }
+        self.falling.tick += 1;
+        let due = self
+            .falling
+            .pending
+            .iter()
+            .filter(|&(&(t, _), &(p, _))| {
+                t <= self.falling.tick && self.chunks.contains_key(&Self::key(p.0, p.2))
+            })
+            .map(|(&k, &v)| (k, v))
+            .collect::<Vec<_>>();
+        for (k, (p, b)) in due {
+            self.falling.pending.remove(&k);
+            if self.get(p.0, p.1, p.2) == b
+                && crate::falling::free(self.get(p.0, p.1 - 1, p.2))
+                && p.1 >= self.min_y()
+            {
+                self.set(p, AIR);
+                self.falling.bodies.push(crate::falling::Body::new(p, b));
+            }
+        }
+        let bodies = std::mem::take(&mut self.falling.bodies);
+        for mut b in bodies {
+            if !self.chunks.contains_key(&Self::key(b.x, b.z)) {
+                self.falling.bodies.push(b);
+                continue;
+            }
+            let copy = b;
+            let landed = b.tick(|a, z| crate::falling::support(self, copy, a, z));
+            if landed {
+                let p = (b.x, b.y.floor() as i32, b.z);
+                if crate::falling::free(self.get(p.0, p.1, p.2))
+                    && !crate::falling::free(self.get(p.0, p.1 - 1, p.2))
+                {
+                    self.set(p, b.b);
+                } else {
+                    self.spawn_drop(p, ItemStack::new(b.b, 1));
+                }
+            } else if b.time > 600
+                || b.time > 100 && (b.y < self.min_y() as f64 || b.y >= self.max_y() as f64)
+            {
+                self.spawn_drop((b.x, b.y.floor() as i32, b.z), ItemStack::new(b.b, 1));
+            } else {
+                self.falling.bodies.push(b);
+            }
+        }
+    }
     pub fn advance_farm_tick(&mut self) -> usize {
         let sections = self
             .edits
@@ -2105,7 +2173,8 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_extended = self.farm_random.is_some()
+        let has_extended = self.falling.active()
+            || self.farm_random.is_some()
             || !self.random_loot.is_empty()
             || self.copper_rng.is_some()
             || (0..51)
@@ -2139,7 +2208,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if self.farm_random.is_some() {
+            if self.falling.active() {
+                if self.flat.is_some() { 59 } else { 58 }
+            } else if self.farm_random.is_some() {
                 if self.flat.is_some() { 57 } else { 56 }
             } else if !self.random_loot.is_empty() {
                 if self.flat.is_some() { 55 } else { 54 }
@@ -2294,7 +2365,7 @@ impl World {
                 s.push('\n');
             }
         }
-        if self.farm_random.is_some() || !self.random_loot.is_empty() {
+        if self.falling.active() || self.farm_random.is_some() || !self.random_loot.is_empty() {
             s.push_str(&format!(
                 "loot_rngs {}\n",
                 self.random_loot.len() + usize::from(self.copper_rng.is_some())
@@ -2313,7 +2384,29 @@ impl World {
         }
         if let Some(r) = self.farm_random {
             s.push_str(&format!("farm_random {} {}\n", r.selector, r.random));
+        } else if self.falling.active() {
+            s.push_str("farm_random none\n");
         }
+        if self.falling.active() {
+            let f = &self.falling;
+            s.push_str(&format!(
+                "falling {} {} {} {}\n",
+                f.tick,
+                f.sequence,
+                f.pending.len(),
+                f.bodies.len()
+            ));
+            for (&(due, order), &((x, y, z), id)) in &f.pending {
+                s.push_str(&format!("fall_pending {due} {order} {x} {y} {z} {id}\n"));
+            }
+            for b in &f.bodies {
+                s.push_str(&format!(
+                    "fall_body {} {} {} {} {} {}\n",
+                    b.b, b.x, b.z, b.y, b.velocity, b.time
+                ));
+            }
+        }
+
         let mut palette = BTreeMap::new();
         let mut cells = Vec::new();
         for (&p, &b) in &self.edits {
@@ -2343,10 +2436,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_farm = matches!(
+        let with_falling = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 56") | Some("XYO_VOXEL_WORLD 57")
+            Some("XYO_VOXEL_WORLD 58") | Some("XYO_VOXEL_WORLD 59")
         );
+        let with_farm = with_falling
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 56") | Some("XYO_VOXEL_WORLD 57")
+            );
         let with_random = with_farm
             || matches!(
                 raw_header,
@@ -2383,7 +2481,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 50")
             | Some("XYO_VOXEL_WORLD 52")
             | Some("XYO_VOXEL_WORLD 54")
-            | Some("XYO_VOXEL_WORLD 56") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 56")
+            | Some("XYO_VOXEL_WORLD 58") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -2391,7 +2490,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 51")
             | Some("XYO_VOXEL_WORLD 53")
             | Some("XYO_VOXEL_WORLD 55")
-            | Some("XYO_VOXEL_WORLD 57") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 57")
+            | Some("XYO_VOXEL_WORLD 59") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -3245,16 +3345,88 @@ impl World {
                 .ok_or_else(invalid)?
                 .split_whitespace()
                 .collect::<Vec<_>>();
-            if row.len() != 3 || row[0] != "farm_random" {
-                return Err(invalid());
+            if with_falling && row == ["farm_random", "none"] {
+            } else {
+                if row.len() != 3 || row[0] != "farm_random" {
+                    return Err(invalid());
+                }
+                let selector = row[1].parse().map_err(|_| invalid())?;
+                let random = row[2].parse::<u64>().map_err(|_| invalid())?;
+                if random >= 1u64 << 48 {
+                    return Err(invalid());
+                }
+                w.farm_random = Some(crate::farm::FarmRandom { selector, random });
             }
-            let selector = row[1].parse().map_err(|_| invalid())?;
-            let random = row[2].parse::<u64>().map_err(|_| invalid())?;
-            if random >= 1u64 << 48 {
-                return Err(invalid());
-            }
-            w.farm_random = Some(crate::farm::FarmRandom { selector, random });
         }
+        if with_falling {
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 5 || row[0] != "falling" {
+                return Err(invalid());
+            }
+            w.falling.tick = row[1].parse().map_err(|_| invalid())?;
+            w.falling.sequence = row[2].parse().map_err(|_| invalid())?;
+            let n = row[3].parse::<usize>().map_err(|_| invalid())?;
+            let m = row[4].parse::<usize>().map_err(|_| invalid())?;
+            if n > 100000 || m > 100000 {
+                return Err(invalid());
+            }
+            for _ in 0..n {
+                let row = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if row.len() != 7 || row[0] != "fall_pending" {
+                    return Err(invalid());
+                }
+                let due = row[1].parse().map_err(|_| invalid())?;
+                let order = row[2].parse::<u64>().map_err(|_| invalid())?;
+                let p = (
+                    row[3].parse::<i32>().map_err(|_| invalid())?,
+                    row[4].parse::<i32>().map_err(|_| invalid())?,
+                    row[5].parse::<i32>().map_err(|_| invalid())?,
+                );
+                let b = row[6].parse::<u8>().map_err(|_| invalid())?;
+                if !crate::falling::gravity_block(b)
+                    || order == 0
+                    || order > w.falling.sequence
+                    || w.falling.pending.insert((due, order), (p, b)).is_some()
+                {
+                    return Err(invalid());
+                }
+            }
+            for _ in 0..m {
+                let row = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if row.len() != 7 || row[0] != "fall_body" {
+                    return Err(invalid());
+                }
+                let b = crate::falling::Body {
+                    b: row[1].parse().map_err(|_| invalid())?,
+                    x: row[2].parse().map_err(|_| invalid())?,
+                    z: row[3].parse().map_err(|_| invalid())?,
+                    y: row[4].parse().map_err(|_| invalid())?,
+                    velocity: row[5].parse().map_err(|_| invalid())?,
+                    time: row[6].parse().map_err(|_| invalid())?,
+                };
+                if !crate::falling::gravity_block(b.b)
+                    || !b.y.is_finite()
+                    || !b.velocity.is_finite()
+                    || b.time > 600
+                {
+                    return Err(invalid());
+                }
+                w.falling.bodies.push(b);
+            }
+        }
+
         let mut palette = Vec::new();
         let mut expected = BTreeMap::new();
         let mut seen_block = false;

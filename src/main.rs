@@ -6,6 +6,7 @@ mod collision;
 mod craft;
 mod drops;
 mod environment;
+mod falling;
 mod farm;
 mod flat;
 mod fluid;
@@ -132,6 +133,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    falling_reference: Option<PathBuf>,
     growth_reference: Option<PathBuf>,
     wheat_reference: Option<PathBuf>,
     farm_reference: Option<PathBuf>,
@@ -214,6 +216,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut falling_reference = None;
     let mut growth_reference = None;
     let mut wheat_reference = None;
     let mut farm_reference = None;
@@ -270,6 +273,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-falling-reference" => {
+                falling_reference = Some(PathBuf::from(it.next().ok_or("Missing falling source")?));
             }
             "--native-growth-reference" => {
                 growth_reference = Some(PathBuf::from(it.next().ok_or("Missing growth source")?));
@@ -620,6 +626,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        falling_reference,
         growth_reference,
         wheat_reference,
         farm_reference,
@@ -1084,6 +1091,88 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.falling_reference.as_ref() {
+                    let report = falling::verify(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.x = 1.5;
+                    actor.y = 3.;
+                    actor.z = 7.5;
+                    actor.yaw = 0.;
+                    actor.pitch = 2.;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    for y in 1..=3 {
+                        scene.set((2, y, 0), world::WATER_START);
+                    }
+                    scene.set((0, 6, 0), SAND);
+                    scene.set((2, 6, 0), world::GRAVEL);
+                    scene.load_chunk((0, 0));
+                    scene.advance_falling_tick();
+                    assert_eq!(scene.falling.pending.len(), 2);
+                    assert_eq!(scene.get(0, 6, 0), SAND);
+                    assert!(scene.falling.bodies.is_empty());
+                    let save = dir.join("fall-pending.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                    scene.load_chunk((0, 0));
+                    assert_eq!(scene.falling.pending.len(), 2);
+                    scene.advance_falling_tick();
+                    assert_eq!(scene.get(0, 6, 0), AIR);
+                    assert_eq!(scene.falling.bodies.len(), 2);
+                    assert!((scene.falling.bodies[0].y - 5.96).abs() < 1e-12);
+                    for _ in 0..8 {
+                        scene.advance_falling_tick();
+                    }
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-falling-blocks-in-flight.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("fall-body.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut reopened, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    reopened.load_chunk((0, 0));
+                    assert_eq!(scene.falling, reopened.falling);
+                    for _ in 0..20 {
+                        scene.advance_falling_tick();
+                        reopened.advance_falling_tick();
+                    }
+                    assert_eq!(scene.falling, reopened.falling);
+                    assert_eq!(scene.edits, reopened.edits);
+                    assert!(reopened.falling.bodies.is_empty());
+                    assert_eq!(reopened.get(0, 1, 0), SAND);
+                    assert_eq!(reopened.get(2, 1, 0), world::GRAVEL);
+                    actor.y = 2.;
+                    actor.pitch = -25.;
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut reopened, &actor);
+                    renderer.draw(&reopened, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-falling-blocks-landed.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    reopened.set((4, 4, 0), STONE);
+                    reopened.set((4, 5, 0), SAND);
+                    reopened.set((4, 4, 0), AIR);
+                    reopened.advance_falling_tick();
+                    assert_eq!(reopened.get(4, 5, 0), SAND);
+                    reopened.advance_falling_tick();
+                    assert_eq!(reopened.get(4, 5, 0), AIR);
+                    for _ in 0..30 {
+                        reopened.advance_falling_tick();
+                    }
+                    assert_eq!(reopened.get(4, 1, 0), SAND);
+                    fs::write(dir.join("native-falling-proof.txt"),format!("{report}delay_and_pending_save=true\nmid_fall_save_reopen=true\ndry_wet_landing=true\n20_tick_replay=true\nsupport_removed=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.growth_reference.as_ref() {
                     let report = farm::verify_growth(path)?;
                     let mut scene = World::new_flat(
@@ -5718,6 +5807,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
 
                             w.advance_water_tick();
                             w.advance_farm_tick();
+                            w.advance_falling_tick();
                             water_accumulator -= 0.05;
                         }
                     }
@@ -5918,6 +6008,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.falling_reference {
+        fs::write(
+            dir.join("original-falling-proof.txt"),
+            falling::verify(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

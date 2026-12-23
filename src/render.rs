@@ -842,6 +842,43 @@ impl Renderer {
                     glBindTexture(GL_TEXTURE_2D, self.tex);
                 }
             }
+            for b in &w.falling.bodies {
+                glPushMatrix();
+                glTranslatef(b.x as f32, b.y as f32, b.z as f32);
+                glBindTexture(GL_TEXTURE_2D, self.tex);
+                if let Some(model) = generic_cube_key(b.b)
+                    .as_ref()
+                    .and_then(|key| self.models.get(key))
+                {
+                    for q in model {
+                        glColor3f(q.shade, q.shade, q.shade);
+                        glBegin(GL_QUADS);
+                        for i in 0..4 {
+                            let v = q.pos[i];
+                            let uv = q.uv[i];
+                            glTexCoord2f(
+                                (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / self.tiles as f32,
+                                uv[1],
+                            );
+                            glVertex3f(v[0], v[1], v[2]);
+                        }
+                        glEnd();
+                    }
+                } else if b.b <= BEDROCK {
+                    for f in 0..6 {
+                        let shade = [0.65, 0.65, 1., 0.5, 0.82, 0.82][f];
+                        glColor3f(shade, shade, shade);
+                        glBegin(GL_QUADS);
+                        for v in FACES[f] {
+                            let [u, t] = assets::uv(f, v, self.faces[b.b as usize][f], self.tiles);
+                            glTexCoord2f(u, t);
+                            glVertex3f(v[0], v[1], v[2]);
+                        }
+                        glEnd();
+                    }
+                }
+                glPopMatrix();
+            }
             // Isolated dirt item QA: source cube model, ground scale .25, minY corrected
             // by source ItemEntityRenderer to hover .0625 plus sin(age/10 + bob)*.1+.1.
             let fixture = self.drop_fixture.map(|body| crate::drops::DropEntity {

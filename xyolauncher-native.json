@@ -1541,5 +1541,16 @@
     "ripe": 4,
     "liveTicks": 71683,
     "hydrated": 24
+  },
+  "fallingBlocks": {
+    "sourceFreeCases": 56,
+    "checkpoint": "9.3-dev",
+    "sourceBodyRows": 408,
+    "sourceMismatches": 0,
+    "midairSave": true,
+    "dryWetLanding": true,
+    "verifiedExeSha256": "0C0BFA4AE38B2ECB0AE5D78FE3091BD3CE845F0982ADDD7637C442EA94EFE791",
+    "replayTicks": 20,
+    "delay": 2
   }
 }
