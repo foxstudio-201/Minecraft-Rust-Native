@@ -328,6 +328,10 @@ impl Blended {
 enum Density {
     Constant(f32),
     Blended(Box<Blended>),
+    Upscale {
+        input: Box<Density>,
+        cell: [i32; 3],
+    },
     Binary {
         kind: u8,
         left: Box<Density>,
@@ -393,6 +397,29 @@ impl Density {
         match self {
             Self::Constant(v) => *v,
             Self::Blended(v) => v.sample(x, y, z),
+            Self::Upscale { input, cell } => {
+                let p = [x, y, z];
+                let rem = std::array::from_fn::<_, 3, _>(|i| p[i].rem_euclid(cell[i]));
+                if rem == [0, 0, 0] {
+                    return input.sample(n, x, y, z);
+                }
+                let a = std::array::from_fn::<_, 3, _>(|i| p[i] - rem[i]);
+                let t = std::array::from_fn::<_, 3, _>(|i| rem[i] as f32 / cell[i] as f32);
+                let w = |k: usize, a: f32, b: f32| (1. - t[k]) * a + t[k] * b;
+                let mut zy = [[0f32; 2]; 2];
+                for j in 0..2 {
+                    for k in 0..2 {
+                        let (yy, zz) = (a[1] + j as i32 * cell[1], a[2] + k as i32 * cell[2]);
+                        zy[j][k] = w(
+                            0,
+                            input.sample(n, a[0], yy, zz),
+                            input.sample(n, a[0] + cell[0], yy, zz),
+                        );
+                    }
+                }
+                w(1, w(2, zy[0][0], zy[0][1]), w(2, zy[1][0], zy[1][1]))
+            }
+
             Self::Binary { kind, left, right } => {
                 let a = left.sample(n, x, y, z);
                 let b = right.sample(n, x, y, z);
@@ -611,6 +638,26 @@ impl DensityCompiler<'_> {
         let kind = v["type"].as_str().ok_or("Missing density node type")?;
         match kind {
             "minecraft:cache" => self.compile(&v["input"]),
+            "minecraft:blend_density" => self.compile(&v["input"]),
+            "minecraft:beardifier" => Ok(Density::Constant(0.)),
+            "minecraft:upscale" => {
+                let mut cell = [0; 3];
+                for (i, k) in ["x", "y", "z"].iter().enumerate() {
+                    let axis = &v[k];
+                    if axis["mode"] != "interpolate_linear" {
+                        return Err("Unsupported upscale mode".into());
+                    }
+                    cell[i] = axis["cell_size"]
+                        .as_i64()
+                        .filter(|v| *v > 0 && *v <= 64)
+                        .ok_or("Invalid upscale cell size")? as i32;
+                }
+                Ok(Density::Upscale {
+                    cell,
+                    input: Box::new(self.compile(&v["input"])?),
+                })
+            }
+
             "minecraft:old_blended_noise" => {
                 Ok(Density::Blended(Box::new(Blended::new(v, self.seed)?)))
             }
@@ -835,6 +882,19 @@ impl ClimateRouter {
             .collect::<Result<Vec<_>>>()?;
         Ok(Self { fields, noise: c.n })
     }
+    fn final_density(r: &mut crate::assets::Reference, seed: u64) -> Result<Self> {
+        let mut c = DensityCompiler {
+            reference: r,
+            seed,
+            n: Default::default(),
+            active: Default::default(),
+        };
+        let fields = ["overworld/caves/noodle", "overworld/final_density"]
+            .iter()
+            .map(|name| c.compile(&serde_json::json!(format!("minecraft:{name}"))))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self { fields, noise: c.n })
+    }
     fn sample(&self, field: usize, x: i32, y: i32, z: i32) -> f32 {
         self.fields[field].sample(&self.noise, x, y, z)
     }
@@ -856,6 +916,7 @@ pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path, mode: u8) -
                 1 => ClimateRouter::depth(r, s)?,
                 2 => ClimateRouter::caves(r, s)?,
                 3 => ClimateRouter::blended(r, s)?,
+                4 => ClimateRouter::final_density(r, s)?,
                 _ => ClimateRouter::load(r, s)?,
             });
             seed = Some(s);
@@ -876,7 +937,7 @@ pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path, mode: u8) -
         max_error = max_error.max((v - expected).abs());
         count += 1;
     }
-    if count != (if mode == 3 { 1536 } else { 3840 }) || mismatches != 0 {
+    if count != (if mode >= 3 { 1536 } else { 3840 }) || mismatches != 0 {
         return Err(format!(
             "Climate router oracle samples={count} mismatch={mismatches} maximum={max_error} fields={per_field:?}"
         ));

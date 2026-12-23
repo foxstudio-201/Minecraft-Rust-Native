@@ -314,6 +314,22 @@
       "exactFloatBits": true,
       "maxError": 0,
       "actualTerrainIntegrated": false
+    },
+    "worldgenFinalDensity": {
+      "sourceFields": [
+        "noodle",
+        "final_density"
+      ],
+      "sourceLinearUpscaleCell": [
+        4,
+        8,
+        4
+      ],
+      "referenceSamples": 1536,
+      "exactFloatBits": true,
+      "maxError": 0,
+      "freshWorldNoStructures": true,
+      "actualChunkMaterialGeneration": false
     }
   },
   "renderingFoundation": {
