@@ -2920,6 +2920,7 @@ impl World {
                     | "overworld_source_pre_extensions_iron_v2"
                     | "overworld_source_pre_extensions_ore_v3"
                     | "overworld_source_pre_extensions_ore_v4"
+                    | "overworld_source_badlands_ore_v5"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -2928,9 +2929,17 @@ impl World {
                             g,
                             "overworld_source_pre_extensions_ore_v3"
                                 | "overworld_source_pre_extensions_ore_v4"
+                                | "overworld_source_badlands_ore_v5"
                         ))
                     })
-                    .and_then(|t| t.enable_ordered(g == "overworld_source_pre_extensions_ore_v4"))
+                    .and_then(|t| {
+                        t.enable_ordered(matches!(
+                            g,
+                            "overworld_source_pre_extensions_ore_v4"
+                                | "overworld_source_badlands_ore_v5"
+                        ))
+                    })
+                    .and_then(|t| t.enable_badlands(g == "overworld_source_badlands_ore_v5"))
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)

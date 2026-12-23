@@ -1797,5 +1797,27 @@
     "sourceMutableHostPersisted": true,
     "sourceFixtureOrders": 4,
     "sourceFullBlockBiomePalette": true
+  },
+  "badlandsExtension": {
+    "actualPillarSaveReopen": true,
+    "notComplete": [
+      "frozen ocean extension",
+      "carvers",
+      "other ores/features",
+      "full biome render"
+    ],
+    "normalNewWorldGenerator": "overworld_source_badlands_ore_v5",
+    "actualSourceNormalCreationConfirm": true,
+    "sourceLiftedColumns": 137,
+    "sourceChangedCells": 2723,
+    "sourceColumns": 768,
+    "verifiedExeSha256": "8A49CAF31F3B571E94A9778E6D8B59495AA51DA29C21763128454DA9548140DF",
+    "baselinePixelsChanged": 0,
+    "sourceMismatches": 0,
+    "oldV1V4Preserved": true,
+    "sourceCellsCompared": 589824,
+    "checkpoint": "11.1-dev",
+    "nativeTests": 64,
+    "maxLift": 27
   }
 }

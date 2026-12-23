@@ -2715,6 +2715,7 @@ pub struct SourceTerrain {
     iron_enabled: bool,
     copper_enabled: bool,
     ordered_enabled: bool,
+    badlands_noise: Option<[Normal; 3]>,
     decorated_origins: std::collections::BTreeSet<(i32, i32)>,
     decoration_cells: std::collections::BTreeMap<
         (i32, i32),
@@ -2755,6 +2756,7 @@ impl SourceTerrain {
             iron_enabled: false,
             copper_enabled: false,
             ordered_enabled: false,
+            badlands_noise: None,
             decorated_origins: Default::default(),
             decoration_cells: Default::default(),
             iron_origins: Default::default(),
@@ -2811,13 +2813,28 @@ impl SourceTerrain {
         self.ordered_enabled = enabled;
         Ok(self)
     }
+    pub fn enable_badlands(mut self, enabled: bool) -> Result<Self> {
+        self.badlands_noise = if enabled {
+            Some([
+                Normal::source(&mut self.reference, "badlands_surface", self.seed)?,
+                Normal::source(&mut self.reference, "badlands_pillar", self.seed)?,
+                Normal::source(&mut self.reference, "badlands_pillar_roof", self.seed)?,
+            ])
+        } else {
+            None
+        };
+        Ok(self)
+    }
     pub fn enable_latest(self) -> Result<Self> {
         self.enable_iron(true)?
             .enable_copper(true)?
-            .enable_ordered(true)
+            .enable_ordered(true)?
+            .enable_badlands(true)
     }
     pub fn generator_marker(&self) -> &'static str {
-        if self.ordered_enabled {
+        if self.badlands_noise.is_some() && self.ordered_enabled {
+            "overworld_source_badlands_ore_v5"
+        } else if self.ordered_enabled {
             "overworld_source_pre_extensions_ore_v4"
         } else if self.copper_enabled {
             "overworld_source_pre_extensions_ore_v3"
@@ -2850,6 +2867,57 @@ impl SourceTerrain {
                     raw[at(x, z, y)] = kind;
                     if kind != 0 {
                         tops[x * 16 + z] = y as i32;
+                    }
+                }
+            }
+        }
+        // ChunkTerrainBuilder.fillChunk applies eroded badlands to NoiseColumn
+        // before material filling. Preserve original surface-gradient samples.
+        if let Some(n) = self.badlands_noise.as_ref() {
+            for x in 0..16usize {
+                for z in 0..16usize {
+                    let bx = x0 + x as i32;
+                    let bz = z0 + z as i32;
+                    let top = tops[x * 16 + z] - 64;
+                    if !matches!(
+                        self.biomes.get([bx, (top + 1).clamp(-64, 319), bz]),
+                        "minecraft:eroded_badlands" | "eroded_badlands"
+                    ) {
+                        continue;
+                    }
+                    let (xf, zf) = (bx as f64, bz as f64);
+                    let surface = (n[0].get(xf, 0., zf) as f64 * 8.25).abs();
+                    let pillar = (n[1].get(xf * 0.2, 0., zf * 0.2) * 15.) as f64;
+                    let v = surface.min(pillar);
+                    if v <= 0. {
+                        continue;
+                    }
+                    let roof = (n[2].get(xf * 0.75, 0., zf * 0.75) as f64 * 1.5).abs();
+                    let end = ((64. + (v * v * 2.5).min((roof * 50.).ceil() + 24.)).floor() as i32)
+                        .min(319);
+                    if top + 1 > end {
+                        continue;
+                    }
+                    let mut water = false;
+                    for y in (-64..=end).rev() {
+                        match raw[at(x, z, (y + 64) as usize)] {
+                            1 => break,
+                            2 => {
+                                water = true;
+                                break;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if water {
+                        continue;
+                    }
+                    for y in (-64..=end).rev() {
+                        let cell = &mut raw[at(x, z, (y + 64) as usize)];
+                        if *cell != 0 {
+                            break;
+                        }
+                        *cell = 1;
                     }
                 }
             }
@@ -3398,6 +3466,69 @@ impl SourceTerrain {
             if self.copper_enabled { "ore" } else { "iron" }
         ))
     }
+    pub fn verify_badlands(pre: &mut Self, post: &mut Self, dir: &Path) -> Result<String> {
+        let (mut cells, mut changed, mut tops, mut lifted, mut max_lift) =
+            (0usize, 0usize, 0usize, 0usize, 0i32);
+        for (cx, cz) in [(88, 144), (89, 144), (88, 145)] {
+            let a = pre.raw_chunk((cx, cz))?;
+            let b = post.raw_chunk((cx, cz))?;
+            let ap = std::fs::read_to_string(dir.join(format!("pre_{cx}_{cz}.tsv")))
+                .map_err(|e| e.to_string())?;
+            let bp = std::fs::read_to_string(dir.join(format!("full_{cx}_{cz}.tsv")))
+                .map_err(|e| e.to_string())?;
+            let ar = ap.lines().collect::<Vec<_>>();
+            let br = bp.lines().collect::<Vec<_>>();
+            if ar.len() != a.len() || br.len() != b.len() {
+                return Err("Badlands source volume size".into());
+            }
+            for i in 0..a.len() {
+                let av = crate::palette::game_state(a[i]);
+                let bv = crate::palette::game_state(b[i]);
+                let an = av.name.strip_prefix("minecraft:").unwrap_or(&av.name);
+                let bn = bv.name.strip_prefix("minecraft:").unwrap_or(&bv.name);
+                if an != ar[i] || bn != br[i] {
+                    return Err(format!(
+                        "Badlands source cell mismatch ({cx},{cz}) x{} y{} z{}: pre {an}/{} full {bn}/{}",
+                        i / 6144,
+                        i % 384 as usize,
+                        (i / 384) % 16,
+                        ar[i],
+                        br[i]
+                    ));
+                }
+                cells += 2;
+                changed += usize::from(an != bn);
+            }
+            let tr = std::fs::read_to_string(dir.join(format!("top_{cx}_{cz}.tsv")))
+                .map_err(|e| e.to_string())?;
+            for (i, row) in tr.lines().enumerate() {
+                let r = row.split_whitespace().collect::<Vec<_>>();
+                let start = i * 384;
+                let top = |c: &Vec<u8>| {
+                    c[start..start + 384]
+                        .iter()
+                        .rposition(|&b| b != crate::world::AIR)
+                        .map(|i| i as i32 - 64)
+                        .unwrap_or(-65)
+                };
+                let (a, b) = (top(&a), top(&b));
+                if r[2].parse::<i32>().ok() != Some(a) || r[3].parse::<i32>().ok() != Some(b) {
+                    return Err(format!("Badlands column {row}: {a}/{b}"));
+                }
+                tops += 1;
+                lifted += usize::from(b > a);
+                max_lift = max_lift.max(b - a);
+            }
+        }
+        if (cells, changed, tops, lifted, max_lift) != (589824, 2723, 768, 137, 27) {
+            return Err(format!(
+                "Badlands source fixture counts {cells}/{changed}/{tops}/{lifted}/{max_lift}"
+            ));
+        }
+        Ok(format!(
+            "source_badlands_pre_post_cells={cells}\nsource_badlands_changed_cells={changed}\nsource_badlands_columns={tops}\nsource_badlands_lifted_columns={lifted}\nsource_badlands_max_lift={max_lift}\nsource_badlands_mismatches=0\n"
+        ))
+    }
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Result<u8> {
         if !(-64..320).contains(&y) {
             return Ok(crate::world::AIR);
@@ -3575,4 +3706,23 @@ fn source_ordered_ore_if_supplied() {
             assert_eq!(t.chunk(origin).unwrap(), restored.chunk(origin).unwrap());
         }
     }
+}
+
+#[test]
+fn source_badlands_extension_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_BADLANDS_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    let mut pre = SourceTerrain::open(&jar, None, &table, 2641).unwrap();
+    let mut full = SourceTerrain::open(&jar, None, &table, 2641)
+        .unwrap()
+        .enable_badlands(true)
+        .unwrap();
+    println!(
+        "{}",
+        SourceTerrain::verify_badlands(&mut pre, &mut full, &dir).unwrap()
+    );
 }

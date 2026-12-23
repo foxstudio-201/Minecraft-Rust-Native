@@ -887,6 +887,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         form.input(c);
                     }
                     assert_eq!(startup::parse_seed(&form.seed), Some((-2641i64) as u64));
+                    let live_form_source = cfg.furnace_reference.is_some();
+                    if live_form_source {
+                        form.seed = "2641".into();
+                    }
                     ui.draw_create(&form, 1280, 720, (640, 286), 0.);
                     Renderer::capture(&dir.join("native-create-world.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
@@ -898,11 +902,30 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if newpath.exists() {
                         return Err("Creation proof requires fresh isolated target".into());
                     }
-                    let fresh = World::new(startup::parse_seed(&form.seed).unwrap());
+                    let form_seed = startup::parse_seed(&form.seed).unwrap();
+                    let (gw, gh) = render::gui_dimensions(1280, 720);
+                    assert!(matches!(
+                        form.click(1280, 720, (gw / 2 - 79) * 1280 / gw, (gh - 18) * 720 / gh),
+                        startup::CreateClick::Confirm
+                    ));
+                    assert!(!form.flat);
+                    let fresh = if live_form_source {
+                        new_normal_world(&cfg, form_seed)?
+                    } else {
+                        World::new(form_seed)
+                    };
                     let spawn = fresh.spawn();
                     fresh.save(&newpath, &spawn).map_err(|e| e.to_string())?;
                     startup::save_name(&newpath, &form.name)?;
-                    let (restored, _) = World::restore(&newpath).map_err(|e| e.to_string())?;
+                    let (restored, _) = World::restore_with_source(&newpath, |seed| {
+                        open_source_terrain(&cfg, seed)
+                    })
+                    .map_err(|e| e.to_string())?;
+                    if live_form_source {
+                        assert!(restored.has_source_terrain());
+                        let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
+                        assert!(text.contains("generator overworld_source_badlands_ore_v5"));
+                    }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
                     }
@@ -917,7 +940,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     );
                     Renderer::capture(&dir.join("native-created-world.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("create-proof.txt"),"form_tabs_rendered=3\nmodified_seed=-2641\nworld_name=Native QA World\nsave_restore_seed_and_name=PASS\nunsupported_options_disabled=PASS\n").map_err(|e|e.to_string())?;
+                    fs::write(dir.join("create-proof.txt"),format!("form_tabs_rendered=3\nnegative_seed_parse=PASS\ncreated_seed={}\nsource_normal_creation={}\nconfirm_button_hit=PASS\nworld_name=Native QA World\nsave_restore_seed_and_name=PASS\nunsupported_options_disabled=PASS\n",form.seed,live_form_source)).map_err(|e|e.to_string())?;
                     fs::write(dir.join("startup-proof.txt"),"actual_resource_pack_stack_panorama_logo_widgets_font=PASS\nloading_progress_actual_resource_group_1_of_2_and_2_of_2=PASS\noriginal_title_layout=PASS\nsource_select_world_layout=PASS\ntitle_click_navigation_unit_test=PASS\nworld_selection_one_launcher_world_only=true\nunsupported_menu_pages_disabled=true\n").map_err(|e|e.to_string())?;
                 } else {
                     SwapBuffers(dc);
@@ -1012,9 +1035,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     } else if cfg.prototype {
                                         World::new(cfg.seed)
                                     } else {
-                                        World::new_source(
-                                            open_source_terrain(&cfg, cfg.seed)?.enable_latest()?,
-                                        )
+                                        new_normal_world(&cfg, cfg.seed)?
                                     };
                                     let player = fresh.spawn();
                                     if let Some(e) = fresh.source_error() {
@@ -1106,7 +1127,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let w = if is_proof || cfg.prototype {
                     World::new(cfg.seed)
                 } else {
-                    World::new_source(open_source_terrain(&cfg, cfg.seed)?.enable_latest()?)
+                    new_normal_world(&cfg, cfg.seed)?
                 };
                 let p = w.spawn();
                 if let Some(e) = w.source_error() {
@@ -2051,7 +2072,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         &table,
                         2641,
                     )?
-                    .enable_latest()?;
+                    .enable_iron(true)?
+                    .enable_copper(true)?
+                    .enable_ordered(true)?;
                     let warm_report = warm_terrain.verify_ore_area(
                         &ordered_reference.join("source-full-warm-forward.tsv"),
                         (64, 176),
@@ -2137,6 +2160,73 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             && saved.contains("source_ores ")
                     );
                     fs::write(dir.join("native-live-ordered-ore-proof.txt"),format!("{warm_report}native_generated_coal_mine=true\nsource_decoration_origin_and_write_state_saved=true\nsource_mined_and_adjacent_ore_restored=true\nold_v1_v2_v3_preserved=true\n")).map_err(|e|e.to_string())?;
+                    let badlands_reference =
+                        path.with_file_name("milestone-111dev-badlands-extension-reference");
+                    let mut badlands_pre = worldgen::SourceTerrain::open(
+                        &jar,
+                        cfg.assets_root.as_deref(),
+                        &table,
+                        2641,
+                    )?;
+                    let mut badlands_full = worldgen::SourceTerrain::open(
+                        &jar,
+                        cfg.assets_root.as_deref(),
+                        &table,
+                        2641,
+                    )?
+                    .enable_badlands(true)?;
+                    let badlands_report = worldgen::SourceTerrain::verify_badlands(
+                        &mut badlands_pre,
+                        &mut badlands_full,
+                        &badlands_reference,
+                    )?;
+                    let mut before = World::new_source(
+                        worldgen::SourceTerrain::open(
+                            &jar,
+                            cfg.assets_root.as_deref(),
+                            &table,
+                            2641,
+                        )?
+                        .enable_iron(true)?
+                        .enable_copper(true)?
+                        .enable_ordered(true)?,
+                    );
+                    let mut after = new_normal_world(&cfg, 2641)?;
+                    assert_eq!(before.get(1417, 98, 2330), AIR);
+                    assert_ne!(after.get(1417, 98, 2330), AIR);
+                    let mut bad_camera = warm_camera.clone();
+                    bad_camera.x = 1417.5;
+                    bad_camera.z = 2350.5;
+                    bad_camera.y = 104.;
+                    bad_camera.yaw = 0.;
+                    bad_camera.pitch = -17.;
+                    bad_camera.motion_position = None;
+                    renderer.sync(&mut before, &bad_camera);
+                    if let Some(e) = before.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&before, &bad_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-badlands-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.sync(&mut after, &bad_camera);
+                    if let Some(e) = after.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&after, &bad_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-badlands-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("native-badlands-overworld.xyo");
+                    after.save(&save, &bad_camera).map_err(|e| e.to_string())?;
+                    let (reopened, _) =
+                        World::restore_with_source(&save, |seed| open_source_terrain(&cfg, seed))
+                            .map_err(|e| e.to_string())?;
+                    assert_eq!(reopened.get(1417, 98, 2330), after.get(1417, 98, 2330));
+                    assert!(
+                        fs::read_to_string(&save)
+                            .map_err(|e| e.to_string())?
+                            .contains("generator overworld_source_badlands_ore_v5")
+                    );
+                    fs::write(dir.join("native-badlands-proof.txt"),format!("{badlands_report}actual_normal_source_pillar=true\nsave_restore_v5=true\nlegacy_v1_v4_preserved=true\n")).map_err(|e|e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {
@@ -7186,6 +7276,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         Ok(())
     }
 }
+fn new_normal_world(cfg: &Launch, seed: u64) -> Result<World, String> {
+    Ok(World::new_source(
+        open_source_terrain(cfg, seed)?.enable_latest()?,
+    ))
+}
 fn open_source_terrain(cfg: &Launch, seed: u64) -> Result<worldgen::SourceTerrain, String> {
     let jar = cfg
         .reference
@@ -7194,6 +7289,12 @@ fn open_source_terrain(cfg: &Launch, seed: u64) -> Result<worldgen::SourceTerrai
         .ok_or("Missing Minecraft 26.4.1 reference")?;
     let table = if let Some(path) = cfg.biome_reference.as_ref() {
         path.clone()
+    } else if let Some(path) = cfg
+        .furnace_reference
+        .as_ref()
+        .filter(|_| cfg.proof.is_some())
+    {
+        path.with_file_name("milestone-39dev-biome-reference")
     } else {
         std::env::current_exe()
             .map_err(|e| e.to_string())?
