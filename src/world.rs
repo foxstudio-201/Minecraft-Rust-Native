@@ -693,6 +693,7 @@ pub struct World {
     pub edits: BTreeMap<Pos, u8>,
     pub drops: Vec<crate::drops::DropEntity>,
     drop_sequence: u64,
+    copper_rng: Option<crate::worldgen::Xoroshiro>,
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
     pub(crate) fast_lava: bool,
@@ -905,6 +906,7 @@ impl World {
             edits: BTreeMap::new(),
             drops: Vec::new(),
             drop_sequence: 0,
+            copper_rng: None,
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
             fast_lava: false,
@@ -1892,6 +1894,12 @@ impl World {
             self.seed,
         ));
     }
+    pub fn next_copper(&mut self) -> u8 {
+        let rng = self.copper_rng.get_or_insert_with(|| {
+            crate::worldgen::Xoroshiro::keyed_sequence(self.seed, "minecraft:blocks/copper_ore")
+        });
+        (rng.next_int(4) + 2) as u8
+    }
     pub fn drop_selected(&mut self, p: &mut Player, all: bool) -> bool {
         let slot = 27 + p.selected;
         let selected = p.inventory_stack(slot);
@@ -1936,9 +1944,10 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_extended = (0..51)
-            .filter(|&i| i != 41)
-            .any(|i| p.inventory_stack(i).id == RAW_COPPER)
+        let has_extended = self.copper_rng.is_some()
+            || (0..51)
+                .filter(|&i| i != 41)
+                .any(|i| p.inventory_stack(i).id == RAW_COPPER)
             || p.carried.id == RAW_COPPER
             || self.drops.iter().any(|d| crate::flat::is_flat(d.stack.id));
         let has_tools = has_extended
@@ -1967,7 +1976,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if has_extended {
+            if self.copper_rng.is_some() {
+                if self.flat.is_some() { 53 } else { 52 }
+            } else if has_extended {
                 if self.flat.is_some() { 51 } else { 50 }
             } else if has_tools {
                 if self.flat.is_some() { 49 } else { 48 }
@@ -2116,6 +2127,10 @@ impl World {
                 s.push('\n');
             }
         }
+        if let Some(rng) = self.copper_rng {
+            let [a, b] = rng.words();
+            s.push_str(&format!("copper_rng {a} {b}\n"));
+        }
         let mut palette = BTreeMap::new();
         let mut cells = Vec::new();
         for (&p, &b) in &self.edits {
@@ -2145,13 +2160,18 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_tools = matches!(
+        let with_copper = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 48")
-                | Some("XYO_VOXEL_WORLD 49")
-                | Some("XYO_VOXEL_WORLD 50")
-                | Some("XYO_VOXEL_WORLD 51")
+            Some("XYO_VOXEL_WORLD 52") | Some("XYO_VOXEL_WORLD 53")
         );
+        let with_tools = with_copper
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 48")
+                    | Some("XYO_VOXEL_WORLD 49")
+                    | Some("XYO_VOXEL_WORLD 50")
+                    | Some("XYO_VOXEL_WORLD 51")
+            );
         let with_drops = with_tools
             || matches!(
                 raw_header,
@@ -2167,12 +2187,14 @@ impl World {
             | Some("XYO_VOXEL_WORLD 44")
             | Some("XYO_VOXEL_WORLD 46")
             | Some("XYO_VOXEL_WORLD 48")
-            | Some("XYO_VOXEL_WORLD 50") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 50")
+            | Some("XYO_VOXEL_WORLD 52") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
             | Some("XYO_VOXEL_WORLD 49")
-            | Some("XYO_VOXEL_WORLD 51") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 51")
+            | Some("XYO_VOXEL_WORLD 53") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -2964,6 +2986,23 @@ impl World {
                         .ok_or_else(invalid)?,
                 );
             }
+        }
+        if with_copper {
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 3 || row[0] != "copper_rng" {
+                return Err(invalid());
+            }
+            w.copper_rng = Some(
+                crate::worldgen::Xoroshiro::from_words(
+                    row[1].parse().map_err(|_| invalid())?,
+                    row[2].parse().map_err(|_| invalid())?,
+                )
+                .ok_or_else(invalid)?,
+            );
         }
         let mut palette = Vec::new();
         let mut expected = BTreeMap::new();

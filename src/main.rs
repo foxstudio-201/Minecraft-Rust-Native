@@ -131,6 +131,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    copper_reference: Option<PathBuf>,
     flat_reference: Option<PathBuf>,
     stone_tool_reference: Option<PathBuf>,
     live_source_lighting: bool,
@@ -206,6 +207,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut copper_reference = None;
     let mut flat_reference = None;
     let mut stone_tool_reference = None;
     let mut live_source_lighting = false;
@@ -255,6 +257,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-copper-reference" => {
+                copper_reference = Some(PathBuf::from(it.next().ok_or("Missing copper oracle")?));
             }
             "--native-flat-reference" => {
                 flat_reference = Some(PathBuf::from(it.next().ok_or("Missing flat oracle")?));
@@ -584,6 +589,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        copper_reference,
         flat_reference,
         stone_tool_reference,
         live_source_lighting,
@@ -1041,6 +1047,82 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.copper_reference.as_ref() {
+                    let loot = loot.as_ref().ok_or("Missing copper loot")?;
+                    let report = loot.verify_copper(path)?;
+                    let recipes = recipes.as_ref().ok_or("Missing copper recipes")?;
+                    let ui = startup_ui.as_ref().ok_or("Missing UI")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = 0.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    actor.set_inventory_stack(27, world::ItemStack::new(world::STONE_PICKAXE, 1));
+                    let mut actual = Vec::new();
+                    let mut expected = crate::worldgen::Xoroshiro::keyed_sequence(
+                        cfg.seed,
+                        "minecraft:blocks/copper_ore",
+                    );
+                    for i in 0..3 {
+                        actor.pitch = 0.;
+                        scene.set((0, 2, 0), world::COPPER_ORE);
+                        let mut c = mining::Controller::default();
+                        let mut ticks = 0;
+                        while scene.get(0, 2, 0) != AIR && ticks < 60 {
+                            ticks += 1;
+                            c.tick(&mut scene, &mut actor, true, loot);
+                        }
+                        assert_eq!(ticks, 24);
+                        let d = scene.drops.last().ok_or("Missing copper drop")?;
+                        let want = (expected.next_int(4) + 2) as u8;
+                        assert_eq!(d.stack, world::ItemStack::new(world::RAW_COPPER, want));
+                        actual.push(want);
+                        if i == 0 {
+                            let save = dir.join("copper-sequence.xyo");
+                            scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                            (scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                            assert_eq!(scene.drops.last().unwrap().stack.count, want);
+                        }
+                    }
+                    for _ in 0..16 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    actor.pitch = -25.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-copper-ore-drop.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    for slot in 0..9 {
+                        actor.table_crafting[slot] = world::ItemStack::new(world::RAW_COPPER, 1);
+                    }
+                    let result = recipes.result(&actor.table_crafting);
+                    assert_eq!(result, world::ItemStack::new(world::RAW_COPPER_BLOCK, 1));
+                    renderer.draw_table_inventory(&actor, 1280, 720, (0, 0), result);
+                    ui.draw_table_text(&actor, 1280, 720, (0, 0), result);
+                    Renderer::capture(&dir.join("native-raw-copper-craft.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.table_crafting = [world::ItemStack::EMPTY; 9];
+                    actor.table_crafting[0] = world::ItemStack::new(world::RAW_COPPER_BLOCK, 1);
+                    assert_eq!(
+                        recipes.result(&actor.table_crafting),
+                        world::ItemStack::new(world::RAW_COPPER, 9)
+                    );
+                    fs::write(dir.join("native-copper-proof.txt"),format!("{report}live_copper_counts={actual:?}\nsource_mining_ticks=24\nsequence_save_reopen=true\nsource_storage_recipes=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.flat_reference.as_ref() {
                     let report =
                         flat::verify(path, flat_items.as_ref().ok_or("Missing flat models")?)?
@@ -5268,6 +5350,14 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.copper_reference {
+        let loot = mining::Loot::load(&mut reference);
+        fs::write(
+            dir.join("original-copper-proof.txt"),
+            loot.verify_copper(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

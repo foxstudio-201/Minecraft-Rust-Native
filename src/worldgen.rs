@@ -21,6 +21,31 @@ impl Xoroshiro {
             hi: mix(hi),
         }
     }
+    pub fn keyed_sequence(seed: u64, name: &str) -> Self {
+        use md5::{Digest, Md5};
+        fn mix(mut a: u64) -> u64 {
+            a = (a ^ (a >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            a = (a ^ (a >> 27)).wrapping_mul(0x94d049bb133111eb);
+            a ^ (a >> 31)
+        }
+        let d = Md5::digest(name.as_bytes());
+        let lo = seed ^ 7640891576956012809u64;
+        let hi = lo.wrapping_add(0x9e3779b97f4a7c15);
+        Self::from_words(
+            mix(lo ^ u64::from_be_bytes(d[0..8].try_into().unwrap())),
+            mix(hi ^ u64::from_be_bytes(d[8..16].try_into().unwrap())),
+        )
+        .unwrap_or(Self {
+            lo: 0x9e3779b97f4a7c15,
+            hi: 7640891576956012809,
+        })
+    }
+    pub fn words(&self) -> [u64; 2] {
+        [self.lo, self.hi]
+    }
+    pub fn from_words(lo: u64, hi: u64) -> Option<Self> {
+        (lo != 0 || hi != 0).then_some(Self { lo, hi })
+    }
     pub fn fork_positional(&mut self) -> Self {
         Self {
             lo: self.next_long(),

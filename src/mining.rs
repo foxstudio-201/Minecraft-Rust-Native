@@ -79,6 +79,7 @@ pub fn consume_placement(count: u8, success: bool) -> u8 {
 }
 // Original loot tables read from installed JAR, deterministic hand context only; unsupported random/effect branches remain explicit.
 pub struct Loot {
+    copper: bool,
     by_state: BTreeMap<u8, Option<Vec<ItemStack>>>,
     by_tool: BTreeMap<u8, Option<Vec<ItemStack>>>,
     by_stone: BTreeMap<u8, Option<Vec<ItemStack>>>,
@@ -212,11 +213,76 @@ impl Loot {
             );
             by_stone.insert(b, if stone_correct { result } else { Some(vec![]) });
         }
+        let copper = (|| -> Option<bool> {
+            let v: Value = serde_json::from_slice(
+                &r.read("data/minecraft/loot_table/blocks/copper_ore.json")
+                    .ok()?,
+            )
+            .ok()?;
+            let p = &v["pools"][0];
+            let a = &p["entries"][0];
+            let c = &a["children"][1];
+            let m = &c["modifier"];
+            Some(
+                v["random_sequence"] == "minecraft:blocks/copper_ore"
+                    && v["pools"].as_array()?.len() == 1
+                    && p["rolls"] == 1
+                    && p["entries"].as_array()?.len() == 1
+                    && a["type"] == "minecraft:alternatives"
+                    && a["children"].as_array()?.len() == 2
+                    && a["children"][0]["condition"] == "minecraft:tool/can_silk_touch"
+                    && c["name"] == "minecraft:raw_copper"
+                    && m.as_array()?.len() == 3
+                    && m[0]["type"] == "minecraft:set_count"
+                    && m[0]["count"]["type"] == "minecraft:uniform"
+                    && m[0]["count"]["min"] == 2
+                    && m[0]["count"]["max"] == 5
+                    && m[1]["type"] == "minecraft:apply_bonus"
+                    && m[1]["enchantment"] == "minecraft:fortune"
+                    && m[1]["formula"] == "minecraft:ore_drops"
+                    && m[2]["type"] == "minecraft:explosion_decay",
+            )
+        })()
+        .unwrap_or(false);
         Self {
+            copper,
             by_state,
             by_tool,
             by_stone,
         }
+    }
+    pub fn verify_copper(&self, path: &Path) -> Result<String, String> {
+        if !self.copper {
+            return Err("Unsupported copper loot source".into());
+        }
+        let mut total = 0;
+        let mut rng = None;
+        let mut seed = None;
+        for l in std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())?
+            .lines()
+        {
+            let p = l.split_whitespace().collect::<Vec<_>>();
+            let sd = p[0].parse::<i64>().map_err(|e| e.to_string())?;
+            if seed != Some(sd) {
+                seed = Some(sd);
+                rng = Some(crate::worldgen::Xoroshiro::keyed_sequence(
+                    sd as u64,
+                    "minecraft:blocks/copper_ore",
+                ));
+            }
+            let n = rng.as_mut().ok_or("Missing sequence")?.next_int(4) + 2;
+            if p[2].parse::<u32>().ok() != Some(n) || p[3].parse::<u32>().ok() != Some(n) {
+                return Err(format!("Copper mismatch at {l}: {n}"));
+            }
+            total += 1;
+        }
+        if total != 768 {
+            return Err("Missing copper reference cases".into());
+        }
+        Ok(format!(
+            "source_copper_loot_cases={total}\nsource_copper_mismatches=0\n"
+        ))
     }
     pub fn tool_drops_for(&self, b: u8, id: u8) -> Option<&[ItemStack]> {
         if id == STONE_PICKAXE {
@@ -331,7 +397,10 @@ impl Controller {
             self.abort();
             return false;
         };
-        let Some(items) = (if tool_item(selected.id) {
+        let copper = loot.copper && name == "minecraft:copper_ore" && selected.id == STONE_PICKAXE;
+        let Some(items) = (if copper {
+            Some(&[][..])
+        } else if tool_item(selected.id) {
             loot.tool_drops_for(state, selected.id)
         } else {
             loot.drops(state)
@@ -367,6 +436,10 @@ impl Controller {
                     27 + p.selected,
                     crate::tool::after_mining(selected, hardness(name).unwrap().0),
                 );
+            }
+            if copper {
+                let count = w.next_copper();
+                w.spawn_drop(pos, ItemStack::new(RAW_COPPER, count));
             }
             for item in items {
                 w.spawn_drop(pos, item);

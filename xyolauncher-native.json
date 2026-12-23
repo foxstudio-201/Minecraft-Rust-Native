@@ -1448,5 +1448,18 @@
     "liveDropPickup": true,
     "sourceThrows": 128,
     "sourceMismatches": 0
+  },
+  "copperLoot": {
+    "sourceCases": 768,
+    "storageRecipes": true,
+    "liveCounts": [
+      5,
+      2,
+      4
+    ],
+    "checkpoint": "8.6-dev",
+    "verifiedExeSha256": "A210EA37E81208AEF42B443A019D24EF0189DD4688203A47CF523E800D1C19A6",
+    "saveSequence": true,
+    "sourceMismatches": 0
   }
 }
