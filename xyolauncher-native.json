@@ -99,7 +99,7 @@
       "sourceCandidates": 1500,
       "sourceStarQuads": 780,
       "comparedVertices": 3120,
-      "maxCoordinateError": 2.289e-05,
+      "maxCoordinateError": 2.289E-05,
       "nativeFixtureIntegrated": true
     },
     "moonTimelineOracle": {
@@ -485,7 +485,7 @@
     "positiveCells": 104690,
     "signMismatches": 0,
     "bitMismatches": 37944,
-    "maximumAbsoluteError": 5.960464477539063e-08,
+    "maximumAbsoluteError": 5.960464477539063E-08,
     "diagnosticOnly": true,
     "defaultTerrainIntegrated": false,
     "materialAquiferAndBiomesIntegrated": false,
@@ -675,5 +675,21 @@
     "liveFluidRendering": false,
     "fluidSimulation": false,
     "verifiedExeSha256": "592F4AD89E59D046B09194A06AA35CF9C7977F436CB8DB73F7B2674A343F53BF"
+  },
+  "sourceFluidQuadOracle": {
+    "glassOverlayFaces": 30,
+    "faceOrderDirectionShadeVerified": true,
+    "flowingTopUvVerified": false,
+    "fluidSimulation": false,
+    "liveFluidRenderer": false,
+    "sideBottomUvComponents": 19224,
+    "verifiedExeSha256": "0B94B4CC9C6F8A68BE2E12992BB11BB53DD4C20805C55DBE2E9B09B15491F322",
+    "vertexCoordinateComponents": 35724,
+    "quads": 2977,
+    "neighborhoods": 512,
+    "uvBitMismatches": 0,
+    "checkpoint": "4.6-dev",
+    "testsPassed": 36,
+    "coordinateBitMismatches": 0
   }
 }

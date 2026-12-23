@@ -97,6 +97,238 @@ fn oracle_cell(n: u8) -> Result<Cell> {
         _ => Err("Invalid fluid fixture cell".into()),
     }
 }
+/// Source block-local surface geometry for pure fluids with air, stone and glass neighbours.
+/// Texture coordinates for flowing tops still require the source flow-vector transform.
+#[derive(Clone, Debug)]
+pub struct SurfaceFace {
+    pub normal: &'static str,
+    pub vertices: [[f32; 3]; 4],
+    pub shade: u8,
+    pub overlay: bool,
+    pub reversed: bool,
+}
+pub fn surface_faces(cells: [Cell; 27]) -> Vec<SurfaceFace> {
+    let kind = cells[13].kind().expect("central fluid required");
+    let mut samples = [Cell::Air; 18];
+    samples.copy_from_slice(&cells[9..]);
+    let mut h = corners(samples, kind);
+    let same = |i: usize| cells[i].kind() == Some(kind);
+    let solid = |i: usize| cells[i] == Cell::Solid;
+    let top = !same(22) && !(solid(22) && h.iter().all(|v| *v == 1.));
+    let bottom = !same(4) && !solid(4);
+    let bottom_y = if bottom { 0.001 } else { 0. };
+    let mut out = Vec::new();
+    let mut emit = |normal, reverse, vertices, shade, overlay, back| {
+        out.push(SurfaceFace {
+            normal,
+            vertices,
+            shade,
+            overlay,
+            reversed: false,
+        });
+        if back {
+            out.push(SurfaceFace {
+                normal: reverse,
+                vertices: [vertices[0], vertices[3], vertices[2], vertices[1]],
+                shade,
+                overlay,
+                reversed: true,
+            });
+        }
+    };
+    if top {
+        for v in &mut h {
+            *v -= 0.001;
+        }
+        emit(
+            "UP",
+            "DOWN",
+            [
+                [0., h[0], 0.],
+                [0., h[1], 1.],
+                [1., h[2], 1.],
+                [1., h[3], 0.],
+            ],
+            255,
+            false,
+            (18..27).any(|i| !same(i) && !solid(i)),
+        );
+    }
+    if bottom {
+        emit(
+            "DOWN",
+            "UP",
+            [
+                [0., bottom_y, 0.],
+                [1., bottom_y, 0.],
+                [1., bottom_y, 1.],
+                [0., bottom_y, 1.],
+            ],
+            128,
+            false,
+            false,
+        );
+    }
+    for (i, n, r, a, b, xz, shade) in [
+        (10, "NORTH", "SOUTH", 0, 3, [[0., 0.001], [1., 0.001]], 204),
+        (
+            14,
+            "EAST",
+            "WEST",
+            3,
+            2,
+            [[1. - 0.001, 0.], [1. - 0.001, 1.]],
+            153,
+        ),
+        (
+            16,
+            "SOUTH",
+            "NORTH",
+            2,
+            1,
+            [[1., 1. - 0.001], [0., 1. - 0.001]],
+            204,
+        ),
+        (12, "WEST", "EAST", 1, 0, [[0.001, 1.], [0.001, 0.]], 153),
+    ] {
+        if same(i) || solid(i) {
+            continue;
+        }
+        let overlay = kind == FluidKind::Water && cells[i] == Cell::Glass;
+        emit(
+            n,
+            r,
+            [
+                [xz[0][0], h[a], xz[0][1]],
+                [xz[1][0], h[b], xz[1][1]],
+                [xz[1][0], bottom_y, xz[1][1]],
+                [xz[0][0], bottom_y, xz[0][1]],
+            ],
+            shade,
+            overlay,
+            !overlay,
+        );
+    }
+    out
+}
+pub fn verify_quads(path: &Path) -> Result<String> {
+    let contents = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut cases, mut rows, mut mismatches, mut vertices) = (0, 0, 0, 0);
+    let mut faces = Vec::new();
+    let mut cursor = 0;
+    let mut max_error = 0f32;
+    let mut uv_components = 0;
+    let mut uv_mismatch = 0;
+    let mut overlay_faces = 0;
+    for l in contents.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p[0] == "C" {
+            if cursor != faces.len() {
+                return Err(format!(
+                    "Quad count mismatch case {}: {cursor} vs {}",
+                    cases - 1,
+                    faces.len()
+                ));
+            }
+            if p.len() != 29 {
+                return Err("Bad case".into());
+            }
+            let mut cells = [Cell::Air; 27];
+            for i in 0..27 {
+                cells[i] = oracle_cell(p[i + 2].parse::<u8>().map_err(|e| e.to_string())?)?;
+            }
+            faces = surface_faces(cells);
+            cursor = 0;
+            cases += 1;
+        } else if p[0] == "Q" {
+            let f = faces.get(cursor).ok_or_else(|| {
+                format!("Unexpected source quad case {} index {cursor}", cases - 1)
+            })?;
+            if p.len() != 25 || f.normal != p[1] || f.shade.to_string() != p[3] {
+                return Err(format!(
+                    "Quad direction/shade mismatch case {} index {cursor}: {} {} vs {} {}",
+                    cases - 1,
+                    f.normal,
+                    f.shade,
+                    p[1],
+                    p[3]
+                ));
+            }
+            for v in 0..4 {
+                for a in 0..3 {
+                    let e = f32::from_bits(
+                        u32::from_str_radix(p[5 + v * 5 + a], 16).map_err(|e| e.to_string())?,
+                    );
+                    let value = f.vertices[v][a];
+                    if e.to_bits() != value.to_bits() {
+                        mismatches += 1;
+                        max_error = max_error.max((e - value).abs());
+                        if mismatches <= 3 {
+                            eprintln!(
+                                "case {} quad {} vertex {} axis {} {} != {}",
+                                cases - 1,
+                                cursor,
+                                v,
+                                a,
+                                value,
+                                e
+                            );
+                        }
+                    }
+                    vertices += 1;
+                }
+            }
+            if p[2] != "-1" || p[4] != "15728880" {
+                return Err("Unexpected fixture tint/light".into());
+            }
+            if f.shade != 255 {
+                let mut uv = [[0.; 2]; 4];
+                if f.shade == 128 {
+                    uv = [[0., 0.], [0.125, 0.], [0.125, 0.25], [0., 0.25]];
+                } else {
+                    let (u0, du, dv) = if f.overlay {
+                        overlay_faces += 1;
+                        (0.75, 0.125, 0.25)
+                    } else {
+                        (0.25, 0.25, 0.5)
+                    };
+                    for v in 0..4 {
+                        let k = if f.reversed { [0, 3, 2, 1][v] } else { v };
+                        uv[v] = [
+                            u0 + du * if k == 1 || k == 2 { 0.5 } else { 0. },
+                            dv * if k < 2 {
+                                (1. - f.vertices[v][1]) * 0.5
+                            } else {
+                                0.5
+                            },
+                        ];
+                    }
+                }
+                for v in 0..4 {
+                    for a in 0..2 {
+                        let e =
+                            u32::from_str_radix(p[8 + v * 5 + a], 16).map_err(|e| e.to_string())?;
+                        uv_components += 1;
+                        uv_mismatch += (uv[v][a].to_bits() != e) as usize;
+                    }
+                }
+            }
+            cursor += 1;
+            rows += 1;
+        } else {
+            return Err("Bad quad row".into());
+        }
+    }
+    if cursor != faces.len() || cases != 512 || rows != 2977 || mismatches != 0 || uv_mismatch != 0
+    {
+        return Err(format!(
+            "Quad proof cases={cases} quads={rows} coords={vertices} mismatches={mismatches} max_error={max_error} uv_mismatches={uv_mismatch}"
+        ));
+    }
+    Ok(format!(
+        "cases={cases}\nquads={rows}\ncoordinates={vertices}\ncoordinate_mismatches={mismatches}\nmax_error={max_error}\nside_bottom_uv_components={uv_components}\nside_bottom_uv_mismatches={uv_mismatch}\noverlay_faces={overlay_faces}\nflowing_top_uv_verified=false\nlive_renderer=false\n"
+    ))
+}
 #[derive(Debug)]
 pub struct Animation {
     pub width: u32,
