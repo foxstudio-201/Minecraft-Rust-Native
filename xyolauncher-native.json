@@ -244,6 +244,14 @@
       "playableNegativeY": true,
       "saveFormat": 7,
       "defaultOverworldNoiseParity": false
+    },
+    "worldgenNoisePrimitive": {
+      "sourceVersion": "26.4.1",
+      "xoroshiroComponents": 12288,
+      "perlinFloatSamples": 8192,
+      "exactBits": true,
+      "maxError": 0,
+      "defaultWorldgenIntegrated": false
     }
   },
   "renderingFoundation": {

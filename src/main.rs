@@ -15,6 +15,7 @@ mod shaderpack;
 mod stars;
 mod startup;
 mod world;
+mod worldgen;
 
 use render::Renderer;
 use std::{
@@ -75,6 +76,7 @@ struct Launch {
     sky_reference: Option<PathBuf>,
     star_reference: Option<PathBuf>,
     scroll_reference: Option<PathBuf>,
+    worldgen_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -101,6 +103,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut sky_reference = None;
     let mut star_reference = None;
     let mut scroll_reference = None;
+    let mut worldgen_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -148,6 +151,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-worldgen-reference" => {
+                worldgen_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing worldgen oracle")?))
             }
             "--native-scroll-reference" => {
                 scroll_reference = Some(PathBuf::from(it.next().ok_or("Missing scroll oracle")?));
@@ -239,6 +246,7 @@ fn launch_args() -> Result<Launch, String> {
         sky_reference,
         star_reference,
         scroll_reference,
+        worldgen_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -1885,6 +1893,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     fs::write(dir.join("registry-summary.txt"), registry.report()).map_err(|e| e.to_string())?;
     fs::write(dir.join("registry-index.tsv"), registry.table()).map_err(|e| e.to_string())?;
+    if let Some(path) = &cfg.worldgen_reference {
+        fs::write(
+            dir.join("original-worldgen-noise-proof.txt"),
+            worldgen::verify(path)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
     if let Some(path) = &cfg.shaderpack_root {
         let report = shaderpack::audit(
             path,

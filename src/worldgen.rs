@@ -1,0 +1,193 @@
+//! Source-audited 26.4.1 XoroshiroRandomSource and scalar float PerlinNoise.
+//! This is a worldgen primitive, not the complete default terrain generator.
+use std::path::Path;
+type Result<T> = std::result::Result<T, String>;
+#[derive(Clone, Copy)]
+pub struct Xoroshiro {
+    lo: u64,
+    hi: u64,
+}
+impl Xoroshiro {
+    pub fn new(seed: u64) -> Self {
+        fn mix(mut a: u64) -> u64 {
+            a = (a ^ (a >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            a = (a ^ (a >> 27)).wrapping_mul(0x94d049bb133111eb);
+            a ^ (a >> 31)
+        }
+        let lo = seed ^ 7640891576956012809u64;
+        let hi = lo.wrapping_add(0x9e3779b97f4a7c15);
+        Self {
+            lo: mix(lo),
+            hi: mix(hi),
+        }
+    }
+    pub fn next_long(&mut self) -> u64 {
+        let l = self.lo;
+        let h = self.hi;
+        let result = l.wrapping_add(h).rotate_left(17).wrapping_add(l);
+        let x = h ^ l;
+        self.lo = l.rotate_left(49) ^ x ^ (x << 21);
+        self.hi = x.rotate_left(28);
+        result
+    }
+    pub fn next_int(&mut self, bound: u32) -> u32 {
+        assert!(bound > 0 && bound <= i32::MAX as u32);
+        let threshold = bound.wrapping_neg() % bound;
+        loop {
+            let n = (self.next_long() as u32) as u64 * bound as u64;
+            if n as u32 >= threshold {
+                return (n >> 32) as u32;
+            }
+        }
+    }
+    pub fn next_double(&mut self) -> f64 {
+        (self.next_long() >> 11) as f64 * 1.1102230246251565e-16
+    }
+}
+pub struct Perlin {
+    offset: [f64; 3],
+    perm: [u8; 256],
+}
+impl Perlin {
+    pub fn new(rng: &mut Xoroshiro) -> Self {
+        let offset = std::array::from_fn(|_| rng.next_double() * 256.);
+        let mut perm = std::array::from_fn(|i| i as u8);
+        for i in 0..256 {
+            let j = i + rng.next_int((256 - i) as u32) as usize;
+            perm.swap(i, j);
+        }
+        Self { offset, perm }
+    }
+    fn p(&self, i: i32) -> i32 {
+        self.perm[(i & 255) as usize] as i32
+    }
+    fn wrap(x: f64) -> f64 {
+        let half = f64::from_bits(16777216f64.to_bits() - 1);
+        if x >= -half && x < half {
+            x
+        } else {
+            x - (x / 33554432. + 0.5).floor() * 33554432.
+        }
+    }
+    fn dot(grad: i32, x: f32, y: f32, z: f32) -> f32 {
+        const G: [[i32; 3]; 16] = [
+            [1, 1, 0],
+            [-1, 1, 0],
+            [1, -1, 0],
+            [-1, -1, 0],
+            [1, 0, 1],
+            [-1, 0, 1],
+            [1, 0, -1],
+            [-1, 0, -1],
+            [0, 1, 1],
+            [0, -1, 1],
+            [0, 1, -1],
+            [0, -1, -1],
+            [1, 1, 0],
+            [0, -1, 1],
+            [-1, 1, 0],
+            [0, -1, -1],
+        ];
+        let [a, b, c] = G[(grad & 15) as usize];
+        a as f32 * x + b as f32 * y + c as f32 * z
+    }
+    pub fn get(&self, x: f64, y: f64, z: f64) -> f32 {
+        let p = [x, y, z].map(Self::wrap);
+        let s = std::array::from_fn::<_, 3, _>(|i| p[i] + self.offset[i]);
+        let [ix, iy, iz] = s.map(|v| v.floor() as i32);
+        let [x, y, z] = [
+            (s[0] - ix as f64) as f32,
+            (s[1] - iy as f64) as f32,
+            (s[2] - iz as f64) as f32,
+        ];
+        let mut g = [0f32; 8];
+        for dz in 0..2 {
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    let a = self.p(self.p(self.p(ix + dx) + iy + dy) + iz + dz);
+                    g[(dz * 4 + dy * 2 + dx) as usize] =
+                        Self::dot(a, x - dx as f32, y - dy as f32, z - dz as f32);
+                }
+            }
+        }
+        fn smooth(t: f32) -> f32 {
+            t * t * t * (t * (t * 6. - 15.) + 10.)
+        }
+        fn lerp(t: f32, a: f32, b: f32) -> f32 {
+            a + t * (b - a)
+        }
+        let (u, v, w) = (smooth(x), smooth(y), smooth(z));
+        lerp(
+            w,
+            lerp(v, lerp(u, g[0], g[1]), lerp(u, g[2], g[3])),
+            lerp(v, lerp(u, g[4], g[5]), lerp(u, g[6], g[7])),
+        )
+    }
+}
+pub fn verify(path: &Path) -> Result<String> {
+    let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut seed = None;
+    let mut rng = Xoroshiro::new(0);
+    let mut n = Perlin::new(&mut Xoroshiro::new(0));
+    let (mut random, mut samples, mut mismatch, mut max_error) = (0, 0, 0, 0f32);
+    for line in data.trim_start_matches('\u{feff}').lines() {
+        let p = line.split('\t').collect::<Vec<_>>();
+        if p.len() != 6 {
+            return Err("Invalid worldgen oracle".into());
+        }
+        let s = p[1].parse::<i64>().map_err(|e| e.to_string())? as u64;
+        if seed != Some(s) {
+            seed = Some(s);
+            rng = Xoroshiro::new(s);
+            n = Perlin::new(&mut Xoroshiro::new(s));
+        }
+        if p[0] == "rng" {
+            let a = p[3].parse::<i64>().map_err(|e| e.to_string())? as u64;
+            let b = p[4].parse::<u32>().map_err(|e| e.to_string())?;
+            let bound = p[2].parse::<u32>().map_err(|e| e.to_string())?;
+            let d = u64::from_str_radix(p[5], 16).map_err(|e| e.to_string())?;
+            if rng.next_long() != a || rng.next_int(bound) != b || rng.next_double().to_bits() != d
+            {
+                return Err(format!("RNG oracle mismatch {line}"));
+            }
+            random += 1;
+        } else if p[0] == "noise" {
+            let x = p[2].parse::<f64>().map_err(|e| e.to_string())?;
+            let y = p[3].parse::<f64>().map_err(|e| e.to_string())?;
+            let z = p[4].parse::<f64>().map_err(|e| e.to_string())?;
+            let expected =
+                f32::from_bits(u32::from_str_radix(p[5], 16).map_err(|e| e.to_string())?);
+            let v = n.get(x, y, z);
+            max_error = max_error.max((v - expected).abs());
+            if v.to_bits() != expected.to_bits() {
+                mismatch += 1;
+            }
+            samples += 1;
+        } else {
+            return Err("Unexpected worldgen oracle kind".into());
+        }
+    }
+    if random != 4096 || samples != 8192 || mismatch != 0 {
+        return Err(format!(
+            "Worldgen primitive mismatch: rng rows={random}, Perlin={samples}, bit mismatches={mismatch}, maximum error={max_error}"
+        ));
+    }
+    Ok(format!(
+        "rng_rows={random}\nrng_components={}\nperlin_float_samples={samples}\nbit_mismatches={mismatch}\nmax_error={max_error}\nsource_primitive_only=true\n",
+        random * 3
+    ))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn deterministic_primitive() {
+        let mut a = Xoroshiro::new(2641);
+        let mut b = Xoroshiro::new(2641);
+        for _ in 0..100 {
+            assert_eq!(a.next_long(), b.next_long());
+        }
+        let n = Perlin::new(&mut Xoroshiro::new(0));
+        assert_eq!(n.get(1., 2., 3.), n.get(33554433., 2., 3.));
+    }
+}
