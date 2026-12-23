@@ -2699,3 +2699,178 @@ mod tests {
         assert_eq!(n.get(1., 2., 3.), n.get(33554433., 2., 3.));
     }
 }
+
+/// Source pre-surface-extension terrain. Runtime reads the licensed reference JAR and
+/// a local verified registry interval cache; neither the JAR nor that cache is shipped in public source.
+pub struct SourceTerrain {
+    seed: u64,
+    reference: crate::assets::Reference,
+    router: ClimateRouter,
+    surface: SurfaceSystem,
+    biomes: NativeBiomeResolver,
+    chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<u8>>>,
+    order: std::collections::VecDeque<(i32, i32)>,
+    pub error: Option<String>,
+}
+impl SourceTerrain {
+    pub fn open(jar: &Path, assets: Option<&Path>, table: &Path, seed: u64) -> Result<Self> {
+        use sha2::{Digest, Sha256};
+        let path = table.join("source-biome-parameters.tsv");
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("Missing local 26.4.1 biome cache {}: {e}", path.display()))?;
+        if format!("{:x}", Sha256::digest(&bytes))
+            != "7045378afdbc2858d76be2f9d2b1a0e5c543113c474079b5521aecd9a9c09eb2"
+        {
+            return Err("Local 26.4.1 biome cache failed SHA256 verification".into());
+        }
+        let mut reference = crate::assets::Reference::open(jar, assets, &[])?;
+        let router = ClimateRouter::final_density(&mut reference, seed)?;
+        let surface = SurfaceSystem::load(&mut reference, seed)?;
+        let biomes = NativeBiomeResolver::new(&mut reference, seed, table)?;
+        Ok(Self {
+            seed,
+            reference,
+            router,
+            surface,
+            biomes,
+            chunks: Default::default(),
+            order: Default::default(),
+            error: None,
+        })
+    }
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+    pub fn biome(&mut self, x: i32, y: i32, z: i32) -> String {
+        self.biomes.get([x, y, z]).to_owned()
+    }
+    fn generate(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>> {
+        let x0 = cx * 16;
+        let z0 = cz * 16;
+        let mut aq = AquiferNative::new(&mut self.reference, self.seed, x0, z0)?;
+        let mut raw = vec![0u8; 16 * 16 * 384];
+        let mut out = raw.clone();
+        let mut tops = [-1i32; 256];
+        let at = |x: usize, z: usize, y: usize| (x * 16 + z) * 384 + y;
+        for x in 0..16 {
+            for z in 0..16 {
+                for y in 0..384 {
+                    let p = [x0 + x as i32, y as i32 - 64, z0 + z as i32];
+                    let density = self.router.sample(1, p[0], p[1], p[2]);
+                    let (kind, _) = aq.sample(p, density);
+                    raw[at(x, z, y)] = kind;
+                    if kind != 0 {
+                        tops[x * 16 + z] = y as i32;
+                    }
+                }
+            }
+        }
+        let mut projected = std::collections::HashMap::<String, u8>::new();
+        for x in 0..16usize {
+            for z in 0..16usize {
+                let gx = tops[(x + 1).min(15) * 16 + z] - tops[x.saturating_sub(1) * 16 + z];
+                let gz = tops[x * 16 + (z + 1).min(15)] - tops[x * 16 + z.saturating_sub(1)];
+                let (depth, min_surface, secondary) =
+                    self.surface.context(x0 + x as i32, z0 + z as i32);
+                let (mut above, mut water, mut ceiling) = (0, i32::MIN, i32::MAX);
+                for iy in (0..384).rev() {
+                    let y = iy as i32 - 64;
+                    let p = [x0 + x as i32, y, z0 + z as i32];
+                    let idx = at(x, z, iy);
+                    let kind = raw[idx];
+                    let biome = self.biomes.get(p);
+                    let name = match kind {
+                        0 => {
+                            above = 0;
+                            water = i32::MIN;
+                            "minecraft:air"
+                        }
+                        2 | 3 => {
+                            if water == i32::MIN {
+                                water = y + 1;
+                            }
+                            if kind == 2 {
+                                "minecraft:water"
+                            } else {
+                                "minecraft:lava"
+                            }
+                        }
+                        _ => {
+                            if iy as i32 <= ceiling {
+                                ceiling = -32512;
+                                for k in (0..iy).rev() {
+                                    if raw[at(x, z, k)] != 1 {
+                                        ceiling = k as i32 + 1;
+                                        break;
+                                    }
+                                }
+                            }
+                            above += 1;
+                            let below = iy as i32 - ceiling + 1;
+                            let ctx = SurfaceInput {
+                                p,
+                                biome,
+                                above,
+                                below,
+                                water,
+                                gx,
+                                gz,
+                                depth,
+                                min_surface,
+                                secondary,
+                            };
+                            self.surface
+                                .apply(&self.surface.rule, &ctx)
+                                .unwrap_or("minecraft:stone")
+                        }
+                    };
+                    let id = if let Some(b) = projected.get(name) {
+                        *b
+                    } else {
+                        let b = match name {
+                            "minecraft:air" => Some(crate::world::AIR),
+                            "minecraft:water" => Some(crate::world::WATER_START),
+                            "minecraft:lava" => Some(crate::world::LAVA_START),
+                            _ => crate::craft::item_id(name),
+                        };
+                        let b=b.filter(|&b|b<=crate::world::MAX_STATE).ok_or_else(||format!("Source terrain material not registered: {name} at {p:?}; stopped without substituting a block"))?;
+                        projected.insert(name.into(), b);
+                        b
+                    };
+                    out[idx] = id;
+                }
+            }
+        }
+        Ok(out)
+    }
+    pub fn chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
+        if let Some(c) = self.chunks.get(&k) {
+            return Ok(c.clone());
+        }
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        let v = match self.generate(k.0, k.1) {
+            Ok(v) => std::sync::Arc::new(v),
+            Err(e) => {
+                self.error = Some(e.clone());
+                return Err(e);
+            }
+        };
+        self.chunks.insert(k, v.clone());
+        self.order.push_back(k);
+        while self.order.len() > 96 {
+            if let Some(c) = self.order.pop_front() {
+                self.chunks.remove(&c);
+            }
+        }
+        Ok(v)
+    }
+    pub fn block(&mut self, x: i32, y: i32, z: i32) -> Result<u8> {
+        if !(-64..320).contains(&y) {
+            return Ok(crate::world::AIR);
+        }
+        let c = self.chunk((x.div_euclid(16), z.div_euclid(16)))?;
+        Ok(c[((x.rem_euclid(16) * 16 + z.rem_euclid(16)) * 384 + y + 64) as usize])
+    }
+}

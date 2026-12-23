@@ -652,6 +652,9 @@ impl Renderer {
         let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
         if self.last != Some(key) {
             w.stream(p.x, p.z, 3);
+            if w.source_error().is_some() {
+                return;
+            }
             self.last = Some(key);
         }
         let radius = 2;

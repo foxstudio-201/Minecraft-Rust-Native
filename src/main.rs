@@ -1009,10 +1009,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                                 .clone()
                                                 .ok_or("Source flat preset unavailable")?,
                                         )
-                                    } else {
+                                    } else if cfg.prototype {
                                         World::new(cfg.seed)
+                                    } else {
+                                        World::new_source(open_source_terrain(&cfg, cfg.seed)?)
                                     };
                                     let player = fresh.spawn();
+                                    if let Some(e) = fresh.source_error() {
+                                        return Err(e);
+                                    }
                                     fresh.save(&cfg.world, &player).map_err(|e| e.to_string())?;
                                     startup::save_name(&cfg.world, form.name.trim())?;
                                     proceed = true;
@@ -1093,10 +1098,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 }
             }
             let (mut w, mut p) = if cfg.world.exists() {
-                World::restore(&cfg.world).map_err(|e| e.to_string())?
+                World::restore_with_source(&cfg.world, |seed| open_source_terrain(&cfg, seed))
+                    .map_err(|e| e.to_string())?
             } else {
-                let w = World::new(cfg.seed);
+                let w = if is_proof || cfg.prototype {
+                    World::new(cfg.seed)
+                } else {
+                    World::new_source(open_source_terrain(&cfg, cfg.seed)?)
+                };
                 let p = w.spawn();
+                if let Some(e) = w.source_error() {
+                    return Err(e);
+                }
                 (w, p)
             };
             if is_proof {
@@ -1759,6 +1772,88 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.draw(&section, &viewer, 1280, 720);
                     Renderer::capture(&dir.join("native-ore-combined-section.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
+                    let table = path.with_file_name("milestone-39dev-biome-reference");
+                    let jar = cfg
+                        .reference
+                        .clone()
+                        .or_else(assets::default_reference)
+                        .ok_or("No source JAR")?;
+                    let terrain = worldgen::SourceTerrain::open(
+                        &jar,
+                        cfg.assets_root.as_deref(),
+                        &table,
+                        2641,
+                    )?;
+                    let mut overworld = World::new_source(terrain);
+                    let reference_columns = path.with_file_name("milestone-43dev-column-reference");
+                    let mut cells = 0;
+                    for (cx, cz) in [(-1, 0), (0, 0), (0, 1)] {
+                        overworld.load_chunk((cx, cz));
+                        if let Some(e) = overworld.source_error() {
+                            return Err(e);
+                        }
+                        let source = fs::read_to_string(
+                            reference_columns.join(format!("materials_{cx}_{cz}.tsv")),
+                        )
+                        .map_err(|e| e.to_string())?;
+                        let mut rows = source.lines();
+                        for x in cx * 16..cx * 16 + 16 {
+                            for z in cz * 16..cz * 16 + 16 {
+                                for y in -64..320 {
+                                    let (name, biome) = rows
+                                        .next()
+                                        .ok_or("source column")?
+                                        .split_once('\t')
+                                        .ok_or("source cell")?;
+                                    assert_eq!(
+                                        crate::palette::game_state(overworld.get(x, y, z)).name,
+                                        name
+                                    );
+                                    assert_eq!(
+                                        overworld.source_biome(x, y, z).as_deref(),
+                                        Some(biome)
+                                    );
+                                    cells += 1;
+                                }
+                            }
+                        }
+                    }
+                    // Use actual native source terrain, with player at safe air above the known source ocean.
+                    let mut camera = overworld.spawn();
+                    if let Some(e) = overworld.source_error() {
+                        return Err(e);
+                    }
+                    camera.x = 0.5;
+                    camera.z = 0.5;
+                    camera.y = 68.;
+                    camera.pitch = -12.;
+                    camera.yaw = 20.;
+                    camera.motion_position = None;
+                    let native_save = dir.join("source-overworld.xyo");
+                    overworld
+                        .save(&native_save, &camera)
+                        .map_err(|e| e.to_string())?;
+                    let (mut source_restored, camera) =
+                        World::restore_with_source(&native_save, |seed| {
+                            worldgen::SourceTerrain::open(
+                                &jar,
+                                cfg.assets_root.as_deref(),
+                                &table,
+                                seed,
+                            )
+                        })
+                        .map_err(|e| e.to_string())?;
+                    assert!(source_restored.has_source_terrain());
+                    assert_eq!(source_restored.get(0, 0, 0), overworld.get(0, 0, 0));
+                    // Render the actual normal World chunk provider (not a copy of reference cells).
+                    renderer.sync(&mut source_restored, &camera);
+                    if let Some(e) = source_restored.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&source_restored, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-source-overworld.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-source-overworld-proof.txt"),format!("live_source_cells={cells}\nsource_save_reopened=true\nstreamed_chunks={}\npre_extensions_only=true\n",source_restored.chunks.len())).map_err(|e|e.to_string())?;
                     fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\niron_ore_tool_gate_and_smelt=true\niron_pickaxe_craft_mine_break=true\n")).map_err(|e|e.to_string())?;
                 }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
@@ -6608,6 +6703,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     }
                     renderer.set_crack_stage(mining_control.stage());
                     renderer.sync(&mut w, &p);
+                    if let Some(e) = w.source_error() {
+                        return Err(e);
+                    }
                     let curr = p.physical_position();
                     let t = (water_accumulator / 0.05).clamp(0., 1.);
                     let interp = if paused {
@@ -6763,6 +6861,23 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         DestroyWindow(hwnd);
         Ok(())
     }
+}
+fn open_source_terrain(cfg: &Launch, seed: u64) -> Result<worldgen::SourceTerrain, String> {
+    let jar = cfg
+        .reference
+        .clone()
+        .or_else(assets::default_reference)
+        .ok_or("Missing Minecraft 26.4.1 reference")?;
+    let table = if let Some(path) = cfg.biome_reference.as_ref() {
+        path.clone()
+    } else {
+        std::env::current_exe()
+            .map_err(|e| e.to_string())?
+            .parent()
+            .ok_or("No executable directory")?
+            .join("source-data")
+    };
+    worldgen::SourceTerrain::open(&jar, cfg.assets_root.as_deref(), &table, seed)
 }
 fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
     let jar = cfg

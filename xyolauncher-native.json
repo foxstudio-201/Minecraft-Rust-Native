@@ -1685,5 +1685,25 @@
     "verifiedExeSha256": "1ADC13395FF46E4C4A66B9DA5143357CCE6DE2EB53B962168BDA10A3E3E0591A",
     "sourceMembershipChecks": 741,
     "sourceBiomes": 57
+  },
+  "sourceNormalTerrain": {
+    "sourceCells": 294912,
+    "unsupportedMaterialPolicy": "Stop explicitly, do not replace with guessed blocks",
+    "verifiedExeSha256": "1447FBFC1F68A1D5383EFC66E3F049E7787D0DD4830D8124FFE7F5F77CCD2EA4",
+    "legacyBaselinePixelsChanged": 0,
+    "normalWorldUsesSourcePreExtensions": true,
+    "localBiomeCacheSha256": "7045378AFDBC2858D76BE2F9D2B1A0E5C543113C474079B5521AECD9A9C09EB2",
+    "streamedChunks": 49,
+    "notComplete": [
+      "surface extensions",
+      "carvers",
+      "placed feature decoration",
+      "source spawn",
+      "full rendering and biome coverage"
+    ],
+    "sourceSaveGenerator": "overworld_source_pre_extensions_v1",
+    "checkpoint": "10.6-dev",
+    "localBiomeCache": "source-data/source-biome-parameters.tsv",
+    "sourceSaveReopen": true
   }
 }

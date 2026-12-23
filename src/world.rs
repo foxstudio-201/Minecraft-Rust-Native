@@ -771,6 +771,7 @@ impl Player {
 pub struct World {
     pub seed: u64,
     pub flat: Option<FlatSpec>,
+    source: Option<std::cell::RefCell<crate::worldgen::SourceTerrain>>,
     pub chunks: HashMap<Key, Chunk>,
     pub dirty: HashSet<Key>,
     pub edits: BTreeMap<Pos, u8>,
@@ -988,6 +989,7 @@ impl World {
         Self {
             seed,
             flat: None,
+            source: None,
             chunks: HashMap::new(),
             dirty: HashSet::new(),
             edits: BTreeMap::new(),
@@ -1011,6 +1013,27 @@ impl World {
         w.flat = Some(spec);
         w
     }
+    pub fn new_source(terrain: crate::worldgen::SourceTerrain) -> Self {
+        let mut w = Self::new_flat(
+            terrain.seed(),
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![STONE],
+            },
+        );
+        w.source = Some(std::cell::RefCell::new(terrain));
+        w
+    }
+    pub fn has_source_terrain(&self) -> bool {
+        self.source.is_some()
+    }
+    pub fn source_error(&self) -> Option<String> {
+        self.source.as_ref().and_then(|s| s.borrow().error.clone())
+    }
+    pub fn source_biome(&self, x: i32, y: i32, z: i32) -> Option<String> {
+        Some(self.source.as_ref()?.borrow_mut().biome(x, y, z))
+    }
     pub fn min_y(&self) -> i32 {
         self.flat.as_ref().map_or(0, |s| s.min)
     }
@@ -1021,6 +1044,9 @@ impl World {
         if self.flat.is_some() { self.min_y() } else { 1 }
     }
     fn base(&self, x: i32, y: i32, z: i32) -> u8 {
+        if let Some(source) = &self.source {
+            return source.borrow_mut().block(x, y, z).unwrap_or(AIR);
+        }
         self.flat
             .as_ref()
             .map_or_else(|| generated(self.seed, x, y, z), |s| s.base(y))
@@ -1032,16 +1058,25 @@ impl World {
         if self.chunks.contains_key(&k) {
             return;
         }
+        let source_cells = if let Some(source) = &self.source {
+            match source.borrow_mut().chunk(k) {
+                Ok(c) => Some(c),
+                Err(_) => return,
+            }
+        } else {
+            None
+        };
         let mut c = Chunk::new(self.min_y(), self.max_y());
         for z in 0..CHUNK {
             for x in 0..CHUNK {
                 for y in self.min_y()..self.max_y() {
                     let (px, pz) = (k.0 * CHUNK + x, k.1 * CHUNK + z);
-                    let b = self
-                        .edits
-                        .get(&(px, y, pz))
-                        .copied()
-                        .unwrap_or_else(|| self.base(px, y, pz));
+                    let b = self.edits.get(&(px, y, pz)).copied().unwrap_or_else(|| {
+                        source_cells.as_ref().map_or_else(
+                            || self.base(px, y, pz),
+                            |c| c[((x * 16 + z) * 384 + y + 64) as usize],
+                        )
+                    });
                     c.set(x, y, z, b);
                 }
             }
@@ -1054,6 +1089,9 @@ impl World {
         for a in k.0 - radius..=k.0 + radius {
             for b in k.1 - radius..=k.1 + radius {
                 self.load_chunk((a, b));
+                if self.source_error().is_some() {
+                    return;
+                }
             }
         }
         self.chunks
@@ -1332,13 +1370,27 @@ impl World {
         due
     }
     pub fn spawn(&self) -> Player {
-        for r in 0..24 {
+        for r in 0i32..24 {
             for x in -r..=r {
                 for z in -r..=r {
-                    let h = self.flat.as_ref().map_or_else(
-                        || altitude(self.seed, x, z),
-                        |s| s.min + s.layers.len() as i32 - 1,
-                    );
+                    if self.source.is_some() && x.abs().max(z.abs()) != r {
+                        continue;
+                    }
+                    let h = if self.source.is_some() {
+                        let top = (self.min_y()..self.max_y())
+                            .rev()
+                            .find(|&y| self.get(x, y, z) != AIR)
+                            .unwrap_or(self.min_y());
+                        if fluid_state(self.get(x, top, z)).is_some() {
+                            continue;
+                        }
+                        top
+                    } else {
+                        self.flat.as_ref().map_or_else(
+                            || altitude(self.seed, x, z),
+                            |s| s.min + s.layers.len() as i32 - 1,
+                        )
+                    };
                     if self.get(x, h + 1, z) == AIR && self.get(x, h + 2, z) == AIR {
                         return Player {
                             motion_position: None,
@@ -1392,7 +1444,15 @@ impl World {
             swimming: false,
             camera_eye_override: None,
             x: 0.5,
-            y: 45.0,
+            y: if self.source.is_some() {
+                (self.min_y()..self.max_y())
+                    .rev()
+                    .find(|&y| self.get(0, y, 0) != AIR)
+                    .unwrap_or(self.min_y()) as f32
+                    + 2.
+            } else {
+                45.
+            },
             z: 0.5,
             yaw: 25.0,
             pitch: -10.0,
@@ -2288,6 +2348,9 @@ impl World {
         }
     }
     pub fn save(&self, path: &Path, p: &Player) -> io::Result<()> {
+        if let Some(e) = self.source_error() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, e));
+        }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -2365,7 +2428,14 @@ impl World {
             self.seed
         );
         if let Some(flat) = self.flat.as_ref() {
-            s.push_str(&format!("generator {}\n", flat.encode()));
+            s.push_str(&format!(
+                "generator {}\n",
+                if self.source.is_some() {
+                    "overworld_source_pre_extensions_v1".to_string()
+                } else {
+                    flat.encode()
+                }
+            ));
         }
         s.push_str(&format!(
             "player {} {} {} {} {} {}\n",
@@ -2563,6 +2633,14 @@ impl World {
         Ok(())
     }
     pub fn restore(path: &Path) -> io::Result<(Self, Player)> {
+        Self::restore_with_source(path, |_| {
+            Err("Source terrain world needs its local 26.4.1 reference/cache".into())
+        })
+    }
+    pub fn restore_with_source<F>(path: &Path, open_source: F) -> io::Result<(Self, Player)>
+    where
+        F: FnOnce(u64) -> Result<crate::worldgen::SourceTerrain, String>,
+    {
         let data = fs::read_to_string(path)?;
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
@@ -2763,9 +2841,14 @@ impl World {
                 .next()
                 .ok_or_else(invalid)?
                 .strip_prefix("generator ")
-                .and_then(FlatSpec::decode)
                 .ok_or_else(invalid)?;
-            Self::new_flat(seed, g)
+            if g == "overworld_source_pre_extensions_v1" {
+                let terrain =
+                    open_source(seed).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                Self::new_source(terrain)
+            } else {
+                Self::new_flat(seed, FlatSpec::decode(g).ok_or_else(invalid)?)
+            }
         } else {
             Self::new(seed)
         };
