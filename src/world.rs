@@ -339,6 +339,7 @@ impl Chunk {
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Player {
+    pub motion_position: Option<[f64; 3]>,
     pub x: f32,
     pub y: f32,
     pub z: f32,
@@ -350,6 +351,12 @@ pub struct Player {
     pub hotbar: [u8; 9],
 }
 impl Player {
+    pub fn physical_position(&self) -> [f64; 3] {
+        self.motion_position
+            .filter(|p| p[0] as f32 == self.x && p[1] as f32 == self.y && p[2] as f32 == self.z)
+            .unwrap_or([self.x as f64, self.y as f64, self.z as f64])
+    }
+
     pub fn eye(&self) -> [f32; 3] {
         [self.x, self.y + 1.62, self.z]
     }
@@ -874,6 +881,7 @@ impl World {
                     );
                     if self.get(x, h + 1, z) == AIR && self.get(x, h + 2, z) == AIR {
                         return Player {
+                            motion_position: None,
                             x: x as f32 + 0.5,
                             y: h as f32 + 1.001,
                             z: z as f32 + 0.5,
@@ -889,6 +897,7 @@ impl World {
             }
         }
         Player {
+            motion_position: None,
             x: 0.5,
             y: 45.0,
             z: 0.5,
@@ -1052,35 +1061,29 @@ impl World {
         let speed = if sprint { 5.6 } else { 4.2 };
         let dx = (forward * s + side * c) * speed * dt / norm;
         let dz = (-forward * c + side * s) * speed * dt / norm;
-        for (dx, dz) in [(dx, 0.), (0., dz)] {
-            if !self.solid_body(p.x + dx, p.y, p.z + dz) {
-                p.x += dx;
-                p.z += dz;
-            } else if p.grounded
-                && !self.solid_body(p.x, p.y + 0.6, p.z)
-                && !self.solid_body(p.x + dx, p.y + 0.6, p.z + dz)
-            {
-                p.y += 0.6;
-                p.x += dx;
-                p.z += dz;
-            }
-        }
         if jump && p.grounded {
             p.vy = 8.1;
             p.grounded = false;
         }
         p.vy = (p.vy - 22.0 * dt).max(-30.0);
         let dy = p.vy * dt;
-        let count = (dy.abs() / 0.07).ceil().max(1.0) as usize;
-        p.grounded = false;
-        for _ in 0..count {
-            let next = p.y + dy / count as f32;
-            if self.solid_body(p.x, next, p.z) {
-                p.grounded = p.vy < 0.0;
-                p.vy = 0.0;
-                break;
-            }
-            p.y = next;
+        let intended = [dx as f64, dy as f64, dz as f64];
+        let pos = p.physical_position();
+        let movement = crate::collision::resolve(
+            self,
+            crate::collision::Bounds::player(pos[0], pos[1], pos[2]),
+            intended,
+            p.grounded,
+            0.6,
+        );
+        let precise = std::array::from_fn(|i| pos[i] + movement[i]);
+        p.motion_position = Some(precise);
+        p.x = precise[0] as f32;
+        p.y = precise[1] as f32;
+        p.z = precise[2] as f32;
+        p.grounded = dy < 0. && movement[1] != intended[1];
+        if movement[1] != intended[1] {
+            p.vy = 0.;
         }
         if p.y < self.min_y() as f32 - 5.0 {
             *p = self.spawn();
@@ -1367,7 +1370,12 @@ impl World {
         }
         s.push_str(&format!(
             "player {} {} {} {} {} {}\n",
-            p.x, p.y, p.z, p.yaw, p.pitch, p.selected
+            p.physical_position()[0],
+            p.physical_position()[1],
+            p.physical_position()[2],
+            p.yaw,
+            p.pitch,
+            p.selected
         ));
         s.push_str(&format!(
             "hotbar {}\n",
@@ -1498,12 +1506,12 @@ impl World {
         if line.next() != Some("player") {
             return Err(invalid());
         }
-        let mut vals = [0.0_f32; 5];
+        let mut vals = [0.0_f64; 5];
         for v in &mut vals {
             *v = line
                 .next()
                 .ok_or_else(invalid)?
-                .parse::<f32>()
+                .parse::<f64>()
                 .map_err(|_| invalid())?;
             if !v.is_finite() {
                 return Err(invalid());
@@ -1517,8 +1525,8 @@ impl World {
         if selected >= HOTBAR.len()
             || vals[0].abs() > 30_000_000.0
             || vals[2].abs() > 30_000_000.0
-            || vals[1] < w.min_y() as f32 - 5.0
-            || vals[1] > w.max_y() as f32 + 64.0
+            || vals[1] < w.min_y() as f64 - 5.0
+            || vals[1] > w.max_y() as f64 + 64.0
             || vals[4].abs() > 89.0
         {
             return Err(invalid());
@@ -1764,11 +1772,12 @@ impl World {
         Ok((
             w,
             Player {
-                x: vals[0],
-                y: vals[1],
-                z: vals[2],
-                yaw: vals[3],
-                pitch: vals[4],
+                motion_position: Some([vals[0], vals[1], vals[2]]),
+                x: vals[0] as f32,
+                y: vals[1] as f32,
+                z: vals[2] as f32,
+                yaw: vals[3] as f32,
+                pitch: vals[4] as f32,
                 vy: 0.0,
                 grounded: false,
                 selected,
@@ -1840,6 +1849,7 @@ mod tests {
             (-1, 1, 0)
         );
         let p = Player {
+            motion_position: None,
             x: -0.5,
             y: 4.,
             z: 0.5,
@@ -1883,6 +1893,7 @@ mod tests {
             },
         );
         let mut p = Player {
+            motion_position: None,
             x: 0.5,
             y: 5.,
             z: 0.5,
@@ -1939,6 +1950,7 @@ mod tests {
             },
         );
         let mut p = Player {
+            motion_position: None,
             x: 0.5,
             y: 5.,
             z: 0.5,
@@ -2020,6 +2032,7 @@ mod tests {
             w.set((x, 46, 0), STONE);
         }
         let mut p = Player {
+            motion_position: None,
             x: 0.5,
             y: 46.25 - 1.62,
             z: 4.5,
@@ -2089,6 +2102,7 @@ mod tests {
                 let anchor = (p.0 + dx, p.1, p.2 + dz);
                 w.set(anchor, STONE);
                 let actor = Player {
+                    motion_position: None,
                     x: p.0 as f32 + 0.5 - 3. * dx as f32,
                     y: p.1 as f32 + if top { 0.75 } else { 0.25 } - 1.62,
                     z: p.2 as f32 + 0.5 - 3. * dz as f32,
@@ -2255,6 +2269,43 @@ mod tests {
         assert_eq!(w.edits, r.edits);
         assert_eq!(p.hotbar, player.hotbar);
         let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn source_sweep_player_walks_onto_slab_but_not_full_wall() {
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        for x in -2..=5 {
+            for z in -2..=2 {
+                w.set((x, 0, z), STONE);
+            }
+        }
+        w.set((1, 1, 0), SLAB_BOTTOM);
+        w.set((2, 1, 0), STONE);
+        w.set((2, 2, 0), STONE);
+        let mut p = Player {
+            motion_position: None,
+            x: 0.5,
+            y: 1.,
+            z: 0.5,
+            yaw: 90.,
+            pitch: 0.,
+            vy: 0.,
+            grounded: true,
+            selected: 0,
+            hotbar: HOTBAR,
+        };
+        for _ in 0..50 {
+            w.step(&mut p, 1., 0., false, false, 0.016);
+        }
+        assert!((p.x - 1.7).abs() < 1e-5, "{:?}", p);
+        assert!((p.y - 1.5).abs() < 1e-5, "{:?}", p);
+        assert!(p.grounded);
     }
     #[test]
     fn gravity_and_collision() {

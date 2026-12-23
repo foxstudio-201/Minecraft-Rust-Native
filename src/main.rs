@@ -2,6 +2,7 @@
 mod anvil;
 mod ao;
 mod assets;
+mod collision;
 mod environment;
 mod fluid;
 mod lightblocks;
@@ -103,6 +104,7 @@ struct Launch {
     bucket_reference: Option<PathBuf>,
     slab_bucket_reference: Option<PathBuf>,
     slab_tick_reference: Option<PathBuf>,
+    collision_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -155,6 +157,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut bucket_reference = None;
     let mut slab_bucket_reference = None;
     let mut slab_tick_reference = None;
+    let mut collision_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -202,6 +205,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-collision-reference" => {
+                collision_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing collision oracle")?));
             }
             "--native-slab-tick-reference" => {
                 slab_tick_reference =
@@ -431,6 +438,7 @@ fn launch_args() -> Result<Launch, String> {
         bucket_reference,
         slab_bucket_reference,
         slab_tick_reference,
+        collision_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -861,6 +869,68 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.collision_reference.as_ref() {
+                    let report = collision::verify(path)?
+                        + &collision::verify_walk(
+                            &path
+                                .parent()
+                                .ok_or("Collision fixture directory")?
+                                .join("source-walk.tsv"),
+                            &dir,
+                        )?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -4..=5 {
+                        for z in -4..=4 {
+                            scene.set((x, 2, z), STONE);
+                        }
+                    }
+                    scene.set((1, 3, 0), SLAB_BOTTOM);
+                    scene.set((2, 3, 0), STONE);
+                    scene.set((2, 4, 0), STONE);
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 3.,
+                        z: 0.5,
+                        yaw: 90.,
+                        pitch: 0.,
+                        vy: 0.,
+                        grounded: true,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-collision-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    for _ in 0..50 {
+                        scene.step(&mut actor, 1., 0., false, false, 0.016);
+                    }
+                    assert!((actor.x - 1.7).abs() < 1e-5 && (actor.y - 3.5).abs() < 1e-5);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-collision-at-wall.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let camera = Player {
+                        x: 0.5,
+                        y: 6.,
+                        z: 4.5,
+                        yaw: 0.,
+                        pitch: -33.,
+                        ..actor
+                    };
+                    renderer.draw(&scene, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-collision-fixture.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-collision-world-proof.txt"),report+&format!("world_walk_step_x={}\nworld_walk_step_y={}\nworld_grounded={}\nsource_velocity_not_yet_ported=true\n",actor.x,actor.y,actor.grounded)).map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.slab_tick_reference.as_ref() {
                     let report = fluid::verify_slab_tick(path)?
                         + &fluid::verify_slab_scheduler(
@@ -1716,6 +1786,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         ("oak_fence/15", (4, 46, 0)),
                     ];
                     let camera = Player {
+                        motion_position: None,
                         x: 0.5,
                         y: 47.3,
                         z: 8.4,
@@ -1768,6 +1839,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         slab_world.set((x, 46, 0), STONE);
                     }
                     let mut actor = Player {
+                        motion_position: None,
                         x: -0.5,
                         y: 46.25 - 1.62,
                         z: 4.5,
@@ -1839,6 +1911,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                     }
                     let mut actor = Player {
+                        motion_position: None,
                         x: 0.5,
                         y: 54.25 - 1.62,
                         z: 4.5,
@@ -2694,6 +2767,20 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.collision_reference {
+        fs::write(
+            dir.join("original-collision-proof.txt"),
+            collision::verify(path)?
+                + &collision::verify_walk(
+                    &path
+                        .parent()
+                        .ok_or("Collision fixture directory")?
+                        .join("source-walk.tsv"),
+                    &dir,
+                )?,
         )
         .map_err(|e| e.to_string())?;
     }

@@ -1039,5 +1039,24 @@
     "worldComparedCells": 78408,
     "nativeOtherPartialPropagation": false,
     "nativeSlabPropagation": true
+  },
+  "sourceCollisionOracle": {
+    "sourceWalkReferenceUsesNativeInputVelocity": true,
+    "nativeDoublePrecisionPosition": true,
+    "testsPassed": 43,
+    "sourceWalkFrames": 50,
+    "sourceWalkMismatches": 0,
+    "nativeF64SaveReopen": true,
+    "sourceStepUpChanged": 62,
+    "checkpoint": "6.2-dev",
+    "verifiedExeSha256": "D4904070B20A6D59F2AC0C0F7A676AACFC81399422005606D7CDF55BA86FA550",
+    "sourceCollisionCases": 2048,
+    "nativeCollisionSweep": true,
+    "maxError": 0,
+    "stepUpMismatches": 0,
+    "nativeOriginalVelocityTravel": false,
+    "sourceWalkMaxError": 0,
+    "axisSweepMismatches": 0,
+    "regressionChangedPixels": 0
   }
 }

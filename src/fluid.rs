@@ -1375,6 +1375,7 @@ pub fn verify_world_scheduler_kind(
     world.fast_lava = fast;
     let origin = (15, 4, 8);
     let camera = Player {
+        motion_position: None,
         x: 15.,
         y: 10.,
         z: 18.,
