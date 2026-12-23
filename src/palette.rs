@@ -118,6 +118,7 @@ pub fn game_state(b: u8) -> &'static State {
                     BASALT => ("basalt", props(&[("axis", "y")])),
                     SOUL_SOIL => ("soul_soil", props(&[])),
                     BLUE_ICE => ("blue_ice", props(&[])),
+                    CRAFTING_TABLE => ("crafting_table", props(&[])),
                     b if fluid_state(b).is_some() => {
                         let (k, l) = fluid_state(b).unwrap();
                         (

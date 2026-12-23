@@ -428,6 +428,7 @@ pub fn verify_walk(path: &Path, out: &Path) -> Result<String, String> {
         backpack: [crate::world::ItemStack::EMPTY; 27],
         carried: crate::world::ItemStack::EMPTY,
         offhand: crate::world::ItemStack::EMPTY,
+        crafting: [crate::world::ItemStack::EMPTY; 4],
     };
     let (mut rows, mut mismatch, mut max_error) = (0, 0, 0f64);
     for line in text.lines() {

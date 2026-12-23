@@ -468,6 +468,7 @@ pub(crate) struct HudAssets {
     pub(crate) heart_icons: [Image; 3],
     pub(crate) food_icons: [Image; 3],
     pub(crate) edible_icons: [Image; 3],
+    pub(crate) stick_icon: Image,
     pub(crate) air_icons: [Image; 3],
 }
 #[derive(Clone, Debug)]
@@ -1177,6 +1178,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         crate::world::BASALT,
         crate::world::SOUL_SOIL,
         crate::world::BLUE_ICE,
+        crate::world::CRAFTING_TABLE,
     ]) {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;
@@ -1249,6 +1251,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nplains_tint_foliage={foliage:?}\n",images.len(),tile_keys.len(),width,size));
     let hud = HudAssets {
+        stick_icon:png(r.read("assets/minecraft/textures/item/stick.png")?)?,
         offhand_left:png(r.read("assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_left.png")?)?,
         survival:png(r.read("assets/minecraft/textures/gui/container/inventory.png")?)?,
         equip_empty:[png(r.read("assets/minecraft/textures/gui/sprites/container/slot/helmet.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/chestplate.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/leggings.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/boots.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/shield.png")?)?],

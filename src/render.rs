@@ -318,6 +318,7 @@ struct HudTextures {
     heart_icons: [u32; 3],
     food_icons: [u32; 3],
     edible_icons: [u32; 3],
+    stick_icon: u32,
     air_icons: [u32; 3],
 }
 pub struct FluidVisuals {
@@ -421,6 +422,7 @@ impl Renderer {
                 heart_icons: h.heart_icons.each_ref().map(|i| upload(i)),
                 food_icons: h.food_icons.each_ref().map(|i| upload(i)),
                 edible_icons: h.edible_icons.each_ref().map(|i| upload(i)),
+                stick_icon: upload(&h.stick_icon),
                 air_icons: h.air_icons.each_ref().map(|i| upload(i)),
             });
             Self {
@@ -1050,6 +1052,12 @@ impl Renderer {
             if b == AIR {
                 return;
             }
+            if b == STICK {
+                if let Some(h) = &self.hud {
+                    sprite(h.stick_icon, anchor[0] - 8., anchor[1] - 8., 16., 16.);
+                }
+                return;
+            }
             if food_item(b) {
                 if let Some(h) = &self.hud {
                     sprite(
@@ -1165,6 +1173,7 @@ impl Renderer {
         width: i32,
         height: i32,
         mouse: (i32, i32),
+        result: ItemStack,
     ) {
         unsafe {
             let Some(h) = &self.hud else {
@@ -1236,6 +1245,14 @@ impl Renderer {
                 }
                 self.icon(st.id, [(left + x + 8) as f32, (top + y + 8) as f32]);
             }
+            for i in 0..4 {
+                let (x, y) = inventory_slot_pos(i + 1).unwrap();
+                self.icon(
+                    p.crafting[i].id,
+                    [(left + x + 8) as f32, (top + y + 8) as f32],
+                );
+            }
+            self.icon(result.id, [(left + 154 + 8) as f32, (top + 28 + 8) as f32]);
             if p.carried.id != AIR {
                 self.icon(p.carried.id, [mx as f32, my as f32]);
             }
@@ -1382,6 +1399,7 @@ impl Renderer {
                     h.edible_icons[0],
                     h.edible_icons[1],
                     h.edible_icons[2],
+                    h.stick_icon,
                     h.air_icons[0],
                     h.air_icons[1],
                     h.air_icons[2],
@@ -1553,21 +1571,21 @@ pub fn survival_hover(w: i32, h: i32, x: i32, y: i32) -> Option<usize> {
     let (gw, gh) = gui_dimensions(w, h);
     let (l, t) = survival_origin(gw, gh);
     let (x, y) = (x * gw / w - l, y * gh / h - t);
-    (0..37).find(|&i| {
-        let (a, b) = inventory_slot_pos(i + 9).unwrap();
+    (0..42).find(|&i| {
+        let (a, b) = inventory_slot_pos(if i < 37 {
+            i + 9
+        } else if i == 41 {
+            0
+        } else {
+            i - 36
+        })
+        .unwrap();
         x >= a && x < a + 16 && y >= b && y < b + 16
     })
 }
 pub fn survival_click(p: &mut Player, w: i32, h: i32, x: i32, y: i32, right: bool) -> bool {
-    if w <= 0 || h <= 0 {
-        return false;
-    }
-    let (gw, gh) = gui_dimensions(w, h);
-    let (left, top) = survival_origin(gw, gh);
-    let (x, y) = (x * gw / w - left, y * gh / h - top);
-    for i in 0..37 {
-        let (a, b) = inventory_slot_pos(i + 9).unwrap();
-        if x >= a && x < a + 16 && y >= b && y < b + 16 {
+    if let Some(i) = survival_hover(w, h, x, y) {
+        if i < 41 {
             p.inventory_pickup(i, right);
             return true;
         }

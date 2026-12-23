@@ -924,6 +924,7 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 backpack: [crate::world::ItemStack::EMPTY; 27],
                 carried: crate::world::ItemStack::EMPTY,
                 offhand: crate::world::ItemStack::EMPTY,
+                crafting: [crate::world::ItemStack::EMPTY; 4],
             };
             sprint = p[3] == "true";
             cases += 1;

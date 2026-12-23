@@ -1402,6 +1402,7 @@ pub fn verify_world_scheduler_kind(
         backpack: [crate::world::ItemStack::EMPTY; 27],
         carried: crate::world::ItemStack::EMPTY,
         offhand: crate::world::ItemStack::EMPTY,
+        crafting: [crate::world::ItemStack::EMPTY; 4],
     };
     let mut snapshots = Vec::new();
     let mut source_events = Vec::new();

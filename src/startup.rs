@@ -1714,6 +1714,7 @@ impl StartupUi {
         width: i32,
         height: i32,
         mouse: (i32, i32),
+        result: crate::world::ItemStack,
     ) {
         unsafe {
             let (gw, gh) = render::gui_dimensions(width, height);
@@ -1739,6 +1740,30 @@ impl StartupUi {
                         true,
                     );
                 }
+            }
+            for i in 0..4 {
+                let s = p.crafting[i];
+                if s.count > 1 {
+                    let (x, y) = crate::world::inventory_slot_pos(i + 1).unwrap();
+                    let n = s.count.to_string();
+                    self.font.draw(
+                        &n,
+                        (left + x + 17 - self.font.width(&n)) as f32,
+                        (top + y + 9) as f32,
+                        WHITE,
+                        true,
+                    );
+                }
+            }
+            if result.count > 1 {
+                let n = result.count.to_string();
+                self.font.draw(
+                    &n,
+                    (left + 154 + 17 - self.font.width(&n)) as f32,
+                    (top + 28 + 9) as f32,
+                    WHITE,
+                    true,
+                );
             }
             if p.carried.count > 1 {
                 let n = p.carried.count.to_string();

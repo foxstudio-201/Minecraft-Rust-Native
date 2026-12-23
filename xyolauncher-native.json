@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-37",
+  "worldFormat": "Native world readable versions 1-39",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -1284,5 +1284,30 @@
     "nativeShiftClick": true,
     "verifiedExeSha256": "1F11ADAE9FB4B9C6F7BFA1090231C32FF2E16B6241B916F60A5BAB70A3AE84C5",
     "nativeHotkeySwap": true
+  },
+  "sourceCraftOracle": {
+    "testsPassed": 43,
+    "verifiedExeSha256": "33C0C22306EFD1DCCDA1EA565AD755BDF9D6528816924F7470C772A1C5A28493",
+    "sourceCraftGrids": 1536,
+    "checkpoint": "7.4-dev",
+    "regressionMeanAbsoluteRgbDifference": 0.0017042824,
+    "nativeRuntimeJsonTags": true,
+    "nativeCraftTablePlaceSaveReopen": true,
+    "sourceNoMatch": 360,
+    "sourceSupportedMatches": 1167,
+    "nativeTable3x3": false,
+    "regressionChangedPixels": 102,
+    "nativeCraftTableBlockTextures": true,
+    "nativeFiniteBlockPlacement": false,
+    "atlasTilesBefore": 53,
+    "sourceUnsupportedMatches": 9,
+    "native2x2Recipes": [
+      "oak_planks",
+      "stick",
+      "crafting_table"
+    ],
+    "atlasTilesAfter": 56,
+    "sourceMismatches": 0,
+    "nativeShiftCraft": false
   }
 }
