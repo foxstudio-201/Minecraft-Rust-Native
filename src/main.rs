@@ -924,7 +924,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if live_form_source {
                         assert!(restored.has_source_terrain());
                         let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
-                        assert!(text.contains("generator overworld_source_badlands_ore_v5"));
+                        assert!(
+                            text.contains("generator overworld_source_surface_extensions_ore_v6")
+                        );
                     }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
@@ -2191,7 +2193,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .enable_copper(true)?
                         .enable_ordered(true)?,
                     );
-                    let mut after = new_normal_world(&cfg, 2641)?;
+                    let mut after = World::new_source(
+                        worldgen::SourceTerrain::open(
+                            &jar,
+                            cfg.assets_root.as_deref(),
+                            &table,
+                            2641,
+                        )?
+                        .enable_iron(true)?
+                        .enable_copper(true)?
+                        .enable_ordered(true)?
+                        .enable_badlands(true)?,
+                    );
                     assert_eq!(before.get(1417, 98, 2330), AIR);
                     assert_ne!(after.get(1417, 98, 2330), AIR);
                     let mut bad_camera = warm_camera.clone();
@@ -2227,6 +2240,76 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             .contains("generator overworld_source_badlands_ore_v5")
                     );
                     fs::write(dir.join("native-badlands-proof.txt"),format!("{badlands_report}actual_normal_source_pillar=true\nsave_restore_v5=true\nlegacy_v1_v4_preserved=true\n")).map_err(|e|e.to_string())?;
+                    let iceberg_reference =
+                        path.with_file_name("milestone-112dev-iceberg-reference");
+                    let mut iceberg_pre = worldgen::SourceTerrain::open(
+                        &jar,
+                        cfg.assets_root.as_deref(),
+                        &table,
+                        2641,
+                    )?;
+                    let mut iceberg_full = worldgen::SourceTerrain::open(
+                        &jar,
+                        cfg.assets_root.as_deref(),
+                        &table,
+                        2641,
+                    )?
+                    .enable_iceberg(true)?;
+                    let iceberg_report = worldgen::SourceTerrain::verify_iceberg(
+                        &mut iceberg_pre,
+                        &mut iceberg_full,
+                        &iceberg_reference,
+                    )?;
+                    let mut iceberg_before = World::new_source(
+                        worldgen::SourceTerrain::open(
+                            &jar,
+                            cfg.assets_root.as_deref(),
+                            &table,
+                            2641,
+                        )?
+                        .enable_iron(true)?
+                        .enable_copper(true)?
+                        .enable_ordered(true)?
+                        .enable_badlands(true)?,
+                    );
+                    let mut iceberg_after = new_normal_world(&cfg, 2641)?;
+                    assert_eq!(iceberg_before.get(-2942, 118, 6912), AIR);
+                    assert_eq!(iceberg_after.get(-2942, 118, 6912), 136);
+                    let mut iceberg_camera = bad_camera.clone();
+                    iceberg_camera.x = -2941.5;
+                    iceberg_camera.y = 93.;
+                    iceberg_camera.z = 6940.5;
+                    iceberg_camera.yaw = 0.;
+                    iceberg_camera.pitch = 0.;
+                    iceberg_camera.motion_position = None;
+                    renderer.sync(&mut iceberg_before, &iceberg_camera);
+                    if let Some(e) = iceberg_before.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&iceberg_before, &iceberg_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-iceberg-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.sync(&mut iceberg_after, &iceberg_camera);
+                    if let Some(e) = iceberg_after.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&iceberg_after, &iceberg_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-iceberg-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("native-iceberg-overworld.xyo");
+                    iceberg_after
+                        .save(&save, &iceberg_camera)
+                        .map_err(|e| e.to_string())?;
+                    let (reopened, _) =
+                        World::restore_with_source(&save, |seed| open_source_terrain(&cfg, seed))
+                            .map_err(|e| e.to_string())?;
+                    assert_eq!(reopened.get(-2942, 118, 6912), 136);
+                    assert!(
+                        fs::read_to_string(&save)
+                            .map_err(|e| e.to_string())?
+                            .contains("generator overworld_source_surface_extensions_ore_v6")
+                    );
+                    fs::write(dir.join("native-iceberg-proof.txt"),format!("{iceberg_report}actual_source_frozen_ocean=true\nsource_iceberg_snow_top_y118=true\nsave_restore_v6=true\nlegacy_v1_v5_preserved=true\n")).map_err(|e|e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {

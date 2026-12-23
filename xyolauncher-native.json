@@ -1819,5 +1819,25 @@
     "checkpoint": "11.1-dev",
     "nativeTests": 64,
     "maxLift": 27
+  },
+  "icebergExtension": {
+    "sourceChangedCells": 12381,
+    "notComplete": [
+      "carvers",
+      "remaining features",
+      "full vanilla physics/graphics"
+    ],
+    "verifiedExeSha256": "8E393BD319A50E72D5A02DA70E80E6B3A8358191453DEC139BBA75AFD59C0747",
+    "sourcePackedIce": 12101,
+    "sourceCells": 589824,
+    "saveReopen": true,
+    "nativeTests": 65,
+    "sourceColumns": 768,
+    "sourceSnow": 280,
+    "sourceMismatches": 0,
+    "checkpoint": "11.2-dev",
+    "sourceTemperaturePoints": 81,
+    "normalNewWorldGenerator": "overworld_source_surface_extensions_ore_v6",
+    "legacyV1V5Preserved": true
   }
 }
