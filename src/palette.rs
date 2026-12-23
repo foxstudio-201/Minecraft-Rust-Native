@@ -162,6 +162,14 @@ pub fn game_state(b: u8) -> &'static State {
                             BTreeMap::from([("level".into(), l.to_string())]),
                         )
                     }
+                    b if terrain_extra(b).is_some() => (
+                        terrain_extra(b).unwrap(),
+                        if matches!(b, 132 | 134) {
+                            props(&[("snowy", "false")])
+                        } else {
+                            props(&[])
+                        },
+                    ),
                     b if extra_cube(b).is_some() => (extra_cube(b).unwrap(), props(&[])),
                     _ => {
                         let (f, t) = stair_state(b).expect("Known native state");

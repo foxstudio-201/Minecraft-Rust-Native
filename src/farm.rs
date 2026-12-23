@@ -1,6 +1,6 @@
 use crate::world::*;
 pub fn can_till(b: u8, above: u8, face_y: i32) -> bool {
-    matches!(b, GRASS | DIRT) && above == AIR && face_y != -1
+    matches!(b, GRASS | DIRT | 130) && above == AIR && face_y != -1
 }
 pub fn can_plant(b: u8, above: u8, face_y: i32) -> bool {
     farmland(b)
@@ -52,6 +52,9 @@ pub fn verify(path: &std::path::Path) -> Result<String, String> {
                     p += 1;
                     can_plant(b, a, y)
                 };
+                if v[0] == "H" && got && v[5] != if b == 130 { "dirt" } else { "farmland" } {
+                    return Err(format!("farm target mismatch {l}"));
+                }
                 if got != (v[4] == "true")
                     || v[6]
                         != if v[0] == "H" {
@@ -86,7 +89,7 @@ pub fn verify(path: &std::path::Path) -> Result<String, String> {
             _ => return Err("unknown farm row".into()),
         }
     }
-    if (h, p, f, c, defer) != (120, 120, 8, 8, 72) {
+    if (h, p, f, c, defer) != (144, 120, 8, 8, 48) {
         return Err(format!("farm source count {h}/{p}/{f}/{c}/{defer}"));
     }
     let (mut m, mut bars, mut wears) = (0, 0, 0);

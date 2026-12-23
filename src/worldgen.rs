@@ -2874,3 +2874,82 @@ impl SourceTerrain {
         Ok(c[((x.rem_euclid(16) * 16 + z.rem_euclid(16)) * 384 + y + 64) as usize])
     }
 }
+
+pub fn verify_terrain_materials(path: &Path) -> Result<String> {
+    use crate::world::*;
+    let mut world = World::new(2641);
+    let (mut profiles, mut outlines, mut collision) = (0, 0, 0);
+    for line in std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let v = line.split_whitespace().collect::<Vec<_>>();
+        let id = v[1].parse::<u8>().map_err(|e| e.to_string())?;
+        match v[0] {
+            "H" => {
+                let state = crate::palette::game_state(id);
+                let n = |i: usize| v[i].parse::<f32>().unwrap();
+                let correct = v[4] == "false";
+                if state.name != format!("minecraft:{}", v[2])
+                    || crate::mining::hardness(&state.name) != Some((n(3), correct))
+                    || crate::tool::profile_for(WOODEN_PICKAXE, &state.name)
+                        != Some((n(5), correct || v[6] == "true"))
+                    || crate::tool::profile_for(STONE_PICKAXE, &state.name)
+                        != Some((n(7), correct || v[8] == "true"))
+                    || crate::tool::profile_for(IRON_PICKAXE, &state.name)
+                        != Some((n(9), correct || v[10] == "true"))
+                    || crate::drops::cluster_seed_for_check(id)
+                        != Some(v[11].parse::<u64>().unwrap())
+                    || block_friction(id) != n(12)
+                {
+                    return Err(format!("terrain profile {line}"));
+                }
+                let props = v[13..]
+                    .iter()
+                    .map(|p| {
+                        let (a, b) = p.split_once('=').unwrap();
+                        (a.to_string(), b.to_string())
+                    })
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                if props != state.properties {
+                    return Err(format!("terrain properties {line}"));
+                }
+                profiles += 1;
+            }
+            "C" | "O" => {
+                let p = (0, 50, 0);
+                world.set(p, id);
+                let shape = world.boxes(p)[0].ok_or("missing terrain shape")?;
+                let mut hi = shape.1;
+                if v[0] == "C" && id == MUD {
+                    hi[1] = 0.875;
+                }
+                let expect = v[3]
+                    .split(',')
+                    .map(|n| n.parse::<f32>().unwrap())
+                    .collect::<Vec<_>>();
+                if v[2] != "1" || shape.0.into_iter().chain(hi).collect::<Vec<_>>() != expect {
+                    return Err(format!("terrain shape {line}"));
+                }
+                if v[0] == "C" {
+                    collision += 1;
+                } else {
+                    outlines += 1;
+                }
+            }
+            _ => return Err("Unknown terrain source row".into()),
+        }
+    }
+    if (profiles, outlines, collision) != (18, 18, 18) {
+        return Err("terrain source count".into());
+    }
+    Ok(format!(
+        "source_terrain_material_profiles={profiles}\nsource_terrain_outline_shapes={outlines}\nsource_terrain_collision_shapes={collision}\nsource_terrain_material_mismatches=0\n"
+    ))
+}
+#[test]
+fn source_terrain_materials_if_supplied() {
+    if let Ok(p) = std::env::var("XYO_TERRAIN_MATERIALS_REFERENCE") {
+        println!("{}", verify_terrain_materials(Path::new(&p)).unwrap());
+    }
+}

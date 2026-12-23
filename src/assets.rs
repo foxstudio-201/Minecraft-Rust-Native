@@ -1213,18 +1213,21 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     let mut models = build_model_examples(r, &mut tile_keys, grass, &mut report)?;
     let mut weights = BTreeMap::new();
-    for b in (crate::world::LOG_X..=crate::world::MAX_BLOCK).chain([
-        crate::world::BASALT,
-        crate::world::SOUL_SOIL,
-        crate::world::BLUE_ICE,
-        crate::world::CRAFTING_TABLE,
-        crate::world::COBBLED_DEEPSLATE,
-        crate::world::COAL_ORE,
-        crate::world::DEEPSLATE_COAL_ORE,
-        crate::world::IRON_ORE,
-        crate::world::DEEPSLATE_IRON_ORE,
-        crate::world::RAW_IRON_BLOCK,
-    ]) {
+    for b in (crate::world::LOG_X..=crate::world::MAX_BLOCK)
+        .chain([
+            crate::world::BASALT,
+            crate::world::SOUL_SOIL,
+            crate::world::BLUE_ICE,
+            crate::world::CRAFTING_TABLE,
+            crate::world::COBBLED_DEEPSLATE,
+            crate::world::COAL_ORE,
+            crate::world::DEEPSLATE_COAL_ORE,
+            crate::world::IRON_ORE,
+            crate::world::DEEPSLATE_IRON_ORE,
+            crate::world::RAW_IRON_BLOCK,
+        ])
+        .chain(crate::world::TERRAIN_START..=crate::world::TERRAIN_END)
+    {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;
         report.push_str(&format!(

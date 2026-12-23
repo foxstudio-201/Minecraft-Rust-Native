@@ -1,7 +1,7 @@
 use crate::world::*;
 use std::collections::BTreeMap;
 pub fn gravity_block(b: u8) -> bool {
-    matches!(b, SAND | GRAVEL)
+    matches!(b, SAND | GRAVEL | RED_SAND)
 }
 pub fn free(b: u8) -> bool {
     b == AIR || b == SHORT_GRASS || fluid_state(b).is_some()
@@ -70,6 +70,8 @@ pub fn support(w: &World, b: Body, from: f64, to: f64) -> Option<f64> {
         for (_, mut hi) in w.boxes((b.x, y, b.z)).into_iter().flatten() {
             if id == FENCE {
                 hi[1] = 1.5;
+            } else if id == MUD {
+                hi[1] = 0.875;
             }
             let h = y as f64 + hi[1] as f64;
             if h <= from + 1e-9 && h >= to - 1e-9 && top.is_none_or(|v| h > v) {

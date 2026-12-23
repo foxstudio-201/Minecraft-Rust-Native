@@ -94,6 +94,8 @@ pub(crate) fn groups(w: &World, b: Bounds, filter: bool) -> Vec<Bounds> {
                     .map(|(a, mut c)| {
                         if v == FENCE {
                             c[1] = 1.5;
+                        } else if v == crate::world::MUD {
+                            c[1] = 0.875;
                         }
                         let p = [x as f64, y as f64, z as f64];
                         Bounds {

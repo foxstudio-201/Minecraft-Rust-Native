@@ -1705,5 +1705,32 @@
     "checkpoint": "10.6-dev",
     "localBiomeCache": "source-data/source-biome-parameters.tsv",
     "sourceSaveReopen": true
+  },
+  "terrainMaterials": {
+    "sourceMismatches": 0,
+    "notComplete": [
+      "transparent ice",
+      "powder snow",
+      "source surface extensions",
+      "carvers",
+      "placed features",
+      "full biome rendering"
+    ],
+    "legacyBaselinePixelsChanged": 199,
+    "newSeedCentralChunks": 4,
+    "normalBaselinePixelsChanged": 46,
+    "sourceCoarseDirtHoeCases": 24,
+    "nativeSeedCases": [
+      "0",
+      "1",
+      "42",
+      "-1"
+    ],
+    "sourceOutlineShapes": 18,
+    "sourceMaterials": 18,
+    "verifiedExeSha256": "038F33FE32070F5C36CCFBF923B4AFDF231EBB6E29EF2BF7A1124D328C065369",
+    "checkpoint": "10.7-dev",
+    "sourceProfiles": 18,
+    "sourceCollisionShapes": 18
   }
 }

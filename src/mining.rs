@@ -2,6 +2,29 @@ use crate::{assets::Reference, world::*};
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path};
 pub fn hardness(name: &str) -> Option<(f32, bool)> {
+    if let Some(id) = terrain_id(name) {
+        return match terrain_extra(id).unwrap() {
+            "tuff" => Some((1.5, false)),
+            "calcite" => Some((0.75, false)),
+            "cinnabar" => Some((1.5, false)),
+            "coarse_dirt" => Some((0.5, true)),
+            "mud" => Some((0.5, true)),
+            "mycelium" => Some((0.600000024, true)),
+            "packed_ice" => Some((0.5, true)),
+            "podzol" => Some((0.5, true)),
+            "red_sand" => Some((0.5, true)),
+            "snow_block" => Some((0.200000003, false)),
+            "sulfur" => Some((1.5, false)),
+            "terracotta" => Some((1.25, false)),
+            "orange_terracotta" => Some((1.25, false)),
+            "yellow_terracotta" => Some((1.25, false)),
+            "brown_terracotta" => Some((1.25, false)),
+            "red_terracotta" => Some((1.25, false)),
+            "white_terracotta" => Some((1.25, false)),
+            "light_gray_terracotta" => Some((1.25, false)),
+            _ => None,
+        };
+    }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "grass_block" => Some((0.600000024f32, true)),
         "dirt" => Some((0.500000000f32, true)),

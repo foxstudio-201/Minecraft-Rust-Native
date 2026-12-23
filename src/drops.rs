@@ -93,12 +93,11 @@ impl DropBody {
             None
         };
         let [x, y, z] = self.pos;
-        let friction =
-            if w.get(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32) == BLUE_ICE {
-                0.989
-            } else {
-                0.6
-            };
+        let friction = crate::world::block_friction(w.get(
+            x.floor() as i32,
+            (y - 0.2).floor() as i32,
+            z.floor() as i32,
+        ));
         let mut displacement = self.velocity;
         if fluid.is_none() {
             displacement[1] -= 0.04;
@@ -810,6 +809,25 @@ fn cluster_seed(id: u8) -> Option<u64> {
         124 => Some(107),
         125 => Some(108),
         126 => Some(125),
+        127 => Some(24),
+        128 => Some(11),
+        129 => Some(52),
+        130 => Some(68),
+        131 => Some(71),
+        132 => Some(512),
+        133 => Some(614),
+        134 => Some(69),
+        135 => Some(103),
+        136 => Some(424),
+        137 => Some(38),
+        138 => Some(613),
+        139 => Some(579),
+        140 => Some(582),
+        141 => Some(590),
+        142 => Some(592),
+        143 => Some(578),
+        144 => Some(586),
+
         _ => None,
     }
 }

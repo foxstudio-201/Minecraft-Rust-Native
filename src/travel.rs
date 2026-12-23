@@ -88,7 +88,7 @@ pub fn step(
             (p[1] - 0.500001f32 as f64).floor() as i32,
             p[2].floor() as i32,
         );
-        modified(if b == BLUE_ICE { 0.989f32 } else { 0.6f32 })
+        modified(crate::world::block_friction(b))
     } else {
         1.
     };

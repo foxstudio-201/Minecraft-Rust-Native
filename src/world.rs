@@ -88,7 +88,51 @@ pub const DEEPSLATE_COAL_ORE: u8 = 123;
 pub const IRON_ORE: u8 = 124;
 pub const DEEPSLATE_IRON_ORE: u8 = 125;
 pub const RAW_IRON_BLOCK: u8 = 126;
-pub const MAX_STATE: u8 = 126;
+pub const TERRAIN_START: u8 = 127;
+pub const TERRAIN_END: u8 = 144;
+pub const MUD: u8 = 131;
+pub const PACKED_ICE: u8 = 133;
+pub const RED_SAND: u8 = 135;
+pub const MAX_STATE: u8 = 144;
+pub const TERRAIN_MATERIALS: [&str; 18] = [
+    "tuff",
+    "calcite",
+    "cinnabar",
+    "coarse_dirt",
+    "mud",
+    "mycelium",
+    "packed_ice",
+    "podzol",
+    "red_sand",
+    "snow_block",
+    "sulfur",
+    "terracotta",
+    "orange_terracotta",
+    "yellow_terracotta",
+    "brown_terracotta",
+    "red_terracotta",
+    "white_terracotta",
+    "light_gray_terracotta",
+];
+pub fn terrain_extra(b: u8) -> Option<&'static str> {
+    (TERRAIN_START..=TERRAIN_END)
+        .contains(&b)
+        .then(|| TERRAIN_MATERIALS[(b - TERRAIN_START) as usize])
+}
+pub fn terrain_id(name: &str) -> Option<u8> {
+    TERRAIN_MATERIALS
+        .iter()
+        .position(|n| *n == name.strip_prefix("minecraft:").unwrap_or(name))
+        .map(|i| TERRAIN_START + i as u8)
+}
+pub fn block_friction(b: u8) -> f32 {
+    match b {
+        BLUE_ICE => 0.989,
+        PACKED_ICE => 0.98,
+        _ => 0.6,
+    }
+}
+
 pub fn wet_slab(b: u8) -> bool {
     matches!(b, SLAB_WET_BOTTOM | SLAB_WET_TOP)
 }
@@ -161,7 +205,9 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
             FACING[((b - FURNACE_START) / 2) as usize],
             (b - FURNACE_START) % 2 == 1
         )),
-        _ => extra_cube(b).map(|n| format!("cube/{n}")),
+        _ => extra_cube(b)
+            .or_else(|| terrain_extra(b))
+            .map(|n| format!("cube/{n}")),
     }
 }
 pub const BUCKET: u8 = 200;
@@ -206,7 +252,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 78] = [
+pub const CATALOG: [u8; 96] = [
     GRASS,
     DIRT,
     STONE,
@@ -281,6 +327,24 @@ pub const CATALOG: [u8; 78] = [
     IRON_ORE,
     DEEPSLATE_IRON_ORE,
     RAW_IRON_BLOCK,
+    127,
+    128,
+    129,
+    130,
+    131,
+    132,
+    133,
+    134,
+    135,
+    136,
+    137,
+    138,
+    139,
+    140,
+    141,
+    142,
+    143,
+    144,
     RAW_IRON,
     IRON_INGOT,
     IRON_PICKAXE,
@@ -1606,6 +1670,8 @@ impl World {
                     for (a, mut b) in self.boxes((bx, by, bz)).into_iter().flatten() {
                         if block == FENCE {
                             b[1] = 1.5;
+                        } else if block == MUD {
+                            b[1] = 0.875;
                         }
                         if x + 0.3 > bx as f32 + a[0]
                             && x - 0.3 < bx as f32 + b[0]
@@ -1980,7 +2046,7 @@ impl World {
                 if !crate::farm::can_till(b, a, h.face.1) {
                     return false;
                 }
-                if !self.set(h.block, FARMLAND_START) {
+                if !self.set(h.block, if b == 130 { DIRT } else { FARMLAND_START }) {
                     return false;
                 }
                 p.set_inventory_stack(27 + p.selected, crate::tool::after_mining(stack, 1.));

@@ -2,6 +2,29 @@
 use crate::world::*;
 use std::path::Path;
 pub fn profile(name: &str) -> Option<(f32, bool)> {
+    if let Some(id) = terrain_id(name) {
+        return match terrain_extra(id).unwrap() {
+            "tuff" => Some((2.0, true)),
+            "calcite" => Some((2.0, true)),
+            "cinnabar" => Some((2.0, true)),
+            "coarse_dirt" => Some((1.0, true)),
+            "mud" => Some((1.0, true)),
+            "mycelium" => Some((1.0, true)),
+            "packed_ice" => Some((2.0, true)),
+            "podzol" => Some((1.0, true)),
+            "red_sand" => Some((1.0, true)),
+            "snow_block" => Some((1.0, false)),
+            "sulfur" => Some((2.0, true)),
+            "terracotta" => Some((2.0, true)),
+            "orange_terracotta" => Some((2.0, true)),
+            "yellow_terracotta" => Some((2.0, true)),
+            "brown_terracotta" => Some((2.0, true)),
+            "red_terracotta" => Some((2.0, true)),
+            "white_terracotta" => Some((2.0, true)),
+            "light_gray_terracotta" => Some((2.0, true)),
+            _ => None,
+        };
+    }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
@@ -263,6 +286,29 @@ pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
     }
     if id != STONE_PICKAXE {
         return None;
+    }
+    if let Some(id) = terrain_id(name) {
+        return match terrain_extra(id).unwrap() {
+            "tuff" => Some((4.0, true)),
+            "calcite" => Some((4.0, true)),
+            "cinnabar" => Some((4.0, true)),
+            "coarse_dirt" => Some((1.0, true)),
+            "mud" => Some((1.0, true)),
+            "mycelium" => Some((1.0, true)),
+            "packed_ice" => Some((4.0, true)),
+            "podzol" => Some((1.0, true)),
+            "red_sand" => Some((1.0, true)),
+            "snow_block" => Some((1.0, false)),
+            "sulfur" => Some((4.0, true)),
+            "terracotta" => Some((4.0, true)),
+            "orange_terracotta" => Some((4.0, true)),
+            "yellow_terracotta" => Some((4.0, true)),
+            "brown_terracotta" => Some((4.0, true)),
+            "red_terracotta" => Some((4.0, true)),
+            "white_terracotta" => Some((4.0, true)),
+            "light_gray_terracotta" => Some((4.0, true)),
+            _ => None,
+        };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "grass_block" => Some((1.0f32, true)),

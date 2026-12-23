@@ -1134,6 +1134,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let placement = path.with_file_name("milestone-104dev-ore-placement-reference");
                     let biomepath = path.with_file_name("milestone-105dev-ore-biomes-reference");
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &worldgen::verify_terrain_materials(
+                            &path
+                                .with_file_name("milestone-107dev-terrain-materials-reference")
+                                .join("source-terrain-materials.tsv"),
+                        )?
                         + &ore_feature::verify_biomes(&biomepath.join("source-ore-biomes.tsv"))?
                         + &ore_feature::verify_combined(
                             &biomepath.join("source-ore-combined-no-biome.tsv"),
@@ -1854,6 +1859,47 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     Renderer::capture(&dir.join("native-source-overworld.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     fs::write(dir.join("native-source-overworld-proof.txt"),format!("live_source_cells={cells}\nsource_save_reopened=true\nstreamed_chunks={}\npre_extensions_only=true\n",source_restored.chunks.len())).map_err(|e|e.to_string())?;
+                    let mut material_scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    for (i, id) in (world::TERRAIN_START..=world::TERRAIN_END).enumerate() {
+                        let x = (i % 9) as i32 - 4;
+                        let y = 1 + (i / 9) as i32;
+                        material_scene.set((x, y, 0), id);
+                        assert_eq!(material_scene.get(x, y, 0), id);
+                    }
+                    let mut material_camera = material_scene.spawn();
+                    material_camera.x = 0.5;
+                    material_camera.y = 1.;
+                    material_camera.z = 8.5;
+                    material_camera.yaw = 0.;
+                    material_camera.pitch = 0.;
+                    material_camera.motion_position = None;
+                    renderer.sync(&mut material_scene, &material_camera);
+                    renderer.draw(&material_scene, &material_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-terrain-materials.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut seed_log = String::new();
+                    for seed in [0_u64, 1, 42, u64::MAX] {
+                        let mut test = World::new_source(worldgen::SourceTerrain::open(
+                            &jar,
+                            cfg.assets_root.as_deref(),
+                            &table,
+                            seed,
+                        )?);
+                        test.load_chunk((0, 0));
+                        seed_log += &format!(
+                            "seed={seed}, chunk=0,0: {}\n",
+                            test.source_error().unwrap_or("generated".to_owned())
+                        );
+                    }
+                    fs::write(dir.join("native-terrain-seed-cases.txt"), seed_log)
+                        .map_err(|e| e.to_string())?;
                     fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\niron_ore_tool_gate_and_smelt=true\niron_pickaxe_craft_mine_break=true\n")).map_err(|e|e.to_string())?;
                 }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
@@ -6938,6 +6984,11 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-furnace-proof.txt"),
             furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &worldgen::verify_terrain_materials(
+                    &path
+                        .with_file_name("milestone-107dev-terrain-materials-reference")
+                        .join("source-terrain-materials.tsv"),
+                )?
                 + &ore_feature::verify_biomes(
                     &path
                         .with_file_name("milestone-105dev-ore-biomes-reference")
