@@ -257,6 +257,148 @@ fn source_furnace_if_supplied() {
     ) {
         let mut r = Reference::open(Path::new(&jar), None, &[]).unwrap();
         let recipes = Recipes::load(&mut r).unwrap();
-        println!("{}", verify(&recipes, Path::new(&p)).unwrap());
+        println!(
+            "{}",
+            verify(&recipes, &Path::new(&p).join("source-furnace.tsv")).unwrap()
+        );
+    }
+}
+
+pub fn slot_pos(i: usize) -> Option<(i32, i32)> {
+    match i {
+        0 => Some((56, 17)),
+        1 => Some((56, 53)),
+        2 => Some((116, 35)),
+        3..=29 => Some((
+            8 + 18 * ((i - 3) % 9) as i32,
+            84 + 18 * ((i - 3) / 9) as i32,
+        )),
+        30..=38 => Some((8 + 18 * (i - 30) as i32, 142)),
+        _ => None,
+    }
+}
+pub fn progress_pixels(f: &Furnace) -> (i32, i32) {
+    let flame = if f.lit == 0 {
+        0
+    } else {
+        ((f.lit as f32 / (if f.duration == 0 { 200 } else { f.duration }) as f32).clamp(0., 1.)
+            * 13.)
+            .ceil() as i32
+            + 1
+    };
+    let burn = if f.total == 0 {
+        0
+    } else {
+        ((f.progress as f32 / f.total as f32).clamp(0., 1.) * 24.).ceil() as i32
+    };
+    (flame, burn)
+}
+impl Furnace {
+    pub fn click(&mut self, p: &mut Player, i: usize, right: bool, recipes: &Recipes) {
+        if i >= 3 {
+            if i < 39 {
+                p.inventory_pickup(i - 3, right);
+            }
+            return;
+        }
+        let a = self.slots[i];
+        let b = p.carried;
+        let (mut new, mut cursor) = pickup_stack(a, b, right);
+        if i == 2 && b.id != AIR {
+            if !a.same_item(b) {
+                return;
+            }
+            if a.count > max_stack(b.id).saturating_sub(b.count) {
+                return;
+            }
+            let n = a.count;
+            new = a.with_count(a.count - n);
+            cursor = b.with_count(b.count + n);
+        }
+        if i == 1 && b.id != AIR {
+            if fuel(b.id) == 0 && b.id != BUCKET {
+                return;
+            }
+            if b.id == BUCKET {
+                if a.id == BUCKET {
+                    return;
+                }
+                if a.id == AIR {
+                    new = b.with_count(1);
+                    cursor = b.with_count(b.count - 1);
+                } else if b.count != 1 {
+                    return;
+                }
+            }
+        }
+        self.set_slot(i, new, recipes);
+        p.carried = cursor;
+    }
+}
+
+pub fn verify_menu(recipes: &Recipes, path: &Path) -> Result<String, String> {
+    let mut actor = World::new(2641).spawn();
+    let mut f = Furnace::default();
+    let (mut layouts, mut clicks, mut pixels) = (0, 0, 0);
+    for line in std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let v = line.split_whitespace().collect::<Vec<_>>();
+        let n = |i: usize| v[i].parse::<u16>().unwrap();
+        match v[0] {
+            "L" => {
+                if slot_pos(n(1) as usize) != Some((n(2) as i32, n(3) as i32)) {
+                    return Err(format!("furnace layout {line}"));
+                }
+                layouts += 1;
+            }
+            "C" => {
+                let i = n(1) as usize;
+                f.slots[i] = parse_stack(v[3]).ok_or("input")?;
+                actor.carried = parse_stack(v[4]).ok_or("cursor")?;
+                f.click(&mut actor, i, n(2) != 0, recipes);
+                if f.slots[i] != parse_stack(v[5]).ok_or("output")?
+                    || actor.carried != parse_stack(v[6]).ok_or("output cursor")?
+                {
+                    return Err(format!(
+                        "furnace click {line}, got {:?} {:?}",
+                        f.slots[i], actor.carried
+                    ));
+                }
+                clicks += 1;
+            }
+            "P" => {
+                f.lit = n(1);
+                f.duration = n(2);
+                f.progress = n(3);
+                f.total = n(4);
+                if progress_pixels(&f) != (n(5) as i32, n(6) as i32) {
+                    return Err(format!("furnace pixels {line}"));
+                }
+                pixels += 1;
+            }
+            _ => return Err("unknown furnace menu fixture".into()),
+        }
+    }
+    if (layouts, clicks, pixels) != (39, 1024, 1024) {
+        return Err("furnace menu count".into());
+    }
+    Ok(format!(
+        "source_furnace_menu_layout={layouts}\nsource_furnace_menu_clicks={clicks}\nsource_furnace_progress_pixels={pixels}\nsource_furnace_menu_mismatches=0\n"
+    ))
+}
+#[test]
+fn source_furnace_menu_if_supplied() {
+    if let (Ok(path), Ok(jar)) = (
+        std::env::var("XYO_FURNACE_REFERENCE"),
+        std::env::var("XYO_REFERENCE_JAR"),
+    ) {
+        let mut r = Reference::open(std::path::Path::new(&jar), None, &[]).unwrap();
+        let recipes = Recipes::load(&mut r).unwrap();
+        println!(
+            "{}",
+            verify_menu(&recipes, &Path::new(&path).join("source-menu.tsv")).unwrap()
+        );
     }
 }

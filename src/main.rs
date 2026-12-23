@@ -1111,6 +1111,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 if let Some(path) = cfg.furnace_reference.as_ref() {
                     let smelt = smelt_recipes.as_ref().ok_or("Missing smelt recipes")?;
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &furnace::verify_menu(smelt, &path.join("source-menu.tsv"))?
                         + &flat::verify(path, flat_items.as_ref().ok_or("Missing flat items")?)?;
                     let recipes = recipes.as_ref().ok_or("Missing craft recipes")?;
                     let ui = startup_ui.as_ref().ok_or("Missing UI")?;
@@ -1149,9 +1150,38 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     assert!(scene.interact_item(&mut actor, true));
                     let pos = (0, 2, 1);
                     assert_eq!(scene.get(pos.0, pos.1, pos.2), world::furnace_id(2, false));
+                    actor.pitch = 0.;
+                    assert_eq!(scene.furnace_target(&actor), Some(pos));
+                    let (gw, gh) = render::gui_dimensions(1280, 720);
+                    let (left, top) = render::survival_origin(gw, gh);
+                    let click_at = |i| {
+                        let (x, y) = furnace::slot_pos(i).unwrap();
+                        ((left + x + 8) * 1280 / gw, (top + y + 8) * 720 / gh)
+                    };
                     let f = scene.furnaces.get_mut(&pos).unwrap();
-                    f.set_slot(0, world::ItemStack::new(world::RAW_COPPER, 3), smelt);
-                    f.set_slot(1, world::ItemStack::new(PLANK, 2), smelt);
+                    actor.set_inventory_stack(0, world::ItemStack::new(world::RAW_COPPER, 3));
+                    actor.set_inventory_stack(1, world::ItemStack::new(PLANK, 2));
+                    for i in [3, 0, 4, 1] {
+                        let (x, y) = click_at(i);
+                        let slot = render::furnace_hover(1280, 720, x, y).unwrap();
+                        assert_eq!(slot, i);
+                        f.click(&mut actor, slot, false, smelt);
+                    }
+                    assert_eq!(actor.carried, world::ItemStack::EMPTY);
+                    assert_eq!(f.slots[0], world::ItemStack::new(world::RAW_COPPER, 3));
+                    assert_eq!(f.slots[1], world::ItemStack::new(PLANK, 2));
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    renderer.draw_furnace_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        &scene.furnaces[&pos],
+                    );
+                    ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &scene.furnaces[&pos]);
+                    Renderer::capture(&dir.join("native-furnace-menu-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+
                     scene.load_chunk((0, 0));
                     scene.advance_furnaces(smelt);
                     assert_eq!(scene.get(pos.0, pos.1, pos.2), world::furnace_id(2, true));
@@ -1163,10 +1193,30 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .map_err(|e| e.to_string())?;
                     for _ in 1..350 {
                         scene.advance_furnaces(smelt);
+                        if scene.furnaces[&pos].progress == 100
+                            && scene.furnaces[&pos].slots[2].id == world::AIR
+                        {
+                            renderer.draw(&scene, &actor, 1280, 720);
+                            renderer.draw_furnace_inventory(
+                                &actor,
+                                1280,
+                                720,
+                                (0, 0),
+                                &scene.furnaces[&pos],
+                            );
+                            ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &scene.furnaces[&pos]);
+                            Renderer::capture(
+                                &dir.join("native-furnace-menu-active.bmp"),
+                                1280,
+                                720,
+                            )
+                            .map_err(|e| e.to_string())?;
+                        }
                     }
                     let save = dir.join("furnace-mid-smelt.xyo");
                     scene.save(&save, &actor).map_err(|e| e.to_string())?;
-                    let (mut restored, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                    let (mut restored, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
                     restored.load_chunk((0, 0));
                     assert_eq!(scene.furnaces, restored.furnaces);
                     for _ in 350..601 {
@@ -1186,7 +1236,38 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.draw(&restored, &actor, 1280, 720);
                     Renderer::capture(&dir.join("native-furnace-unlit.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\n")).map_err(|e|e.to_string())?;
+                    renderer.draw_furnace_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        &restored.furnaces[&pos],
+                    );
+                    ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &restored.furnaces[&pos]);
+                    Renderer::capture(&dir.join("native-furnace-menu-output.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let f = restored.furnaces.get_mut(&pos).unwrap();
+                    let (x, y) = click_at(2);
+                    f.click(
+                        &mut actor,
+                        render::furnace_hover(1280, 720, x, y).unwrap(),
+                        false,
+                        smelt,
+                    );
+                    let (x, y) = click_at(3);
+                    f.click(
+                        &mut actor,
+                        render::furnace_hover(1280, 720, x, y).unwrap(),
+                        false,
+                        smelt,
+                    );
+                    assert_eq!(
+                        actor.inventory_stack(0),
+                        world::ItemStack::new(world::COPPER_INGOT, 3)
+                    );
+                    assert_eq!(f.slots[2], world::ItemStack::EMPTY);
+                    assert_eq!(actor.carried, world::ItemStack::EMPTY);
+                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\n")).map_err(|e|e.to_string())?;
                 }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
                     let report = falling::verify_shapes(path)?;
@@ -5533,6 +5614,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut inventory_page = 0usize;
                 let mut inventory_dev = false;
                 let mut table_pos: Option<world::Pos> = None;
+                let mut furnace_pos: Option<world::Pos> = None;
                 let mut tab_key = false;
                 let mut f_key = false;
                 let mut num_keys = [false; 9];
@@ -5672,6 +5754,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             p.return_crafting();
                             inventory = false;
                             table_pos = None;
+                            furnace_pos = None;
+                        }
+                    }
+                    if let Some(pos) = furnace_pos {
+                        if !w.furnace_valid(&p, pos) {
+                            p.return_crafting();
+                            inventory = false;
+                            furnace_pos = None;
                         }
                     }
                     if inv && !inv_key && !paused {
@@ -5680,6 +5770,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                         inventory = !inventory;
                         table_pos = None;
+                        furnace_pos = None;
                         inventory_dev = false;
                         if captured {
                             ShowCursor(1);
@@ -5690,11 +5781,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         p.return_crafting();
                         inventory = false;
                         table_pos = None;
+                        furnace_pos = None;
                         inventory_dev = false;
                     }
                     inv_key = inv;
                     let tab = focus && down(0x09);
-                    if inventory && table_pos.is_none() && tab && !tab_key {
+                    if inventory && table_pos.is_none() && furnace_pos.is_none() && tab && !tab_key
+                    {
                         p.return_crafting();
                         inventory_dev = !inventory_dev;
                     }
@@ -5762,7 +5855,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     GetCursorPos(&mut mouse);
                     windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
                     if focus && !paused && f && !f_key {
-                        if inventory && !inventory_dev {
+                        if inventory && !inventory_dev && furnace_pos.is_none() {
                             if let Some(i) = if table_pos.is_some() {
                                 render::table_hover(width, height, mouse.x, mouse.y)
                             } else {
@@ -5783,6 +5876,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             if key && !num_keys[i] {
                                 if inventory_dev {
                                     p.selected = i;
+                                } else if furnace_pos.is_some() {
                                 } else if let Some(slot) = if table_pos.is_some() {
                                     render::table_hover(width, height, mouse.x, mouse.y)
                                 } else {
@@ -5809,7 +5903,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             let mut mouse = POINT::default();
                             GetCursorPos(&mut mouse);
                             windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
-                            if inventory_dev {
+                            if let Some(pos) = furnace_pos {
+                                if let (Some(i), Some(recipes), Some(f)) = (
+                                    render::furnace_hover(width, height, mouse.x, mouse.y),
+                                    smelt_recipes.as_ref(),
+                                    w.furnaces.get_mut(&pos),
+                                ) {
+                                    f.click(&mut p, i, r && !last_right, recipes);
+                                }
+                            } else if inventory_dev {
                                 render::inventory_click_page(
                                     &mut p,
                                     width,
@@ -5904,7 +6006,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             }
                             if r && !last_right {
                                 if !down(VK_SHIFT as i32) {
-                                    if let Some(pos) = w.crafting_table_target(&p) {
+                                    if let Some(pos) = w.furnace_target(&p) {
+                                        furnace_pos = Some(pos);
+                                        inventory = true;
+                                        inventory_dev = false;
+                                        ShowCursor(1);
+                                        captured = false;
+                                    } else if let Some(pos) = w.crafting_table_target(&p) {
                                         table_pos = Some(pos);
                                         inventory = true;
                                         inventory_dev = false;
@@ -6039,7 +6147,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             let mut mouse = POINT::default();
                             GetCursorPos(&mut mouse);
                             windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
-                            if table_pos.is_some() {
+                            if let Some(f) = furnace_pos.and_then(|pos| w.furnaces.get(&pos)) {
+                                renderer.draw_furnace_inventory(
+                                    &p,
+                                    width,
+                                    height,
+                                    (mouse.x, mouse.y),
+                                    f,
+                                );
+                                if let Some(ui) = startup_ui.as_ref() {
+                                    ui.draw_furnace_text(&p, width, height, (mouse.x, mouse.y), f);
+                                }
+                            } else if table_pos.is_some() {
                                 let result = recipes
                                     .as_ref()
                                     .map(|r| r.result(&p.table_crafting))
@@ -6190,7 +6309,9 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         let items = flat::load(&mut reference)?;
         fs::write(
             dir.join("original-furnace-proof.txt"),
-            furnace::verify(&r, &path.join("source-furnace.tsv"))? + &flat::verify(path, &items)?,
+            furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &furnace::verify_menu(&r, &path.join("source-menu.tsv"))?
+                + &flat::verify(path, &items)?,
         )
         .map_err(|e| e.to_string())?;
     }

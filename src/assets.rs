@@ -460,6 +460,9 @@ pub(crate) struct HudAssets {
     pub(crate) creative: Image,
     pub(crate) survival: Image,
     pub(crate) table_gui: Image,
+    pub(crate) furnace_gui: Image,
+    pub(crate) furnace_lit: Image,
+    pub(crate) furnace_burn: Image,
     pub(crate) equip_empty: [Image; 5],
     pub(crate) recipe_button: Image,
     pub(crate) scroller: Image,
@@ -1282,6 +1285,9 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nplains_tint_foliage={foliage:?}\n",images.len(),tile_keys.len(),width,size));
     let hud = HudAssets {
         table_gui:png(r.read("assets/minecraft/textures/gui/container/crafting_table.png")?)?,
+ furnace_gui:png(r.read("assets/minecraft/textures/gui/container/furnace.png")?)?,
+ furnace_lit:png(r.read("assets/minecraft/textures/gui/sprites/container/furnace/lit_progress.png")?)?,
+ furnace_burn:png(r.read("assets/minecraft/textures/gui/sprites/container/furnace/burn_progress.png")?)?,
         stick_icon:png(r.read("assets/minecraft/textures/item/stick.png")?)?,
         wooden_pickaxe_icon:png(r.read("assets/minecraft/textures/item/wooden_pickaxe.png")?)?,
         stone_pickaxe_icon:png(r.read("assets/minecraft/textures/item/stone_pickaxe.png")?)?,

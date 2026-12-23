@@ -310,6 +310,9 @@ struct HudTextures {
     creative: u32,
     survival: u32,
     table_gui: u32,
+    furnace_gui: u32,
+    furnace_lit: u32,
+    furnace_burn: u32,
     equip_empty: [u32; 5],
     recipe_button: u32,
     scroller: u32,
@@ -421,6 +424,9 @@ impl Renderer {
                 creative: upload(&h.creative),
                 survival: upload(&h.survival),
                 table_gui: upload(&h.table_gui),
+                furnace_gui: upload(&h.furnace_gui),
+                furnace_lit: upload(&h.furnace_lit),
+                furnace_burn: upload(&h.furnace_burn),
                 equip_empty: h.equip_empty.each_ref().map(|i| upload(i)),
                 recipe_button: upload(&h.recipe_button),
                 scroller: upload(&h.scroller),
@@ -1528,6 +1534,121 @@ impl Renderer {
             glEnable(GL_DEPTH_TEST);
         }
     }
+    pub unsafe fn draw_furnace_inventory(
+        &self,
+        p: &Player,
+        width: i32,
+        height: i32,
+        mouse: (i32, i32),
+        f: &crate::furnace::Furnace,
+    ) {
+        unsafe {
+            let Some(h) = &self.hud else {
+                return;
+            };
+            let (gw, gh) = gui_dimensions(width, height);
+            let (left, top) = survival_origin(gw, gh);
+            let (mx, my) = (mouse.0 * gw / width.max(1), mouse.1 * gh / height.max(1));
+            glDisable(GL_DEPTH_TEST);
+            glMatrixMode(GL_PROJECTION);
+            glLoadIdentity();
+            glOrtho(0., gw as f64, gh as f64, 0., -1., 1.);
+            glMatrixMode(GL_MODELVIEW);
+            glLoadIdentity();
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_TEXTURE_2D);
+            glColor4f(0., 0., 0., 0.55);
+            glBegin(GL_QUADS);
+            for (x, y) in [
+                (0., 0.),
+                (gw as f32, 0.),
+                (gw as f32, gh as f32),
+                (0., gh as f32),
+            ] {
+                glVertex2f(x, y);
+            }
+            glEnd();
+            glEnable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, h.furnace_gui);
+            glColor4f(1., 1., 1., 1.);
+            glBegin(GL_QUADS);
+            for (x, y) in [(0., 0.), (176., 0.), (176., 166.), (0., 166.)] {
+                glTexCoord2f(x / 256., y / 256.);
+                glVertex2f(left as f32 + x, top as f32 + y);
+            }
+            glEnd();
+            sprite(
+                h.recipe_button,
+                (left + 20) as f32,
+                (gh / 2 - 49) as f32,
+                20.,
+                18.,
+            );
+            let (lit, burn) = crate::furnace::progress_pixels(f);
+            for (texture, x, y, w, h, u, v, uw, vh) in [
+                (
+                    h.furnace_lit,
+                    56,
+                    50 - lit,
+                    14,
+                    lit,
+                    0.,
+                    (14 - lit) as f32 / 14.,
+                    1.,
+                    1.,
+                ),
+                (
+                    h.furnace_burn,
+                    79,
+                    34,
+                    burn,
+                    16,
+                    0.,
+                    0.,
+                    burn as f32 / 24.,
+                    1.,
+                ),
+            ] {
+                if w == 0 || h == 0 {
+                    continue;
+                }
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glColor4f(1., 1., 1., 1.);
+                glBegin(GL_QUADS);
+                for (xx, yy, uu, vv) in [(0, 0, u, v), (w, 0, uw, v), (w, h, uw, vh), (0, h, u, vh)]
+                {
+                    glTexCoord2f(uu, vv);
+                    glVertex2f((left + x + xx) as f32, (top + y + yy) as f32);
+                }
+                glEnd();
+            }
+            for slot in 0..39 {
+                let (x, y) = crate::furnace::slot_pos(slot).unwrap();
+                let s = if slot < 3 {
+                    f.slots[slot]
+                } else {
+                    p.inventory_stack(slot - 3)
+                };
+                if mx >= left + x && mx < left + x + 16 && my >= top + y && my < top + y + 16 {
+                    sprite(
+                        h.highlight,
+                        (left + x - 4) as f32,
+                        (top + y - 4) as f32,
+                        24.,
+                        24.,
+                    );
+                }
+                self.stack_icon(s, [(left + x + 8) as f32, (top + y + 8) as f32]);
+            }
+            if p.carried.id != AIR {
+                self.stack_icon(p.carried, [mx as f32, my as f32]);
+            }
+            glDisable(GL_BLEND);
+            glDisable(GL_TEXTURE_2D);
+            glEnable(GL_DEPTH_TEST);
+        }
+    }
     pub unsafe fn draw_survival_inventory(
         &self,
         p: &Player,
@@ -1742,6 +1863,9 @@ impl Renderer {
                     h.creative,
                     h.survival,
                     h.table_gui,
+                    h.furnace_gui,
+                    h.furnace_lit,
+                    h.furnace_burn,
                     h.recipe_button,
                     h.equip_empty[0],
                     h.equip_empty[1],
@@ -1980,4 +2104,17 @@ pub fn table_hover(w: i32, h: i32, x: i32, y: i32) -> Option<usize> {
         }
     }
     None
+}
+
+pub fn furnace_hover(w: i32, h: i32, x: i32, y: i32) -> Option<usize> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let (gw, gh) = gui_dimensions(w, h);
+    let (l, t) = survival_origin(gw, gh);
+    let (x, y) = (x * gw / w - l, y * gh / h - t);
+    (0..39).find(|&slot| {
+        let (a, b) = crate::furnace::slot_pos(slot).unwrap();
+        x >= a && x < a + 16 && y >= b && y < b + 16
+    })
 }

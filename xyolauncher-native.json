@@ -1574,5 +1574,16 @@
     "sourceFlatItems": 17,
     "sourceTicks": 3906,
     "verifiedExeSha256": "18F3817359EEEF3DAAC2F5AEE8F46E31C96EF519C259512259682F560F59A69A"
+  },
+  "furnaceMenu": {
+    "sourceProgress": 1024,
+    "sourceLayout": 39,
+    "checkpoint": "9.6-dev",
+    "midSmeltSave": true,
+    "sourcePickup": 1024,
+    "sourceMismatches": 0,
+    "baselinePixelsChanged": 0,
+    "liveMenuPickup": true,
+    "verifiedExeSha256": "EE7AFCE4B014AA56E78DB05B18C27C24B91F67F312CA588C229D14E1E7002403"
   }
 }

@@ -1851,6 +1851,24 @@ impl World {
         }
         d < 8.5 * 8.5
     }
+    pub fn furnace_target(&self, p: &Player) -> Option<Pos> {
+        let hit = self.hit(p.eye(), p.direction(), 4.5)?;
+        furnace(self.get(hit.block.0, hit.block.1, hit.block.2)).then_some(hit.block)
+    }
+    pub fn furnace_valid(&self, p: &Player, pos: Pos) -> bool {
+        if !furnace(self.get(pos.0, pos.1, pos.2)) {
+            return false;
+        }
+        let e = p.eye();
+        let mut d = 0.;
+        for i in 0..3 {
+            let q = [pos.0, pos.1, pos.2][i] as f64;
+            let x = e[i] as f64;
+            let delta = (q - x).max(x - (q + 1.)).max(0.);
+            d += delta * delta;
+        }
+        d < 8.5 * 8.5
+    }
     pub fn interact_item(&mut self, p: &mut Player, place: bool) -> bool {
         let item = p.hotbar[p.selected];
         if !place {
