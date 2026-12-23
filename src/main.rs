@@ -107,6 +107,7 @@ struct Launch {
     slab_tick_reference: Option<PathBuf>,
     collision_reference: Option<PathBuf>,
     travel_reference: Option<PathBuf>,
+    immersion_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -161,6 +162,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut slab_tick_reference = None;
     let mut collision_reference = None;
     let mut travel_reference = None;
+    let mut immersion_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -208,6 +210,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-immersion-reference" => {
+                immersion_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing immersion oracle")?));
             }
             "--native-travel-reference" => {
                 travel_reference = Some(PathBuf::from(it.next().ok_or("Missing travel oracle")?));
@@ -446,6 +452,7 @@ fn launch_args() -> Result<Launch, String> {
         slab_tick_reference,
         collision_reference,
         travel_reference,
+        immersion_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -876,6 +883,82 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.immersion_reference.as_ref() {
+                    let report = travel::verify_immersion(path)?
+                        + &travel::verify_fluid_travel(
+                            &path
+                                .parent()
+                                .ok_or("Fluid movement fixture directory")?
+                                .join("source-fluid-travel.tsv"),
+                        )?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -5..=5 {
+                        for z in -5..=5 {
+                            scene.edits.insert((x, 2, z), STONE);
+                            for y in 3..=5 {
+                                if x.abs() == 5 || z.abs() == 5 {
+                                    scene.edits.insert((x, y, z), STONE);
+                                } else {
+                                    scene.edits.insert((x, y, z), WATER_START);
+                                }
+                            }
+                        }
+                    }
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 3.,
+                        z: 1.5,
+                        motion_position: None,
+                        motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
+                        yaw: 0.,
+                        pitch: -13.,
+                        grounded: true,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-immersion-underwater.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut peak = actor.y;
+                    for t in 0..35 {
+                        scene.travel_tick(
+                            &mut actor,
+                            if t < 20 { 1. } else { 0. },
+                            0.,
+                            t < 25,
+                            false,
+                        );
+                        peak = peak.max(actor.y);
+                        if t == 15 {
+                            renderer.sync(&mut scene, &actor);
+                            renderer.draw(&scene, &actor, 1280, 720);
+                            Renderer::capture(&dir.join("native-immersion-rising.bmp"), 1280, 720)
+                                .map_err(|e| e.to_string())?;
+                        }
+                    }
+                    assert!(peak > 4.);
+                    let cam = Player {
+                        x: 0.5,
+                        y: 8.,
+                        z: 5.,
+                        yaw: 0.,
+                        pitch: -40.,
+                        ..actor
+                    };
+                    renderer.draw(&scene, &cam, 1280, 720);
+                    Renderer::capture(&dir.join("native-immersion-pool.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-fluid-motion-world-proof.txt"),report+&format!("native_rising_peak_y={peak}\nstanding_pose=true\nfluid_damage_and_swimming_pose_not_implemented=true\n")).map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.travel_reference.as_ref() {
                     let report = travel::verify(path)?
                         + &travel::verify_runtime(
@@ -2877,6 +2960,19 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.immersion_reference {
+        fs::write(
+            dir.join("original-immersion-proof.txt"),
+            travel::verify_immersion(path)?
+                + &travel::verify_fluid_travel(
+                    &path
+                        .parent()
+                        .ok_or("Fluid movement fixture directory")?
+                        .join("source-fluid-travel.tsv"),
+                )?,
         )
         .map_err(|e| e.to_string())?;
     }

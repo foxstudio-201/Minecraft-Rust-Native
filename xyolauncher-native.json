@@ -1082,5 +1082,26 @@
     "testsPassed": 43,
     "sourceStoneBlueIceGroundAir": true,
     "sourceTravelMaxError": 0
+  },
+  "sourceFluidPlayerMotionOracle": {
+    "verifiedExeSha256": "2C815BB71EC50242ED6EBCC1A13F4B7731106E0BAE61F56AC66CEEECDE158857",
+    "nativeUnderwaterFog": false,
+    "lavaBodyCases": 689,
+    "nativeStandingBuoyancy": true,
+    "allMismatches": 0,
+    "nativeCurrentImpulse": true,
+    "regressionChangedPixels": 0,
+    "nativeFluidDamage": false,
+    "checkpoint": "6.4-dev",
+    "waterEyeCases": 303,
+    "nativeSwimPose": false,
+    "testsPassed": 43,
+    "nativeStandingFluidMotion": true,
+    "waterBodyCases": 770,
+    "sourceImmersionCases": 1024,
+    "sourceFluidTravelCases": 8,
+    "maxError": 0,
+    "sourceFluidTravelTicks": 400,
+    "currentImpulseCases": 945
   }
 }

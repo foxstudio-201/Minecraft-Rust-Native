@@ -1113,18 +1113,20 @@ impl World {
             p.jump_delay = 0;
         }
         let fire = jump && p.grounded && p.jump_delay == 0;
-        if fire {
-            p.jump_delay = 10;
-        }
-        crate::travel::step(
+        let threshold = if p.grounded { 0.4 } else { 0. };
+        let wet = crate::travel::fluid_or_air(
             self,
             &mut state,
             (p.yaw + 180.).rem_euclid(360.),
             input,
             sprint,
+            jump,
             fire,
             true,
         );
+        if fire && !(wet.water_height > threshold || wet.lava_height > threshold) {
+            p.jump_delay = 10;
+        }
         p.motion_position = Some(state.pos);
         p.motion_velocity = Some(state.velocity);
         p.x = state.pos[0] as f32;

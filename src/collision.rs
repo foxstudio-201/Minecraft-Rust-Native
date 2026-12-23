@@ -107,6 +107,22 @@ fn groups(w: &World, b: Bounds, filter: bool) -> Vec<Bounds> {
     }
     out
 }
+pub fn body_free(w: &World, pos: [f64; 3]) -> bool {
+    let b = Bounds::player(pos[0], pos[1], pos[2]);
+    if !groups(w, b, true).is_empty() {
+        return false;
+    }
+    for x in b.min[0].floor() as i32..b.max[0].ceil() as i32 {
+        for y in b.min[1].floor() as i32..b.max[1].ceil() as i32 {
+            for z in b.min[2].floor() as i32..b.max[2].ceil() as i32 {
+                if contained_fluid(w.get(x, y, z)).is_some() {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
 pub fn resolve(w: &World, b: Bounds, d: [f64; 3], ground: bool, max_step: f32) -> [f64; 3] {
     if d == [0.; 3] {
         return d;
