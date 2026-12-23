@@ -97,6 +97,7 @@ struct Launch {
     fluid_new_liquid_reference: Option<PathBuf>,
     fluid_slope_reference: Option<PathBuf>,
     fluid_event_reference: Option<PathBuf>,
+    fluid_scheduler_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -143,6 +144,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut fluid_new_liquid_reference = None;
     let mut fluid_slope_reference = None;
     let mut fluid_event_reference = None;
+    let mut fluid_scheduler_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -190,6 +192,11 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-fluid-scheduler-reference" => {
+                fluid_scheduler_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing fluid scheduler oracle")?,
+                ));
             }
             "--native-fluid-event-reference" => {
                 fluid_event_reference = Some(PathBuf::from(
@@ -387,6 +394,7 @@ fn launch_args() -> Result<Launch, String> {
         fluid_new_liquid_reference,
         fluid_slope_reference,
         fluid_event_reference,
+        fluid_scheduler_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -817,6 +825,52 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.fluid_scheduler_reference.as_ref() {
+                    use crate::fluid::Cell;
+                    let (report, frames) = fluid::scheduler_replay(path)?;
+                    fs::write(dir.join("native-fluid-scheduler-proof.txt"), report)
+                        .map_err(|e| e.to_string())?;
+                    let camera = Player {
+                        x: 15.,
+                        y: 10.,
+                        z: 18.,
+                        yaw: 0.,
+                        pitch: -31.,
+                        ..p
+                    };
+                    for (tick, cells) in frames {
+                        let mut scene = World::new_flat(
+                            cfg.seed,
+                            FlatSpec {
+                                min: -64,
+                                height: 384,
+                                layers: vec![AIR],
+                            },
+                        );
+                        for ((x, y, z), cell) in cells {
+                            let b = match cell {
+                                Cell::Air => continue,
+                                Cell::Solid => STONE,
+                                Cell::Glass => {
+                                    return Err(
+                                        "Unsupported glass in scheduler visual fixture".into()
+                                    );
+                                }
+                                Cell::Fluid(k, l) => fluid_id(k, l),
+                            };
+                            assert!(scene.set((x + 15, y + 4, z + 8), b));
+                        }
+                        renderer.sync(&mut scene, &camera);
+                        renderer.draw(&scene, &camera, 1280, 720);
+                        Renderer::capture(
+                            &dir.join(format!("native-water-tick-{tick}.bmp")),
+                            1280,
+                            720,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                    renderer.sync(&mut w, &p);
+                }
                 if cfg.fluid_quad_reference.is_some() {
                     use crate::fluid::{Cell, FluidKind};
                     let jar = cfg
@@ -2227,6 +2281,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.fluid_scheduler_reference {
+        fs::write(
+            dir.join("original-fluid-scheduler-proof.txt"),
+            fluid::verify_scheduler(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

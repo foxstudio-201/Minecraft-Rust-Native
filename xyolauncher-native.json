@@ -856,5 +856,28 @@
     ],
     "comparedCells": 259584,
     "changedCells": 652
+  },
+  "sourceWaterSchedulerOracle": {
+    "checkpoint": "5.4-dev",
+    "scope": "pure water, active preloaded chunks, normal priority, one source and pit removal fixture",
+    "ticks": 80,
+    "sourceEvents": 69,
+    "actualSourceLevelTicks": true,
+    "snapshots": 81,
+    "orderMismatches": 0,
+    "queueMismatches": 0,
+    "stateMismatches": 0,
+    "liveWorldTickIntegration": false,
+    "sourceRemovedAt": 40,
+    "verifiedExeSha256": "E5BA66DDDA0BF3FC4D8940F1076E9901D0F82D2C0F0DBA71A651FF2C7B681641",
+    "testsPassed": 38,
+    "comparedCells": 39204,
+    "gpuNativeSnapshots": [
+      0,
+      20,
+      40,
+      65,
+      80
+    ]
   }
 }

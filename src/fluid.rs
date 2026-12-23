@@ -627,6 +627,201 @@ pub fn tick_pure(
     }
     writes
 }
+/// Source-style water scheduled tick queue for active loaded chunks. Normal-priority events
+/// use trigger time and insertion order, deduplicate per position, drain due entries before invoking them.
+struct WaterQueue {
+    pending: std::collections::BTreeMap<(u64, u64), (i32, i32, i32)>,
+    positions: std::collections::BTreeSet<(i32, i32, i32)>,
+    sequence: u64,
+}
+impl WaterQueue {
+    fn new() -> Self {
+        Self {
+            pending: Default::default(),
+            positions: Default::default(),
+            sequence: 0,
+        }
+    }
+    fn schedule(&mut self, p: (i32, i32, i32), time: u64) {
+        if self.positions.insert(p) {
+            self.pending.insert((time, self.sequence), p);
+            self.sequence += 1;
+        }
+    }
+    fn drain(&mut self, time: u64) -> Vec<(i32, i32, i32)> {
+        let keys: Vec<_> = self
+            .pending
+            .range(..=(time, u64::MAX))
+            .map(|(k, _)| *k)
+            .collect();
+        keys.into_iter()
+            .map(|k| {
+                let p = self.pending.remove(&k).unwrap();
+                self.positions.remove(&p);
+                p
+            })
+            .collect()
+    }
+}
+fn water_set(
+    grid: &mut std::collections::BTreeMap<(i32, i32, i32), Cell>,
+    queue: &mut WaterQueue,
+    p: (i32, i32, i32),
+    cell: Cell,
+    now: u64,
+) {
+    let old = *grid.get(&p).unwrap_or(&Cell::Solid);
+    if old == cell {
+        return;
+    }
+    grid.insert(p, cell);
+    if cell.kind() == Some(FluidKind::Water) {
+        queue.schedule(p, now + 5);
+    }
+    for d in [
+        (-1, 0, 0),
+        (1, 0, 0),
+        (0, -1, 0),
+        (0, 1, 0),
+        (0, 0, -1),
+        (0, 0, 1),
+    ] {
+        let q = (p.0 + d.0, p.1 + d.1, p.2 + d.2);
+        if grid.get(&q).and_then(|c| c.kind()) == Some(FluidKind::Water) {
+            queue.schedule(q, now + 5);
+        }
+    }
+}
+pub fn verify_scheduler(path: &Path) -> Result<String> {
+    Ok(scheduler_replay(path)?.0)
+}
+pub fn scheduler_replay(
+    path: &Path,
+) -> Result<(
+    String,
+    Vec<(u64, std::collections::BTreeMap<(i32, i32, i32), Cell>)>,
+)> {
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut grid = std::collections::BTreeMap::new();
+    let mut snapshots = Vec::new();
+    let mut queue = WaterQueue::new();
+    let mut actual_events = Vec::new();
+    let mut source_events = Vec::<(i32, i32, i32)>::new();
+    let mut previous = 0;
+    let (mut rows, mut cells, mut diff, mut queue_diff, mut order_diff, mut event_count) =
+        (0, 0, 0, 0, 0, 0);
+    for l in content.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<i32>().map_err(|e| e.to_string());
+        match p[0] {
+            "E" => source_events.push((n(2)?, n(3)?, n(4)?)),
+            "REMOVE" => {}
+            "T" => {
+                let now = n(1)? as u64;
+                if p.len() != 487 {
+                    return Err("Invalid scheduler snapshot".into());
+                }
+                if now == 0 {
+                    let mut i = 3;
+                    for y in -2..=1 {
+                        for z in -5..=5 {
+                            for x in -5..=5 {
+                                grid.insert((x, y, z), oracle_cell(n(i)? as u8)?);
+                                i += 1;
+                            }
+                        }
+                    }
+                    queue.schedule((0, 0, 0), 5);
+                } else {
+                    if now != previous + 1 {
+                        return Err("Missing scheduler tick".into());
+                    }
+                    actual_events = queue.drain(now);
+                    for &(x, y, z) in &actual_events {
+                        let get = |dx, dy, dz| {
+                            *grid.get(&(x + dx, y + dy, z + dz)).unwrap_or(&Cell::Solid)
+                        };
+                        if get(0, 0, 0).kind() != Some(FluidKind::Water) {
+                            continue;
+                        }
+                        let writes = tick_pure(FluidKind::Water, true, 1, 4, &get);
+                        for ((dx, dy, dz), c) in writes {
+                            let q = (x + dx, y + dy, z + dz);
+                            let old = *grid.get(&q).unwrap_or(&Cell::Solid);
+                            water_set(&mut grid, &mut queue, q, c, now);
+                            if (dx, dy, dz) == (0, 0, 0)
+                                && old.kind() == c.kind()
+                                && c.kind() == Some(FluidKind::Water)
+                            {
+                                queue.schedule(q, now + 5);
+                            }
+                        }
+                    }
+                    if now == 40 {
+                        water_set(&mut grid, &mut queue, (0, 0, 0), Cell::Air, now);
+                    }
+                }
+                if actual_events != source_events {
+                    order_diff += 1;
+                    if order_diff <= 4 {
+                        eprintln!(
+                            "scheduler order tick {now} native={actual_events:?} source={source_events:?}"
+                        );
+                    }
+                }
+                event_count += source_events.len();
+                source_events.clear();
+                actual_events.clear();
+                if queue.pending.len() != n(2)? as usize {
+                    queue_diff += 1;
+                    if queue_diff <= 4 {
+                        eprintln!(
+                            "scheduler pending tick {now} native={} source={}",
+                            queue.pending.len(),
+                            n(2)?
+                        );
+                    }
+                }
+                let mut i = 3;
+                for y in -2..=1 {
+                    for z in -5..=5 {
+                        for x in -5..=5 {
+                            let e = oracle_cell(n(i)? as u8)?;
+                            let actual = grid.get(&(x, y, z)).copied().unwrap_or(Cell::Solid);
+                            if actual != e {
+                                diff += 1;
+                                if diff <= 5 {
+                                    eprintln!(
+                                        "scheduler state tick {now} {x} {y} {z}: {actual:?} != {e:?}"
+                                    );
+                                }
+                            }
+                            i += 1;
+                            cells += 1;
+                        }
+                    }
+                }
+                if [0, 20, 40, 65, 80].contains(&now) {
+                    snapshots.push((now, grid.clone()));
+                }
+                rows += 1;
+                previous = now;
+            }
+            _ => return Err("Unexpected scheduler oracle row".into()),
+        }
+    }
+    if rows != 81 || diff != 0 || queue_diff != 0 || order_diff != 0 {
+        return Err(format!(
+            "scheduler snapshots={rows} state_mismatch={diff} queue_mismatch={queue_diff} event_order_mismatch={order_diff}"
+        ));
+    }
+    Ok((
+        format!(
+            "water_ticks=80\nsnapshots={rows}\ncompared_cells={cells}\nsource_events={event_count}\nstate_mismatches={diff}\nqueue_mismatches={queue_diff}\norder_mismatches={order_diff}\nsource_removed_at=40\n"
+        ),
+        snapshots,
+    ))
+}
 pub fn verify_events(path: &Path) -> Result<String> {
     let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut rows, mut errors, mut changed_cells, mut written_cells, mut changed_cases) =
