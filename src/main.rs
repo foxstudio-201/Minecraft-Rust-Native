@@ -2,6 +2,7 @@
 mod anvil;
 mod ao;
 mod assets;
+mod carver;
 mod collision;
 mod craft;
 mod drops;
@@ -924,9 +925,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if live_form_source {
                         assert!(restored.has_source_terrain());
                         let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
-                        assert!(
-                            text.contains("generator overworld_source_surface_extensions_ore_v6")
-                        );
+                        assert!(text.contains("generator overworld_source_cave_ore_v7"));
                     }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
@@ -2272,7 +2271,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .enable_ordered(true)?
                         .enable_badlands(true)?,
                     );
-                    let mut iceberg_after = new_normal_world(&cfg, 2641)?;
+                    let mut iceberg_after = World::new_source(
+                        open_source_terrain(&cfg, 2641)?
+                            .enable_iron(true)?
+                            .enable_copper(true)?
+                            .enable_ordered(true)?
+                            .enable_badlands(true)?
+                            .enable_iceberg(true)?,
+                    );
                     assert_eq!(iceberg_before.get(-2942, 118, 6912), AIR);
                     assert_eq!(iceberg_after.get(-2942, 118, 6912), 136);
                     let mut iceberg_camera = bad_camera.clone();
@@ -2310,6 +2316,65 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             .contains("generator overworld_source_surface_extensions_ore_v6")
                     );
                     fs::write(dir.join("native-iceberg-proof.txt"),format!("{iceberg_report}actual_source_frozen_ocean=true\nsource_iceberg_snow_top_y118=true\nsave_restore_v6=true\nlegacy_v1_v5_preserved=true\n")).map_err(|e|e.to_string())?;
+                    let cave_reference = path
+                        .with_file_name("milestone-113dev-carver-reference")
+                        .join("cave-tagged");
+                    let mut cave_pre = open_source_terrain(&cfg, 2641)?
+                        .enable_badlands(true)?
+                        .enable_iceberg(true)?;
+                    let mut cave_post = open_source_terrain(&cfg, 2641)?
+                        .enable_badlands(true)?
+                        .enable_iceberg(true)?
+                        .enable_caves(true)?;
+                    let cave_report = cave_post.verify_cave_materials(&cave_reference)?;
+                    let (camera, yaw, target, changed) =
+                        worldgen::SourceTerrain::cave_showcase(&mut cave_pre, &mut cave_post)?;
+                    let mut cave_before = World::new_source(
+                        open_source_terrain(&cfg, 2641)?
+                            .enable_iron(true)?
+                            .enable_copper(true)?
+                            .enable_ordered(true)?
+                            .enable_badlands(true)?
+                            .enable_iceberg(true)?,
+                    );
+                    let mut cave_after = new_normal_world(&cfg, 2641)?;
+                    assert_ne!(cave_before.get(target[0], target[1], target[2]), AIR);
+                    assert_eq!(cave_after.get(target[0], target[1], target[2]), AIR);
+                    let mut cave_camera = bad_camera.clone();
+                    cave_camera.x = camera[0] as f32 + 0.5;
+                    cave_camera.y = camera[1] as f32;
+                    cave_camera.z = camera[2] as f32 + 0.5;
+                    cave_camera.yaw = yaw;
+                    cave_camera.pitch = 0.;
+                    cave_camera.motion_position = None;
+                    renderer.sync(&mut cave_before, &cave_camera);
+                    if let Some(e) = cave_before.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&cave_before, &cave_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-cave-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.sync(&mut cave_after, &cave_camera);
+                    if let Some(e) = cave_after.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&cave_after, &cave_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-cave-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("native-cave-overworld.xyo");
+                    cave_after
+                        .save(&save, &cave_camera)
+                        .map_err(|e| e.to_string())?;
+                    let (reopened, _) =
+                        World::restore_with_source(&save, |seed| open_source_terrain(&cfg, seed))
+                            .map_err(|e| e.to_string())?;
+                    assert_eq!(reopened.get(target[0], target[1], target[2]), AIR);
+                    assert!(
+                        fs::read_to_string(&save)
+                            .map_err(|e| e.to_string())?
+                            .contains("generator overworld_source_cave_ore_v7")
+                    );
+                    fs::write(dir.join("native-cave-proof.txt"),format!("{cave_report}source_cave_changed_states={changed}\nactual_source_cave_viewpoint={camera:?}\nsource_cave_target={target:?}\nsource_cave_yaw={yaw}\nsave_restore_v7=true\nlegacy_v1_v6_preserved=true\n")).map_err(|e|e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {

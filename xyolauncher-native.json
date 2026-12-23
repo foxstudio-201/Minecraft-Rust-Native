@@ -1839,5 +1839,26 @@
     "sourceTemperaturePoints": 81,
     "normalNewWorldGenerator": "overworld_source_surface_extensions_ore_v6",
     "legacyV1V5Preserved": true
+  },
+  "caveCarvers": {
+    "normalNewWorldGenerator": "overworld_source_cave_ore_v7",
+    "nativeTests": 67,
+    "baselinePixelsChanged": 0,
+    "legacyV1V6Preserved": true,
+    "sourceChangedStates": 3590,
+    "notComplete": [
+      "canyon",
+      "generated fluid post-processing",
+      "remaining features",
+      "full vanilla physics/graphics"
+    ],
+    "checkpoint": "11.3-dev",
+    "saveReopen": true,
+    "sourceMaterialCells": 688128,
+    "sourceMaskCells": 6181,
+    "sourceStarts": 468,
+    "sourceSchedules": 4046,
+    "sourceMismatches": 0,
+    "verifiedExeSha256": "52FF6CDCFA42C748B6ED1EC54156C89E8D16C7F0B8E5BAD085C98ADDDD20F7C3"
   }
 }

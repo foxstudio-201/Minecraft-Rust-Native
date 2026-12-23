@@ -2922,6 +2922,7 @@ impl World {
                     | "overworld_source_pre_extensions_ore_v4"
                     | "overworld_source_badlands_ore_v5"
                     | "overworld_source_surface_extensions_ore_v6"
+                    | "overworld_source_cave_ore_v7"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -2932,6 +2933,7 @@ impl World {
                                 | "overworld_source_pre_extensions_ore_v4"
                                 | "overworld_source_badlands_ore_v5"
                                 | "overworld_source_surface_extensions_ore_v6"
+                                | "overworld_source_cave_ore_v7"
                         ))
                     })
                     .and_then(|t| {
@@ -2940,6 +2942,7 @@ impl World {
                             "overworld_source_pre_extensions_ore_v4"
                                 | "overworld_source_badlands_ore_v5"
                                 | "overworld_source_surface_extensions_ore_v6"
+                                | "overworld_source_cave_ore_v7"
                         ))
                     })
                     .and_then(|t| {
@@ -2947,11 +2950,17 @@ impl World {
                             g,
                             "overworld_source_badlands_ore_v5"
                                 | "overworld_source_surface_extensions_ore_v6"
+                                | "overworld_source_cave_ore_v7"
                         ))
                     })
                     .and_then(|t| {
-                        t.enable_iceberg(g == "overworld_source_surface_extensions_ore_v6")
+                        t.enable_iceberg(matches!(
+                            g,
+                            "overworld_source_surface_extensions_ore_v6"
+                                | "overworld_source_cave_ore_v7"
+                        ))
                     })
+                    .and_then(|t| t.enable_caves(g == "overworld_source_cave_ore_v7"))
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)

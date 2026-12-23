@@ -2864,6 +2864,7 @@ pub struct SourceTerrain {
     ordered_enabled: bool,
     badlands_noise: Option<[Normal; 3]>,
     iceberg: Option<([Normal; 3], IcebergTemperature)>,
+    caves: Option<crate::carver::CaveCarvers>,
     decorated_origins: std::collections::BTreeSet<(i32, i32)>,
     decoration_cells: std::collections::BTreeMap<
         (i32, i32),
@@ -2906,6 +2907,7 @@ impl SourceTerrain {
             ordered_enabled: false,
             badlands_noise: None,
             iceberg: None,
+            caves: None,
             decorated_origins: Default::default(),
             decoration_cells: Default::default(),
             iron_origins: Default::default(),
@@ -2989,15 +2991,58 @@ impl SourceTerrain {
         };
         Ok(self)
     }
+    pub fn enable_caves(mut self, enabled: bool) -> Result<Self> {
+        if enabled {
+            let names = self
+                .biomes
+                .entries
+                .iter()
+                .map(|e| e.name.strip_prefix("minecraft:").unwrap_or(&e.name))
+                .collect::<std::collections::BTreeSet<_>>();
+            for name in names {
+                let source: serde_json::Value = serde_json::from_slice(
+                    &self
+                        .reference
+                        .read(&format!("data/minecraft/worldgen/biome/{name}.json"))?,
+                )
+                .map_err(|e| e.to_string())?;
+                if source["carvers"]
+                    != serde_json::json!([
+                        "minecraft:cave",
+                        "minecraft:cave_extra_underground",
+                        "minecraft:canyon"
+                    ])
+                {
+                    return Err(format!("Unsupported Overworld carver list at {name}"));
+                }
+            }
+            let source: serde_json::Value = serde_json::from_slice(
+                &self
+                    .reference
+                    .read("data/minecraft/tags/block/uncarvable.json")?,
+            )
+            .map_err(|e| e.to_string())?;
+            if source["values"] != serde_json::json!(["minecraft:bedrock"]) {
+                return Err("Unsupported source uncarvable tag".into());
+            }
+            self.caves = Some(crate::carver::CaveCarvers::load(&mut self.reference)?);
+        } else {
+            self.caves = None
+        }
+        Ok(self)
+    }
     pub fn enable_latest(self) -> Result<Self> {
         self.enable_iron(true)?
             .enable_copper(true)?
             .enable_ordered(true)?
             .enable_badlands(true)?
-            .enable_iceberg(true)
+            .enable_iceberg(true)?
+            .enable_caves(true)
     }
     pub fn generator_marker(&self) -> &'static str {
-        if self.iceberg.is_some() && self.ordered_enabled {
+        if self.caves.is_some() && self.ordered_enabled {
+            "overworld_source_cave_ore_v7"
+        } else if self.iceberg.is_some() && self.ordered_enabled {
             "overworld_source_surface_extensions_ore_v6"
         } else if self.badlands_noise.is_some() && self.ordered_enabled {
             "overworld_source_badlands_ore_v5"
@@ -3089,6 +3134,10 @@ impl SourceTerrain {
                 }
             }
         }
+        let mask = self
+            .caves
+            .as_ref()
+            .map(|c| c.generate(self.seed, (cx, cz)).0);
         let mut projected = std::collections::HashMap::<String, u8>::new();
         let mut source_mask = 0u16;
         for x in 0..16usize {
@@ -3098,11 +3147,13 @@ impl SourceTerrain {
                 let (depth, min_surface, secondary) =
                     self.surface.context(x0 + x as i32, z0 + z as i32);
                 let (mut above, mut water, mut ceiling) = (0, i32::MIN, i32::MAX);
+                let mut surface_carved = false;
                 for iy in (0..384).rev() {
                     let y = iy as i32 - 64;
                     let p = [x0 + x as i32, y, z0 + z as i32];
                     let idx = at(x, z, iy);
                     let kind = raw[idx];
+                    let carved = mask.as_ref().is_some_and(|m| m.get(x, z, y));
                     let biome = self.biomes.get(p);
                     if self.ordered_enabled {
                         source_mask |= crate::ore_feature::biome_ore_mask(biome)
@@ -3112,9 +3163,11 @@ impl SourceTerrain {
                         0 => {
                             above = 0;
                             water = i32::MIN;
+                            surface_carved &= carved;
                             "minecraft:air"
                         }
                         2 | 3 => {
+                            surface_carved &= carved;
                             if water == i32::MIN {
                                 water = y + 1;
                             }
@@ -3136,7 +3189,7 @@ impl SourceTerrain {
                             }
                             above += 1;
                             let below = iy as i32 - ceiling + 1;
-                            let ctx = SurfaceInput {
+                            let mut ctx = SurfaceInput {
                                 p,
                                 biome,
                                 above,
@@ -3148,9 +3201,35 @@ impl SourceTerrain {
                                 min_surface,
                                 secondary,
                             };
-                            self.surface
+                            let material = self
+                                .surface
                                 .apply(&self.surface.rule, &ctx)
-                                .unwrap_or("minecraft:stone")
+                                .unwrap_or("minecraft:stone");
+                            let carve_kind = if carved && material != "minecraft:bedrock" {
+                                aq.sample(p, 0.).0
+                            } else {
+                                1
+                            };
+                            if carve_kind != 1 {
+                                surface_carved |= above == 1;
+                                match carve_kind {
+                                    0 => "minecraft:air",
+                                    2 => "minecraft:water",
+                                    3 => "minecraft:lava",
+                                    _ => unreachable!(),
+                                }
+                            } else {
+                                let replace = surface_carved && material == "minecraft:dirt";
+                                surface_carved = false;
+                                if replace {
+                                    ctx.above = 1;
+                                    self.surface
+                                        .apply(&self.surface.rule, &ctx)
+                                        .unwrap_or("minecraft:dirt")
+                                } else {
+                                    material
+                                }
+                            }
                         }
                     };
                     let id = if let Some(b) = projected.get(name) {
@@ -3213,10 +3292,15 @@ impl SourceTerrain {
                                 && y < SEA
                                 && r.next_double() > 0.15);
                         if fill {
+                            // Source BlockColumn.setBlock ignores carved cells but the
+                            // extension still consumes its RNG and increments snow count.
+                            let blocked = mask.as_ref().is_some_and(|m| m.get(x, z, y));
                             if snow <= snowmax && y > snowline {
-                                *cell = 136;
+                                if !blocked {
+                                    *cell = 136;
+                                }
                                 snow += 1;
-                            } else {
+                            } else if !blocked {
                                 *cell = PACKED_ICE;
                             }
                         }
@@ -3750,6 +3834,118 @@ impl SourceTerrain {
             "source_badlands_pre_post_cells={cells}\nsource_badlands_changed_cells={changed}\nsource_badlands_columns={tops}\nsource_badlands_lifted_columns={lifted}\nsource_badlands_max_lift={max_lift}\nsource_badlands_mismatches=0\n"
         ))
     }
+    // Select a real, unchanged standing cell with a newly opened passage in view.
+    // No blocks are placed or removed by this QA camera selection.
+    pub fn cave_showcase(
+        pre: &mut Self,
+        post: &mut Self,
+    ) -> Result<([i32; 3], f32, [i32; 3], usize)> {
+        use crate::world::AIR;
+        let mut best = None;
+        let mut changed = 0;
+        for (cx, cz) in [
+            (0, 0),
+            (1, 0),
+            (64, 176),
+            (88, 144),
+            (-184, 432),
+            (-5, 4),
+            (7, -11),
+        ] {
+            let a = pre.raw_chunk((cx, cz))?;
+            let b = post.raw_chunk((cx, cz))?;
+            changed += a.iter().zip(b.iter()).filter(|(a, b)| a != b).count();
+            let at = |x: i32, z: i32, y: i32| ((x * 16 + z) * 384 + y + 64) as usize;
+            for x in 1..15 {
+                for z in 1..15 {
+                    for y in -60..300 {
+                        if a[at(x, z, y)] != AIR
+                            || a[at(x, z, y + 1)] != AIR
+                            || b[at(x, z, y)] != AIR
+                            || b[at(x, z, y + 1)] != AIR
+                            || a[at(x, z, y - 1)] == AIR
+                            || b[at(x, z, y - 1)] == AIR
+                        {
+                            continue;
+                        }
+                        for (dx, dz, yaw) in [(0, -1, 0.), (1, 0, 90.), (0, 1, 180.), (-1, 0, -90.)]
+                        {
+                            let mut target = None;
+                            let mut score = 0;
+                            for d in 1..=8 {
+                                let (nx, nz) = (x + dx * d, z + dz * d);
+                                if !(1..15).contains(&nx) || !(1..15).contains(&nz) {
+                                    break;
+                                }
+                                if b[at(nx, nz, y + 1)] != AIR {
+                                    break;
+                                }
+                                if a[at(nx, nz, y + 1)] != AIR && target.is_none() {
+                                    target = Some([cx * 16 + nx, y + 1, cz * 16 + nz]);
+                                }
+                                for yy in y - 1..=y + 2 {
+                                    for w in -1..=1 {
+                                        let (px, pz) = (nx + dz * w, nz - dx * w);
+                                        if a[at(px, pz, yy)] != AIR && b[at(px, pz, yy)] == AIR {
+                                            score += 1
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(target) = target {
+                                let key = (score, y);
+                                if best.as_ref().is_none_or(|(k, _, _, _)| key > *k) {
+                                    best = Some((key, [cx * 16 + x, y, cz * 16 + z], yaw, target));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let (_, camera, yaw, target) = best.ok_or("No source cave passage viewpoint")?;
+        Ok((camera, yaw, target, changed))
+    }
+    pub fn verify_cave_materials(&mut self, dir: &Path) -> Result<String> {
+        let report = self
+            .caves
+            .as_ref()
+            .ok_or("Missing source caves")?
+            .verify(dir)?;
+        let mut n = 0;
+        for (cx, cz) in [
+            (0, 0),
+            (1, 0),
+            (64, 176),
+            (88, 144),
+            (-184, 432),
+            (-5, 4),
+            (7, -11),
+        ] {
+            let raw = self.raw_chunk((cx, cz))?;
+            let expected = std::fs::read_to_string(dir.join(format!("carved_{cx}_{cz}.tsv")))
+                .map_err(|e| e.to_string())?;
+            if expected.lines().count() != raw.len() {
+                return Err("Cave material fixture count".into());
+            }
+            for (i, (expected, id)) in expected.lines().zip(raw.iter()).enumerate() {
+                let state = crate::palette::game_state(*id);
+                let name = state.name.strip_prefix("minecraft:").unwrap_or(&state.name);
+                if expected != name {
+                    return Err(format!(
+                        "Cave source material ({cx},{cz}) x{} y{} z{}: {name}/{expected}",
+                        i / 6144,
+                        (i % 384) as i32 - 64,
+                        (i / 384) % 16
+                    ));
+                }
+                n += 1;
+            }
+        }
+        Ok(format!(
+            "{report}source_cave_material_cells={n}\nsource_cave_material_mismatches=0\n"
+        ))
+    }
     pub fn verify_iceberg(pre: &mut Self, post: &mut Self, dir: &Path) -> Result<String> {
         let temp = &post
             .iceberg
@@ -4046,4 +4242,26 @@ fn source_iceberg_extension_if_supplied() {
         "{}",
         SourceTerrain::verify_iceberg(&mut pre, &mut post, &dir).unwrap()
     );
+}
+
+#[test]
+fn source_cave_materials_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_CAVE_CARVER_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir
+        .parent()
+        .unwrap()
+        .with_file_name("milestone-39dev-biome-reference");
+    let mut full = SourceTerrain::open(&jar, None, &table, 2641)
+        .unwrap()
+        .enable_badlands(true)
+        .unwrap()
+        .enable_iceberg(true)
+        .unwrap()
+        .enable_caves(true)
+        .unwrap();
+    println!("{}", full.verify_cave_materials(&dir).unwrap());
 }
