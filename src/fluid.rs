@@ -900,7 +900,29 @@ pub fn verify_world_scheduler(
     String,
     Vec<(u64, crate::world::World, crate::world::Player)>,
 )> {
+    verify_world_scheduler_kind(path, dir, FluidKind::Water, false)
+}
+pub fn verify_world_scheduler_kind(
+    path: &Path,
+    dir: &Path,
+    kind: FluidKind,
+    fast: bool,
+) -> Result<(
+    String,
+    Vec<(u64, crate::world::World, crate::world::Player)>,
+)> {
     use crate::world::*;
+    let (delay, _) = delay_and_drop(kind, fast);
+    let delay = delay as u64;
+    let end = delay * 16;
+    let remove = delay * 8;
+    let name = if kind == FluidKind::Water {
+        "water"
+    } else if fast {
+        "nether-lava"
+    } else {
+        "overworld-lava"
+    };
     let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut world = World::new_flat(
         2641,
@@ -910,6 +932,7 @@ pub fn verify_world_scheduler(
             layers: vec![AIR],
         },
     );
+    world.fast_lava = fast;
     let origin = (15, 4, 8);
     let camera = Player {
         x: 15.,
@@ -966,16 +989,19 @@ pub fn verify_world_scheduler(
                             );
                         }
                     }
-                    if tick == 40 {
+                    if tick == remove {
                         world.set(origin, AIR);
                     }
-                    if tick == 25 || tick == 45 {
-                        let save = dir.join(format!("native-water-resume-{tick}.xyo"));
+                    if tick == delay * 5 || tick == delay * 9 {
+                        let save = dir.join(format!("native-{name}-resume-{tick}.xyo"));
                         world.save(&save, &camera).map_err(|e| e.to_string())?;
                         let (mut restored, _) = World::restore(&save).map_err(|e| e.to_string())?;
                         if restored.water_tick != world.water_tick
                             || restored.water_queue.pending != world.water_queue.pending
                             || restored.water_queue.sequence != world.water_queue.sequence
+                            || restored.lava_queue.pending != world.lava_queue.pending
+                            || restored.lava_queue.sequence != world.lava_queue.sequence
+                            || restored.fast_lava != world.fast_lava
                         {
                             return Err("Native water queue restore mismatch".into());
                         }
@@ -1019,8 +1045,8 @@ pub fn verify_world_scheduler(
                         }
                     }
                 }
-                if [0, 20, 40, 65, 80].contains(&tick) {
-                    let save = dir.join(format!("native-water-actual-{tick}.xyo"));
+                if [0, delay * 4, remove, delay * 13, end].contains(&tick) {
+                    let save = dir.join(format!("native-{name}-actual-{tick}.xyo"));
                     world.save(&save, &camera).map_err(|e| e.to_string())?;
                     let (snapshot, camera) = World::restore(&save).map_err(|e| e.to_string())?;
                     snapshots.push((tick, snapshot, camera));
@@ -1030,7 +1056,7 @@ pub fn verify_world_scheduler(
             _ => return Err("Invalid world scheduler row".into()),
         }
     }
-    if rows != 81
+    if rows != (end + 1) as usize
         || resumes != 2
         || errors != 0
         || order_errors != 0

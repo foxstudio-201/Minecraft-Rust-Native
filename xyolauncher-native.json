@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "XYO_VOXEL_WORLD 6/7 nonfluid, 8/9 static-fluid, 10/11 water-clock+queue; reads 1–11",
+  "worldFormat": "XYO_VOXEL_WORLD 6/7 nonfluid, 8/9 static-fluid, 10/11 water-clock, 12/13 dual-fluid clocks; reads 1–13",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -922,5 +922,29 @@
     "checkpoint": "5.6-dev",
     "overworldRemoveTick": 240,
     "testsPassed": 39
+  },
+  "nativeWorldLavaScheduler": {
+    "comparedCells": 310728,
+    "overworldTicks": 480,
+    "liveGuiManualTested": false,
+    "netherRuleTicks": 160,
+    "snapshots": 642,
+    "waterRegressionReopens": 2,
+    "nativeWorldIntegration": true,
+    "sourceQueueMismatches": 0,
+    "midTimelineReopens": 4,
+    "testsPassed": 39,
+    "saveVersions": [
+      12,
+      13
+    ],
+    "gameLoop20Hz": true,
+    "sourceOrderMismatches": 0,
+    "checkpoint": "5.7-dev",
+    "scope": "pure water and pure lava separated; supported full solid blocks/active chunks; mixed and partial defer",
+    "actualNetherWorldGeneration": false,
+    "verifiedExeSha256": "EF86434F9BE9C589711A3E0B00E54668773EAADFE8FEA5F9BAF879E8B7E8913D",
+    "fastLavaRulePersisted": true,
+    "sourceStateMismatches": 0
   }
 }

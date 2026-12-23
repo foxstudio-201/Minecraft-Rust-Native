@@ -834,10 +834,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
                 if let Some(folder) = cfg.lava_scheduler_reference.as_ref() {
-                    use crate::fluid::{Cell, FluidKind};
+                    use crate::fluid::FluidKind;
                     for (dim, fast) in [("overworld", false), ("nether", true)] {
-                        let (report, frames) = fluid::scheduler_replay_kind(
+                        let (report, frames) = fluid::verify_world_scheduler_kind(
                             &folder.join(format!("source-{dim}-lava.tsv")),
+                            dir,
                             FluidKind::Lava,
                             fast,
                         )?;
@@ -846,32 +847,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             report,
                         )
                         .map_err(|e| e.to_string())?;
-                        let camera = Player {
-                            x: 15.,
-                            y: 10.,
-                            z: 18.,
-                            yaw: 0.,
-                            pitch: -31.,
-                            ..p
-                        };
-                        for (tick, cells) in frames {
-                            let mut scene = World::new_flat(
-                                cfg.seed,
-                                FlatSpec {
-                                    min: -64,
-                                    height: 384,
-                                    layers: vec![AIR],
-                                },
-                            );
-                            for ((x, y, z), c) in cells {
-                                let b = match c {
-                                    Cell::Air => continue,
-                                    Cell::Solid => STONE,
-                                    Cell::Glass => return Err("Unexpected glass".into()),
-                                    Cell::Fluid(k, l) => fluid_id(k, l),
-                                };
-                                scene.set((x + 15, y + 4, z + 8), b);
-                            }
+                        for (tick, mut scene, camera) in frames {
                             renderer.sync(&mut scene, &camera);
                             renderer.draw(&scene, &camera, 1280, 720);
                             Renderer::capture(
@@ -2330,6 +2306,19 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
             fluid::verify_lava_scheduler(path)?,
         )
         .map_err(|e| e.to_string())?;
+        for (dim, fast) in [("overworld", false), ("nether", true)] {
+            fs::write(
+                dir.join(format!("original-{dim}-lava-world-proof.txt")),
+                fluid::verify_world_scheduler_kind(
+                    &path.join(format!("source-{dim}-lava.tsv")),
+                    dir,
+                    fluid::FluidKind::Lava,
+                    fast,
+                )?
+                .0,
+            )
+            .map_err(|e| e.to_string())?;
+        }
     }
     if let Some(path) = &cfg.fluid_scheduler_reference {
         fs::write(

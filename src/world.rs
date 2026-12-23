@@ -325,6 +325,8 @@ pub struct World {
     pub dirty: HashSet<Key>,
     pub edits: BTreeMap<Pos, u8>,
     pub(crate) water_queue: crate::fluid::WaterQueue,
+    pub(crate) lava_queue: crate::fluid::WaterQueue,
+    pub(crate) fast_lava: bool,
     pub water_tick: u64,
     pub water_running: bool,
     pub water_deferred: u64,
@@ -533,6 +535,8 @@ impl World {
             dirty: HashSet::new(),
             edits: BTreeMap::new(),
             water_queue: crate::fluid::WaterQueue::new(),
+            lava_queue: crate::fluid::WaterQueue::new(),
+            fast_lava: false,
             water_tick: 0,
             water_running: false,
             water_deferred: 0,
@@ -633,11 +637,18 @@ impl World {
         }
         true
     }
+    fn schedule_fluid(&mut self, p: Pos, k: crate::fluid::FluidKind) {
+        let (d, _) = crate::fluid::delay_and_drop(k, self.fast_lava);
+        let due = self.water_tick + d as u64;
+        if k == crate::fluid::FluidKind::Water {
+            self.water_queue.schedule(p, due);
+        } else {
+            self.lava_queue.schedule(p, due);
+        }
+    }
     fn notify_water_change(&mut self, p: Pos, b: u8) {
-        use crate::fluid::FluidKind;
-        let is_water = |b| fluid_state(b).is_some_and(|(k, _)| k == FluidKind::Water);
-        if is_water(b) {
-            self.water_queue.schedule(p, self.water_tick + 5);
+        if let Some((k, _)) = fluid_state(b) {
+            self.schedule_fluid(p, k);
         }
         for (dx, dy, dz) in [
             (-1, 0, 0),
@@ -648,8 +659,8 @@ impl World {
             (0, 0, 1),
         ] {
             let q = (p.0 + dx, p.1 + dy, p.2 + dz);
-            if is_water(self.get(q.0, q.1, q.2)) {
-                self.water_queue.schedule(q, self.water_tick + 5);
+            if let Some((k, _)) = fluid_state(self.get(q.0, q.1, q.2)) {
+                self.schedule_fluid(q, k);
             }
         }
     }
@@ -658,85 +669,90 @@ impl World {
             return;
         }
         self.water_running = true;
-        let water: Vec<_> = self
+        let fluids: Vec<_> = self
             .edits
             .iter()
-            .filter(|(_, b)| {
-                fluid_state(**b).is_some_and(|(k, _)| k == crate::fluid::FluidKind::Water)
-            })
-            .map(|(&p, _)| p)
+            .filter_map(|(&p, &b)| fluid_state(b).map(|(k, _)| (p, k)))
             .collect();
-        for p in water {
-            self.water_queue.schedule(p, self.water_tick + 5);
+        for (p, k) in fluids {
+            self.schedule_fluid(p, k);
         }
     }
     pub fn pending_water_ticks(&self) -> usize {
-        self.water_queue.pending.len()
+        self.water_queue.pending.len() + self.lava_queue.pending.len()
     }
-    /// Advance only the verified pure-water/full-cube scope of the native simulation.
-    /// Inactive chunks retain scheduled events; unimplemented shapes/mixed fluids defer, not approximate.
+    /// Verified pure-water and pure-lava events in active chunks. Mixed/partial shapes defer until their exact logic is ported.
     pub fn advance_water_tick(&mut self) -> Vec<Pos> {
         use crate::fluid::{Cell, FluidKind};
         if !self.water_running {
-            if !self
-                .edits
-                .values()
-                .any(|&b| fluid_state(b).is_some_and(|(k, _)| k == FluidKind::Water))
-            {
+            if !self.edits.values().any(|&b| fluid_state(b).is_some()) {
                 return Vec::new();
             }
             self.begin_water_clock();
         }
         self.water_tick += 1;
         let chunks = &self.chunks;
-        let due = self.water_queue.drain_active(self.water_tick, |p| {
+        let water = self.water_queue.drain_active(self.water_tick, |p| {
             chunks.contains_key(&Self::key(p.0, p.2))
         });
-        for &(x, y, z) in &due {
-            if !fluid_state(self.get(x, y, z)).is_some_and(|(k, _)| k == FluidKind::Water) {
-                continue;
-            }
-            // Source slope and new-liquid query neighborhood. Unsupported geometry is explicitly deferred.
-            let valid = (-2..=1).all(|dy| {
-                (-5..=5).all(|dz| {
-                    (-5..=5).all(|dx| {
-                        let b = self.get(x + dx, y + dy, z + dz);
-                        b == AIR
-                            || fluid_state(b).is_some_and(|(k, _)| k == FluidKind::Water)
-                            || (!plant(b)
-                                && b != LEAVES
-                                && b != FENCE
-                                && b != SLAB_BOTTOM
-                                && b != SLAB_TOP
-                                && stair_state(b).is_none()
-                                && fluid_state(b).is_none())
-                    })
-                })
-            });
-            if !valid {
-                self.water_deferred += 1;
-                self.water_queue.schedule((x, y, z), self.water_tick + 5);
-                continue;
-            }
-            let get = |a, b, c| {
-                let v = self.get(x + a, y + b, z + c);
-                if let Some((k, l)) = fluid_state(v) {
-                    Cell::Fluid(k, l)
-                } else if v == AIR {
-                    Cell::Air
-                } else {
-                    Cell::Solid
-                }
+        let lava = self.lava_queue.drain_active(self.water_tick, |p| {
+            chunks.contains_key(&Self::key(p.0, p.2))
+        });
+        let mut due = Vec::new();
+        for (kind, events) in [(FluidKind::Water, water), (FluidKind::Lava, lava)] {
+            let (_, drop) = crate::fluid::delay_and_drop(kind, self.fast_lava);
+            let slope = if kind == FluidKind::Lava && !self.fast_lava {
+                2
+            } else {
+                4
             };
-            let writes = crate::fluid::tick_pure(FluidKind::Water, true, 1, 4, &get);
-            for ((a, b, c), cell) in writes {
-                let q = (x + a, y + b, z + c);
-                let id = match cell {
-                    Cell::Air => AIR,
-                    Cell::Fluid(k, l) => fluid_id(k, l),
-                    _ => continue,
+            for (x, y, z) in events {
+                due.push((x, y, z));
+                if !fluid_state(self.get(x, y, z)).is_some_and(|(k, _)| k == kind) {
+                    continue;
+                }
+                let valid = (-2..=1).all(|dy| {
+                    (-5..=5).all(|dz| {
+                        (-5..=5).all(|dx| {
+                            let b = self.get(x + dx, y + dy, z + dz);
+                            b == AIR
+                                || fluid_state(b).is_some_and(|(k, _)| k == kind)
+                                || (!plant(b)
+                                    && b != LEAVES
+                                    && b != FENCE
+                                    && b != SLAB_BOTTOM
+                                    && b != SLAB_TOP
+                                    && stair_state(b).is_none()
+                                    && fluid_state(b).is_none())
+                        })
+                    })
+                });
+                if !valid {
+                    self.water_deferred += 1;
+                    self.schedule_fluid((x, y, z), kind);
+                    continue;
+                }
+                let get = |a, b, c| {
+                    let v = self.get(x + a, y + b, z + c);
+                    if let Some((k, l)) = fluid_state(v) {
+                        Cell::Fluid(k, l)
+                    } else if v == AIR {
+                        Cell::Air
+                    } else {
+                        Cell::Solid
+                    }
                 };
-                self.set(q, id);
+                let writes =
+                    crate::fluid::tick_pure(kind, kind == FluidKind::Water, drop, slope, &get);
+                for ((a, b, c), cell) in writes {
+                    let q = (x + a, y + b, z + c);
+                    let id = match cell {
+                        Cell::Air => AIR,
+                        Cell::Fluid(k, l) => fluid_id(k, l),
+                        _ => continue,
+                    };
+                    self.set(q, id);
+                }
             }
         }
         due
@@ -1140,7 +1156,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if self.water_running {
-                if self.flat.is_some() { 11 } else { 10 }
+                if self.flat.is_some() { 13 } else { 12 }
             } else {
                 match (
                     self.flat.is_some(),
@@ -1178,6 +1194,15 @@ impl World {
             ));
             for (&(due, order), &(x, y, z)) in &self.water_queue.pending {
                 s.push_str(&format!("water_pending {due} {order} {x} {y} {z}\n"));
+            }
+            s.push_str(&format!(
+                "lava_clock {} {} {}\n",
+                self.fast_lava,
+                self.lava_queue.sequence,
+                self.lava_queue.pending.len()
+            ));
+            for (&(due, order), &(x, y, z)) in &self.lava_queue.pending {
+                s.push_str(&format!("lava_pending {due} {order} {x} {y} {z}\n"));
             }
         }
         let mut palette = BTreeMap::new();
@@ -1218,6 +1243,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 9")
                 | Some("XYO_VOXEL_WORLD 10")
                 | Some("XYO_VOXEL_WORLD 11")
+                | Some("XYO_VOXEL_WORLD 12")
+                | Some("XYO_VOXEL_WORLD 13")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1228,7 +1255,9 @@ impl World {
             Some("XYO_VOXEL_WORLD 8")
             | Some("XYO_VOXEL_WORLD 9")
             | Some("XYO_VOXEL_WORLD 10")
-            | Some("XYO_VOXEL_WORLD 11") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 11")
+            | Some("XYO_VOXEL_WORLD 12")
+            | Some("XYO_VOXEL_WORLD 13") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1240,7 +1269,10 @@ impl World {
             .map_err(|_| invalid())?;
         let mut w = if matches!(
             header,
-            Some("XYO_VOXEL_WORLD 7") | Some("XYO_VOXEL_WORLD 9") | Some("XYO_VOXEL_WORLD 11")
+            Some("XYO_VOXEL_WORLD 7")
+                | Some("XYO_VOXEL_WORLD 9")
+                | Some("XYO_VOXEL_WORLD 11")
+                | Some("XYO_VOXEL_WORLD 13")
         ) {
             let g = it
                 .next()
@@ -1297,7 +1329,10 @@ impl World {
         }
         if matches!(
             header,
-            Some("XYO_VOXEL_WORLD 10") | Some("XYO_VOXEL_WORLD 11")
+            Some("XYO_VOXEL_WORLD 10")
+                | Some("XYO_VOXEL_WORLD 11")
+                | Some("XYO_VOXEL_WORLD 12")
+                | Some("XYO_VOXEL_WORLD 13")
         ) {
             let p = it
                 .next()
@@ -1333,6 +1368,48 @@ impl World {
                     || y < w.min_y()
                     || y >= w.max_y()
                     || !w.water_queue.restore_event(due, order, (x, y, z))
+                {
+                    return Err(invalid());
+                }
+            }
+        }
+        if matches!(
+            header,
+            Some("XYO_VOXEL_WORLD 12") | Some("XYO_VOXEL_WORLD 13")
+        ) {
+            let p = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if p.len() != 4 || p[0] != "lava_clock" {
+                return Err(invalid());
+            }
+            w.fast_lava = p[1].parse().map_err(|_| invalid())?;
+            w.lava_queue.sequence = p[2].parse().map_err(|_| invalid())?;
+            let count = p[3].parse::<usize>().map_err(|_| invalid())?;
+            if count > 1_000_000 {
+                return Err(invalid());
+            }
+            for _ in 0..count {
+                let q = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if q.len() != 6 || q[0] != "lava_pending" {
+                    return Err(invalid());
+                }
+                let due = q[1].parse().map_err(|_| invalid())?;
+                let order = q[2].parse().map_err(|_| invalid())?;
+                let x = q[3].parse::<i32>().map_err(|_| invalid())?;
+                let y = q[4].parse::<i32>().map_err(|_| invalid())?;
+                let z = q[5].parse::<i32>().map_err(|_| invalid())?;
+                if x.unsigned_abs() > 30_000_000
+                    || z.unsigned_abs() > 30_000_000
+                    || y < w.min_y()
+                    || y >= w.max_y()
+                    || !w.lava_queue.restore_event(due, order, (x, y, z))
                 {
                     return Err(invalid());
                 }
@@ -1404,6 +1481,23 @@ impl World {
                     io::ErrorKind::InvalidData,
                     "Saved derived state disagrees with native world neighbors",
                 ));
+            }
+        }
+        if matches!(
+            header,
+            Some("XYO_VOXEL_WORLD 10") | Some("XYO_VOXEL_WORLD 11")
+        ) {
+            let lava: Vec<_> = w
+                .edits
+                .iter()
+                .filter_map(|(&p, &b)| {
+                    fluid_state(b)
+                        .filter(|(k, _)| *k == crate::fluid::FluidKind::Lava)
+                        .map(|(k, _)| (p, k))
+                })
+                .collect();
+            for (p, k) in lava {
+                w.schedule_fluid(p, k);
             }
         }
         Ok((
