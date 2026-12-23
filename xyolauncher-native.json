@@ -792,5 +792,28 @@
     "scope": "air, stone, glass, 32 fluid level states, 3 slab states, 40 stair state shapes",
     "wallQueries": 36504,
     "sourceWaterLavaReplacementVerified": true
+  },
+  "sourceNewLiquidOracle": {
+    "rows": 4096,
+    "fluidTickScheduler": false,
+    "verifiedExeSha256": "24C410DBEE358EE17481E52B4F1A4370CC4559A57D4BD2467FFA910367ABA3F6",
+    "testsPassed": 37,
+    "falling": 943,
+    "actualServerLevel": true,
+    "convertedSource": 30,
+    "checkpoint": "5.1-dev",
+    "flowing": 574,
+    "fastLavaTickDelay": 10,
+    "sourceConversionBothSettings": true,
+    "chunkSeamCases": 2048,
+    "empty": 2549,
+    "overworldLavaTickDelay": 30,
+    "waterTickDelay": 5,
+    "mismatches": 0,
+    "scope": "pure fluid, air, glass, full solid; actual post-placement solid reactions treated as collision-equivalent full solids, reaction mechanism not ported",
+    "dimensions": [
+      "overworld",
+      "nether"
+    ]
   }
 }

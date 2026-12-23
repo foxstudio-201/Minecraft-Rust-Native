@@ -405,6 +405,98 @@ pub fn can_replace_fluid(current: Cell, incoming: Cell, above: Cell, down: bool)
         _ => false,
     }
 }
+pub fn delay_and_drop(kind: FluidKind, fast_lava: bool) -> (u8, u8) {
+    match (kind, fast_lava) {
+        (FluidKind::Water, _) => (5, 1),
+        (FluidKind::Lava, true) => (10, 1),
+        (FluidKind::Lava, false) => (30, 2),
+    }
+}
+/// Source getNewLiquid decision for centre, north/east/south/west, above, below in pure-fluid worlds.
+/// Scheduler, side slope search and reactions are deliberately not part of this primitive.
+pub fn new_liquid(kind: FluidKind, convert: bool, drop: u8, cells: [Cell; 7]) -> Cell {
+    let mask = |c| {
+        if matches!(c, Cell::Solid | Cell::Glass) {
+            255
+        } else {
+            0
+        }
+    };
+    let mut max = 0;
+    let mut count = 0;
+    for (i, axis, pos) in [(1, 2, false), (2, 0, true), (3, 2, true), (4, 0, false)] {
+        if let Cell::Fluid(k, l) = cells[i] {
+            if k == kind && pass_wall(mask(cells[0]), mask(cells[i]), axis, pos) {
+                max = max.max(amount(l));
+                count += source(l) as u8;
+            }
+        }
+    }
+    if convert
+        && count >= 2
+        && (matches!(cells[6], Cell::Solid | Cell::Glass) || cells[6] == Cell::Fluid(kind, 0))
+    {
+        return Cell::Fluid(kind, 0);
+    }
+    if cells[5].kind() == Some(kind) && pass_wall(mask(cells[0]), mask(cells[5]), 1, true) {
+        return Cell::Fluid(kind, 8);
+    }
+    if max <= drop {
+        Cell::Air
+    } else {
+        Cell::Fluid(kind, 8 - (max - drop))
+    }
+}
+pub fn verify_new_liquid(path: &Path) -> Result<String> {
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut rows, mut mismatch, mut seam, mut converted, mut falling, mut empty, mut flowing) =
+        (0, 0, 0, 0, 0, 0, 0);
+    for l in content.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p.len() != 13 {
+            return Err("Invalid new-liquid row".into());
+        }
+        let num = |i: usize| p[i].parse::<u8>().map_err(|e| e.to_string());
+        let kind = if p[0] == "0" {
+            FluidKind::Water
+        } else {
+            FluidKind::Lava
+        };
+        let (delay, drop) = delay_and_drop(kind, rows >= 2048);
+        if delay != num(3)? || drop != num(2)? {
+            return Err(format!("Source dimension delay mismatch {l}"));
+        }
+        let mut cells = [Cell::Air; 7];
+        for i in 0..7 {
+            cells[i] = oracle_cell(num(i + 5)?)?;
+        }
+        let actual = new_liquid(kind, p[1] == "true", drop, cells);
+        let expected = oracle_cell(num(12)?)?;
+        if actual != expected {
+            mismatch += 1;
+            if mismatch <= 5 {
+                eprintln!("new liquid mismatch {l}: {actual:?} != {expected:?}");
+            }
+        }
+        seam += (num(4)? == 1) as usize;
+        match actual {
+            Cell::Air => empty += 1,
+            Cell::Fluid(_, 0) => converted += 1,
+            Cell::Fluid(_, 8..=15) => falling += 1,
+            Cell::Fluid(..) => flowing += 1,
+            _ => unreachable!(),
+        };
+        rows += 1;
+    }
+    if rows != 4096 || seam != 2048 || mismatch != 0 {
+        return Err(format!(
+            "Source getNewLiquid rows={rows} seam={seam} mismatch={mismatch}"
+        ));
+    }
+    Ok(format!(
+        "server_source_rows={rows}\ncross_chunk_seam_cases={seam}\nmismatches={mismatch}\nconverted_source={converted}\nfalling={falling}\nempty={empty}\nflowing={flowing}\nwater_delay=5\noverworld_lava_delay=30\nfast_lava_delay=10\nfluid_tick_scheduler=false\n"
+    ))
+}
 pub fn verify_spread(path: &Path) -> Result<String> {
     let contents = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut walls, mut replaces, mut errors) = (0, 0, 0);
