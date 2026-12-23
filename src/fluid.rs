@@ -371,6 +371,105 @@ pub fn face_texture(face: &SurfaceFace, kind: FluidKind, flow: [f64; 3]) -> (usi
         uv,
     )
 }
+/// Collision-wall test for source block shapes expressed in eighth-block octants.
+/// Each of the four face quadrants must have a passage remaining; a fully covered union blocks flow.
+pub fn pass_wall(a: u8, b: u8, axis: usize, positive: bool) -> bool {
+    if a == 255 || b == 255 {
+        return false;
+    }
+    let axes: Vec<_> = (0..3).filter(|&i| i != axis).collect();
+    let bit = |p: [usize; 3]| 1u8 << (p[0] + 2 * p[2] + 4 * p[1]);
+    for i in 0..2 {
+        for j in 0..2 {
+            let mut p = [0; 3];
+            p[axes[0]] = i;
+            p[axes[1]] = j;
+            p[axis] = positive as usize;
+            let covered_a = a & bit(p) != 0;
+            p[axis] = (!positive) as usize;
+            let covered_b = b & bit(p) != 0;
+            if !covered_a && !covered_b {
+                return true;
+            }
+        }
+    }
+    false
+}
+pub fn can_replace_fluid(current: Cell, incoming: Cell, above: Cell, down: bool) -> bool {
+    match current {
+        Cell::Fluid(FluidKind::Water, _) => down && incoming.kind() != Some(FluidKind::Water),
+        Cell::Fluid(FluidKind::Lava, _) => {
+            height(current, above, FluidKind::Lava) >= 4. / 9.
+                && incoming.kind() == Some(FluidKind::Water)
+        }
+        _ => false,
+    }
+}
+pub fn verify_spread(path: &Path) -> Result<String> {
+    let contents = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut walls, mut replaces, mut errors) = (0, 0, 0);
+    let mask = |i: u8| -> u8 {
+        match i {
+            0 | 3..=34 => 0,
+            1 | 2 | 37 => 255,
+            35 => 15,
+            36 => 240,
+            38..=77 => {
+                let n = (i - 38) as usize;
+                crate::world::stair_mask(n % 4, n / 4 % 2 == 1, n / 8)
+            }
+            _ => unreachable!(),
+        }
+    };
+    for l in contents.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let num = |i: usize| p[i].parse::<u8>().map_err(|e| e.to_string());
+        let direction = |v: &str| -> Result<(usize, bool)> {
+            match v {
+                "WEST" => Ok((0, false)),
+                "EAST" => Ok((0, true)),
+                "DOWN" => Ok((1, false)),
+                "UP" => Ok((1, true)),
+                "NORTH" => Ok((2, false)),
+                "SOUTH" => Ok((2, true)),
+                _ => Err("Invalid source direction".into()),
+            }
+        };
+        let (got, expected) = if p[0] == "W" && p.len() == 5 {
+            let (a, b) = (num(1)?, num(2)?);
+            let (axis, positive) = direction(p[3])?;
+            walls += 1;
+            (pass_wall(mask(a), mask(b), axis, positive), p[4] == "true")
+        } else if p[0] == "R" && p.len() == 6 {
+            replaces += 1;
+            (
+                can_replace_fluid(
+                    oracle_cell(num(1)?)?,
+                    oracle_cell(num(2)?)?,
+                    oracle_cell(num(3)?)?,
+                    p[4] == "DOWN",
+                ),
+                p[5] == "true",
+            )
+        } else {
+            return Err("Invalid fluid spread oracle".into());
+        };
+        if got != expected {
+            errors += 1;
+            if errors <= 5 {
+                eprintln!("fluid spread mismatch {l}: {got}");
+            }
+        }
+    }
+    if walls != 36504 || replaces != 18432 || errors != 0 {
+        return Err(format!(
+            "Fluid spread walls={walls} replacement={replaces} mismatch={errors}"
+        ));
+    }
+    Ok(format!(
+        "wall_pairs={walls}\nreplacement_queries={replaces}\nmismatches={errors}\nfluid_tick_scheduler=false\n"
+    ))
+}
 pub fn verify_quads(path: &Path) -> Result<String> {
     let contents = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut cases, mut rows, mut mismatches, mut vertices) = (0, 0, 0, 0);

@@ -779,5 +779,18 @@
     "verifiedExeSha256": "66FE076569FC2FC7418087806CFE99CEE162C5F029A9B8444DD854020B5D4840",
     "checkpoint": "4.9-dev",
     "testsPassed": 37
+  },
+  "sourceFluidSpreadOracle": {
+    "mismatches": 0,
+    "fluidSimulation": false,
+    "testsPassed": 37,
+    "sourceCollisionStates": 78,
+    "sourceTickScheduler": false,
+    "checkpoint": "5.0-dev",
+    "replacementQueries": 18432,
+    "verifiedExeSha256": "2BB32D7A23C354B9BA65812E3170D7BE3F9094A11144E8FE61C1EEE30AE42ACF",
+    "scope": "air, stone, glass, 32 fluid level states, 3 slab states, 40 stair state shapes",
+    "wallQueries": 36504,
+    "sourceWaterLavaReplacementVerified": true
   }
 }

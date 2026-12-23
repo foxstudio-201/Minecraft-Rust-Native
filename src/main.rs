@@ -93,6 +93,7 @@ struct Launch {
     weighted_variant_reference: Option<PathBuf>,
     fluid_reference: Option<PathBuf>,
     fluid_quad_reference: Option<PathBuf>,
+    fluid_spread_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -135,6 +136,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut weighted_variant_reference = None;
     let mut fluid_reference = None;
     let mut fluid_quad_reference = None;
+    let mut fluid_spread_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -182,6 +184,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-fluid-spread-reference" => {
+                fluid_spread_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing spread oracle")?));
             }
             "--native-fluid-quad-reference" => {
                 fluid_quad_reference = Some(PathBuf::from(it.next().ok_or("Missing quad oracle")?));
@@ -358,6 +364,7 @@ fn launch_args() -> Result<Launch, String> {
         weighted_variant_reference,
         fluid_reference,
         fluid_quad_reference,
+        fluid_spread_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -2198,6 +2205,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.fluid_spread_reference {
+        fs::write(
+            dir.join("original-fluid-spread-proof.txt"),
+            fluid::verify_spread(path)?,
         )
         .map_err(|e| e.to_string())?;
     }
