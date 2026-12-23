@@ -108,14 +108,24 @@ pub struct SurfaceFace {
     pub reversed: bool,
 }
 pub fn surface_faces(cells: [Cell; 27]) -> Vec<SurfaceFace> {
+    surface_faces_shaped(cells, [0; 27])
+}
+/// Shapes: 0 ordinary, 1 bottom slab, 2 top slab. Source face-occlusion tests use the full
+/// fluid quad bounds; opaque slab geometry masks the occupied half in the depth pass.
+pub fn surface_faces_shaped(cells: [Cell; 27], shapes: [u8; 27]) -> Vec<SurfaceFace> {
     let kind = cells[13].kind().expect("central fluid required");
     let mut samples = [Cell::Air; 18];
     samples.copy_from_slice(&cells[9..]);
+    for i in 0..18 {
+        if shapes[i + 9] != 0 && samples[i].kind() != Some(kind) {
+            samples[i] = Cell::Solid;
+        }
+    }
     let mut h = corners(samples, kind);
     let same = |i: usize| cells[i].kind() == Some(kind);
-    let solid = |i: usize| cells[i] == Cell::Solid;
-    let top = !same(22) && !(solid(22) && h.iter().all(|v| *v == 1.));
-    let bottom = !same(4) && !solid(4);
+    let solid = |i: usize| cells[i] == Cell::Solid && shapes[i] == 0;
+    let top = !same(22) && !((solid(22) || shapes[22] == 1) && h.iter().all(|v| *v == 1.));
+    let bottom = !same(4) && !solid(4) && shapes[4] != 2 && shapes[13] != 1;
     let bottom_y = if bottom { 0.001 } else { 0. };
     let mut out = Vec::new();
     let mut emit = |normal, reverse, vertices, shade, overlay, back| {
@@ -151,7 +161,7 @@ pub fn surface_faces(cells: [Cell; 27]) -> Vec<SurfaceFace> {
             ],
             255,
             false,
-            (18..27).any(|i| !same(i) && !solid(i)),
+            (18..27).any(|i| !same(i) && cells[i] != Cell::Solid),
         );
     }
     if bottom {
@@ -191,7 +201,7 @@ pub fn surface_faces(cells: [Cell; 27]) -> Vec<SurfaceFace> {
         ),
         (12, "WEST", "EAST", 1, 0, [[0.001, 1.], [0.001, 0.]], 153),
     ] {
-        if same(i) || solid(i) {
+        if same(i) || solid(i) || (shapes[i] == 1 && h[a].max(h[b]) <= 0.5) {
             continue;
         }
         let overlay = kind == FluidKind::Water && cells[i] == Cell::Glass;
@@ -214,6 +224,9 @@ pub fn surface_faces(cells: [Cell; 27]) -> Vec<SurfaceFace> {
 /// Local flow vector used by source fluid surface UVs and current physics.
 /// This scope includes pure fluids, air, stone and glass, not arbitrary waterlogged shapes.
 pub fn flow_vector(cells: [Cell; 27]) -> [f64; 3] {
+    flow_vector_shaped(cells, [0; 27])
+}
+pub fn flow_vector_shaped(cells: [Cell; 27], shapes: [u8; 27]) -> [f64; 3] {
     let Cell::Fluid(kind, level) = cells[13] else {
         return [0.; 3];
     };
@@ -251,7 +264,7 @@ pub fn flow_vector(cells: [Cell; 27]) -> [f64; 3] {
     if level >= 8
         && [10, 14, 16, 12, 19, 23, 25, 21]
             .iter()
-            .any(|&i| matches!(cells[i], Cell::Solid | Cell::Glass))
+            .any(|&i| shapes[i] == 0 && matches!(cells[i], Cell::Solid | Cell::Glass))
     {
         out = normalize(out);
         out[1] -= 6.;
@@ -1291,7 +1304,7 @@ fn reaction_native(c: u8) -> Result<u8> {
 }
 pub fn bucket_pickup(block: u8) -> Option<u8> {
     use crate::world::*;
-    match fluid_state(block) {
+    match contained_fluid(block) {
         Some((FluidKind::Water, 0)) => Some(WATER_BUCKET),
         Some((FluidKind::Lava, 0)) => Some(LAVA_BUCKET),
         _ => None,
@@ -1299,6 +1312,18 @@ pub fn bucket_pickup(block: u8) -> Option<u8> {
 }
 pub fn bucket_empty(item: u8, block: u8, water_evaporates: bool) -> Option<u8> {
     use crate::world::*;
+    if slab_shape(block) != 0 {
+        if item != WATER_BUCKET {
+            return None;
+        }
+        return Some(if water_evaporates {
+            block
+        } else if dry_slab(block) == SLAB_BOTTOM {
+            SLAB_WET_BOTTOM
+        } else {
+            SLAB_WET_TOP
+        });
+    }
     if block != AIR && fluid_state(block).is_none() && !plant(block) {
         return None;
     }
@@ -1363,6 +1388,61 @@ pub fn verify_bucket(path: &Path) -> Result<String> {
     }
     Ok(format!(
         "source_pickup_cases={picks}\nsource_empty_cases={empties}\nmismatches={errors}\nwaterlogged_cases_deferred={deferred}\n"
+    ))
+}
+pub fn verify_slab_bucket(path: &Path) -> Result<String> {
+    use crate::world::*;
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let decode = |n: u8| match n {
+        36 => Ok(SLAB_TOP),
+        37 => Ok(SLAB_WET_TOP),
+        38 => Ok(SLAB_BOTTOM),
+        39 => Ok(SLAB_WET_BOTTOM),
+        40 => Ok(SLAB_DOUBLE),
+        _ => Err("Invalid slab fixture code".to_owned()),
+    };
+    let (mut picks, mut empty, mut invalid, mut mismatch) = (0, 0, 0, 0);
+    for l in text.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<u8>().map_err(|e| e.to_string());
+        let code = n(2)?;
+        if code == 41 {
+            invalid += 1;
+            continue;
+        }
+        let b = decode(code)?;
+        if p[0] == "P" {
+            let result = bucket_pickup(b);
+            let actual = if result == Some(WATER_BUCKET) {
+                "minecraft:water_bucket"
+            } else {
+                "empty"
+            };
+            mismatch += (actual != p[3]
+                || if result.is_some() { dry_slab(b) } else { b } != decode(n(4)?)?)
+                as usize;
+            picks += 1;
+        } else if p[0] == "E" {
+            let item = if p[3] == "minecraft:water_bucket" {
+                WATER_BUCKET
+            } else {
+                LAVA_BUCKET
+            };
+            let actual = bucket_empty(item, b, p[1] == "nether");
+            mismatch += (actual.is_some() != (p[4] == "true")
+                || actual.unwrap_or(b) != decode(n(5)?)?) as usize;
+            empty += 1;
+        } else {
+            return Err("Invalid fixture".into());
+        }
+    }
+    if (picks, empty, invalid, mismatch) != (10, 20, 6, 0) {
+        return Err(format!(
+            "Slab bucket mismatch {picks} {empty} {invalid} {mismatch}"
+        ));
+    }
+    Ok(format!(
+        "source_slab_pickup_cases={picks}\nsource_slab_empty_cases={empty}\ninvalid_double_waterlogged_excluded={invalid}\nmismatches={mismatch}\n"
     ))
 }
 pub fn verify_reaction(path: &Path) -> Result<String> {
@@ -1495,6 +1575,7 @@ pub fn verify_quads(path: &Path) -> Result<String> {
     let mut top_uv_components = 0;
     let mut top_uv_mis = 0;
     let mut flowing_tops = 0;
+    let mut has_slabs = false;
     for l in contents.lines() {
         let p = l.split('\t').collect::<Vec<_>>();
         if p[0] == "C" {
@@ -1509,11 +1590,23 @@ pub fn verify_quads(path: &Path) -> Result<String> {
                 return Err("Bad case".into());
             }
             let mut cells = [Cell::Air; 27];
+            let mut shapes = [0; 27];
             for i in 0..27 {
-                cells[i] = oracle_cell(p[i + 2].parse::<u8>().map_err(|e| e.to_string())?)?;
+                let code = p[i + 2].parse::<u8>().map_err(|e| e.to_string())?;
+                if (35..=38).contains(&code) {
+                    has_slabs = true;
+                    shapes[i] = if code < 37 { 1 } else { 2 };
+                    cells[i] = if code % 2 == 0 {
+                        Cell::Fluid(FluidKind::Water, 0)
+                    } else {
+                        Cell::Solid
+                    };
+                } else {
+                    cells[i] = oracle_cell(code)?;
+                }
             }
-            faces = surface_faces(cells);
-            flow = flow_vector(cells);
+            faces = surface_faces_shaped(cells, shapes);
+            flow = flow_vector_shaped(cells, shapes);
             cursor = 0;
             cases += 1;
         } else if p[0] == "F" {
@@ -1647,7 +1740,7 @@ pub fn verify_quads(path: &Path) -> Result<String> {
     }
     if cursor != faces.len()
         || cases != 512
-        || rows != 2977
+        || rows != if has_slabs { 2855 } else { 2977 }
         || mismatches != 0
         || uv_mismatch != 0
         || flow_mis != 0

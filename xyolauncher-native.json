@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-15",
+  "worldFormat": "Native world readable versions 1-17",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -992,5 +992,29 @@
     "verifiedExeSha256": "CC41D40849D6B46E8E2FC417F8F48865E96BA8E1C075CF4976CE573177CF71D1",
     "creativeInfiniteMaterials": false,
     "testsPassed": 41
+  },
+  "sourceWaterloggedSlabOracle": {
+    "sideBottomUvComponents": 18472,
+    "sourceBucketEmptyCases": 20,
+    "checkpoint": "6.0-dev",
+    "sourceQuadCases": 512,
+    "quads": 2855,
+    "nativeWaterloggedPropagation": false,
+    "nativeBucketFillPickup": true,
+    "verifiedExeSha256": "0226AD299DAFC9332CFAA2B04B53C536DFAD6275A9BB5D01D5A8D53052ADA801",
+    "testsPassed": 42,
+    "allMismatches": 0,
+    "topUvComponents": 4368,
+    "regressionChangedPixels": 0,
+    "nativeStateSaveVersions": [
+      16,
+      17
+    ],
+    "sourceBucketPickupCases": 10,
+    "nativeSlabTopAndBottom": true,
+    "nativeWaterloggedGeometry": true,
+    "propagationNearPartialShapesDeferred": true,
+    "coordinateComponents": 34260,
+    "invalidDoubleWaterloggedExcluded": 6
   }
 }

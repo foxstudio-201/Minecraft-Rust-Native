@@ -437,7 +437,7 @@ impl Renderer {
         use crate::fluid::Cell;
         let mut out = BTreeMap::new();
         for (&(x, y, z), &b) in &w.edits {
-            let Some((k, l)) = fluid_state(b) else {
+            let Some((k, l)) = contained_fluid(b) else {
                 continue;
             };
             if (x as f32 - p.x).abs() > 48. || (z as f32 - p.z).abs() > 48. {
@@ -449,7 +449,7 @@ impl Renderer {
                     for dx in -1..=1 {
                         let q = (x + dx, y + dy, z + dz);
                         let b = w.get(q.0, q.1, q.2);
-                        let c = if let Some((kind, level)) = fluid_state(b) {
+                        let c = if let Some((kind, level)) = contained_fluid(b) {
                             Cell::Fluid(kind, level)
                         } else if b == AIR || plant(b) {
                             Cell::Air
@@ -748,6 +748,7 @@ impl Renderer {
                         &cells,
                         p,
                         (self.fluid_clock.elapsed().as_millis() / 50) as u64,
+                        Some(w),
                     );
                 }
             }
@@ -827,15 +828,18 @@ impl Renderer {
         tick: u64,
     ) -> Result<(usize, [usize; 5]), String> {
         let visual = FluidVisuals::load(src)?;
-        unsafe { Self::render_fluid_cells(&visual, cells, p, tick) }
+        unsafe { Self::render_fluid_cells(&visual, cells, p, tick, None) }
     }
     unsafe fn render_fluid_cells(
         visual: &FluidVisuals,
         cells: &BTreeMap<Pos, crate::fluid::Cell>,
         p: &Player,
         tick: u64,
+        world: Option<&World>,
     ) -> Result<(usize, [usize; 5]), String> {
-        use crate::fluid::{Cell, FluidKind, face_texture, flow_vector, surface_faces};
+        use crate::fluid::{
+            Cell, FluidKind, face_texture, flow_vector_shaped, surface_faces_shaped,
+        };
         let tint = visual.tint;
         let mut textures = [0; 5];
         let mut frames = [0; 5];
@@ -854,17 +858,21 @@ impl Renderer {
         for (&(x, y, z), &c) in cells {
             let Cell::Fluid(kind, _) = c else { continue };
             let mut sample = [Cell::Air; 27];
+            let mut shapes = [0; 27];
             let mut i = 0;
             for dy in -1..=1 {
                 for dz in -1..=1 {
                     for dx in -1..=1 {
                         sample[i] = *cells.get(&(x + dx, y + dy, z + dz)).unwrap_or(&Cell::Air);
+                        if let Some(w) = world {
+                            shapes[i] = slab_shape(w.get(x + dx, y + dy, z + dz));
+                        }
                         i += 1;
                     }
                 }
             }
-            let flow = flow_vector(sample);
-            for face in surface_faces(sample) {
+            let flow = flow_vector_shaped(sample, shapes);
+            for face in surface_faces_shaped(sample, shapes) {
                 let (tex, uv) = face_texture(&face, kind, flow);
                 let distance = face
                     .vertices

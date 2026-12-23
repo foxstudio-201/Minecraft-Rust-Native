@@ -71,7 +71,33 @@ pub const LAVA_START: u8 = 73;
 pub const BASALT: u8 = 89;
 pub const SOUL_SOIL: u8 = 90;
 pub const BLUE_ICE: u8 = 91;
-pub const MAX_STATE: u8 = 91;
+pub const SLAB_WET_BOTTOM: u8 = 92;
+pub const SLAB_WET_TOP: u8 = 93;
+pub const MAX_STATE: u8 = 93;
+pub fn wet_slab(b: u8) -> bool {
+    matches!(b, SLAB_WET_BOTTOM | SLAB_WET_TOP)
+}
+pub fn dry_slab(b: u8) -> u8 {
+    match b {
+        SLAB_WET_BOTTOM => SLAB_BOTTOM,
+        SLAB_WET_TOP => SLAB_TOP,
+        _ => b,
+    }
+}
+pub fn slab_shape(b: u8) -> u8 {
+    match dry_slab(b) {
+        SLAB_BOTTOM => 1,
+        SLAB_TOP => 2,
+        _ => 0,
+    }
+}
+pub fn contained_fluid(b: u8) -> Option<(crate::fluid::FluidKind, u8)> {
+    if wet_slab(b) {
+        Some((crate::fluid::FluidKind::Water, 0))
+    } else {
+        fluid_state(b)
+    }
+}
 pub fn fluid_state(b: u8) -> Option<(crate::fluid::FluidKind, u8)> {
     use crate::fluid::FluidKind;
     match b {
@@ -229,8 +255,8 @@ pub const HOTBAR: [u8; 9] = [
 ];
 pub fn slab_model(b: u8) -> Option<&'static str> {
     match b {
-        SLAB_BOTTOM => Some("oak_slab/bottom"),
-        SLAB_TOP => Some("oak_slab/top"),
+        SLAB_BOTTOM | SLAB_WET_BOTTOM => Some("oak_slab/bottom"),
+        SLAB_TOP | SLAB_WET_TOP => Some("oak_slab/top"),
         SLAB_DOUBLE => Some("oak_slab/double"),
         _ => None,
     }
@@ -239,8 +265,8 @@ pub fn bounds(b: u8) -> Option<([f32; 3], [f32; 3])> {
     match b {
         AIR => None,
         b if fluid_state(b).is_some() => None,
-        SLAB_BOTTOM => Some(([0.; 3], [1., 0.5, 1.])),
-        SLAB_TOP => Some(([0., 0.5, 0.], [1.; 3])),
+        SLAB_BOTTOM | SLAB_WET_BOTTOM => Some(([0.; 3], [1., 0.5, 1.])),
+        SLAB_TOP | SLAB_WET_TOP => Some(([0., 0.5, 0.], [1.; 3])),
         _ => Some(([0.; 3], [1.; 3])),
     }
 }
@@ -255,12 +281,12 @@ pub fn occludes(b: u8, face: usize, range: (f32, f32)) -> bool {
         return false;
     }
     match b {
-        SLAB_BOTTOM => match face {
+        SLAB_BOTTOM | SLAB_WET_BOTTOM => match face {
             2 => false,
             3 => true,
             _ => range.1 <= 0.5,
         },
-        SLAB_TOP => match face {
+        SLAB_TOP | SLAB_WET_TOP => match face {
             2 => true,
             3 => false,
             _ => range.0 >= 0.5,
@@ -780,8 +806,7 @@ impl World {
                                 || (!plant(b)
                                     && b != LEAVES
                                     && b != FENCE
-                                    && b != SLAB_BOTTOM
-                                    && b != SLAB_TOP
+                                    && slab_shape(b) == 0
                                     && stair_state(b).is_none()
                                     && fluid_state(b).is_none())
                         })
@@ -888,8 +913,7 @@ impl World {
                     && fluid_state(b).is_none()
                     && b != LEAVES
                     && !plant(b)
-                    && b != SLAB_BOTTOM
-                    && b != SLAB_TOP
+                    && slab_shape(b) == 0
                     && (stair_state(b).is_none() || {
                         let m = self.occupied_mask(q);
                         let side = [0xcc, 0x55, 0x33, 0xaa][i];
@@ -930,8 +954,8 @@ impl World {
             match b {
                 AIR => 0,
                 b if fluid_state(b).is_some() => 0,
-                SLAB_BOTTOM => 0x0f,
-                SLAB_TOP => 0xf0,
+                SLAB_BOTTOM | SLAB_WET_BOTTOM => 0x0f,
+                SLAB_TOP | SLAB_WET_TOP => 0xf0,
                 _ => 0xff,
             }
         }
@@ -1097,15 +1121,15 @@ impl World {
             let mut best: Option<(f32, Hit)> = None;
             let mut shapes = self.boxes(pos);
             if sources {
-                if let Some((kind, 0)) = fluid_state(self.get(pos.0, pos.1, pos.2)) {
-                    let top = if fluid_state(self.get(pos.0, pos.1 + 1, pos.2))
+                if let Some((kind, 0)) = contained_fluid(self.get(pos.0, pos.1, pos.2)) {
+                    let top = if contained_fluid(self.get(pos.0, pos.1 + 1, pos.2))
                         .is_some_and(|(k, _)| k == kind)
                     {
                         1.
                     } else {
                         crate::fluid::own_height(0)
                     };
-                    shapes[0] = Some(([0.; 3], [1., top, 1.]));
+                    shapes[7] = Some(([0.; 3], [1., top, 1.]));
                 }
             }
             for (a, b) in shapes.into_iter().flatten() {
@@ -1181,17 +1205,20 @@ impl World {
             let Some(filled) = crate::fluid::bucket_pickup(b) else {
                 return false;
             };
-            if self.set(h.block, AIR) {
+            if self.set(h.block, if wet_slab(b) { dry_slab(b) } else { AIR }) {
                 p.hotbar[p.selected] = filled;
                 return true;
             }
             return false;
         }
-        let q = (
+        let mut q = (
             h.block.0 + h.face.0,
             h.block.1 + h.face.1,
             h.block.2 + h.face.2,
         );
+        if item == WATER_BUCKET && slab_shape(self.get(h.block.0, h.block.1, h.block.2)) != 0 {
+            q = h.block;
+        }
         let old = self.get(q.0, q.1, q.2);
         let Some(target) = crate::fluid::bucket_empty(item, old, false) else {
             return false;
@@ -1210,7 +1237,14 @@ impl World {
             return false;
         };
         if !place {
-            return self.set(h.block, AIR);
+            return self.set(
+                h.block,
+                if wet_slab(self.get(h.block.0, h.block.1, h.block.2)) {
+                    WATER_START
+                } else {
+                    AIR
+                },
+            );
         }
         let held = p.hotbar[p.selected];
         if held == AIR || bucket_item(held) {
@@ -1225,14 +1259,15 @@ impl World {
         let mut target = held;
         if held == SLAB_BOTTOM {
             let side = h.face.1 == 0;
-            let merge = (current == SLAB_BOTTOM && (h.face.1 == 1 || side && h.local_y > 0.5))
-                || (current == SLAB_TOP && (h.face.1 == -1 || side && h.local_y <= 0.5));
+            let merge = (dry_slab(current) == SLAB_BOTTOM
+                && (h.face.1 == 1 || side && h.local_y > 0.5))
+                || (dry_slab(current) == SLAB_TOP && (h.face.1 == -1 || side && h.local_y <= 0.5));
             if merge {
                 neighbor = h.block;
                 target = SLAB_DOUBLE;
             } else {
                 let existing = self.get(neighbor.0, neighbor.1, neighbor.2);
-                if existing == SLAB_BOTTOM || existing == SLAB_TOP {
+                if slab_shape(existing) != 0 {
                     target = SLAB_DOUBLE;
                 } else if h.face.1 == -1 || side && h.local_y > 0.5 {
                     target = SLAB_TOP;
@@ -1258,13 +1293,23 @@ impl World {
             return false;
         }
         let before = self.get(neighbor.0, neighbor.1, neighbor.2);
+        if held == SLAB_BOTTOM && fluid_state(before).is_some() {
+            if before == WATER_START {
+                target = if target == SLAB_BOTTOM {
+                    SLAB_WET_BOTTOM
+                } else {
+                    SLAB_WET_TOP
+                };
+            }
+        }
         if before != AIR
             && !(fluid_state(before).is_some()
                 && bounds(target) == Some(([0.; 3], [1.; 3]))
                 && !plant(target)
                 && target != FENCE
                 && stair_state(target).is_none())
-            && !(target == SLAB_DOUBLE && (before == SLAB_BOTTOM || before == SLAB_TOP))
+            && !(held == SLAB_BOTTOM && fluid_state(before).is_some())
+            && !(target == SLAB_DOUBLE && (slab_shape(before) != 0))
         {
             return false;
         }
@@ -1283,7 +1328,9 @@ impl World {
         }
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if p.hotbar.iter().any(|&b| bucket_item(b)) {
+            if self.edits.values().any(|&b| wet_slab(b)) {
+                if self.flat.is_some() { 17 } else { 16 }
+            } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
                 if self.flat.is_some() { 15 } else { 14 }
             } else if self.water_running {
                 if self.flat.is_some() { 13 } else { 12 }
@@ -1315,7 +1362,10 @@ impl World {
                 .collect::<Vec<_>>()
                 .join(" ")
         ));
-        if self.water_running || p.hotbar.iter().any(|&b| bucket_item(b)) {
+        if self.water_running
+            || p.hotbar.iter().any(|&b| bucket_item(b))
+            || self.edits.values().any(|&b| wet_slab(b))
+        {
             s.push_str(&format!(
                 "water_clock {} {} {}\n",
                 self.water_tick,
@@ -1377,6 +1427,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 13")
                 | Some("XYO_VOXEL_WORLD 14")
                 | Some("XYO_VOXEL_WORLD 15")
+                | Some("XYO_VOXEL_WORLD 16")
+                | Some("XYO_VOXEL_WORLD 17")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1391,7 +1443,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 12")
             | Some("XYO_VOXEL_WORLD 13")
             | Some("XYO_VOXEL_WORLD 14")
-            | Some("XYO_VOXEL_WORLD 15") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 15") => BLUE_ICE,
+            Some("XYO_VOXEL_WORLD 16") | Some("XYO_VOXEL_WORLD 17") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1408,6 +1461,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 11")
                 | Some("XYO_VOXEL_WORLD 13")
                 | Some("XYO_VOXEL_WORLD 15")
+                | Some("XYO_VOXEL_WORLD 17")
         ) {
             let g = it
                 .next()
@@ -1464,7 +1518,10 @@ impl World {
                             || bucket_item(*b)
                                 && matches!(
                                     header,
-                                    Some("XYO_VOXEL_WORLD 14") | Some("XYO_VOXEL_WORLD 15")
+                                    Some("XYO_VOXEL_WORLD 14")
+                                        | Some("XYO_VOXEL_WORLD 15")
+                                        | Some("XYO_VOXEL_WORLD 16")
+                                        | Some("XYO_VOXEL_WORLD 17")
                                 ))
                 })
             {
@@ -1480,6 +1537,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 13")
                 | Some("XYO_VOXEL_WORLD 14")
                 | Some("XYO_VOXEL_WORLD 15")
+                | Some("XYO_VOXEL_WORLD 16")
+                | Some("XYO_VOXEL_WORLD 17")
         ) {
             let p = it
                 .next()
@@ -1526,6 +1585,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 13")
                 | Some("XYO_VOXEL_WORLD 14")
                 | Some("XYO_VOXEL_WORLD 15")
+                | Some("XYO_VOXEL_WORLD 16")
+                | Some("XYO_VOXEL_WORLD 17")
         ) {
             let p = it
                 .next()
@@ -1759,6 +1820,60 @@ mod tests {
         assert_eq!(w.get(-1, 2, 0), STONE);
         assert!(w.interact(&p, false));
         assert_eq!(w.get(-1, 2, 0), AIR);
+        fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn waterlogged_slab_fill_pickup_and_persist() {
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        let mut p = Player {
+            x: 0.5,
+            y: 5.,
+            z: 0.5,
+            yaw: 0.,
+            pitch: -89.,
+            vy: 0.,
+            grounded: false,
+            selected: 0,
+            hotbar: HOTBAR,
+        };
+        for (b, wet) in [(SLAB_BOTTOM, SLAB_WET_BOTTOM), (SLAB_TOP, SLAB_WET_TOP)] {
+            w.set((0, 3, 0), b);
+            p.hotbar[0] = WATER_BUCKET;
+            assert!(w.interact_item(&mut p, true));
+            assert_eq!(w.get(0, 3, 0), wet);
+            assert_eq!(p.hotbar[0], BUCKET);
+            assert_eq!(bounds(wet), bounds(b));
+            assert_eq!(
+                crate::palette::game_state(wet)
+                    .properties
+                    .get("waterlogged")
+                    .unwrap(),
+                "true"
+            );
+            assert!(w.interact_item(&mut p, true));
+            assert_eq!(w.get(0, 3, 0), b);
+            assert_eq!(p.hotbar[0], WATER_BUCKET);
+            assert!(w.interact_item(&mut p, true));
+        }
+        let path =
+            std::env::temp_dir().join(format!("xyocraft-slab-water-{}.world", std::process::id()));
+        w.save(&path, &p).unwrap();
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("XYO_VOXEL_WORLD 17\n")
+        );
+        let (mut w, mut p) = World::restore(&path).unwrap();
+        assert_eq!(w.get(0, 3, 0), SLAB_WET_TOP);
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(w.get(0, 3, 0), SLAB_TOP);
         fs::remove_file(path).unwrap();
     }
     #[test]
@@ -2024,7 +2139,7 @@ mod tests {
         let state = crate::palette::State::new(
             "minecraft:oak_slab",
             [
-                ("type".into(), "bottom".into()),
+                ("type".into(), "double".into()),
                 ("waterlogged".into(), "true".into()),
             ]
             .into(),

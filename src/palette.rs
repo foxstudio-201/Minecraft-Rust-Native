@@ -86,18 +86,18 @@ pub fn game_state(b: u8) -> &'static State {
                     SAND => ("sand", props(&[])),
                     PLANK => ("oak_planks", props(&[])),
                     BEDROCK => ("bedrock", props(&[])),
-                    SLAB_BOTTOM | SLAB_TOP | SLAB_DOUBLE => (
+                    SLAB_BOTTOM | SLAB_TOP | SLAB_DOUBLE | SLAB_WET_BOTTOM | SLAB_WET_TOP => (
                         "oak_slab",
                         props(&[
                             (
                                 "type",
                                 match b {
-                                    SLAB_BOTTOM => "bottom",
-                                    SLAB_TOP => "top",
+                                    SLAB_BOTTOM | SLAB_WET_BOTTOM => "bottom",
+                                    SLAB_TOP | SLAB_WET_TOP => "top",
                                     _ => "double",
                                 },
                             ),
-                            ("waterlogged", "false"),
+                            ("waterlogged", if wet_slab(b) { "true" } else { "false" }),
                         ]),
                     ),
                     FENCE => (

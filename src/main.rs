@@ -101,6 +101,7 @@ struct Launch {
     lava_scheduler_reference: Option<PathBuf>,
     fluid_reaction_reference: Option<PathBuf>,
     bucket_reference: Option<PathBuf>,
+    slab_bucket_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -151,6 +152,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut lava_scheduler_reference = None;
     let mut fluid_reaction_reference = None;
     let mut bucket_reference = None;
+    let mut slab_bucket_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -198,6 +200,11 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-slab-bucket-reference" => {
+                slab_bucket_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing slab bucket oracle")?,
+                ));
             }
             "--native-bucket-reference" => {
                 bucket_reference = Some(PathBuf::from(it.next().ok_or("Missing bucket oracle")?));
@@ -416,6 +423,7 @@ fn launch_args() -> Result<Launch, String> {
         lava_scheduler_reference,
         fluid_reaction_reference,
         bucket_reference,
+        slab_bucket_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -846,6 +854,79 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.slab_bucket_reference.as_ref() {
+                    let report = fluid::verify_slab_bucket(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -4..=4 {
+                        for z in -4..=4 {
+                            scene.set((x, 2, z), STONE);
+                        }
+                    }
+                    scene.set((-1, 3, 0), SLAB_BOTTOM);
+                    scene.set((1, 3, 0), SLAB_TOP);
+                    let mut actor = Player {
+                        x: -0.5,
+                        y: 5.,
+                        z: 0.5,
+                        yaw: 0.,
+                        pitch: -89.,
+                        selected: 0,
+                        ..p
+                    };
+                    actor.hotbar[0] = WATER_BUCKET;
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(scene.get(-1, 3, 0), SLAB_WET_BOTTOM);
+                    actor.x = 1.5;
+                    actor.hotbar[0] = WATER_BUCKET;
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(scene.get(1, 3, 0), SLAB_WET_TOP);
+                    let cam = Player {
+                        x: 0.5,
+                        y: 5.3,
+                        z: 4.5,
+                        yaw: 0.,
+                        pitch: -27.,
+                        ..actor
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &cam);
+                    renderer.draw(&scene, &cam, 1280, 720);
+                    Renderer::capture(&dir.join("native-waterlogged-slabs.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("native-waterlogged-save.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(scene.get(-1, 3, 0), SLAB_WET_BOTTOM);
+                    assert_eq!(scene.get(1, 3, 0), SLAB_WET_TOP);
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(scene.get(1, 3, 0), SLAB_TOP);
+                    actor.x = -0.5;
+                    actor.hotbar[0] = BUCKET;
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(scene.get(-1, 3, 0), SLAB_BOTTOM);
+                    renderer.sync(&mut scene, &cam);
+                    renderer.draw(
+                        &scene,
+                        &Player {
+                            hotbar: actor.hotbar,
+                            ..cam
+                        },
+                        1280,
+                        720,
+                    );
+                    Renderer::capture(&dir.join("native-slab-drained.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-slab-waterlogged-proof.txt"),report+"native_both_halves_fill_pickup=true\nsource_state_save_reopen=true\nfluid_propagation_not_enabled_for_waterlogged=true\n").map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.bucket_reference.as_ref() {
                     use crate::fluid::FluidKind;
                     let report = fluid::verify_bucket(path)?;
@@ -2507,6 +2588,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.slab_bucket_reference {
+        fs::write(
+            dir.join("original-slab-bucket-proof.txt"),
+            fluid::verify_slab_bucket(path)?,
         )
         .map_err(|e| e.to_string())?;
     }
