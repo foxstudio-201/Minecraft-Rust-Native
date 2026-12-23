@@ -1257,6 +1257,88 @@ pub fn verify_new_liquid(path: &Path) -> Result<String> {
         "server_source_rows={rows}\ncross_chunk_seam_cases={seam}\nmismatches={mismatch}\nconverted_source={converted}\nfalling={falling}\nempty={empty}\nflowing={flowing}\nwater_delay=5\noverworld_lava_delay=30\nfast_lava_delay=10\nfluid_tick_scheduler=false\n"
     ))
 }
+/// Source LiquidBlock reaction checks neighbours in exactly UP, NORTH, SOUTH, WEST, EAST order.
+/// A water neighbour produces obsidian at source level or cobblestone otherwise, unless an earlier blue-ice/soul-soil test wins.
+pub fn contact_reaction(lava: u8, adj: [u8; 6]) -> Option<u8> {
+    use crate::world::*;
+    let Some((FluidKind::Lava, l)) = fluid_state(lava) else {
+        return None;
+    };
+    for &b in &adj[..5] {
+        if fluid_state(b).is_some_and(|(k, _)| k == FluidKind::Water) {
+            return Some(if l == 0 { 49 } else { 25 });
+        }
+        if adj[5] == SOUL_SOIL && b == BLUE_ICE {
+            return Some(BASALT);
+        }
+    }
+    None
+}
+fn reaction_native(c: u8) -> Result<u8> {
+    use crate::world::*;
+    Ok(match c {
+        0 => AIR,
+        1 | 2 => STONE,
+        3..=18 => fluid_id(FluidKind::Water, c - 3),
+        19..=34 => fluid_id(FluidKind::Lava, c - 19),
+        35 => SOUL_SOIL,
+        36 => BLUE_ICE,
+        37 => 49,
+        38 => 25,
+        39 => BASALT,
+        _ => return Err("Invalid reaction fixture".into()),
+    })
+}
+pub fn verify_reaction(path: &Path) -> Result<String> {
+    use crate::world::*;
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut cases, mut down, mut mismatch, mut obsidian, mut cobble, mut basalt, mut unchanged) =
+        (0, 0, 0, 0, 0, 0, 0);
+    for l in content.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let num = |i: usize| p[i].parse::<u8>().map_err(|e| e.to_string());
+        if p[0] == "R" && p.len() == 10 {
+            let lava = reaction_native(num(1)?)?;
+            let mut adj = [AIR; 6];
+            for i in 0..6 {
+                adj[i] = reaction_native(num(i + 2)?)?;
+            }
+            let r = contact_reaction(lava, adj);
+            let e = reaction_native(num(8)?)?;
+            let actual = r.unwrap_or(lava);
+            mismatch += (actual != e || r.is_none() != (p[9] == "true")) as usize;
+            match r {
+                Some(49) => obsidian += 1,
+                Some(25) => cobble += 1,
+                Some(BASALT) => basalt += 1,
+                None => unchanged += 1,
+                _ => return Err("Unexpected reaction result".into()),
+            };
+            cases += 1;
+        } else if p[0] == "D" && p.len() == 4 {
+            let (target, incoming) = (reaction_native(num(1)?)?, reaction_native(num(2)?)?);
+            let actual = if fluid_state(target).is_some_and(|(k, _)| k == FluidKind::Water)
+                && fluid_state(incoming).is_some_and(|(k, _)| k == FluidKind::Lava)
+            {
+                STONE
+            } else {
+                target
+            };
+            mismatch += (actual != reaction_native(num(3)?)?) as usize;
+            down += 1;
+        } else {
+            return Err("Invalid reaction oracle row".into());
+        }
+    }
+    if cases != 2048 || down != 256 || mismatch != 0 {
+        return Err(format!(
+            "Reaction cases={cases} downward={down} mismatch={mismatch}"
+        ));
+    }
+    Ok(format!(
+        "contact_cases={cases}\ndownward_cases={down}\nobsidian={obsidian}\ncobblestone={cobble}\nbasalt={basalt}\nunchanged={unchanged}\nmismatches={mismatch}\n"
+    ))
+}
 pub fn verify_spread(path: &Path) -> Result<String> {
     let contents = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut walls, mut replaces, mut errors) = (0, 0, 0);

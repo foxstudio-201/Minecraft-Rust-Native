@@ -68,7 +68,10 @@ pub const MAX_BLOCK: u8 = EXTRA_CUBE_START + EXTRA_CUBES.len() as u8 - 1;
 /// Native pure fluid state IDs are not item IDs. Keep the original solid IDs stable.
 pub const WATER_START: u8 = 57;
 pub const LAVA_START: u8 = 73;
-pub const MAX_STATE: u8 = 88;
+pub const BASALT: u8 = 89;
+pub const SOUL_SOIL: u8 = 90;
+pub const BLUE_ICE: u8 = 91;
+pub const MAX_STATE: u8 = 91;
 pub fn fluid_state(b: u8) -> Option<(crate::fluid::FluidKind, u8)> {
     use crate::fluid::FluidKind;
     match b {
@@ -96,6 +99,9 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
         LOG_X => Some("cube/oak_log/axis=x".into()),
         LOG_Z => Some("cube/oak_log/axis=z".into()),
         DEEPSLATE => Some("cube/deepslate/axis=y".into()),
+        BASALT => Some("cube/basalt/axis=y".into()),
+        SOUL_SOIL => Some("cube/soul_soil".into()),
+        BLUE_ICE => Some("cube/blue_ice".into()),
         _ => extra_cube(b).map(|n| format!("cube/{n}")),
     }
 }
@@ -629,13 +635,51 @@ impl World {
         for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
             self.dirty.insert(Self::key(x + dx, z + dz));
         }
+        // LiquidBlock.onPlace and neighborChanged: source-ordered lava contact reaction.
+        if fluid_state(b).is_some_and(|(k, _)| k == crate::fluid::FluidKind::Lava) {
+            if self.react_lava_at(p) {
+                return true;
+            }
+        }
         if self.water_running {
             self.notify_water_change(p, b);
+        }
+        for (dx, dy, dz) in [
+            (-1, 0, 0),
+            (1, 0, 0),
+            (0, -1, 0),
+            (0, 1, 0),
+            (0, 0, -1),
+            (0, 0, 1),
+        ] {
+            self.react_lava_at((x + dx, y + dy, z + dz));
         }
         if plant(self.get(x, y + 1, z)) && b != GRASS && b != DIRT {
             self.set((x, y + 1, z), AIR);
         }
         true
+    }
+    fn react_lava_at(&mut self, p: Pos) -> bool {
+        if !fluid_state(self.get(p.0, p.1, p.2))
+            .is_some_and(|(k, _)| k == crate::fluid::FluidKind::Lava)
+        {
+            return false;
+        }
+        let b = self.get(p.0, p.1, p.2);
+        let adj = [
+            (0, 1, 0),
+            (0, 0, -1),
+            (0, 0, 1),
+            (-1, 0, 0),
+            (1, 0, 0),
+            (0, -1, 0),
+        ]
+        .map(|(x, y, z)| self.get(p.0 + x, p.1 + y, p.2 + z));
+        if let Some(rock) = crate::fluid::contact_reaction(b, adj) {
+            self.set(p, rock)
+        } else {
+            false
+        }
     }
     fn schedule_fluid(&mut self, p: Pos, k: crate::fluid::FluidKind) {
         let (d, _) = crate::fluid::delay_and_drop(k, self.fast_lava);
@@ -716,7 +760,14 @@ impl World {
                         (-5..=5).all(|dx| {
                             let b = self.get(x + dx, y + dy, z + dz);
                             b == AIR
-                                || fluid_state(b).is_some_and(|(k, _)| k == kind)
+                                || fluid_state(b).is_some_and(|(k, _)| {
+                                    k == kind
+                                        || (kind == FluidKind::Lava
+                                            && k == FluidKind::Water
+                                            && dx == 0
+                                            && dz == 0
+                                            && dy == -1)
+                                })
                                 || (!plant(b)
                                     && b != LEAVES
                                     && b != FENCE
@@ -747,6 +798,13 @@ impl World {
                 for ((a, b, c), cell) in writes {
                     let q = (x + a, y + b, z + c);
                     let id = match cell {
+                        Cell::Fluid(FluidKind::Lava, _)
+                            if (a, b, c) == (0, -1, 0)
+                                && fluid_state(self.get(q.0, q.1, q.2))
+                                    .is_some_and(|(k, _)| k == FluidKind::Water) =>
+                        {
+                            STONE
+                        }
                         Cell::Air => AIR,
                         Cell::Fluid(k, l) => fluid_id(k, l),
                         _ => continue,
@@ -1560,7 +1618,7 @@ mod tests {
                 layers: vec![AIR],
             },
         );
-        for (k, start) in [(FluidKind::Water, -16), (FluidKind::Lava, 0)] {
+        for (k, start) in [(FluidKind::Water, -16), (FluidKind::Lava, 1)] {
             for l in 0..16 {
                 let q = (start + l as i32, 2, 0);
                 assert!(w.set(q, fluid_id(k, l)));
@@ -1600,7 +1658,7 @@ mod tests {
         );
         let (mut w, p) = World::restore(&path).unwrap();
         w.stream(0., 0., 1);
-        for (k, start) in [(FluidKind::Water, -16), (FluidKind::Lava, 0)] {
+        for (k, start) in [(FluidKind::Water, -16), (FluidKind::Lava, 1)] {
             for l in 0..16 {
                 assert_eq!(w.get(start + l as i32, 2, 0), fluid_id(k, l));
             }
@@ -1610,6 +1668,39 @@ mod tests {
         assert!(w.interact(&p, false));
         assert_eq!(w.get(-1, 2, 0), AIR);
         fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn actual_world_fluid_solidification() {
+        use crate::fluid::FluidKind;
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        w.set((0, 4, 0), fluid_id(FluidKind::Water, 0));
+        w.set((1, 4, 0), fluid_id(FluidKind::Lava, 0));
+        assert_eq!(w.get(1, 4, 0), 49);
+        w.set((5, 4, 0), fluid_id(FluidKind::Lava, 4));
+        w.set((5, 5, 0), fluid_id(FluidKind::Water, 0));
+        assert_eq!(w.get(5, 4, 0), 25);
+        w.set((10, 3, 0), SOUL_SOIL);
+        w.set((11, 4, 0), BLUE_ICE);
+        w.set((10, 4, 0), fluid_id(FluidKind::Lava, 0));
+        assert_eq!(w.get(10, 4, 0), BASALT);
+        assert_eq!(crate::palette::game_state(BASALT).properties["axis"], "y");
+        for p in [(30, 2, 0), (29, 3, 0), (31, 3, 0), (30, 3, -1), (30, 3, 1)] {
+            w.set(p, STONE);
+        }
+        w.set((30, 3, 0), fluid_id(FluidKind::Water, 0));
+        w.set((30, 4, 0), fluid_id(FluidKind::Lava, 0));
+        w.stream(30., 0., 1);
+        for _ in 0..30 {
+            w.advance_water_tick();
+        }
+        assert_eq!(w.get(30, 3, 0), STONE);
     }
     #[test]
     fn slab_state_placement_selection_and_collision() {

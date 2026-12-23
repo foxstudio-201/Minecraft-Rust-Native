@@ -115,6 +115,9 @@ pub fn game_state(b: u8) -> &'static State {
                     LOG_X => ("oak_log", props(&[("axis", "x")])),
                     LOG_Z => ("oak_log", props(&[("axis", "z")])),
                     DEEPSLATE => ("deepslate", props(&[("axis", "y")])),
+                    BASALT => ("basalt", props(&[("axis", "y")])),
+                    SOUL_SOIL => ("soul_soil", props(&[])),
+                    BLUE_ICE => ("blue_ice", props(&[])),
                     b if fluid_state(b).is_some() => {
                         let (k, l) = fluid_state(b).unwrap();
                         (

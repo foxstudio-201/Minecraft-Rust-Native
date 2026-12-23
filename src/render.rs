@@ -604,6 +604,11 @@ impl Renderer {
         self.last = None;
     }
     pub fn sync(&mut self, w: &mut World, p: &Player) {
+        // Fresh/restored world needs its own meshes even when camera chunk matches the prior world.
+        if w.chunks.is_empty() {
+            self.mesh.clear();
+            self.last = None;
+        }
         let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
         if self.last != Some(key) {
             w.stream(p.x, p.z, 3);

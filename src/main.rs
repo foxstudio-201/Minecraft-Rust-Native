@@ -99,6 +99,7 @@ struct Launch {
     fluid_event_reference: Option<PathBuf>,
     fluid_scheduler_reference: Option<PathBuf>,
     lava_scheduler_reference: Option<PathBuf>,
+    fluid_reaction_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -147,6 +148,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut fluid_event_reference = None;
     let mut fluid_scheduler_reference = None;
     let mut lava_scheduler_reference = None;
+    let mut fluid_reaction_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -194,6 +196,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-fluid-reaction-reference" => {
+                fluid_reaction_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing reaction oracle")?));
             }
             "--native-lava-scheduler-reference" => {
                 lava_scheduler_reference = Some(PathBuf::from(
@@ -403,6 +409,7 @@ fn launch_args() -> Result<Launch, String> {
         fluid_event_reference,
         fluid_scheduler_reference,
         lava_scheduler_reference,
+        fluid_reaction_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -833,6 +840,98 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.fluid_reaction_reference.as_ref() {
+                    use crate::fluid::FluidKind;
+                    let report = fluid::verify_reaction(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -7..=7 {
+                        for z in -3..=3 {
+                            scene.set((x, 2, z), STONE);
+                        }
+                    }
+                    scene.set((-5, 3, 0), fluid_id(FluidKind::Water, 0));
+                    scene.set((-4, 3, 0), fluid_id(FluidKind::Lava, 0));
+                    scene.set((0, 3, 0), fluid_id(FluidKind::Lava, 4));
+                    scene.set((1, 3, 0), fluid_id(FluidKind::Water, 0));
+                    scene.set((4, 2, 0), SOUL_SOIL);
+                    scene.set((5, 3, 0), BLUE_ICE);
+                    scene.set((4, 3, 0), fluid_id(FluidKind::Lava, 0));
+                    assert_eq!(scene.get(-4, 3, 0), 49);
+                    assert_eq!(scene.get(0, 3, 0), 25);
+                    assert_eq!(scene.get(4, 3, 0), BASALT);
+                    let camera = Player {
+                        x: 0.,
+                        y: 7.,
+                        z: 11.,
+                        yaw: 0.,
+                        pitch: -22.,
+                        ..p
+                    };
+                    let save = dir.join("native-contact-reaction.xyo");
+                    scene.save(&save, &camera).map_err(|e| e.to_string())?;
+                    let (mut scene, camera) = World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(scene.get(-4, 3, 0), 49);
+                    assert_eq!(scene.get(0, 3, 0), 25);
+                    assert_eq!(scene.get(4, 3, 0), BASALT);
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &camera);
+                    renderer.draw(&scene, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-contact-reaction.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut down = World::new_flat(
+                        cfg.seed,
+                        FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -3..=3 {
+                        for z in -3..=3 {
+                            down.set((x, 2, z), STONE);
+                        }
+                    }
+                    for q in [(-1, 3, 0), (1, 3, 0), (0, 3, -1), (0, 3, 1)] {
+                        down.set(q, STONE);
+                    }
+                    down.set((0, 3, 0), fluid_id(FluidKind::Water, 0));
+                    down.stream(0., 0., 1);
+                    let camera = Player {
+                        x: 0.,
+                        y: 7.,
+                        z: 7.,
+                        yaw: 0.,
+                        pitch: -28.,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut down, &camera);
+                    renderer.draw(&down, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-down-reaction-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    down.set((0, 4, 0), fluid_id(FluidKind::Lava, 0));
+                    for _ in 0..30 {
+                        down.advance_water_tick();
+                    }
+                    assert_eq!(down.get(0, 3, 0), STONE);
+                    down.save(&dir.join("native-down-reaction.xyo"), &camera)
+                        .map_err(|e| e.to_string())?;
+                    down.set((0, 4, 0), AIR); // Reveal the reaction result for the QA camera only. Saved world above retains lava.
+                    renderer.sync(&mut down, &camera);
+                    renderer.draw(&down, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-down-reaction-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-reaction-world-proof.txt"),report+"world_obsidian=true\nworld_cobblestone=true\nworld_basalt=true\nworld_downward_stone=true\nreopened_contact_results=true\nfizz_effect_integrated=false\n").map_err(|e|e.to_string())?;
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(folder) = cfg.lava_scheduler_reference.as_ref() {
                     use crate::fluid::FluidKind;
                     for (dim, fast) in [("overworld", false), ("nether", true)] {
@@ -2297,6 +2396,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.fluid_reaction_reference {
+        fs::write(
+            dir.join("original-fluid-reaction-proof.txt"),
+            fluid::verify_reaction(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

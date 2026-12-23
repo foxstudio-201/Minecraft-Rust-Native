@@ -946,5 +946,29 @@
     "verifiedExeSha256": "EF86434F9BE9C589711A3E0B00E54668773EAADFE8FEA5F9BAF879E8B7E8913D",
     "fastLavaRulePersisted": true,
     "sourceStateMismatches": 0
+  },
+  "sourceFluidReaction": {
+    "verifiedExeSha256": "836AB7C66EF2F35D6119E0FFD4AE01D75440EFA6CA1224B4226F46E3E25AE11A",
+    "fizzEffects": false,
+    "downwardStone": 256,
+    "cobblestone": 1092,
+    "nativeWorldDownwardReaction": true,
+    "scope": "source contact and isolated downward lava into pure water; mixed-fluid queues not general",
+    "sourceContactCases": 2048,
+    "checkpoint": "5.8-dev",
+    "testsPassed": 40,
+    "basalt": 375,
+    "nativeNewBlockModels": [
+      "basalt[axis=y]",
+      "soul_soil",
+      "blue_ice"
+    ],
+    "nativeWorldContactReaction": true,
+    "oldFrameTotalPixels": 921600,
+    "mismatches": 0,
+    "oldFrameChangedPixels": 124,
+    "obsidian": 80,
+    "sourceDownwardCases": 256,
+    "unchanged": 501
   }
 }

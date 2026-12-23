@@ -1164,7 +1164,11 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     let mut models = build_model_examples(r, &mut tile_keys, grass, &mut report)?;
     let mut weights = BTreeMap::new();
-    for b in crate::world::LOG_X..=crate::world::MAX_BLOCK {
+    for b in (crate::world::LOG_X..=crate::world::MAX_BLOCK).chain([
+        crate::world::BASALT,
+        crate::world::SOUL_SOIL,
+        crate::world::BLUE_ICE,
+    ]) {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;
         report.push_str(&format!(
@@ -1181,7 +1185,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     report.push_str(&format!(
         "generic_cube_validated_states={}\n",
-        crate::world::MAX_BLOCK - crate::world::LOG_X + 1
+        crate::world::MAX_BLOCK - crate::world::LOG_X + 1 + 3
     ));
     let fence_item = r.json("assets/minecraft/items/oak_fence.json")?;
     models.insert(
