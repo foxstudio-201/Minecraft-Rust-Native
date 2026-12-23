@@ -1616,5 +1616,15 @@
     "sourceFuel": 34,
     "sourceFlatItems": 19,
     "baselinePixelsChanged": 0
+  },
+  "coalOre": {
+    "sourceMismatches": 0,
+    "sourceLoot": 1536,
+    "sourceSmeltTicks": 1302,
+    "checkpoint": "10.0-dev",
+    "liveMining": true,
+    "sourceProfiles": 2,
+    "baselinePixelsChanged": 137,
+    "verifiedExeSha256": "7AB92C6D8E51AD7332C0F06BBFB558E4CBB0562E1700DDAE1EDC97789C4414B2"
   }
 }

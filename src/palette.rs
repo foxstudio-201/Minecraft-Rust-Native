@@ -124,6 +124,8 @@ pub fn game_state(b: u8) -> &'static State {
                     BLUE_ICE => ("blue_ice", props(&[])),
                     CRAFTING_TABLE => ("crafting_table", props(&[])),
                     COBBLED_DEEPSLATE => ("cobbled_deepslate", props(&[])),
+                    COAL_ORE => ("coal_ore", props(&[])),
+                    DEEPSLATE_COAL_ORE => ("deepslate_coal_ore", props(&[])),
                     b if furnace(b) => (
                         "furnace",
                         props(&[

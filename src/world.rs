@@ -83,7 +83,9 @@ pub const WHEAT_START: u8 = 106;
 pub const WHEAT_END: u8 = 113;
 pub const FURNACE_START: u8 = 114;
 pub const FURNACE_END: u8 = 121;
-pub const MAX_STATE: u8 = 121;
+pub const COAL_ORE: u8 = 122;
+pub const DEEPSLATE_COAL_ORE: u8 = 123;
+pub const MAX_STATE: u8 = 123;
 pub fn wet_slab(b: u8) -> bool {
     matches!(b, SLAB_WET_BOTTOM | SLAB_WET_TOP)
 }
@@ -146,6 +148,8 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
         BLUE_ICE => Some("cube/blue_ice".into()),
         CRAFTING_TABLE => Some("cube/crafting_table".into()),
         COBBLED_DEEPSLATE => Some("cube/cobbled_deepslate".into()),
+        COAL_ORE => Some("cube/coal_ore".into()),
+        DEEPSLATE_COAL_ORE => Some("cube/deepslate_coal_ore".into()),
         b if furnace(b) => Some(format!(
             "furnace/{}/{}",
             FACING[((b - FURNACE_START) / 2) as usize],
@@ -189,7 +193,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 70] = [
+pub const CATALOG: [u8; 72] = [
     GRASS,
     DIRT,
     STONE,
@@ -259,6 +263,8 @@ pub const CATALOG: [u8; 70] = [
     COPPER_INGOT,
     COAL,
     CHARCOAL,
+    COAL_ORE,
+    DEEPSLATE_COAL_ORE,
     FURNACE_START,
 ];
 pub fn sapling(b: u8) -> bool {
@@ -2301,7 +2307,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if !self.furnaces.is_empty() {
-                if self.flat.is_some() { 65 } else { 64 }
+                if self.flat.is_some() { 67 } else { 66 }
             } else if self.falling.active() {
                 if self.flat.is_some() { 59 } else { 58 }
             } else if self.farm_random.is_some() {
@@ -2548,6 +2554,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 63")
                 | Some("XYO_VOXEL_WORLD 64")
                 | Some("XYO_VOXEL_WORLD 65")
+                | Some("XYO_VOXEL_WORLD 66")
+                | Some("XYO_VOXEL_WORLD 67")
         );
         let with_falling = with_furnaces
             || matches!(
@@ -2599,7 +2607,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 58")
             | Some("XYO_VOXEL_WORLD 60")
             | Some("XYO_VOXEL_WORLD 62")
-            | Some("XYO_VOXEL_WORLD 64") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 64")
+            | Some("XYO_VOXEL_WORLD 66") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -2611,7 +2620,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 59")
             | Some("XYO_VOXEL_WORLD 61")
             | Some("XYO_VOXEL_WORLD 63")
-            | Some("XYO_VOXEL_WORLD 65") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 65")
+            | Some("XYO_VOXEL_WORLD 67") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -3566,7 +3576,7 @@ impl World {
                     .ok_or_else(invalid)?
                     .split_whitespace()
                     .collect::<Vec<_>>();
-                if !matches!(row.len(), 19 | 22 | 23) || row[0] != "furnace" {
+                if !matches!(row.len(), 19 | 22 | 23 | 25) || row[0] != "furnace" {
                     return Err(invalid());
                 }
                 let pos = (

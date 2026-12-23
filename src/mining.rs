@@ -51,6 +51,8 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "deepslate" => Some((3.00000000f32, false)),
         "gravel" => Some((0.600000024f32, true)),
         "copper_ore" => Some((3.00000000f32, false)),
+        "coal_ore" => Some((3., false)),
+        "deepslate_coal_ore" => Some((4.5, false)),
         "raw_copper_block" => Some((5.00000000f32, false)),
         "basalt" => Some((1.25000000f32, false)),
         "soul_soil" => Some((0.500000000f32, true)),
@@ -150,6 +152,10 @@ fn entry(v: &Value, b: u8) -> Option<(bool, Vec<ItemStack>)> {
                         match m["type"].as_str()? {
                             "minecraft:set_count" => count = m["count"].as_u64()? as u8,
                             "minecraft:explosion_decay" => {}
+                            "minecraft:apply_bonus"
+                                if matches!(b, COAL_ORE | DEEPSLATE_COAL_ORE)
+                                    && m["enchantment"] == "minecraft:fortune"
+                                    && m["formula"] == "minecraft:ore_drops" => {}
                             _ => return None,
                         }
                     }
@@ -761,4 +767,55 @@ pub fn verify_crack_uv(path: &Path) -> Result<String, String> {
     Ok(format!(
         "source_sheeted_decal_uv={rows}\nmax_uv_error={max_error}\nsource_crack_uv_mismatches=0\n"
     ))
+}
+
+impl Loot {
+    pub fn verify_coal_ore(&self, path: &Path) -> Result<String, String> {
+        let (mut hard, mut rows, mut seeds) = (0, 0, 0);
+        for l in std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())?
+            .lines()
+        {
+            let v = l.split_whitespace().collect::<Vec<_>>();
+            let id = v[1].parse::<u8>().map_err(|e| e.to_string())?;
+            let name = &crate::palette::game_state(id).name;
+            match v[0] {
+                "H" => {
+                    let expected = (v[2].parse::<f32>().unwrap(), v[3] != "true");
+                    if hardness(name) != Some(expected)
+                        || crate::tool::profile_for(WOODEN_PICKAXE, name)
+                            != Some((v[4].parse().unwrap(), v[5] == "true"))
+                        || crate::tool::profile_for(STONE_PICKAXE, name)
+                            != Some((v[6].parse().unwrap(), v[7] == "true"))
+                    {
+                        return Err(format!("coal hardness {l}"));
+                    }
+                    hard += 1;
+                }
+                "I" => {
+                    if crate::drops::cluster_seed_for_check(id) != Some(v[2].parse().unwrap()) {
+                        return Err(format!("coal seed {l}"));
+                    }
+                    seeds += 1;
+                }
+                "L" => {
+                    let want = [ItemStack::new(COAL, v[4].parse().unwrap())];
+                    if self.tool_drops_for(id, WOODEN_PICKAXE) != Some(&want)
+                        || self.tool_drops_for(id, STONE_PICKAXE) != Some(&want)
+                        || self.drops(id) != Some(&[])
+                    {
+                        return Err(format!("coal loot {l}"));
+                    }
+                    rows += 1;
+                }
+                _ => return Err("unknown coal fixture".into()),
+            }
+        }
+        if (hard, rows, seeds) != (2, 1536, 2) {
+            return Err("coal count".into());
+        }
+        Ok(format!(
+            "source_coal_ore_profiles={hard}\nsource_coal_ore_loot_cases={rows}\nsource_coal_ore_item_seeds={seeds}\nsource_coal_ore_mismatches=0\n"
+        ))
+    }
 }

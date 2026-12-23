@@ -1111,7 +1111,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 if let Some(path) = cfg.furnace_reference.as_ref() {
                     let smelt = smelt_recipes.as_ref().ok_or("Missing smelt recipes")?;
                     let charcoal = path.with_file_name("milestone-99dev-charcoal-reference");
+                    let coalore = path.with_file_name("milestone-100dev-coal-ore-reference");
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &furnace::verify_coal_smelt(
+                            smelt,
+                            &coalore.join("source-coal-smelt.tsv"),
+                        )?
+                        + &loot
+                            .as_ref()
+                            .ok_or("Missing loot")?
+                            .verify_coal_ore(&coalore.join("source-coal-ore.tsv"))?
                         + &furnace::verify_charcoal(smelt, &charcoal.join("source-charcoal.tsv"))?
                         + &flat::verify(
                             &charcoal,
@@ -1391,7 +1400,62 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &reloaded.furnaces[&pos]);
                     Renderer::capture(&dir.join("native-charcoal.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\n")).map_err(|e|e.to_string())?;
+                    let loot = loot.as_ref().ok_or("Missing loot")?;
+                    let mut ores = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut miner = ores.spawn();
+                    miner.x = 0.5;
+                    miner.y = 1.;
+                    miner.z = 3.5;
+                    miner.yaw = 0.;
+                    miner.pitch = 0.;
+                    miner.motion_position = None;
+                    miner.selected = 0;
+                    for i in 0..37 {
+                        miner.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    ores.set((-1, 2, 0), world::COAL_ORE);
+                    ores.set((1, 2, 0), world::DEEPSLATE_COAL_ORE);
+                    for (b, tool) in [
+                        (world::COAL_ORE, world::WOODEN_PICKAXE),
+                        (world::DEEPSLATE_COAL_ORE, world::STONE_PICKAXE),
+                    ] {
+                        ores.set((0, 2, 0), b);
+                        miner.set_inventory_stack(27, world::ItemStack::new(tool, 1));
+                        renderer.sync(&mut ores, &miner);
+                        renderer.draw(&ores, &miner, 1280, 720);
+                        if b == world::COAL_ORE {
+                            Renderer::capture(&dir.join("native-coal-ore.bmp"), 1280, 720)
+                                .map_err(|e| e.to_string())?;
+                        }
+                        let mut c = mining::Controller::default();
+                        for _ in 0..120 {
+                            if c.tick(&mut ores, &mut miner, true, loot) {
+                                break;
+                            }
+                        }
+                        assert_eq!(ores.get(0, 2, 0), AIR);
+                        assert_eq!(
+                            ores.drops.last().unwrap().stack,
+                            world::ItemStack::new(world::COAL, 1)
+                        );
+                        assert_eq!(miner.inventory_stack(27).damage, 1);
+                    }
+                    for _ in 0..16 {
+                        ores.tick_drops(&mut miner);
+                    }
+                    miner.pitch = -25.;
+                    renderer.sync(&mut ores, &miner);
+                    renderer.draw(&ores, &miner, 1280, 720);
+                    Renderer::capture(&dir.join("native-coal-ore-drops.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\n")).map_err(|e|e.to_string())?;
                 }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
                     let report = falling::verify_shapes(path)?;
@@ -6455,6 +6519,17 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-furnace-proof.txt"),
             furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &furnace::verify_coal_smelt(
+                    &r,
+                    &path
+                        .with_file_name("milestone-100dev-coal-ore-reference")
+                        .join("source-coal-smelt.tsv"),
+                )?
+                + &mining::Loot::load(&mut reference).verify_coal_ore(
+                    &path
+                        .with_file_name("milestone-100dev-coal-ore-reference")
+                        .join("source-coal-ore.tsv"),
+                )?
                 + &furnace::verify_charcoal(
                     &r,
                     &path
