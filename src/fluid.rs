@@ -211,6 +211,123 @@ pub fn surface_faces(cells: [Cell; 27]) -> Vec<SurfaceFace> {
     }
     out
 }
+/// Local flow vector used by source fluid surface UVs and current physics.
+/// This scope includes pure fluids, air, stone and glass, not arbitrary waterlogged shapes.
+pub fn flow_vector(cells: [Cell; 27]) -> [f64; 3] {
+    let Cell::Fluid(kind, level) = cells[13] else {
+        return [0.; 3];
+    };
+    let own = own_height(level);
+    let mut out = [0.; 3];
+    for (i, x, z) in [(10, 0., -1.), (14, 1., 0.), (16, 0., 1.), (12, -1., 0.)] {
+        let h = match cells[i] {
+            Cell::Fluid(k, l) if k == kind => own_height(l),
+            Cell::Fluid(..) => continue,
+            _ => 0.,
+        };
+        let delta = if h > 0. {
+            own - h
+        } else if cells[i] == Cell::Air {
+            match cells[i - 9] {
+                Cell::Fluid(k, l) if k == kind => own - (own_height(l) - 8. / 9.),
+                _ => 0.,
+            }
+        } else {
+            0.
+        };
+        if delta != 0. {
+            out[0] += (x * delta) as f64;
+            out[2] += (z * delta) as f64;
+        }
+    }
+    let normalize = |v: [f64; 3]| {
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if len < 0.000009999999747378752 {
+            [0.; 3]
+        } else {
+            [v[0] / len, v[1] / len, v[2] / len]
+        }
+    };
+    if level >= 8
+        && [10, 14, 16, 12, 19, 23, 25, 21]
+            .iter()
+            .any(|&i| matches!(cells[i], Cell::Solid | Cell::Glass))
+    {
+        out = normalize(out);
+        out[1] -= 6.;
+    }
+    normalize(out)
+}
+fn source_atan2(mut y: f64, mut x: f64) -> f64 {
+    let len = x * x + y * y;
+    let ny = y < 0.;
+    let nx = x < 0.;
+    if ny {
+        y = -y;
+    }
+    if nx {
+        x = -x;
+    }
+    let swap = y > x;
+    if swap {
+        std::mem::swap(&mut x, &mut y);
+    }
+    let inv = f64::from_bits(6910469410427058090 - (len.to_bits() >> 1));
+    let inv = inv * (1.5 - (0.5 * len * inv) * inv);
+    x *= inv;
+    y *= inv;
+    let bias = f64::from_bits(4805340802404319232);
+    let rounded = bias + y;
+    let i = rounded.to_bits() as u32;
+    let frac = rounded - bias;
+    let asin = (i as f64 / 256.).asin();
+    let cos = asin.cos();
+    let error = y * cos - x * frac;
+    let mut a = asin + ((6. + error * error) * error) * (1. / 6.);
+    if swap {
+        a = std::f64::consts::FRAC_PI_2 - a;
+    }
+    if nx {
+        a = std::f64::consts::PI - a;
+    }
+    if ny {
+        a = -a;
+    }
+    a
+}
+fn source_sincos(a: f64) -> (f32, f32) {
+    let t = a.abs() * 10430.378350470453;
+    let sin = |i: u32| -> f32 {
+        match i & 65535 {
+            0 | 32768 => 0.,
+            16384 => 1.,
+            49152 => -1.,
+            i => (i as f64 / 10430.378350470453).sin() as f32,
+        }
+    };
+    (
+        sin((t + 0.5) as u32) * if a < 0. { -1. } else { 1. },
+        sin((t + 16384. + 0.5) as u32),
+    )
+}
+/// Normalized top UV, plus true when the original flowing rather than still texture is selected.
+pub fn top_uv(flow: [f64; 3]) -> ([[f32; 2]; 4], bool) {
+    if flow[0] == 0. && flow[2] == 0. {
+        return ([[0., 0.], [0., 1.], [1., 1.], [1., 0.]], false);
+    }
+    let angle = source_atan2(flow[2], flow[0]) as f32 - std::f32::consts::FRAC_PI_2;
+    let (s, c) = source_sincos(angle as f64);
+    let (s, c) = (s * 0.25, c * 0.25);
+    (
+        [
+            [0.5 + (-c - s), 0.5 + (-c + s)],
+            [0.5 + (-c + s), 0.5 + (c + s)],
+            [0.5 + (c + s), 0.5 + (c - s)],
+            [0.5 + (c - s), 0.5 + (-c - s)],
+        ],
+        true,
+    )
+}
 pub fn verify_quads(path: &Path) -> Result<String> {
     let contents = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut cases, mut rows, mut mismatches, mut vertices) = (0, 0, 0, 0);
@@ -220,6 +337,12 @@ pub fn verify_quads(path: &Path) -> Result<String> {
     let mut uv_components = 0;
     let mut uv_mismatch = 0;
     let mut overlay_faces = 0;
+    let mut flow = [0.; 3];
+    let mut flow_rows = 0;
+    let mut flow_mis = 0;
+    let mut top_uv_components = 0;
+    let mut top_uv_mis = 0;
+    let mut flowing_tops = 0;
     for l in contents.lines() {
         let p = l.split('\t').collect::<Vec<_>>();
         if p[0] == "C" {
@@ -238,8 +361,29 @@ pub fn verify_quads(path: &Path) -> Result<String> {
                 cells[i] = oracle_cell(p[i + 2].parse::<u8>().map_err(|e| e.to_string())?)?;
             }
             faces = surface_faces(cells);
+            flow = flow_vector(cells);
             cursor = 0;
             cases += 1;
+        } else if p[0] == "F" {
+            if p.len() != 4 {
+                return Err("Bad source flow row".into());
+            }
+            for k in 0..3 {
+                let e = u64::from_str_radix(p[k + 1], 16).map_err(|e| e.to_string())?;
+                if flow[k].to_bits() != e {
+                    flow_mis += 1;
+                    if flow_mis <= 4 {
+                        eprintln!(
+                            "flow case {} component {} {:?} != {:?}",
+                            cases - 1,
+                            k,
+                            flow[k],
+                            f64::from_bits(e)
+                        );
+                    }
+                }
+            }
+            flow_rows += 1;
         } else if p[0] == "Q" {
             let f = faces.get(cursor).ok_or_else(|| {
                 format!("Unexpected source quad case {} index {cursor}", cases - 1)
@@ -313,20 +457,57 @@ pub fn verify_quads(path: &Path) -> Result<String> {
                     }
                 }
             }
+            if f.shade == 255 && flow_rows > 0 {
+                let (uv, flowing) = top_uv(flow);
+                flowing_tops += flowing as usize;
+                let (u0, du, dv) = if flowing {
+                    (0.25, 0.25, 0.5)
+                } else {
+                    (0., 0.125, 0.25)
+                };
+                for v in 0..4 {
+                    let k = if f.reversed { [0, 3, 2, 1][v] } else { v };
+                    for (a, value) in [u0 + du * uv[k][0], dv * uv[k][1]].into_iter().enumerate() {
+                        let e =
+                            u32::from_str_radix(p[8 + v * 5 + a], 16).map_err(|e| e.to_string())?;
+                        top_uv_components += 1;
+                        if value.to_bits() != e {
+                            top_uv_mis += 1;
+                            if top_uv_mis <= 4 {
+                                eprintln!(
+                                    "top uv case {} vertex {} axis {} {} != {}",
+                                    cases - 1,
+                                    v,
+                                    a,
+                                    value,
+                                    f32::from_bits(e)
+                                );
+                            }
+                        }
+                    }
+                }
+            }
             cursor += 1;
             rows += 1;
         } else {
             return Err("Bad quad row".into());
         }
     }
-    if cursor != faces.len() || cases != 512 || rows != 2977 || mismatches != 0 || uv_mismatch != 0
+    if cursor != faces.len()
+        || cases != 512
+        || rows != 2977
+        || mismatches != 0
+        || uv_mismatch != 0
+        || flow_mis != 0
+        || top_uv_mis != 0
+        || (flow_rows != 0 && flow_rows != 512)
     {
         return Err(format!(
-            "Quad proof cases={cases} quads={rows} coords={vertices} mismatches={mismatches} max_error={max_error} uv_mismatches={uv_mismatch}"
+            "Quad proof cases={cases} quads={rows} coords={vertices} mismatches={mismatches} max_error={max_error} uv_mismatches={uv_mismatch} flow_mismatches={flow_mis} top_uv_mismatches={top_uv_mis}"
         ));
     }
     Ok(format!(
-        "cases={cases}\nquads={rows}\ncoordinates={vertices}\ncoordinate_mismatches={mismatches}\nmax_error={max_error}\nside_bottom_uv_components={uv_components}\nside_bottom_uv_mismatches={uv_mismatch}\noverlay_faces={overlay_faces}\nflowing_top_uv_verified=false\nlive_renderer=false\n"
+        "cases={cases}\nquads={rows}\ncoordinates={vertices}\ncoordinate_mismatches={mismatches}\nmax_error={max_error}\nside_bottom_uv_components={uv_components}\nside_bottom_uv_mismatches={uv_mismatch}\noverlay_faces={overlay_faces}\nflow_rows={flow_rows}\nflow_mismatches={flow_mis}\ntop_uv_components={top_uv_components}\ntop_uv_mismatches={top_uv_mis}\nflowing_top_faces={flowing_tops}\nlive_renderer=false\n"
     ))
 }
 #[derive(Debug)]

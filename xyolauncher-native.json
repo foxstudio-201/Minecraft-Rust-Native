@@ -691,5 +691,25 @@
     "checkpoint": "4.6-dev",
     "testsPassed": 36,
     "coordinateBitMismatches": 0
+  },
+  "sourceFluidFlowOracle": {
+    "liveFluidRenderer": false,
+    "verifiedExeSha256": "BCDF0E3744990450DE11C31301BE24D4CC2978919457D030FE1DE9C2921C03C1",
+    "flowComponentBitMismatches": 0,
+    "quads": 2977,
+    "fluidSimulation": false,
+    "positionBitMismatches": 0,
+    "testsPassed": 36,
+    "scope": "pure water and lava, air, stone, glass",
+    "checkpoint": "4.7-dev",
+    "topUvBitMismatches": 0,
+    "flowingTopFaces": 394,
+    "positions": 35724,
+    "tagMembership": "stone and glass bound as source blocks_fluid_flow members in the fixture",
+    "neighborhoods": 512,
+    "topUvComponents": 4592,
+    "sideBottomUvBitMismatches": 0,
+    "sideBottomUvComponents": 19224,
+    "flowVectors": 512
   }
 }
