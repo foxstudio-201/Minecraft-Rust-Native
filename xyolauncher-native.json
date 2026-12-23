@@ -290,6 +290,19 @@
       "maxError": 0,
       "freshWorldOnly": true,
       "defaultWorldgenIntegrated": false
+    },
+    "worldgenCaves": {
+      "sourceFields": [
+        "entrances",
+        "pillars",
+        "spaghetti_2d",
+        "spaghetti_roughness_function",
+        "spaghetti_2d_thickness_modulator"
+      ],
+      "referenceSamples": 3840,
+      "exactFloatBits": true,
+      "maxError": 0,
+      "actualTerrainIntegrated": false
     }
   },
   "renderingFoundation": {

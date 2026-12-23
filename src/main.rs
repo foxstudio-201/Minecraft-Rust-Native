@@ -80,6 +80,7 @@ struct Launch {
     normal_reference: Option<PathBuf>,
     climate_reference: Option<PathBuf>,
     depth_reference: Option<PathBuf>,
+    caves_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -110,6 +111,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut normal_reference = None;
     let mut climate_reference = None;
     let mut depth_reference = None;
+    let mut caves_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -157,6 +159,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-caves-reference" => {
+                caves_reference = Some(PathBuf::from(it.next().ok_or("Missing caves oracle")?))
             }
             "--native-depth-reference" => {
                 depth_reference = Some(PathBuf::from(it.next().ok_or("Missing depth oracle")?))
@@ -267,6 +272,7 @@ fn launch_args() -> Result<Launch, String> {
         normal_reference,
         climate_reference,
         depth_reference,
+        caves_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -1930,14 +1936,21 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
     if let Some(path) = &cfg.climate_reference {
         fs::write(
             dir.join("original-climate-router-proof.txt"),
-            worldgen::verify_climate(&mut reference, path, false)?,
+            worldgen::verify_climate(&mut reference, path, 0)?,
         )
         .map_err(|e| e.to_string())?;
     }
     if let Some(path) = &cfg.depth_reference {
         fs::write(
             dir.join("original-depth-spline-proof.txt"),
-            worldgen::verify_climate(&mut reference, path, true)?,
+            worldgen::verify_climate(&mut reference, path, 1)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.caves_reference {
+        fs::write(
+            dir.join("original-caves-proof.txt"),
+            worldgen::verify_climate(&mut reference, path, 2)?,
         )
         .map_err(|e| e.to_string())?;
     }

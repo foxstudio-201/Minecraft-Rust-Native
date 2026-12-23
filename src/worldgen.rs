@@ -241,6 +241,27 @@ enum Density {
         right: Box<Density>,
     },
     Abs(Box<Density>),
+    Unary {
+        kind: u8,
+        input: Box<Density>,
+    },
+    Clamp {
+        input: Box<Density>,
+        min: f32,
+        max: f32,
+    },
+    Range {
+        input: Box<Density>,
+        min: f32,
+        max: f32,
+        inside: Box<Density>,
+        outside: Box<Density>,
+    },
+    Interval {
+        input: Box<Density>,
+        thresholds: Vec<f32>,
+        functions: Vec<Density>,
+    },
     Gradient {
         axis: usize,
         from: i32,
@@ -281,9 +302,67 @@ impl Density {
             Self::Binary { kind, left, right } => {
                 let a = left.sample(n, x, y, z);
                 let b = right.sample(n, x, y, z);
-                if *kind == 0 { a + b } else { a * b }
+                match *kind {
+                    0 => a + b,
+                    1 => a * b,
+                    2 => a.min(b),
+                    3 => a.max(b),
+                    4 => a - b,
+                    _ => a / b,
+                }
             }
             Self::Abs(v) => v.sample(n, x, y, z).abs(),
+            Self::Unary { kind, input } => {
+                let a = input.sample(n, x, y, z);
+                match *kind {
+                    0 => a * a,
+                    1 => a * a * a,
+                    2 => {
+                        if a < 0. {
+                            a * 0.5
+                        } else {
+                            a
+                        }
+                    }
+                    3 => {
+                        if a < 0. {
+                            a * 0.25
+                        } else {
+                            a
+                        }
+                    }
+                    4 => -a,
+                    _ => {
+                        let v = a.clamp(-1., 1.);
+                        v * 0.5 - v * v * v / 24.
+                    }
+                }
+            }
+            Self::Clamp { input, min, max } => input.sample(n, x, y, z).clamp(*min, *max),
+            Self::Range {
+                input,
+                min,
+                max,
+                inside,
+                outside,
+            } => {
+                let a = input.sample(n, x, y, z);
+                if a >= *min && a < *max {
+                    inside.sample(n, x, y, z)
+                } else {
+                    outside.sample(n, x, y, z)
+                }
+            }
+            Self::Interval {
+                input,
+                thresholds,
+                functions,
+            } => {
+                let a = input.sample(n, x, y, z);
+                let i = thresholds.partition_point(|t| *t <= a);
+                functions[i].sample(n, x, y, z)
+            }
+
             Self::Gradient {
                 axis,
                 from,
@@ -438,12 +517,77 @@ impl DensityCompiler<'_> {
         let kind = v["type"].as_str().ok_or("Missing density node type")?;
         match kind {
             "minecraft:cache" => self.compile(&v["input"]),
-            "minecraft:add" | "minecraft:mul" => Ok(Density::Binary {
-                kind: u8::from(kind == "minecraft:mul"),
+            "minecraft:add" | "minecraft:mul" | "minecraft:min" | "minecraft:max"
+            | "minecraft:sub" | "minecraft:div" => Ok(Density::Binary {
+                kind: match kind {
+                    "minecraft:add" => 0,
+                    "minecraft:mul" => 1,
+                    "minecraft:min" => 2,
+                    "minecraft:max" => 3,
+                    "minecraft:sub" => 4,
+                    _ => 5,
+                },
                 left: Box::new(self.compile(&v["left"])?),
                 right: Box::new(self.compile(&v["right"])?),
             }),
             "minecraft:abs" => Ok(Density::Abs(Box::new(self.compile(&v["input"])?))),
+            "minecraft:square"
+            | "minecraft:cube"
+            | "minecraft:half_negative"
+            | "minecraft:quarter_negative"
+            | "minecraft:negate"
+            | "minecraft:squeeze" => Ok(Density::Unary {
+                kind: match kind {
+                    "minecraft:square" => 0,
+                    "minecraft:cube" => 1,
+                    "minecraft:half_negative" => 2,
+                    "minecraft:quarter_negative" => 3,
+                    "minecraft:negate" => 4,
+                    _ => 5,
+                },
+                input: Box::new(self.compile(&v["input"])?),
+            }),
+            "minecraft:clamp" => Ok(Density::Clamp {
+                input: Box::new(self.compile(&v["input"])?),
+                min: v["min"].as_f64().ok_or("Missing clamp min")? as f32,
+                max: v["max"].as_f64().ok_or("Missing clamp max")? as f32,
+            }),
+            "minecraft:range_choice" => Ok(Density::Range {
+                input: Box::new(self.compile(&v["input"])?),
+                min: v["min_inclusive"].as_f64().ok_or("Missing range min")? as f32,
+                max: v["max_exclusive"].as_f64().ok_or("Missing range max")? as f32,
+                inside: Box::new(self.compile(&v["when_in_range"])?),
+                outside: Box::new(self.compile(&v["when_out_of_range"])?),
+            }),
+            "minecraft:interval_select" => {
+                let thresholds = v["thresholds"]
+                    .as_array()
+                    .ok_or("Missing thresholds")?
+                    .iter()
+                    .map(|x| {
+                        x.as_f64()
+                            .map(|x| x as f32)
+                            .ok_or("Invalid threshold".to_owned())
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let functions = v["functions"]
+                    .as_array()
+                    .ok_or("Missing interval functions")?
+                    .iter()
+                    .map(|x| self.compile(x))
+                    .collect::<Result<Vec<_>>>()?;
+                if functions.len() != thresholds.len() + 1
+                    || thresholds.windows(2).any(|w| w[0] >= w[1])
+                {
+                    return Err("Invalid interval definition".into());
+                }
+                Ok(Density::Interval {
+                    input: Box::new(self.compile(&v["input"])?),
+                    thresholds,
+                    functions,
+                })
+            }
+
             "minecraft:gradient" => {
                 let axis = match v["axis"].as_str() {
                     Some("x") => 0,
@@ -560,15 +704,32 @@ impl ClimateRouter {
         }
         Ok(Self { fields, noise: c.n })
     }
+    fn caves(r: &mut crate::assets::Reference, seed: u64) -> Result<Self> {
+        let mut c = DensityCompiler {
+            reference: r,
+            seed,
+            n: Default::default(),
+            active: Default::default(),
+        };
+        let mut fields = Vec::new();
+        for name in [
+            "entrances",
+            "pillars",
+            "spaghetti_2d",
+            "spaghetti_roughness_function",
+            "spaghetti_2d_thickness_modulator",
+        ] {
+            fields.push(c.compile(&serde_json::json!(format!(
+                "minecraft:overworld/caves/{name}"
+            )))?);
+        }
+        Ok(Self { fields, noise: c.n })
+    }
     fn sample(&self, field: usize, x: i32, y: i32, z: i32) -> f32 {
         self.fields[field].sample(&self.noise, x, y, z)
     }
 }
-pub fn verify_climate(
-    r: &mut crate::assets::Reference,
-    path: &Path,
-    depth: bool,
-) -> Result<String> {
+pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path, mode: u8) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut seed = None;
     let mut router = None;
@@ -581,10 +742,10 @@ pub fn verify_climate(
         }
         let s = p[0].parse::<i64>().map_err(|e| e.to_string())? as u64;
         if seed != Some(s) {
-            router = Some(if depth {
-                ClimateRouter::depth(r, s)?
-            } else {
-                ClimateRouter::load(r, s)?
+            router = Some(match mode {
+                1 => ClimateRouter::depth(r, s)?,
+                2 => ClimateRouter::caves(r, s)?,
+                _ => ClimateRouter::load(r, s)?,
             });
             seed = Some(s);
         }
