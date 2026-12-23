@@ -1672,5 +1672,18 @@
     "sourceMismatches": 0,
     "baselinePixelsChanged": 0,
     "sourceAdapterGeometryFixtures": 108
+  },
+  "oreCombined": {
+    "combinedFixtures": 18,
+    "sourceFeatureIndices": 13,
+    "checkpoint": "10.5-dev",
+    "crossChunkCases": 9,
+    "baselinePixelsChanged": 0,
+    "combinedOreCells": 717,
+    "sourceMismatches": 0,
+    "sourceHeightmapCells": 12168,
+    "verifiedExeSha256": "1ADC13395FF46E4C4A66B9DA5143357CCE6DE2EB53B962168BDA10A3E3E0591A",
+    "sourceMembershipChecks": 741,
+    "sourceBiomes": 57
   }
 }

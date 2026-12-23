@@ -1119,7 +1119,12 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .with_file_name("milestone-103dev-ore-feature-reference")
                         .join("source-ore-feature.tsv");
                     let placement = path.with_file_name("milestone-104dev-ore-placement-reference");
+                    let biomepath = path.with_file_name("milestone-105dev-ore-biomes-reference");
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &ore_feature::verify_biomes(&biomepath.join("source-ore-biomes.tsv"))?
+                        + &ore_feature::verify_combined(
+                            &biomepath.join("source-ore-combined-no-biome.tsv"),
+                        )?
                         + &ore_feature::verify_placement(
                             &placement.join("source-ore-placement.tsv"),
                         )?
@@ -1690,6 +1695,69 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.sync(&mut placed_view, &viewer);
                     renderer.draw(&placed_view, &viewer, 1280, 720);
                     Renderer::capture(&dir.join("native-ore-worldgen-rng-cutaway.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    // Synthetic source host cross section; the source GameTest biome override is not used for normal worldgen.
+                    let (combined, _) = ore_feature::combined_iron(1, 2641);
+                    let slice = (-5..=20)
+                        .max_by_key(|&z| combined.keys().filter(|p| p.2 == z).count())
+                        .unwrap();
+                    let lo = combined
+                        .keys()
+                        .filter(|p| p.2 == slice)
+                        .map(|p| p.1)
+                        .min()
+                        .unwrap()
+                        - 2;
+                    let hi = combined
+                        .keys()
+                        .filter(|p| p.2 == slice)
+                        .map(|p| p.1)
+                        .max()
+                        .unwrap()
+                        + 2;
+                    let mut section = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut viewer = section.spawn();
+                    viewer.x = 7.5;
+                    viewer.y = ((hi - lo) as f32) / 2. + 1.;
+                    viewer.z = slice as f32 + ((hi - lo).max(24) as f32) * 0.9;
+                    viewer.yaw = 0.;
+                    viewer.pitch = 0.;
+                    viewer.motion_position = None;
+                    for i in 0..37 {
+                        viewer.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    for x in -5..=20 {
+                        for y in lo..=hi {
+                            let p = (x, y, slice);
+                            let b = if let Some(name) = combined.get(&p) {
+                                craft::item_id(&format!("minecraft:{name}"))
+                                    .ok_or("source slice ore")?
+                            } else {
+                                match ore_feature::combined_base(p, 1) {
+                                    1 => STONE,
+                                    2 => world::DEEPSLATE,
+                                    _ => AIR,
+                                }
+                            };
+                            if b != AIR {
+                                section.set((x, y - lo + 1, slice), b);
+                            }
+                        }
+                    }
+                    assert!(
+                        !ore_feature::enabled_ore_features(["desert", "dripstone_caves"])
+                            .is_empty()
+                    );
+                    renderer.sync(&mut section, &viewer);
+                    renderer.draw(&section, &viewer, 1280, 720);
+                    Renderer::capture(&dir.join("native-ore-combined-section.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\niron_ore_tool_gate_and_smelt=true\niron_pickaxe_craft_mine_break=true\n")).map_err(|e|e.to_string())?;
                 }
@@ -6755,6 +6823,16 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-furnace-proof.txt"),
             furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &ore_feature::verify_biomes(
+                    &path
+                        .with_file_name("milestone-105dev-ore-biomes-reference")
+                        .join("source-ore-biomes.tsv"),
+                )?
+                + &ore_feature::verify_combined(
+                    &path
+                        .with_file_name("milestone-105dev-ore-biomes-reference")
+                        .join("source-ore-combined-no-biome.tsv"),
+                )?
                 + &ore_feature::verify_placement(
                     &path
                         .with_file_name("milestone-104dev-ore-placement-reference")

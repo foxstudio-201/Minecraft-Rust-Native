@@ -151,7 +151,7 @@ fn mth_sin(a: f64) -> f32 {
 pub fn ore_spans(
     kind: Ore,
     origin: Pos,
-    r: &mut impl OreRandom,
+    r: &mut (impl OreRandom + ?Sized),
     y_range: (i32, i32),
     height_matches: impl Fn(i32, i32, i32, i32, i32) -> bool,
     base_at: impl Fn(Pos) -> u8,
@@ -475,7 +475,7 @@ pub const PLACED: [PlacedOre; 7] = [
         triangle: true,
     },
 ];
-fn between(r: &mut impl OreRandom, lo: i32, hi: i32) -> i32 {
+fn between(r: &mut (impl OreRandom + ?Sized), lo: i32, hi: i32) -> i32 {
     if lo >= hi {
         lo
     } else {
@@ -599,6 +599,239 @@ fn source_ore_placement_if_supplied() {
         println!(
             "{}",
             verify_worldgen(&path.join("source-ore-worldgen.tsv")).unwrap()
+        );
+    }
+}
+
+/// Source FeatureSorter global indices for the complete Overworld biome source's feature step 6.
+pub const FEATURE_INDICES: [i32; 13] = [30, 31, 32, 33, 34, 46, 45, 9, 10, 24, 11, 12, 13];
+pub const BIOME_MASKS: [(&str, u16); 57] = [
+    ("mushroom_fields", 63),
+    ("deep_frozen_ocean", 63),
+    ("frozen_ocean", 63),
+    ("deep_cold_ocean", 63),
+    ("cold_ocean", 63),
+    ("deep_ocean", 63),
+    ("ocean", 63),
+    ("deep_lukewarm_ocean", 63),
+    ("lukewarm_ocean", 63),
+    ("warm_ocean", 63),
+    ("stony_shore", 63),
+    ("swamp", 63),
+    ("mangrove_swamp", 63),
+    ("snowy_slopes", 63),
+    ("snowy_plains", 63),
+    ("snowy_beach", 63),
+    ("windswept_gravelly_hills", 63),
+    ("grove", 63),
+    ("windswept_hills", 63),
+    ("snowy_taiga", 63),
+    ("windswept_forest", 63),
+    ("taiga", 63),
+    ("plains", 63),
+    ("meadow", 63),
+    ("beach", 63),
+    ("forest", 63),
+    ("old_growth_spruce_taiga", 63),
+    ("flower_forest", 63),
+    ("birch_forest", 63),
+    ("dark_forest", 63),
+    ("pale_garden", 63),
+    ("savanna_plateau", 63),
+    ("savanna", 63),
+    ("jungle", 63),
+    ("badlands", 63),
+    ("desert", 63),
+    ("wooded_badlands", 63),
+    ("jagged_peaks", 63),
+    ("stony_peaks", 63),
+    ("frozen_river", 63),
+    ("river", 63),
+    ("ice_spikes", 63),
+    ("dappled_forest", 63),
+    ("old_growth_pine_taiga", 63),
+    ("sunflower_plains", 63),
+    ("old_growth_birch_forest", 63),
+    ("sparse_jungle", 63),
+    ("bamboo_jungle", 63),
+    ("eroded_badlands", 63),
+    ("windswept_savanna", 63),
+    ("cherry_grove", 63),
+    ("frozen_peaks", 63),
+    ("dripstone_caves", 95),
+    ("lush_caves", 63),
+    ("sulfur_caves", 63),
+    ("deep_dark", 63),
+    ("ice_caves", 8064),
+];
+pub fn biome_ore_mask(name: &str) -> Option<u16> {
+    let key = name.strip_prefix("minecraft:").unwrap_or(name);
+    BIOME_MASKS.iter().find(|(n, _)| *n == key).map(|(_, m)| *m)
+}
+pub fn enabled_ore_features<'a>(biomes: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
+    let mask = biomes
+        .into_iter()
+        .filter_map(biome_ore_mask)
+        .fold(0, |a, b| a | b);
+    let mut ids = (0..7)
+        .filter(|&id| mask & (1 << id) != 0)
+        .collect::<Vec<_>>();
+    ids.sort_by_key(|&i| FEATURE_INDICES[i]);
+    ids
+}
+pub fn verify_biomes(path: &Path) -> Result<String, String> {
+    let (mut biomes, mut ids, mut memberships) = (0, 0, 0);
+    for line in std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let v = line.split_whitespace().collect::<Vec<_>>();
+        match v[0] {
+            "V" => {
+                if v[1..] != ["57", "11"] {
+                    return Err("biome registry count".into());
+                }
+            }
+            "F" => {
+                let i = v[1].parse::<usize>().unwrap();
+                if v[2] != "6" || FEATURE_INDICES[i] != v[3].parse::<i32>().unwrap() {
+                    return Err(format!("ore feature index {line}"));
+                }
+                ids += 1;
+            }
+            "B" => {
+                let mask = biome_ore_mask(v[1]).ok_or("biome not registered")?;
+                for i in 0..13 {
+                    if ((mask >> i) & 1 != 0) != (v[i + 2] == "true") {
+                        return Err(format!("ore eligibility {line}"));
+                    }
+                    memberships += 1;
+                }
+                biomes += 1;
+            }
+            _ => return Err("unknown biome fixture".into()),
+        }
+    }
+    if (biomes, ids, memberships) != (57, 13, 741) {
+        return Err("ore biome count".into());
+    }
+    Ok(format!(
+        "source_ore_biomes={biomes}\nsource_ore_feature_indices={ids}\nsource_ore_membership_checks={memberships}\nsource_ore_biome_mismatches=0\n"
+    ))
+}
+pub fn combined_base((x, y, z): Pos, mode: u8) -> u8 {
+    if !(0..=80).contains(&y)
+        || mode == 1 && x >= 8 && z <= 8
+        || mode == 2 && (x * 17 + y * 13 + z * 11) & 7 == 0
+    {
+        0
+    } else if y < 32 {
+        2
+    } else {
+        1
+    }
+}
+pub fn combined_iron(mode: u8, seed: u64) -> (BTreeMap<Pos, &'static str>, u64) {
+    let mut r = DecorationRandom::new(0);
+    let d = r.decoration_seed(seed, 0, 0);
+    r.feature_seed(d, FEATURE_INDICES[3], 6);
+    let mut placed = BTreeMap::new();
+    placed_ore_attempts(PLACED[3], 0, 0, 0, 384, &mut r, |pos, r| {
+        let result = ore_spans(
+            ORES[2],
+            pos,
+            r,
+            (-64, 319),
+            |_, _, _, _, y| y <= 81,
+            |p| {
+                if placed.contains_key(&p) {
+                    3
+                } else {
+                    combined_base(p, mode)
+                }
+            },
+            |_| true,
+        );
+        placed.extend(result);
+    });
+    (placed, r.next_long())
+}
+pub fn verify_combined(path: &Path) -> Result<String, String> {
+    let (mut cases, mut cells, mut cross, mut heights) = (0, 0, 0, 0);
+    for line in std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let v = line.split_whitespace().collect::<Vec<_>>();
+        if v[0] == "B" {
+            if v[1..] != ["desert", "-64", "319"] {
+                return Err("combined context".into());
+            }
+            continue;
+        }
+        if v[0] == "H" {
+            if v.len() != 679 || v[3..].iter().any(|&h| h != "81") {
+                return Err("unexpected source heightmap input".into());
+            }
+            heights += 676;
+            continue;
+        }
+        let mode = v[1].parse::<u8>().unwrap();
+        let seed = v[2].parse::<i64>().unwrap() as u64;
+        let (actual, next) = combined_iron(mode, seed);
+        let mut want = BTreeMap::new();
+        for val in &v[5..] {
+            let (p, n) = val.split_once(':').unwrap();
+            let p = p
+                .split(',')
+                .map(|i| i.parse::<i32>().unwrap())
+                .collect::<Vec<_>>();
+            want.insert((p[0], p[1], p[2]), n);
+        }
+        if actual != want
+            || next != v[4].parse::<i64>().unwrap() as u64
+            || (!actual.is_empty()) != (v[3] == "true")
+        {
+            return Err(format!(
+                "combined {mode}/{seed}: cells {} vs {} rng {} vs {}; diff {:?}",
+                actual.len(),
+                want.len(),
+                next as i64,
+                v[4],
+                actual
+                    .iter()
+                    .filter(|(p, b)| want.get(*p) != Some(*b))
+                    .take(8)
+                    .collect::<Vec<_>>()
+            ));
+        }
+        cases += 1;
+        cells += actual.len();
+        if actual
+            .keys()
+            .any(|p| p.0 < 0 || p.0 >= 16 || p.2 < 0 || p.2 >= 16)
+        {
+            cross += 1;
+        }
+    }
+    if cases != 18 || heights != 12168 {
+        return Err("combined fixture count".into());
+    }
+    Ok(format!(
+        "source_ore_combined_fixtures={cases}\nsource_ore_combined_heightmap_cells={heights}\nsource_ore_combined_cells={cells}\nsource_ore_combined_cross_chunk={cross}\nsource_ore_combined_mismatches=0\n"
+    ))
+}
+#[test]
+fn source_ore_combined_if_supplied() {
+    if let Ok(p) = std::env::var("XYO_ORE_BIOMES_REFERENCE") {
+        let p = Path::new(&p);
+        println!(
+            "{}",
+            verify_biomes(&p.join("source-ore-biomes.tsv")).unwrap()
+        );
+        println!(
+            "{}",
+            verify_combined(&p.join("source-ore-combined-no-biome.tsv")).unwrap()
         );
     }
 }
