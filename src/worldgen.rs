@@ -1833,6 +1833,465 @@ pub fn verify_initial_materials(r: &mut crate::assets::Reference, path: &Path) -
     }
     Ok(report)
 }
+// Data-driven Overworld material rules. Context and evaluation remain separate from the
+// eventual playable column driver and surface extensions, so incomplete worldgen is not enabled.
+struct SurfaceInput<'a> {
+    p: [i32; 3],
+    biome: &'a str,
+    above: i32,
+    below: i32,
+    water: i32,
+    gx: i32,
+    gz: i32,
+    depth: i32,
+    min_surface: i32,
+    secondary: f64,
+}
+enum MaterialCondition {
+    Biome(Vec<String>),
+    AboveSurface,
+    Hole,
+    Steep,
+    Not(Box<MaterialCondition>),
+    Noise {
+        key: String,
+        is3d: bool,
+        min: f64,
+        max: f64,
+    },
+    Stone {
+        ceiling: bool,
+        add: bool,
+        offset: i32,
+        secondary: i32,
+    },
+    Water {
+        add: bool,
+        offset: i32,
+        mult: i32,
+    },
+    Y {
+        add: bool,
+        anchor: i32,
+        mult: i32,
+    },
+    Gradient(VerticalMaterial),
+}
+enum SurfaceRule {
+    Block(String),
+    Seq(Vec<SurfaceRule>),
+    If(MaterialCondition, Box<SurfaceRule>),
+    Ore(OreMaterial),
+    Bands,
+}
+struct SurfaceCompiler<'a> {
+    density: DensityCompiler<'a>,
+    seed: u64,
+    min: i32,
+    height: i32,
+    active: std::collections::BTreeSet<String>,
+    resolved: std::collections::BTreeSet<String>,
+}
+fn state_anchor(v: &serde_json::Value, min: i32, height: i32) -> Result<i32> {
+    if let Some(x) = v["absolute"].as_i64() {
+        Ok(x as i32)
+    } else if let Some(x) = v["above_bottom"].as_i64() {
+        Ok(min + x as i32)
+    } else if let Some(x) = v["below_top"].as_i64() {
+        Ok(min + height - 1 - x as i32)
+    } else {
+        Err("Invalid source material anchor".into())
+    }
+}
+impl<'a> SurfaceCompiler<'a> {
+    fn read_ref(&mut self, key: &str, category: &str) -> Result<serde_json::Value> {
+        let id = key
+            .strip_prefix("minecraft:")
+            .ok_or("Unsupported material namespace")?;
+        let path = format!("data/minecraft/worldgen/{category}/{id}.json");
+        self.resolved.insert(path.clone());
+        serde_json::from_slice(&self.density.reference.read(&path)?).map_err(|e| e.to_string())
+    }
+    fn noise(&mut self, key: &str) -> Result<String> {
+        let id = key
+            .strip_prefix("minecraft:")
+            .ok_or("Unsupported material noise namespace")?;
+        if !self.density.n.contains_key(id) {
+            self.density.n.insert(
+                id.to_string(),
+                Normal::source(self.density.reference, id, self.seed)?,
+            );
+        }
+        Ok(id.to_string())
+    }
+    fn cond(&mut self, v: &serde_json::Value) -> Result<MaterialCondition> {
+        if let Some(key) = v.as_str() {
+            let d = self.read_ref(key, "material_condition")?;
+            let tag = format!("condition:{key}");
+            if !self.active.insert(tag.clone()) {
+                return Err("Material condition cycle".into());
+            }
+            let result = self.cond(&d);
+            self.active.remove(&tag);
+            return result;
+        }
+        let n = |s: &str| {
+            v[s].as_i64()
+                .map(|x| x as i32)
+                .ok_or_else(|| format!("Missing material condition {s}"))
+        };
+        let flag = |s: &str| v[s].as_bool().unwrap_or(false);
+        Ok(
+            match v["type"]
+                .as_str()
+                .ok_or("Missing material condition type")?
+            {
+                "minecraft:biome" => {
+                    let mut names = Vec::new();
+                    if let Some(s) = v["biome_is"].as_str() {
+                        names.push(s.to_string())
+                    } else {
+                        for b in v["biome_is"]
+                            .as_array()
+                            .ok_or("Invalid material biome selector")?
+                        {
+                            names.push(b.as_str().ok_or("Invalid biome name")?.to_string());
+                        }
+                    }
+                    MaterialCondition::Biome(names)
+                }
+                "minecraft:above_preliminary_surface" => MaterialCondition::AboveSurface,
+                "minecraft:hole" => MaterialCondition::Hole,
+                "minecraft:steep" => MaterialCondition::Steep,
+                "minecraft:not" => MaterialCondition::Not(Box::new(self.cond(&v["invert"])?)),
+                "minecraft:noise_threshold" => MaterialCondition::Noise {
+                    key: self.noise(v["noise"].as_str().ok_or("Missing material noise")?)?,
+                    is3d: flag("is_3d"),
+                    min: v["min_threshold"].as_f64().ok_or("Missing min threshold")?,
+                    max: v["max_threshold"].as_f64().ok_or("Missing max threshold")?,
+                },
+                "minecraft:stone_depth" => MaterialCondition::Stone {
+                    ceiling: match v["surface_type"].as_str() {
+                        Some("ceiling") => true,
+                        Some("floor") => false,
+                        _ => return Err("Invalid stone depth surface type".into()),
+                    },
+                    add: flag("add_surface_depth"),
+                    offset: n("offset")?,
+                    secondary: n("secondary_depth_range")?,
+                },
+                "minecraft:water" => MaterialCondition::Water {
+                    add: flag("add_stone_depth"),
+                    offset: n("offset")?,
+                    mult: n("surface_depth_multiplier")?,
+                },
+                "minecraft:y_above" => MaterialCondition::Y {
+                    add: flag("add_stone_depth"),
+                    anchor: state_anchor(&v["anchor"], self.min, self.height)?,
+                    mult: n("surface_depth_multiplier")?,
+                },
+                "minecraft:vertical_gradient" => MaterialCondition::Gradient(VerticalMaterial {
+                    lower: state_anchor(&v["true_at_and_below"], self.min, self.height)?,
+                    upper: state_anchor(&v["false_at_and_above"], self.min, self.height)?,
+                    random: material_rng(
+                        self.seed,
+                        v["random_name"].as_str().ok_or("Missing gradient random")?,
+                    ),
+                    name: "true".into(),
+                }),
+                other => return Err(format!("Unsupported source material condition {other}")),
+            },
+        )
+    }
+    fn rule(&mut self, v: &serde_json::Value) -> Result<SurfaceRule> {
+        if let Some(k) = v.as_str() {
+            let d = self.read_ref(k, "material_rule")?;
+            let tag = format!("rule:{k}");
+            if !self.active.insert(tag.clone()) {
+                return Err("Material rule cycle".into());
+            }
+            let result = self.rule(&d);
+            self.active.remove(&tag);
+            return result;
+        }
+        Ok(
+            match v["type"].as_str().ok_or("Missing material rule type")? {
+                "minecraft:block" => SurfaceRule::Block(
+                    v["result_state"]
+                        .as_str()
+                        .ok_or("Unsupported source result state")?
+                        .to_string(),
+                ),
+                "minecraft:sequence" => SurfaceRule::Seq(
+                    v["sequence"]
+                        .as_array()
+                        .ok_or("Missing material sequence")?
+                        .iter()
+                        .map(|r| self.rule(r))
+                        .collect::<Result<_>>()?,
+                ),
+                "minecraft:condition" => SurfaceRule::If(
+                    self.cond(&v["if_true"])?,
+                    Box::new(self.rule(&v["then_run"])?),
+                ),
+                "minecraft:ore_vein" => SurfaceRule::Ore(OreMaterial::load(&mut self.density, v)?),
+                "minecraft:bandlands" => SurfaceRule::Bands,
+                other => return Err(format!("Unsupported source material rule {other}")),
+            },
+        )
+    }
+}
+struct SurfaceSystem {
+    rule: SurfaceRule,
+    noise: std::collections::BTreeMap<String, Normal>,
+    prelim: Density,
+    root_random: Xoroshiro,
+    ore_random: Xoroshiro,
+    bands: Vec<&'static str>,
+    refs: usize,
+}
+impl SurfaceSystem {
+    fn load(r: &mut crate::assets::Reference, seed: u64) -> Result<Self> {
+        let settings: serde_json::Value = serde_json::from_slice(
+            &r.read("data/minecraft/worldgen/noise_settings/overworld.json")?,
+        )
+        .map_err(|e| e.to_string())?;
+        let min = settings["noise"]["min_y"]
+            .as_i64()
+            .ok_or("Missing source min")? as i32;
+        let height = settings["noise"]["height"]
+            .as_i64()
+            .ok_or("Missing height")? as i32;
+        let mut c = SurfaceCompiler {
+            density: DensityCompiler {
+                reference: r,
+                seed,
+                n: Default::default(),
+                active: Default::default(),
+            },
+            seed,
+            min,
+            height,
+            active: Default::default(),
+            resolved: Default::default(),
+        };
+        let rule = c.rule(&settings["material_rule"])?;
+        let prelim = c
+            .density
+            .compile(&settings["noise_router"]["chunk_surface_level"])?;
+        for k in [
+            "minecraft:surface",
+            "minecraft:surface_secondary",
+            "minecraft:clay_bands_offset",
+        ] {
+            c.noise(k)?;
+        }
+        let root = Xoroshiro::new(seed).fork_positional();
+        let mut rng = root.named("minecraft:clay_bands");
+        let mut bands = vec!["minecraft:terracotta"; 192];
+        let mut i = 0;
+        while i < 192 {
+            i += rng.next_int(5) as usize + 1;
+            if i < 192 {
+                bands[i] = "minecraft:orange_terracotta";
+            }
+            i += 1;
+        }
+        for (min_len, color) in [
+            (1, "minecraft:yellow_terracotta"),
+            (2, "minecraft:brown_terracotta"),
+            (1, "minecraft:red_terracotta"),
+        ] {
+            for _ in 0..(6 + rng.next_int(10)) {
+                let len = min_len + rng.next_int(3) as usize;
+                let start = rng.next_int(192) as usize;
+                for j in start..(start + len).min(192) {
+                    bands[j] = color;
+                }
+            }
+        }
+        let white = 9 + rng.next_int(7);
+        let mut i = 0;
+        for _ in 0..white {
+            if i >= 192 {
+                break;
+            }
+            bands[i] = "minecraft:white_terracotta";
+            if i > 1 && rng.next_long() & 1 != 0 {
+                bands[i - 1] = "minecraft:light_gray_terracotta";
+            }
+            if i + 1 < 192 && rng.next_long() & 1 != 0 {
+                bands[i + 1] = "minecraft:light_gray_terracotta";
+            }
+            i += 4 + rng.next_int(16) as usize;
+        }
+        Ok(Self {
+            rule,
+            noise: c.density.n,
+            prelim,
+            root_random: root,
+            ore_random: material_rng(seed, "minecraft:ore"),
+            bands,
+            refs: c.resolved.len(),
+        })
+    }
+    fn noise_at(&self, k: &str, p: [i32; 3]) -> f32 {
+        let [x, y, z] = p;
+        self.noise[k].get(x as f64, y as f64, z as f64)
+    }
+    fn context(&self, x: i32, z: i32) -> (i32, i32, f64) {
+        let depth = (self.noise_at("surface", [x, 0, z]) as f64 * 2.75
+            + 3.
+            + rng_at(self.root_random, [x, 0, z]).next_double() * 0.25) as i32;
+        let min = self.prelim.sample(&self.noise, x, 0, z).floor() as i32 + depth - 8;
+        let secondary = self.noise_at("surface_secondary", [x, 0, z]) as f64;
+        (depth, min, secondary)
+    }
+    fn band(&self, p: [i32; 3]) -> &str {
+        let [x, y, z] = p;
+        let offset = (self.noise_at("clay_bands_offset", [x, 0, z]) * 4. + 0.5).floor() as i32;
+        self.bands[(y + offset).rem_euclid(192) as usize]
+    }
+    fn cond(&self, v: &MaterialCondition, c: &SurfaceInput) -> bool {
+        match v {
+            MaterialCondition::Biome(b) => b.iter().any(|b| b == c.biome),
+            MaterialCondition::AboveSurface => c.p[1] >= c.min_surface,
+            MaterialCondition::Hole => c.depth <= 0,
+            MaterialCondition::Steep => c.gx <= -4 || c.gz >= 4,
+            MaterialCondition::Not(v) => !self.cond(v, c),
+            MaterialCondition::Noise {
+                key,
+                is3d,
+                min,
+                max,
+            } => {
+                let mut p = c.p;
+                if !is3d {
+                    p[1] = 0;
+                }
+                let v = self.noise_at(key, p) as f64;
+                v >= *min && v <= *max
+            }
+            MaterialCondition::Stone {
+                ceiling,
+                add,
+                offset,
+                secondary,
+            } => {
+                let d = if *ceiling { c.below } else { c.above };
+                let q = if *add { c.depth } else { 0 };
+                let r = if *secondary == 0 {
+                    0
+                } else {
+                    ((c.secondary + 1.) / 2. * *secondary as f64) as i32
+                };
+                d <= 1 + offset + q + r
+            }
+            MaterialCondition::Water { add, offset, mult } => {
+                c.water == i32::MIN
+                    || c.p[1] + if *add { c.above } else { 0 } >= c.water + offset + c.depth * mult
+            }
+            MaterialCondition::Y { add, anchor, mult } => {
+                c.p[1] + if *add { c.above } else { 0 } >= anchor + c.depth * mult
+            }
+            MaterialCondition::Gradient(g) => g.sample(c.p) != "-",
+        }
+    }
+    fn apply<'a>(&'a self, rule: &'a SurfaceRule, c: &SurfaceInput) -> Option<&'a str> {
+        match rule {
+            SurfaceRule::Block(b) => Some(b),
+            SurfaceRule::Seq(r) => r.iter().find_map(|r| self.apply(r, c)),
+            SurfaceRule::If(cond, r) => {
+                if self.cond(cond, c) {
+                    self.apply(r, c)
+                } else {
+                    None
+                }
+            }
+            SurfaceRule::Ore(r) => {
+                let v = r.sample(&self.noise, self.ore_random, c.p);
+                if v == "-" { None } else { Some(v) }
+            }
+            SurfaceRule::Bands => Some(self.band(c.p)),
+        }
+    }
+}
+pub fn verify_surface_materials(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
+    let s = std::fs::read_to_string(path.join("source-surface-rules.tsv"))
+        .map_err(|e| e.to_string())?;
+    let (mut seed, mut sys) = (None, None);
+    let (
+        mut rows,
+        mut depth_errors,
+        mut min_errors,
+        mut secondary_errors,
+        mut material_errors,
+        mut refs,
+    ) = (0, 0, 0, 0, 0, 0);
+    let mut names = std::collections::BTreeSet::new();
+    let mut biomes = std::collections::BTreeSet::new();
+    let mut examples = Vec::new();
+    for l in s.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p.len() != 14 {
+            return Err("Invalid surface oracle row".into());
+        }
+        let v = p[0].parse::<i64>().map_err(|e| e.to_string())? as u64;
+        if seed != Some(v) {
+            let a = SurfaceSystem::load(r, v)?;
+            refs = a.refs;
+            sys = Some(a);
+            seed = Some(v);
+        }
+        let sys = sys.as_ref().unwrap();
+        let n = |i: usize| p[i].parse::<i32>().map_err(|e| e.to_string());
+        let xyz = [n(1)?, n(2)?, n(3)?];
+        let (depth, min_surface, secondary) = sys.context(xyz[0], xyz[2]);
+        depth_errors += (depth != n(10)?) as usize;
+        min_errors += (min_surface != n(11)?) as usize;
+        secondary_errors += (secondary.to_bits()
+            != u64::from_str_radix(p[12], 16).map_err(|e| e.to_string())?)
+            as usize;
+        let ctx = SurfaceInput {
+            p: xyz,
+            biome: p[4],
+            above: n(5)?,
+            below: n(6)?,
+            water: n(7)?,
+            gx: n(8)?,
+            gz: n(9)?,
+            depth,
+            min_surface,
+            secondary,
+        };
+        let a = sys.apply(&sys.rule, &ctx).unwrap_or("-");
+        if a != p[13] {
+            material_errors += 1;
+            if examples.len() < 5 {
+                examples.push(format!(
+                    "{l}: actual {a}, ctx {depth}/{min_surface}/{secondary}"
+                ));
+            }
+        }
+        rows += 1;
+        names.insert(a.to_string());
+        biomes.insert(p[4]);
+    }
+    let report = format!(
+        "source_rows={rows}\nsource_referenced_rules_and_conditions={refs}\nbiomes={}\noutput_names={}\nsurface_depth_mismatches={depth_errors}\nmin_surface_mismatches={min_errors}\nsecondary_noise_mismatches={secondary_errors}\nmaterial_mismatches={material_errors}\nexamples={examples:?}\nworld_column_driver_integrated=false\n",
+        biomes.len(),
+        names.len()
+    );
+    if rows != 87552
+        || depth_errors != 0
+        || min_errors != 0
+        || secondary_errors != 0
+        || material_errors != 0
+    {
+        return Err(report);
+    }
+    Ok(report)
+}
 pub fn verify_normal(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut key = None;

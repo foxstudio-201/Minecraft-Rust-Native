@@ -571,5 +571,24 @@
     "scope": "bedrock,copper_vein,iron_vein,deepslate in controlled plains context",
     "fullChunkMaterialsIntegrated": false,
     "verifiedExeSha256": "95264B5DD751406502F883EDC8D317EBB5E255C7F70C1C60677D084FEE626D6A"
+  },
+  "sourceSurfaceMaterialOracle": {
+    "checkpoint": "4.2-dev",
+    "sourceRuleConditionResources": 46,
+    "seeds": [
+      0,
+      2641,
+      -2641
+    ],
+    "contexts": 87552,
+    "biomes": 57,
+    "outputNames": 30,
+    "surfaceDepthMismatches": 0,
+    "minSurfaceMismatches": 0,
+    "secondaryNoiseBitMismatches": 0,
+    "materialMismatches": 0,
+    "worldColumnDriverIntegrated": false,
+    "surfaceExtensionsIntegrated": false,
+    "verifiedExeSha256": "4E952BA380122382C2C7DB518C0E8E43132FC4FD366CE4F5F42E558A39E09A22"
   }
 }

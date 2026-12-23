@@ -87,6 +87,7 @@ struct Launch {
     biome_reference: Option<PathBuf>,
     aquifer_reference: Option<PathBuf>,
     material_reference: Option<PathBuf>,
+    surface_material_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -124,6 +125,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut biome_reference = None;
     let mut aquifer_reference = None;
     let mut material_reference = None;
+    let mut surface_material_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -171,6 +173,12 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-surface-material-reference" => {
+                surface_material_reference = Some(PathBuf::from(
+                    it.next()
+                        .ok_or("Missing surface material reference directory")?,
+                ));
             }
             "--native-material-reference" => {
                 material_reference = Some(PathBuf::from(
@@ -321,6 +329,7 @@ fn launch_args() -> Result<Launch, String> {
         biome_reference,
         aquifer_reference,
         material_reference,
+        surface_material_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -2056,6 +2065,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.surface_material_reference {
+        fs::write(
+            dir.join("original-surface-material-proof.txt"),
+            worldgen::verify_surface_materials(&mut reference, path)?,
         )
         .map_err(|e| e.to_string())?;
     }
