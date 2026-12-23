@@ -656,5 +656,24 @@
     "columnTerrainPlayable": false,
     "fluidRenderingIntegrated": false,
     "verifiedExeSha256": "7B2D48A17ACE343D878960AADAF43973B539968BC4DB934655E6A68103F97476"
+  },
+  "sourceFluidGeometryOracle": {
+    "checkpoint": "4.5-dev",
+    "fluidStates": 32,
+    "stateMismatches": 0,
+    "cornerNeighborhoods": 4096,
+    "cornerSamples": 16384,
+    "cornerBitMismatches": 0,
+    "originalSpriteSheets": 5,
+    "sourceCycleTicks": {
+      "water_still": 64,
+      "water_flow": 32,
+      "water_overlay": 1,
+      "lava_still": 76,
+      "lava_flow": 48
+    },
+    "liveFluidRendering": false,
+    "fluidSimulation": false,
+    "verifiedExeSha256": "592F4AD89E59D046B09194A06AA35CF9C7977F436CB8DB73F7B2674A343F53BF"
   }
 }

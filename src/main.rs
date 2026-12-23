@@ -3,6 +3,7 @@ mod anvil;
 mod ao;
 mod assets;
 mod environment;
+mod fluid;
 mod lightblocks;
 mod lightdata;
 mod lighting;
@@ -90,6 +91,7 @@ struct Launch {
     surface_material_reference: Option<PathBuf>,
     column_reference: Option<PathBuf>,
     weighted_variant_reference: Option<PathBuf>,
+    fluid_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -130,6 +132,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut surface_material_reference = None;
     let mut column_reference = None;
     let mut weighted_variant_reference = None;
+    let mut fluid_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -177,6 +180,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-fluid-reference" => {
+                fluid_reference = Some(PathBuf::from(it.next().ok_or("Missing fluid oracle")?));
             }
             "--native-weighted-variant-reference" => {
                 weighted_variant_reference =
@@ -345,6 +351,7 @@ fn launch_args() -> Result<Launch, String> {
         surface_material_reference,
         column_reference,
         weighted_variant_reference,
+        fluid_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -2080,6 +2087,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.fluid_reference {
+        fs::write(
+            dir.join("original-fluid-proof.txt"),
+            fluid::verify(&mut reference, path)?,
         )
         .map_err(|e| e.to_string())?;
     }
