@@ -7,6 +7,8 @@ pub struct Travel {
     pub pos: [f64; 3],
     pub velocity: [f64; 3],
     pub grounded: bool,
+    pub pose: PlayerPose,
+    pub swimming: bool,
 }
 fn trig(yaw: f32) -> (f64, f64) {
     let a = (yaw * 0.017453292f32) as f64;
@@ -42,6 +44,27 @@ fn add_input(input: [f64; 2], speed: f32, yaw: f32) -> [f64; 2] {
     let z = input[1] * speed as f64;
     let (s, c) = trig(yaw);
     [x * c - z * s, z * c + x * s]
+}
+pub fn keyboard_input(forward: f32, side: f32, slow: bool) -> [f64; 2] {
+    let l = (forward * forward + side * side).sqrt();
+    if l < 0.0001 {
+        return [0.; 2];
+    }
+    let mut x = -side / l * 0.98f32;
+    let mut z = forward / l * 0.98f32;
+    if slow {
+        x *= 0.3;
+        z *= 0.3;
+    }
+    let len = (x * x + z * z).sqrt();
+    if len <= 0. {
+        return [x as f64, z as f64];
+    }
+    let inv = 1. / len;
+    let (nx, nz) = (x * inv, z * inv);
+    let ratio = nx.abs().min(nz.abs()) / nx.abs().max(nz.abs());
+    let scale = (len * (1. + ratio * ratio).sqrt()).min(1.);
+    [(nx * scale) as f64, (nz * scale) as f64]
 }
 pub fn step(
     w: &World,
@@ -89,7 +112,7 @@ fn move_entity(w: &World, state: &mut Travel, authoritative: bool) -> bool {
     let d = state.velocity;
     let moved = crate::collision::resolve(
         w,
-        crate::collision::Bounds::player(state.pos[0], state.pos[1], state.pos[2]),
+        crate::collision::Bounds::player_pose(state.pos[0], state.pos[1], state.pos[2], state.pose),
         d,
         state.grounded,
         0.6,
@@ -163,8 +186,11 @@ fn flow(w: &World, x: i32, y: i32, z: i32) -> [f64; 3] {
     crate::fluid::flow_vector_shaped(cells, shapes)
 }
 pub fn immersion(w: &World, pos: [f64; 3], velocity: [f64; 3]) -> Immersion {
+    immersion_pose(w, pos, velocity, PlayerPose::Standing)
+}
+pub fn immersion_pose(w: &World, pos: [f64; 3], velocity: [f64; 3], pose: PlayerPose) -> Immersion {
     use crate::fluid::FluidKind;
-    let b = crate::collision::Bounds::player(pos[0], pos[1], pos[2]);
+    let b = crate::collision::Bounds::player_pose(pos[0], pos[1], pos[2], pose);
     let min = b.min.map(|v| (v + 0.001).floor() as i32);
     let max = b.max.map(|v| (v - 0.001).ceil() as i32 - 1);
     let mut h = [0f64; 2];
@@ -172,7 +198,7 @@ pub fn immersion(w: &World, pos: [f64; 3], velocity: [f64; 3]) -> Immersion {
     let mut seen = [false; 2];
     let mut sum = [[0f64; 3]; 2];
     let mut count = [0u32; 2];
-    let eye_y = pos[1] + 1.62f32 as f64;
+    let eye_y = pos[1] + pose.eye() as f64;
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
@@ -264,12 +290,21 @@ pub fn fluid_or_air(
     jump: bool,
     ground_fire: bool,
     authoritative: bool,
+    pitch: f32,
+    shift: bool,
 ) -> Immersion {
-    let wet = immersion(w, state.pos, state.velocity);
+    let wet = immersion_pose(w, state.pos, state.velocity, state.pose);
     for i in 0..3 {
         state.velocity[i] += wet.impulse[i];
     }
-    let threshold = if state.grounded { 0.4 } else { 0. };
+    if shift && wet.water {
+        state.velocity[1] -= 0.04f32 as f64;
+    }
+    let threshold = if state.grounded && state.pose.eye() as f64 >= 0.4 {
+        0.4
+    } else {
+        0.
+    };
     let liquid_jump = jump && (wet.water_height > threshold || wet.lava_height > threshold);
     if liquid_jump {
         state.velocity[1] += 0.04f32 as f64;
@@ -279,6 +314,22 @@ pub fn fluid_or_air(
     if !wet.water && !wet.lava {
         step(w, state, yaw, input, sprint, ground_fire, authoritative);
         return wet;
+    }
+    if state.swimming {
+        let look = trig(pitch).0;
+        let rate = if look < -0.2 { 0.085 } else { 0.06 };
+        let p = state.pos;
+        if look <= 0.
+            || jump
+            || contained_fluid(w.get(
+                p[0].floor() as i32,
+                (p[1] + 1. - 0.1).floor() as i32,
+                p[2].floor() as i32,
+            ))
+            .is_some()
+        {
+            state.velocity[1] += (look - state.velocity[1]) * rate;
+        }
     }
     let falling = state.velocity[1] <= 0.;
     let before = state.pos[1];
@@ -303,14 +354,14 @@ pub fn fluid_or_air(
         }
         state.velocity[1] -= 0.08 / 4.;
     }
-    if jump && horizontal {
+    if (jump || state.swimming) && horizontal {
         let v = state.velocity;
         let test_pos = [
             state.pos[0] + v[0],
             state.pos[1] + v[1] + 0.6f32 as f64 - state.pos[1] + before,
             state.pos[2] + v[2],
         ];
-        if crate::collision::body_free(w, test_pos) {
+        if crate::collision::body_free(w, test_pos, state.pose) {
             state.velocity[1] = 0.3f32 as f64;
         }
     }
@@ -331,6 +382,8 @@ pub fn verify_fluid_travel(path: &Path) -> Result<String, String> {
         pos: [0.; 3],
         velocity: [0.; 3],
         grounded: false,
+        pose: PlayerPose::Standing,
+        swimming: false,
     };
     for l in text.lines() {
         let p = l.split('\t').collect::<Vec<_>>();
@@ -370,11 +423,24 @@ pub fn verify_fluid_travel(path: &Path) -> Result<String, String> {
                 pos: [0.5, 101., 0.5],
                 velocity: [0., -0.08 * 0.98f32 as f64, 0.],
                 grounded: true,
+                pose: PlayerPose::Standing,
+                swimming: false,
             };
             cases += 1;
         } else if p[0] == "T" {
             let jump = p[3] == "true";
-            fluid_or_air(&w, &mut state, 180., [0., n(2)?], sprint, jump, jump, false);
+            fluid_or_air(
+                &w,
+                &mut state,
+                180.,
+                [0., n(2)?],
+                sprint,
+                jump,
+                jump,
+                false,
+                0.,
+                false,
+            );
             for i in 0..6 {
                 let got = if i < 3 {
                     state.pos[i]
@@ -408,6 +474,128 @@ pub fn verify_fluid_travel(path: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "source_fluid_travel_cases={cases}\nsource_fluid_travel_ticks={ticks}\nsource_fluid_travel_mismatches={errors}\nmax_error={max_error}\nstanding_pose_only=true\n"
+    ))
+}
+pub fn swim_transition(
+    w: &World,
+    pos: [f64; 3],
+    wet: Immersion,
+    prior: bool,
+    sprint: bool,
+) -> bool {
+    if prior {
+        sprint && wet.water
+    } else {
+        sprint
+            && wet.eye_water
+            && contained_fluid(w.get(
+                pos[0].floor() as i32,
+                pos[1].floor() as i32,
+                pos[2].floor() as i32,
+            ))
+            .is_some_and(|(k, _)| k == crate::fluid::FluidKind::Water)
+    }
+}
+pub fn choose_pose(
+    w: &World,
+    pos: [f64; 3],
+    old: PlayerPose,
+    swim: bool,
+    shift: bool,
+) -> PlayerPose {
+    use PlayerPose::*;
+    if !crate::collision::pose_fits(w, pos, Swimming) {
+        return old;
+    }
+    let desired = if swim {
+        Swimming
+    } else if shift {
+        Crouching
+    } else {
+        Standing
+    };
+    if crate::collision::pose_fits(w, pos, desired) {
+        desired
+    } else if crate::collision::pose_fits(w, pos, Crouching) {
+        Crouching
+    } else {
+        Swimming
+    }
+}
+pub fn verify_pose(path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut dims, mut rows, mut errs, mut swim_rows, mut crawl_rows, mut crouch_rows) =
+        (0, 0, 0, 0, 0, 0);
+    for l in text.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<f64>().map_err(|e| e.to_string());
+        if p[0] == "D" {
+            let pose = PlayerPose::parse(p[1]).ok_or("Bad pose")?;
+            if n(2)? != 0.6f32 as f64 || n(3)? != pose.height() as f64 || n(4)? != pose.eye() as f64
+            {
+                return Err("Pose dimensions differ".into());
+            }
+            dims += 1;
+        } else if p[0] == "C" {
+            let old = PlayerPose::parse(p[2]).ok_or("Bad old pose")?;
+            let pos = [n(6)?, n(7)?, n(8)?];
+            let mut w = World::new_flat(
+                2641,
+                FlatSpec {
+                    min: -64,
+                    height: 384,
+                    layers: vec![AIR],
+                },
+            );
+            let mut i = 14;
+            for x in -1..=1 {
+                for y in 0..=2 {
+                    for z in -1..=1 {
+                        let b = match n(i)? as u8 {
+                            0 => AIR,
+                            1 => STONE,
+                            2 => SLAB_BOTTOM,
+                            3 => SLAB_TOP,
+                            4 => WATER_START,
+                            5 => WATER_START + 5,
+                            6 => LAVA_START,
+                            _ => return Err("Bad source pose grid".into()),
+                        };
+                        if b != AIR {
+                            w.edits.insert((15 + x, 100 + y, 8 + z), b);
+                        }
+                        i += 1;
+                    }
+                }
+            }
+            let wet = immersion_pose(&w, pos, [0.; 3], old);
+            let swim = swim_transition(&w, pos, wet, p[3] == "true", p[4] == "true");
+            let pose = choose_pose(&w, pos, old, swim, p[5] == "true");
+            let expected = PlayerPose::parse(p[10]).ok_or("Bad result pose")?;
+            if swim != (p[9] == "true") || pose != expected || pos != [n(11)?, n(12)?, n(13)?] {
+                errs += 1;
+                if errs <= 8 {
+                    eprintln!(
+                        "pose case {rows} actual {swim} {pose:?} source {} {expected:?}",
+                        p[9]
+                    );
+                }
+            }
+            swim_rows += swim as usize;
+            crawl_rows += (pose == PlayerPose::Swimming && !swim) as usize;
+            crouch_rows += (pose == PlayerPose::Crouching) as usize;
+            rows += 1;
+        } else {
+            return Err("Invalid source pose row".into());
+        }
+    }
+    if dims != 3 || rows != 1024 || errs != 0 {
+        return Err(format!(
+            "pose dims={dims} rows={rows} mismatch={errs} swim={swim_rows} crawl={crawl_rows} crouch={crouch_rows}"
+        ));
+    }
+    Ok(format!(
+        "source_pose_dimensions={dims}\nsource_pose_transition_cases={rows}\nsource_pose_mismatches={errs}\nsource_swimming_cases={swim_rows}\nsource_crawling_cases={crawl_rows}\nsource_crouch_cases={crouch_rows}\n"
     ))
 }
 pub fn verify_immersion(path: &Path) -> Result<String, String> {
@@ -531,6 +719,8 @@ pub fn verify(path: &Path) -> Result<String, String> {
         pos: [0.; 3],
         velocity: [0.; 3],
         grounded: false,
+        pose: PlayerPose::Standing,
+        swimming: false,
     };
     let (mut cases, mut ticks, mut errors, mut max_error, mut sprint, mut yaw) =
         (0, 0, 0, 0f64, false, 0f32);
@@ -556,6 +746,8 @@ pub fn verify(path: &Path) -> Result<String, String> {
                 pos: [0.5, 101., 0.5],
                 velocity: [0.; 3],
                 grounded: true,
+                pose: PlayerPose::Standing,
+                swimming: false,
             };
             sprint = p[3] == "true";
             yaw = n(2)? as f32;
@@ -648,6 +840,9 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 motion_position: Some([0.5, 101., 0.5]),
                 motion_velocity: Some([0., -0.08 * (0.98f32 as f64), 0.]),
                 jump_delay: 0,
+                pose: PlayerPose::Standing,
+                swimming: false,
+                camera_eye_override: None,
                 x: 0.5,
                 y: 101.,
                 z: 0.5,
@@ -727,5 +922,133 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "native_runtime_travel_cases={cases}\nnative_runtime_travel_ticks={ticks}\nnative_runtime_position_velocity_mismatches={errors}\nnative_runtime_max_error={max_error}\nnative_motion_save_reopens={reopens}\n"
+    ))
+}
+
+pub fn verify_pose_travel(dir: &Path) -> Result<String, String> {
+    let input = std::fs::read_to_string(dir.join("source-input.tsv")).map_err(|e| e.to_string())?;
+    let mut input_cases = 0;
+    for l in input.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let x = p[0].parse::<f32>().map_err(|e| e.to_string())?;
+        let z = p[1].parse::<f32>().map_err(|e| e.to_string())?;
+        let got = keyboard_input(z, -x, p[2] == "true");
+        let e = [
+            p[3].parse::<f64>().map_err(|e| e.to_string())?,
+            p[4].parse::<f64>().map_err(|e| e.to_string())?,
+        ];
+        if got != e {
+            return Err(format!("Input {x} {z} actual {got:?} source {e:?}"));
+        }
+        input_cases += 1;
+    }
+    let text =
+        std::fs::read_to_string(dir.join("source-pose-travel.tsv")).map_err(|e| e.to_string())?;
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![AIR],
+        },
+    );
+    let mut player = w.spawn();
+    let (mut cases, mut ticks, mut errors, mut max_error) = (0, 0, 0, 0f64);
+    for l in text.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<f64>().map_err(|e| e.to_string());
+        if p[0] == "C" {
+            let k = n(1)? as usize;
+            w.edits.clear();
+            for x in -12..=12 {
+                for z in -12..=12 {
+                    for y in 100..=104 {
+                        let b = if y == 100 {
+                            STONE
+                        } else if k < 3 && y <= 103 {
+                            WATER_START
+                        } else if k == 4 && y == 102 && z <= 0 {
+                            SLAB_BOTTOM
+                        } else {
+                            AIR
+                        };
+                        if b != AIR {
+                            w.edits.insert((x, y, z), b);
+                        }
+                    }
+                }
+            }
+            player = Player {
+                x: 0.5,
+                y: 101.,
+                z: 0.5,
+                motion_position: None,
+                motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
+                yaw: 0.,
+                pitch: -(n(2)? as f32),
+                grounded: true,
+                pose: PlayerPose::Standing,
+                swimming: false,
+                jump_delay: 0,
+                ..player
+            };
+            cases += 1;
+        } else if p[0] == "T" {
+            w.travel_tick_controls(
+                &mut player,
+                n(2)? as f32,
+                0.,
+                p[5] == "true",
+                p[3] == "true",
+                p[4] == "true",
+                false,
+            );
+            let pos = player.physical_position();
+            let vel = player.motion_velocity.unwrap();
+            for i in 0..6 {
+                let got = if i < 3 { pos[i] } else { vel[i - 3] };
+                let expected = n(i + 6)?;
+                let err = (got - expected).abs();
+                max_error = max_error.max(err);
+                if err > 1e-9 {
+                    errors += 1;
+                    if errors <= 8 {
+                        eprintln!(
+                            "pose travel case {} tick {} value {i}: {got} != {expected}",
+                            cases - 1,
+                            p[1]
+                        );
+                    }
+                }
+            }
+            if player.grounded != (p[12] == "true")
+                || player.pose.name() != p[13]
+                || player.swimming != (p[14] == "true")
+            {
+                errors += 1;
+                if errors <= 8 {
+                    eprintln!(
+                        "pose travel {} {} {:?} {} {} expected {} {} {}",
+                        cases - 1,
+                        p[1],
+                        player.pose,
+                        player.swimming,
+                        player.grounded,
+                        p[13],
+                        p[14],
+                        p[12]
+                    );
+                }
+            }
+            ticks += 1;
+        }
+    }
+    if (input_cases, cases, ticks, errors) != (18, 5, 175, 0) {
+        return Err(format!(
+            "pose travel input={input_cases} cases={cases} ticks={ticks} errors={errors} max_error={max_error}"
+        ));
+    }
+    Ok(format!(
+        "source_keyboard_cases={input_cases}\nsource_pose_travel_cases={cases}\nsource_pose_travel_ticks={ticks}\nsource_pose_travel_mismatches={errors}\nmax_error={max_error}\n"
     ))
 }

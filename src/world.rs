@@ -337,11 +337,52 @@ impl Chunk {
         )
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayerPose {
+    #[default]
+    Standing,
+    Crouching,
+    Swimming,
+}
+impl PlayerPose {
+    pub fn height(self) -> f32 {
+        match self {
+            Self::Standing => 1.8,
+            Self::Crouching => 1.5,
+            Self::Swimming => 0.6,
+        }
+    }
+    pub fn eye(self) -> f32 {
+        match self {
+            Self::Standing => 1.62,
+            Self::Crouching => 1.27,
+            Self::Swimming => 0.4,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Standing => "STANDING",
+            Self::Crouching => "CROUCHING",
+            Self::Swimming => "SWIMMING",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "STANDING" => Some(Self::Standing),
+            "CROUCHING" => Some(Self::Crouching),
+            "SWIMMING" => Some(Self::Swimming),
+            _ => None,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Player {
     pub motion_position: Option<[f64; 3]>,
     pub motion_velocity: Option<[f64; 3]>,
     pub jump_delay: u8,
+    pub pose: PlayerPose,
+    pub swimming: bool,
+    pub camera_eye_override: Option<f32>,
     pub x: f32,
     pub y: f32,
     pub z: f32,
@@ -360,7 +401,11 @@ impl Player {
     }
 
     pub fn eye(&self) -> [f32; 3] {
-        [self.x, self.y + 1.62, self.z]
+        [
+            self.x,
+            self.y + self.camera_eye_override.unwrap_or(self.pose.eye()),
+            self.z,
+        ]
     }
     pub fn direction(&self) -> [f32; 3] {
         let (s, c) = self.yaw.to_radians().sin_cos();
@@ -886,6 +931,9 @@ impl World {
                             motion_position: None,
                             motion_velocity: None,
                             jump_delay: 0,
+                            pose: PlayerPose::Standing,
+                            swimming: false,
+                            camera_eye_override: None,
                             x: x as f32 + 0.5,
                             y: h as f32 + 1.001,
                             z: z as f32 + 0.5,
@@ -904,6 +952,9 @@ impl World {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            pose: PlayerPose::Standing,
+            swimming: false,
+            camera_eye_override: None,
             x: 0.5,
             y: 45.0,
             z: 0.5,
@@ -1097,23 +1148,41 @@ impl World {
     }
     /// Source standing/walking/sprinting air travel simulation at the original 20Hz.
     pub fn travel_tick(&self, p: &mut Player, forward: f32, side: f32, jump: bool, sprint: bool) {
+        self.travel_tick_controls(p, forward, side, jump, sprint, false, true);
+    }
+    pub fn travel_tick_controls(
+        &self,
+        p: &mut Player,
+        forward: f32,
+        side: f32,
+        jump: bool,
+        sprint: bool,
+        shift: bool,
+        authoritative: bool,
+    ) {
         let pos = p.physical_position();
         let mut state = crate::travel::Travel {
             pos,
             velocity: p.motion_velocity.unwrap_or([0.; 3]),
             grounded: p.grounded,
+            pose: p.pose,
+            swimming: p.swimming,
         };
-        let mag = (forward * forward + side * side).sqrt().max(1.);
-        let input = [
-            (-side / mag * 0.98f32) as f64,
-            (forward / mag * 0.98f32) as f64,
-        ];
+        let pre = crate::travel::immersion_pose(self, pos, state.velocity, p.pose);
+        state.swimming = crate::travel::swim_transition(self, pos, pre, p.swimming, sprint);
+        let slow =
+            p.pose == PlayerPose::Crouching || (p.pose == PlayerPose::Swimming && !pre.water);
+        let input = crate::travel::keyboard_input(forward, side, slow);
         p.jump_delay = p.jump_delay.saturating_sub(1);
         if !jump {
             p.jump_delay = 0;
         }
         let fire = jump && p.grounded && p.jump_delay == 0;
-        let threshold = if p.grounded { 0.4 } else { 0. };
+        let threshold = if p.grounded && p.pose.eye() as f64 >= 0.4 {
+            0.4
+        } else {
+            0.
+        };
         let wet = crate::travel::fluid_or_air(
             self,
             &mut state,
@@ -1122,11 +1191,14 @@ impl World {
             sprint,
             jump,
             fire,
-            true,
+            authoritative,
+            p.pitch,
+            shift,
         );
         if fire && !(wet.water_height > threshold || wet.lava_height > threshold) {
             p.jump_delay = 10;
         }
+        state.pose = crate::travel::choose_pose(self, state.pos, state.pose, state.swimming, shift);
         p.motion_position = Some(state.pos);
         p.motion_velocity = Some(state.velocity);
         p.x = state.pos[0] as f32;
@@ -1134,6 +1206,8 @@ impl World {
         p.z = state.pos[2] as f32;
         p.vy = state.velocity[1] as f32;
         p.grounded = state.grounded;
+        p.pose = state.pose;
+        p.swimming = state.swimming;
         if p.y < self.min_y() as f32 - 5. {
             *p = self.spawn();
         }
@@ -1383,7 +1457,7 @@ impl World {
         if !self.set(neighbor, target) {
             return false;
         }
-        if self.solid_body(p.x, p.y, p.z) {
+        if !crate::collision::pose_fits(self, p.physical_position(), p.pose) {
             self.set(neighbor, before);
             return false;
         }
@@ -1396,7 +1470,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if p.motion_velocity.is_some() {
-                if self.flat.is_some() { 21 } else { 20 }
+                if self.flat.is_some() { 23 } else { 22 }
             } else if self.edits.values().any(|&b| wet_slab(b)) {
                 if self.flat.is_some() { 19 } else { 18 }
             } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
@@ -1430,8 +1504,14 @@ impl World {
         ));
         if let Some(v) = p.motion_velocity {
             s.push_str(&format!(
-                "motion {} {} {} {} {}\n",
-                v[0], v[1], v[2], p.grounded, p.jump_delay
+                "motion {} {} {} {} {} {} {}\n",
+                v[0],
+                v[1],
+                v[2],
+                p.grounded,
+                p.jump_delay,
+                p.pose.name(),
+                p.swimming
             ));
         }
         s.push_str(&format!(
@@ -1514,6 +1594,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 19")
                 | Some("XYO_VOXEL_WORLD 20")
                 | Some("XYO_VOXEL_WORLD 21")
+                | Some("XYO_VOXEL_WORLD 22")
+                | Some("XYO_VOXEL_WORLD 23")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1534,7 +1616,9 @@ impl World {
             | Some("XYO_VOXEL_WORLD 18")
             | Some("XYO_VOXEL_WORLD 19")
             | Some("XYO_VOXEL_WORLD 20")
-            | Some("XYO_VOXEL_WORLD 21") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 21")
+            | Some("XYO_VOXEL_WORLD 22")
+            | Some("XYO_VOXEL_WORLD 23") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1554,6 +1638,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 17")
                 | Some("XYO_VOXEL_WORLD 19")
                 | Some("XYO_VOXEL_WORLD 21")
+                | Some("XYO_VOXEL_WORLD 23")
         ) {
             let g = it
                 .next()
@@ -1595,16 +1680,25 @@ impl World {
             return Err(invalid());
         }
         let (mut motion_velocity, mut grounded, mut jump_delay) = (None, false, 0u8);
+        let mut pose = PlayerPose::Standing;
+        let mut swimming = false;
         if matches!(
             header,
-            Some("XYO_VOXEL_WORLD 20") | Some("XYO_VOXEL_WORLD 21")
+            Some("XYO_VOXEL_WORLD 20")
+                | Some("XYO_VOXEL_WORLD 21")
+                | Some("XYO_VOXEL_WORLD 22")
+                | Some("XYO_VOXEL_WORLD 23")
         ) {
             let row = it
                 .next()
                 .ok_or_else(invalid)?
                 .split_whitespace()
                 .collect::<Vec<_>>();
-            if row.len() != 6 || row[0] != "motion" {
+            let pose_version = matches!(
+                header,
+                Some("XYO_VOXEL_WORLD 22") | Some("XYO_VOXEL_WORLD 23")
+            );
+            if row.len() != if pose_version { 8 } else { 6 } || row[0] != "motion" {
                 return Err(invalid());
             }
             let mut v = [0.; 3];
@@ -1619,6 +1713,10 @@ impl World {
             jump_delay = row[5].parse().map_err(|_| invalid())?;
             if jump_delay > 10 {
                 return Err(invalid());
+            }
+            if pose_version {
+                pose = PlayerPose::parse(row[6]).ok_or_else(invalid)?;
+                swimming = row[7].parse().map_err(|_| invalid())?;
             }
         }
         let mut hotbar = HOTBAR;
@@ -1645,6 +1743,8 @@ impl World {
                                         | Some("XYO_VOXEL_WORLD 19")
                                         | Some("XYO_VOXEL_WORLD 20")
                                         | Some("XYO_VOXEL_WORLD 21")
+                                        | Some("XYO_VOXEL_WORLD 22")
+                                        | Some("XYO_VOXEL_WORLD 23")
                                 ))
                 })
             {
@@ -1666,6 +1766,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 19")
                 | Some("XYO_VOXEL_WORLD 20")
                 | Some("XYO_VOXEL_WORLD 21")
+                | Some("XYO_VOXEL_WORLD 22")
+                | Some("XYO_VOXEL_WORLD 23")
         ) {
             let p = it
                 .next()
@@ -1718,6 +1820,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 19")
                 | Some("XYO_VOXEL_WORLD 20")
                 | Some("XYO_VOXEL_WORLD 21")
+                | Some("XYO_VOXEL_WORLD 22")
+                | Some("XYO_VOXEL_WORLD 23")
         ) {
             let p = it
                 .next()
@@ -1871,6 +1975,9 @@ impl World {
                 motion_position: Some([vals[0], vals[1], vals[2]]),
                 motion_velocity,
                 jump_delay,
+                pose,
+                swimming,
+                camera_eye_override: None,
                 x: vals[0] as f32,
                 y: vals[1] as f32,
                 z: vals[2] as f32,
@@ -1950,6 +2057,9 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            pose: PlayerPose::Standing,
+            swimming: false,
+            camera_eye_override: None,
             x: -0.5,
             y: 4.,
             z: 0.5,
@@ -1996,6 +2106,9 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            pose: PlayerPose::Standing,
+            swimming: false,
+            camera_eye_override: None,
             x: 0.5,
             y: 5.,
             z: 0.5,
@@ -2055,6 +2168,9 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            pose: PlayerPose::Standing,
+            swimming: false,
+            camera_eye_override: None,
             x: 0.5,
             y: 5.,
             z: 0.5,
@@ -2139,6 +2255,9 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            pose: PlayerPose::Standing,
+            swimming: false,
+            camera_eye_override: None,
             x: 0.5,
             y: 46.25 - 1.62,
             z: 4.5,
@@ -2211,6 +2330,9 @@ mod tests {
                     motion_position: None,
                     motion_velocity: None,
                     jump_delay: 0,
+                    pose: PlayerPose::Standing,
+                    swimming: false,
+                    camera_eye_override: None,
                     x: p.0 as f32 + 0.5 - 3. * dx as f32,
                     y: p.1 as f32 + if top { 0.75 } else { 0.25 } - 1.62,
                     z: p.2 as f32 + 0.5 - 3. * dz as f32,
@@ -2400,6 +2522,9 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            pose: PlayerPose::Standing,
+            swimming: false,
+            camera_eye_override: None,
             x: 0.5,
             y: 1.,
             z: 0.5,

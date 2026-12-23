@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-21",
+  "worldFormat": "Native world readable versions 1-23",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -1103,5 +1103,32 @@
     "maxError": 0,
     "sourceFluidTravelTicks": 400,
     "currentImpulseCases": 945
+  },
+  "sourcePlayerPoseOracle": {
+    "sourcePoseTravelCases": 5,
+    "nativeUnderwaterFog": false,
+    "verifiedExeSha256": "641889723AD6A9CB6A550B5C6A22E41ECB5D830B37794B62E16C7C38C322F07F",
+    "sourceKeyboardCases": 18,
+    "testsPassed": 43,
+    "sourcePoseDimensions": 3,
+    "crouchCases": 76,
+    "crawlingCases": 602,
+    "nativeFluidDamage": false,
+    "sourcePoseTravelTicks": 175,
+    "nativePoseSaveVersions": [
+      22,
+      23
+    ],
+    "sourcePoseCases": 1024,
+    "nativeCrawlPose": true,
+    "nativePoseSaveReopens": 2,
+    "swimmingCases": 256,
+    "allMismatches": 0,
+    "regressionChangedPixels": 0,
+    "maxError": 0,
+    "nativeCrouchAndSwimPose": true,
+    "nativeSneakEdgeProtection": false,
+    "checkpoint": "6.5-dev",
+    "nativeCameraEyeInterpolation": true
   }
 }

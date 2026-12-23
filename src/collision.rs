@@ -10,10 +10,13 @@ pub struct Bounds {
 const EPS: f64 = 1e-7;
 impl Bounds {
     pub fn player(x: f64, y: f64, z: f64) -> Self {
+        Self::player_pose(x, y, z, PlayerPose::Standing)
+    }
+    pub fn player_pose(x: f64, y: f64, z: f64, pose: PlayerPose) -> Self {
         let half = (0.6f32 / 2.) as f64;
         Self {
             min: [x - half, y, z - half],
-            max: [x + half, y + 1.8f32 as f64, z + half],
+            max: [x + half, y + pose.height() as f64, z + half],
         }
     }
     fn moved(self, d: [f64; 3]) -> Self {
@@ -107,8 +110,16 @@ fn groups(w: &World, b: Bounds, filter: bool) -> Vec<Bounds> {
     }
     out
 }
-pub fn body_free(w: &World, pos: [f64; 3]) -> bool {
-    let b = Bounds::player(pos[0], pos[1], pos[2]);
+pub fn pose_fits(w: &World, pos: [f64; 3], pose: PlayerPose) -> bool {
+    let mut b = Bounds::player_pose(pos[0], pos[1], pos[2], pose);
+    for i in 0..3 {
+        b.min[i] += EPS;
+        b.max[i] -= EPS;
+    }
+    groups(w, b, true).is_empty()
+}
+pub fn body_free(w: &World, pos: [f64; 3], pose: PlayerPose) -> bool {
+    let b = Bounds::player_pose(pos[0], pos[1], pos[2], pose);
     if !groups(w, b, true).is_empty() {
         return false;
     }
@@ -276,6 +287,9 @@ pub fn verify_walk(path: &Path, out: &Path) -> Result<String, String> {
         motion_position: None,
         motion_velocity: None,
         jump_delay: 0,
+        pose: PlayerPose::Standing,
+        swimming: false,
+        camera_eye_override: None,
         x: 0.5,
         y: 101.,
         z: 0.5,

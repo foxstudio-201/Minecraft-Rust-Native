@@ -36,7 +36,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         Input::KeyboardAndMouse::{
-            GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON, VK_SPACE,
+            GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON, VK_SHIFT, VK_SPACE,
         },
         WindowsAndMessaging::*,
     },
@@ -108,6 +108,7 @@ struct Launch {
     collision_reference: Option<PathBuf>,
     travel_reference: Option<PathBuf>,
     immersion_reference: Option<PathBuf>,
+    pose_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -163,6 +164,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut collision_reference = None;
     let mut travel_reference = None;
     let mut immersion_reference = None;
+    let mut pose_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -210,6 +212,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-pose-reference" => {
+                pose_reference = Some(PathBuf::from(it.next().ok_or("Missing pose oracle")?));
             }
             "--native-immersion-reference" => {
                 immersion_reference =
@@ -453,6 +458,7 @@ fn launch_args() -> Result<Launch, String> {
         collision_reference,
         travel_reference,
         immersion_reference,
+        pose_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -883,6 +889,101 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.pose_reference.as_ref() {
+                    let report = travel::verify_pose(path)?
+                        + &travel::verify_pose_travel(
+                            path.parent().ok_or("Pose fixture directory")?,
+                        )?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -5..=5 {
+                        for z in -8..=8 {
+                            scene.edits.insert((x, 2, z), STONE);
+                            if x <= -2 {
+                                for y in 3..=5 {
+                                    scene.edits.insert((x, y, z), WATER_START);
+                                }
+                            }
+                            if x >= 0 && x <= 2 && z <= 0 && z >= -3 {
+                                scene.edits.insert((x, 4, z), SLAB_TOP);
+                            }
+                        }
+                    }
+                    let mut actor = Player {
+                        x: 1.5,
+                        y: 3.,
+                        z: 1.5,
+                        motion_position: None,
+                        motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
+                        pitch: 0.,
+                        yaw: 0.,
+                        grounded: true,
+                        pose: PlayerPose::Standing,
+                        swimming: false,
+                        jump_delay: 0,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-pose-standing.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    scene.travel_tick_controls(&mut actor, 0., 0., false, false, true, true);
+                    assert_eq!(actor.pose, PlayerPose::Crouching);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-pose-crouching.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    for _ in 0..45 {
+                        scene.travel_tick_controls(&mut actor, 1., 0., false, false, true, true);
+                    }
+                    assert!(actor.z <= 0.);
+                    scene.travel_tick_controls(&mut actor, 0., 0., false, false, false, true);
+                    assert_eq!(actor.pose, PlayerPose::Crouching);
+                    let save = dir.join("native-pose-crouch.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(actor.pose, PlayerPose::Crouching);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-pose-under-roof.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut swimmer = Player {
+                        x: -3.5,
+                        y: 3.3,
+                        z: 1.5,
+                        motion_position: None,
+                        motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
+                        yaw: 0.,
+                        pitch: 25.,
+                        pose: PlayerPose::Standing,
+                        swimming: false,
+                        grounded: false,
+                        ..actor
+                    };
+                    scene.travel_tick_controls(&mut swimmer, 1., 0., false, true, false, true);
+                    assert_eq!(swimmer.pose, PlayerPose::Swimming);
+                    assert!(swimmer.swimming);
+                    for _ in 0..5 {
+                        scene.travel_tick_controls(&mut swimmer, 1., 0., false, true, false, true);
+                    }
+                    renderer.sync(&mut scene, &swimmer);
+                    renderer.draw(&scene, &swimmer, 1280, 720);
+                    Renderer::capture(&dir.join("native-pose-swimming.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("native-pose-swim.xyo");
+                    scene.save(&save, &swimmer).map_err(|e| e.to_string())?;
+                    let (_, restored) = World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(restored.pose, PlayerPose::Swimming);
+                    assert!(restored.swimming);
+                    fs::write(dir.join("native-pose-world-proof.txt"),report+"native_crouch_retained_under_roof=true\nnative_swim_pose=true\nnative_pose_save_reopen=2\nsource_camera_eye_smoothing=true\nsneak_edge_protection_pending=true\n").map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.immersion_reference.as_ref() {
                     let report = travel::verify_immersion(path)?
                         + &travel::verify_fluid_travel(
@@ -1949,6 +2050,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
+                        pose: PlayerPose::Standing,
+                        swimming: false,
+                        camera_eye_override: None,
                         x: 0.5,
                         y: 47.3,
                         z: 8.4,
@@ -2004,6 +2108,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
+                        pose: PlayerPose::Standing,
+                        swimming: false,
+                        camera_eye_override: None,
                         x: -0.5,
                         y: 46.25 - 1.62,
                         z: 4.5,
@@ -2078,6 +2185,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
+                        pose: PlayerPose::Standing,
+                        swimming: false,
+                        camera_eye_override: None,
                         x: 0.5,
                         y: 54.25 - 1.62,
                         z: 4.5,
@@ -2587,6 +2697,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut paused = false;
                 let mut water_accumulator = 0f64;
                 let mut previous_player_position = p.physical_position();
+                let mut camera_eye = p.pose.eye();
+                let mut camera_eye_old = camera_eye;
                 let mut options_open = false;
                 let mut inv_key = false;
                 let mut last_left = false;
@@ -2813,13 +2925,17 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             } else {
                                 0.
                             };
-                            w.travel_tick(
+                            w.travel_tick_controls(
                                 &mut p,
                                 f,
                                 side,
                                 active && down(VK_SPACE as i32),
                                 active && down(VK_CONTROL as i32),
+                                active && down(VK_SHIFT as i32),
+                                true,
                             );
+                            camera_eye_old = camera_eye;
+                            camera_eye += (p.pose.eye() - camera_eye) * 0.5;
                             w.advance_water_tick();
                             water_accumulator -= 0.05;
                         }
@@ -2836,6 +2952,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         })
                     };
                     let render_player = Player {
+                        camera_eye_override: Some(
+                            camera_eye_old + (camera_eye - camera_eye_old) * t as f32,
+                        ),
                         x: interp[0] as f32,
                         y: interp[1] as f32,
                         z: interp[2] as f32,
@@ -2960,6 +3079,14 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.pose_reference {
+        fs::write(
+            dir.join("original-pose-proof.txt"),
+            travel::verify_pose(path)?
+                + &travel::verify_pose_travel(path.parent().ok_or("Pose fixture directory")?)?,
         )
         .map_err(|e| e.to_string())?;
     }
