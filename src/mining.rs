@@ -79,6 +79,7 @@ pub fn consume_placement(count: u8, success: bool) -> u8 {
 // Original loot tables read from installed JAR, deterministic hand context only; unsupported random/effect branches remain explicit.
 pub struct Loot {
     by_state: BTreeMap<u8, Option<Vec<ItemStack>>>,
+    by_tool: BTreeMap<u8, Option<Vec<ItemStack>>>,
 }
 fn cond(v: &Value, block: u8) -> Option<bool> {
     if v.is_null() {
@@ -152,13 +153,16 @@ fn entry(v: &Value, b: u8) -> Option<(bool, Vec<ItemStack>)> {
 impl Loot {
     pub fn load(r: &mut Reference) -> Self {
         let mut by_state = BTreeMap::new();
+        let mut by_tool = BTreeMap::new();
         for b in 1..=MAX_STATE {
             let name = &crate::palette::game_state(b).name;
             let Some((hard, correct)) = hardness(name) else {
                 continue;
             };
-            if hard < 0. || !correct {
+            let tool_correct = crate::tool::profile(name).is_some_and(|p| p.1);
+            if hard < 0. || (!correct && !tool_correct) {
                 by_state.insert(b, Some(vec![]));
+                by_tool.insert(b, Some(vec![]));
                 continue;
             }
             let result = (|| {
@@ -185,9 +189,20 @@ impl Loot {
                 }
                 Some(drops)
             })();
-            by_state.insert(b, result);
+            by_state.insert(
+                b,
+                if correct {
+                    result.clone()
+                } else {
+                    Some(vec![])
+                },
+            );
+            by_tool.insert(b, if tool_correct { result } else { Some(vec![]) });
         }
-        Self { by_state }
+        Self { by_state, by_tool }
+    }
+    pub fn tool_drops(&self, b: u8) -> Option<&[ItemStack]> {
+        self.by_tool.get(&b)?.as_deref()
     }
     pub fn drops(&self, b: u8) -> Option<&[ItemStack]> {
         self.by_state.get(&b)?.as_deref()
@@ -270,7 +285,7 @@ impl Controller {
             .filter(|_| self.amount > 0.)
             .map(|(p, _, _)| (p, (self.amount * 10.) as u8))
     }
-    pub fn tick(&mut self, w: &mut World, p: &Player, held: bool, loot: &Loot) -> bool {
+    pub fn tick(&mut self, w: &mut World, p: &mut Player, held: bool, loot: &Loot) -> bool {
         if !held || p.health <= 0. {
             self.abort();
             return false;
@@ -286,11 +301,20 @@ impl Controller {
         let pos = hit.block;
         let state = w.get(pos.0, pos.1, pos.2);
         let name = &crate::palette::game_state(state).name;
-        let Some(speed) = progress(name, p.grounded, p.eye_water) else {
+        let selected = p.inventory_stack(27 + p.selected);
+        let Some(speed) = (if selected.id == WOODEN_PICKAXE {
+            crate::tool::progress(name, p.grounded, p.eye_water)
+        } else {
+            progress(name, p.grounded, p.eye_water)
+        }) else {
             self.abort();
             return false;
         };
-        let Some(items) = loot.drops(state) else {
+        let Some(items) = (if selected.id == WOODEN_PICKAXE {
+            loot.tool_drops(state)
+        } else {
+            loot.drops(state)
+        }) else {
             self.abort();
             return false;
         };
@@ -317,6 +341,12 @@ impl Controller {
         let items = items.to_vec();
         let done = w.set(pos, if wet_slab(state) { WATER_START } else { AIR });
         if done {
+            if selected.id == WOODEN_PICKAXE {
+                p.set_inventory_stack(
+                    27 + p.selected,
+                    crate::tool::after_mining(selected, hardness(name).unwrap().0),
+                );
+            }
             for item in items {
                 w.spawn_drop(pos, item);
             }

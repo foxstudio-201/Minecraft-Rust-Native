@@ -320,6 +320,7 @@ struct HudTextures {
     food_icons: [u32; 3],
     edible_icons: [u32; 3],
     stick_icon: u32,
+    wooden_pickaxe_icon: u32,
     air_icons: [u32; 3],
 }
 pub struct FluidVisuals {
@@ -428,6 +429,7 @@ impl Renderer {
                 food_icons: h.food_icons.each_ref().map(|i| upload(i)),
                 edible_icons: h.edible_icons.each_ref().map(|i| upload(i)),
                 stick_icon: upload(&h.stick_icon),
+                wooden_pickaxe_icon: upload(&h.wooden_pickaxe_icon),
                 air_icons: h.air_icons.each_ref().map(|i| upload(i)),
             });
             Self {
@@ -1103,7 +1105,7 @@ impl Renderer {
             sprite(h.hotbar, left, y, 182., 22.);
             if p.offhand.id != AIR {
                 sprite(h.offhand_left, cx - 120., gh as f32 - 23., 29., 24.);
-                self.icon(p.offhand.id, [cx - 109., gh as f32 - 11.]);
+                self.stack_icon(p.offhand, [cx - 109., gh as f32 - 11.]);
             }
             // Hud.extractPlayerHealth: y=guiHeight-39; both rows step 8, sprites size 9.
             let status_y = gh as f32 - 39.;
@@ -1162,8 +1164,11 @@ impl Renderer {
                 23.,
             );
             glBindTexture(GL_TEXTURE_2D, self.tex);
-            for (i, &b) in p.hotbar.iter().enumerate() {
-                self.icon(b, [left + 11. + 20. * i as f32, gh as f32 - 11.]);
+            for (i, _) in p.hotbar.iter().enumerate() {
+                self.stack_icon(
+                    p.inventory_stack(27 + i),
+                    [left + 11. + 20. * i as f32, gh as f32 - 11.],
+                );
             }
             glColor4f(1., 1., 1., 1.);
             glEnable(GL_ALPHA_TEST);
@@ -1181,9 +1186,52 @@ impl Renderer {
             glDisable(GL_TEXTURE_2D);
         }
     }
+    unsafe fn stack_icon(&self, stack: ItemStack, anchor: [f32; 2]) {
+        unsafe {
+            self.icon(stack.id, anchor);
+            if stack.id == WOODEN_PICKAXE {
+                let (visible, wide, color) = crate::tool::bar(stack.damage);
+                if visible {
+                    glDisable(GL_TEXTURE_2D);
+                    glDisable(GL_ALPHA_TEST);
+                    let (x, y) = (anchor[0] - 6., anchor[1] + 5.);
+                    let quad = |w: f32, h: f32, rgb: u32| {
+                        glColor4f(
+                            ((rgb >> 16) & 255) as f32 / 255.,
+                            ((rgb >> 8) & 255) as f32 / 255.,
+                            (rgb & 255) as f32 / 255.,
+                            1.,
+                        );
+                        glBegin(GL_QUADS);
+                        glVertex2f(x, y);
+                        glVertex2f(x + w, y);
+                        glVertex2f(x + w, y + h);
+                        glVertex2f(x, y + h);
+                        glEnd();
+                    };
+                    quad(13., 2., 0);
+                    quad(wide as f32, 1., color);
+                    glColor4f(1., 1., 1., 1.);
+                    glEnable(GL_TEXTURE_2D);
+                }
+            }
+        }
+    }
     unsafe fn icon(&self, b: u8, anchor: [f32; 2]) {
         unsafe {
             if b == AIR {
+                return;
+            }
+            if b == WOODEN_PICKAXE {
+                if let Some(h) = &self.hud {
+                    sprite(
+                        h.wooden_pickaxe_icon,
+                        anchor[0] - 8.,
+                        anchor[1] - 8.,
+                        16.,
+                        16.,
+                    );
+                }
                 return;
             }
             if b == STICK {
@@ -1370,10 +1418,10 @@ impl Renderer {
                         24.,
                     );
                 }
-                self.icon(s.id, [(left + x + 8) as f32, (top + y + 8) as f32]);
+                self.stack_icon(s, [(left + x + 8) as f32, (top + y + 8) as f32]);
             }
             if p.carried.id != AIR {
-                self.icon(p.carried.id, [mx as f32, my as f32]);
+                self.stack_icon(p.carried, [mx as f32, my as f32]);
             }
             glDisable(GL_BLEND);
             glDisable(GL_TEXTURE_2D);
@@ -1456,7 +1504,7 @@ impl Renderer {
                         24.,
                     );
                 }
-                self.icon(st.id, [(left + x + 8) as f32, (top + y + 8) as f32]);
+                self.stack_icon(st, [(left + x + 8) as f32, (top + y + 8) as f32]);
             }
             for i in 0..4 {
                 let (x, y) = inventory_slot_pos(i + 1).unwrap();
@@ -1467,7 +1515,7 @@ impl Renderer {
             }
             self.icon(result.id, [(left + 154 + 8) as f32, (top + 28 + 8) as f32]);
             if p.carried.id != AIR {
-                self.icon(p.carried.id, [mx as f32, my as f32]);
+                self.stack_icon(p.carried, [mx as f32, my as f32]);
             }
             glDisable(GL_BLEND);
             glDisable(GL_TEXTURE_2D);
@@ -1534,8 +1582,11 @@ impl Renderer {
                     ],
                 );
             }
-            for (i, &b) in p.hotbar.iter().enumerate() {
-                self.icon(b, [left + 17. + 18. * i as f32, top + 120.]);
+            for (i, _) in p.hotbar.iter().enumerate() {
+                self.stack_icon(
+                    p.inventory_stack(27 + i),
+                    [left + 17. + 18. * i as f32, top + 120.],
+                );
             }
             glDisable(GL_BLEND);
             glDisable(GL_TEXTURE_2D);
@@ -1660,6 +1711,7 @@ pub fn inventory_click_page(
         p.selected = col as usize;
         if right {
             p.hotbar[p.selected] = AIR;
+            p.hotbar_damage[p.selected] = 0;
             p.hotbar_counts[p.selected] = 0;
         }
         return true;
@@ -1679,6 +1731,7 @@ pub fn inventory_click_page(
                     p.hotbar_counts[p.selected] = 1;
                 }
                 p.hotbar[p.selected] = b;
+                p.hotbar_damage[p.selected] = 0;
                 return true;
             }
         }

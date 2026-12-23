@@ -314,7 +314,7 @@ pub fn insert_stack(p: &mut Player, mut stack: ItemStack) -> ItemStack {
         .chain(0..27)
     {
         let mut a = p.inventory_stack(i);
-        if a.id == stack.id && stack.id != AIR {
+        if a.same_item(stack) && stack.id != AIR {
             let n = (max_stack(a.id) - a.count).min(stack.count);
             a.count += n;
             stack.count -= n;
@@ -327,7 +327,7 @@ pub fn insert_stack(p: &mut Player, mut stack: ItemStack) -> ItemStack {
     for i in (27..36).chain(0..27) {
         if p.inventory_stack(i).id == AIR {
             let n = max_stack(stack.id).min(stack.count);
-            p.set_inventory_stack(i, ItemStack::new(stack.id, n));
+            p.set_inventory_stack(i, stack.with_count(n));
             stack.count -= n;
             if stack.count == 0 {
                 return ItemStack::EMPTY;

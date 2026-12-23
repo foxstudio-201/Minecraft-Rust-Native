@@ -1399,6 +1399,7 @@ pub fn verify_world_scheduler_kind(
         selected: 0,
         hotbar: HOTBAR,
         hotbar_counts: [1; 9],
+        hotbar_damage: [0; 9],
         backpack: [crate::world::ItemStack::EMPTY; 27],
         carried: crate::world::ItemStack::EMPTY,
         offhand: crate::world::ItemStack::EMPTY,

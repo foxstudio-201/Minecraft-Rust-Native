@@ -470,6 +470,7 @@ pub(crate) struct HudAssets {
     pub(crate) food_icons: [Image; 3],
     pub(crate) edible_icons: [Image; 3],
     pub(crate) stick_icon: Image,
+    pub(crate) wooden_pickaxe_icon: Image,
     pub(crate) air_icons: [Image; 3],
 }
 #[derive(Clone, Debug)]
@@ -1254,6 +1255,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     let hud = HudAssets {
         table_gui:png(r.read("assets/minecraft/textures/gui/container/crafting_table.png")?)?,
         stick_icon:png(r.read("assets/minecraft/textures/item/stick.png")?)?,
+        wooden_pickaxe_icon:png(r.read("assets/minecraft/textures/item/wooden_pickaxe.png")?)?,
         offhand_left:png(r.read("assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_left.png")?)?,
         survival:png(r.read("assets/minecraft/textures/gui/container/inventory.png")?)?,
         equip_empty:[png(r.read("assets/minecraft/textures/gui/sprites/container/slot/helmet.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/chestplate.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/leggings.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/boots.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/shield.png")?)?],

@@ -1409,5 +1409,16 @@
     "maxOffsetError": 0,
     "renderCountCases": 64,
     "checkpoint": "8.2-dev"
+  },
+  "woodenPickaxe": {
+    "sourceBarCases": 59,
+    "verifiedExeSha256": "94345A937EEEC21DE520C15E766E4D0696B5BBB78C148E24571FB2104F5561E9",
+    "sourceDurabilityCases": 59,
+    "sourceMiningCases": 196,
+    "nativeWorldFormatVersions": "1-49",
+    "checkpoint": "8.3-dev",
+    "sourceLootCases": 44,
+    "liveStoneHeldTicks": 24,
+    "sourceLootDeferred": 1
   }
 }

@@ -19,6 +19,7 @@ mod shader_runtime;
 mod shaderpack;
 mod stars;
 mod startup;
+mod tool;
 mod travel;
 mod world;
 mod worldgen;
@@ -128,6 +129,7 @@ struct Launch {
     wet_drop_reference: Option<PathBuf>,
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
+    tool_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -200,6 +202,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut wet_drop_reference = None;
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
+    let mut tool_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -247,6 +250,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-tool-reference" => {
+                tool_reference = Some(PathBuf::from(it.next().ok_or("Missing tool oracle")?));
             }
             "--native-cluster-reference" => {
                 cluster_reference = Some(PathBuf::from(it.next().ok_or("Missing cluster oracle")?));
@@ -565,6 +571,7 @@ fn launch_args() -> Result<Launch, String> {
         wet_drop_reference,
         drop_life_reference,
         cluster_reference,
+        tool_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -1015,6 +1022,116 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.tool_reference.as_ref() {
+                    let loot = loot.as_ref().ok_or("Missing source loot")?;
+                    let recipes = recipes.as_ref().ok_or("Missing source recipe")?;
+                    let report = tool::verify(path, loot)?;
+                    let ui = startup_ui.as_ref().ok_or("Missing item font")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = 0.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    for i in [0, 1, 2] {
+                        actor.table_crafting[i] = world::ItemStack::new(PLANK, 1);
+                    }
+                    for i in [4, 7] {
+                        actor.table_crafting[i] = world::ItemStack::new(world::STICK, 1);
+                    }
+                    assert_eq!(
+                        recipes.result(&actor.table_crafting),
+                        world::ItemStack::new(world::WOODEN_PICKAXE, 1)
+                    );
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    renderer.draw_table_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        recipes.result(&actor.table_crafting),
+                    );
+                    ui.draw_table_text(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        recipes.result(&actor.table_crafting),
+                    );
+                    Renderer::capture(&dir.join("native-wood-pickaxe-craft.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(recipes.take_grid(&mut actor, true));
+                    actor.inventory_pickup(27, false);
+                    assert_eq!(
+                        actor.inventory_stack(27),
+                        world::ItemStack::new(world::WOODEN_PICKAXE, 1)
+                    );
+                    scene.set((0, 2, 0), STONE);
+                    let mut controller = mining::Controller::default();
+                    let mut ticks = 0;
+                    while scene.get(0, 2, 0) != AIR && ticks < 60 {
+                        ticks += 1;
+                        controller.tick(&mut scene, &mut actor, true, loot);
+                    }
+                    assert_eq!(ticks, 24);
+                    assert_eq!(actor.inventory_stack(27).damage, 1);
+                    assert_eq!(scene.drops[0].stack, world::ItemStack::new(25, 1));
+                    for _ in 0..15 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    actor.pitch = -25.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-wood-pickaxe-mine.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let worn = world::ItemStack::new(world::WOODEN_PICKAXE, 1).with_damage(30);
+                    actor.set_inventory_stack(27, worn);
+                    actor.inventory_swap(27, 0);
+                    actor.inventory_swap(0, 27);
+                    assert_eq!(actor.inventory_stack(27), worn);
+                    let save = dir.join("wood-tool.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(actor.inventory_stack(27), worn);
+                    actor.pitch = 0.;
+                    scene.set((0, 2, 0), STONE);
+                    actor.set_inventory_stack(27, worn.with_damage(58));
+                    let mut controller = mining::Controller::default();
+                    for _ in 0..24 {
+                        controller.tick(&mut scene, &mut actor, true, loot);
+                    }
+                    assert_eq!(actor.inventory_stack(27), world::ItemStack::EMPTY);
+                    assert_eq!(scene.get(0, 2, 0), AIR);
+                    actor.set_inventory_stack(27, worn);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    renderer.draw_survival_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        world::ItemStack::EMPTY,
+                    );
+                    ui.draw_food_counts(&actor, 1280, 720, true);
+                    Renderer::capture(&dir.join("native-wood-pickaxe-durability.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-tool-proof.txt"),report+&format!("native_pickaxe_recipe=true\nlive_stone_held_ticks={ticks}\nloot_cobblestone=1\ndamage_after_one=1\nlast_use_breaks=true\ncomponent_save_and_slot_swap=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.cluster_reference.as_ref() {
                     let report = drops::verify_cluster(path)?;
                     let ui = startup_ui.as_ref().ok_or("Missing item font")?;
@@ -1235,7 +1352,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut c = mining::Controller::default();
                     let mut seen = [false; 10];
                     for tick in 0..16 {
-                        c.tick(&mut scene, &actor, true, loot);
+                        c.tick(&mut scene, &mut actor, true, loot);
                         renderer.set_crack_stage(c.stage());
                         if let Some((_, stage)) = c.stage() {
                             if !seen[stage as usize] {
@@ -1260,10 +1377,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.set_crack_stage(None);
                     scene.set((0, 2, 0), DIRT);
                     c = mining::Controller::default();
-                    c.tick(&mut scene, &actor, true, loot);
-                    c.tick(&mut scene, &actor, true, loot);
+                    c.tick(&mut scene, &mut actor, true, loot);
+                    c.tick(&mut scene, &mut actor, true, loot);
                     assert!(c.stage().is_some());
-                    c.tick(&mut scene, &actor, false, loot);
+                    c.tick(&mut scene, &mut actor, false, loot);
                     assert!(c.stage().is_none());
                     renderer.set_crack_stage(c.stage());
                     renderer.sync(&mut scene, &actor);
@@ -1351,12 +1468,12 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let target = (0, 2, 0);
                     assert!(scene.set(target, DIRT));
                     let mut control = mining::Controller::default();
-                    assert!(!control.tick(&mut scene, &actor, true, loot));
+                    assert!(!control.tick(&mut scene, &mut actor, true, loot));
                     for _ in 0..5 {
-                        assert!(!control.tick(&mut scene, &actor, true, loot));
+                        assert!(!control.tick(&mut scene, &mut actor, true, loot));
                     }
                     assert!(control.stage().is_some());
-                    assert!(!control.tick(&mut scene, &actor, false, loot));
+                    assert!(!control.tick(&mut scene, &mut actor, false, loot));
                     assert!(control.stage().is_none());
                     renderer.sync(&mut scene, &actor);
                     renderer.draw(&scene, &actor, 1280, 720);
@@ -1365,7 +1482,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut held_ticks = 0;
                     while scene.get(target.0, target.1, target.2) != AIR && held_ticks < 40 {
                         held_ticks += 1;
-                        control.tick(&mut scene, &actor, true, loot);
+                        control.tick(&mut scene, &mut actor, true, loot);
                     }
                     assert_eq!(held_ticks, 16);
                     assert_eq!(scene.get(target.0, target.1, target.2), AIR);
@@ -3556,6 +3673,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         selected: 8,
                         hotbar: HOTBAR,
                         hotbar_counts: [1; 9],
+                        hotbar_damage: [0; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
@@ -3628,6 +3746,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         selected: 7,
                         hotbar: HOTBAR,
                         hotbar_counts: [1; 9],
+                        hotbar_damage: [0; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
@@ -3666,6 +3785,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         selected: 7,
                         hotbar: HOTBAR,
                         hotbar_counts: [1; 9],
+                        hotbar_damage: [0; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
@@ -3725,6 +3845,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         selected: 8,
                         hotbar: HOTBAR,
                         hotbar_counts: [1; 9],
+                        hotbar_damage: [0; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
@@ -3759,6 +3880,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         selected: 8,
                         hotbar: HOTBAR,
                         hotbar_counts: [1; 9],
+                        hotbar_damage: [0; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
@@ -4658,7 +4780,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             food_use.tick(&mut p, active && r);
                             w.tick_drops(&mut p);
                             if let Some(loot) = loot.as_ref() {
-                                if mining_control.tick(&mut w, &p, active && l, loot)
+                                if mining_control.tick(&mut w, &mut p, active && l, loot)
                                     && live_table.is_some()
                                 {
                                     renderer.update_proof_lighting(&w, false)?;
@@ -4866,6 +4988,14 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.tool_reference {
+        let loot = mining::Loot::load(&mut reference);
+        fs::write(
+            dir.join("original-tool-proof.txt"),
+            tool::verify(path, &loot)?,
         )
         .map_err(|e| e.to_string())?;
     }

@@ -16,6 +16,7 @@ pub(crate) fn item_id(name: &str) -> Option<u8> {
     let key = name.strip_prefix("minecraft:")?;
     match key {
         "stick" => Some(STICK),
+        "wooden_pickaxe" => Some(WOODEN_PICKAXE),
         "apple" => Some(APPLE),
         "bread" => Some(BREAD),
         "cooked_beef" => Some(COOKED_BEEF),
@@ -61,6 +62,7 @@ impl Recipes {
             "oak_slab",
             "oak_stairs",
             "oak_fence",
+            "wooden_pickaxe",
         ] {
             let data: Value =
                 serde_json::from_slice(&r.read(&format!("data/minecraft/recipe/{key}.json"))?)
@@ -195,7 +197,7 @@ impl Recipes {
             return false;
         }
         if p.carried.id != AIR
-            && (p.carried.id != out.id || p.carried.count + out.count > max_stack(out.id))
+            && (!p.carried.same_item(out) || p.carried.count + out.count > max_stack(out.id))
         {
             return false;
         }
