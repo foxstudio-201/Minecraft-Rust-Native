@@ -826,40 +826,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
                 if let Some(path) = cfg.fluid_scheduler_reference.as_ref() {
-                    use crate::fluid::Cell;
-                    let (report, frames) = fluid::scheduler_replay(path)?;
+                    let (report, frames) = fluid::verify_world_scheduler(path, dir)?;
                     fs::write(dir.join("native-fluid-scheduler-proof.txt"), report)
                         .map_err(|e| e.to_string())?;
-                    let camera = Player {
-                        x: 15.,
-                        y: 10.,
-                        z: 18.,
-                        yaw: 0.,
-                        pitch: -31.,
-                        ..p
-                    };
-                    for (tick, cells) in frames {
-                        let mut scene = World::new_flat(
-                            cfg.seed,
-                            FlatSpec {
-                                min: -64,
-                                height: 384,
-                                layers: vec![AIR],
-                            },
-                        );
-                        for ((x, y, z), cell) in cells {
-                            let b = match cell {
-                                Cell::Air => continue,
-                                Cell::Solid => STONE,
-                                Cell::Glass => {
-                                    return Err(
-                                        "Unsupported glass in scheduler visual fixture".into()
-                                    );
-                                }
-                                Cell::Fluid(k, l) => fluid_id(k, l),
-                            };
-                            assert!(scene.set((x + 15, y + 4, z + 8), b));
-                        }
+                    for (tick, mut scene, camera) in frames {
                         renderer.sync(&mut scene, &camera);
                         renderer.draw(&scene, &camera, 1280, 720);
                         Renderer::capture(
@@ -1952,6 +1922,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut esc = false;
                 let mut inventory = false;
                 let mut paused = false;
+                let mut water_accumulator = 0f64;
                 let mut options_open = false;
                 let mut inv_key = false;
                 let mut last_left = false;
@@ -1980,7 +1951,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         DispatchMessageW(&msg);
                     }
                     let now = Instant::now();
-                    let dt = (now - last).as_secs_f32().min(0.05);
+                    let elapsed = (now - last).as_secs_f64();
+                    let dt = (elapsed as f32).min(0.05);
                     last = now;
                     let mut rect = RECT::default();
                     GetClientRect(hwnd, &mut rect);
@@ -2161,6 +2133,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             renderer.update_proof_lighting(&w, false)?;
                         }
                     }
+                    if !paused {
+                        water_accumulator += elapsed;
+                        let mut catchup = 0;
+                        while water_accumulator >= 0.05 && catchup < 20 {
+                            catchup += 1;
+                            w.advance_water_tick();
+                            water_accumulator -= 0.05;
+                        }
+                    }
                     renderer.sync(&mut w, &p);
                     renderer.draw(&w, &p, width, height);
                     if paused {
@@ -2288,6 +2269,11 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-fluid-scheduler-proof.txt"),
             fluid::verify_scheduler(path)?,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(
+            dir.join("original-fluid-world-scheduler-proof.txt"),
+            fluid::verify_world_scheduler(path, dir)?.0,
         )
         .map_err(|e| e.to_string())?;
     }

@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "XYO_VOXEL_WORLD 6/7 (nonfluid) / 8/9 (pure fluids); reads 1–9",
+  "worldFormat": "XYO_VOXEL_WORLD 6/7 nonfluid, 8/9 static-fluid, 10/11 water-clock+queue; reads 1–11",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -878,6 +878,30 @@
       40,
       65,
       80
+    ]
+  },
+  "nativeWorldWaterScheduler": {
+    "verifiedExeSha256": "7DB23F2FD2C9E826E54ADAD2B99C01881FA8B8FD1944FEA851051D51F596E770",
+    "scope": "pure water in active chunks with air and supported full solid blocks; unsupported shapes and mixed fluids deferred",
+    "sourceStateMismatches": 0,
+    "oldSaveVersionsReadable": true,
+    "nativeWorldIntegration": true,
+    "comparedCells": 39204,
+    "testsPassed": 39,
+    "checkpoint": "5.5-dev",
+    "sourceEventOrderMismatches": 0,
+    "midTimelineReopens": [
+      25,
+      45
+    ],
+    "gameLoop20Hz": true,
+    "sourceQueueMismatches": 0,
+    "unsupportedDeferredInFixture": 0,
+    "worldSnapshots": 81,
+    "liveGuiLoopManualTested": false,
+    "queueSaveVersions": [
+      10,
+      11
     ]
   }
 }

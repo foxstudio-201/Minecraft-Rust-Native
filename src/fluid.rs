@@ -629,24 +629,55 @@ pub fn tick_pure(
 }
 /// Source-style water scheduled tick queue for active loaded chunks. Normal-priority events
 /// use trigger time and insertion order, deduplicate per position, drain due entries before invoking them.
-struct WaterQueue {
-    pending: std::collections::BTreeMap<(u64, u64), (i32, i32, i32)>,
-    positions: std::collections::BTreeSet<(i32, i32, i32)>,
-    sequence: u64,
+#[derive(Debug)]
+pub(crate) struct WaterQueue {
+    pub(crate) pending: std::collections::BTreeMap<(u64, u64), (i32, i32, i32)>,
+    pub(crate) positions: std::collections::BTreeSet<(i32, i32, i32)>,
+    pub(crate) sequence: u64,
 }
 impl WaterQueue {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             pending: Default::default(),
             positions: Default::default(),
             sequence: 0,
         }
     }
-    fn schedule(&mut self, p: (i32, i32, i32), time: u64) {
+    pub(crate) fn schedule(&mut self, p: (i32, i32, i32), time: u64) {
         if self.positions.insert(p) {
             self.pending.insert((time, self.sequence), p);
             self.sequence += 1;
         }
+    }
+    pub(crate) fn drain_active(
+        &mut self,
+        time: u64,
+        active: impl Fn((i32, i32, i32)) -> bool,
+    ) -> Vec<(i32, i32, i32)> {
+        let keys: Vec<_> = self
+            .pending
+            .range(..=(time, u64::MAX))
+            .filter(|(_, p)| active(**p))
+            .map(|(k, _)| *k)
+            .collect();
+        keys.into_iter()
+            .map(|k| {
+                let p = self.pending.remove(&k).unwrap();
+                self.positions.remove(&p);
+                p
+            })
+            .collect()
+    }
+    pub(crate) fn restore_event(&mut self, due: u64, order: u64, p: (i32, i32, i32)) -> bool {
+        if order >= self.sequence
+            || self.positions.contains(&p)
+            || self.pending.keys().any(|&(_, o)| o == order)
+        {
+            return false;
+        }
+        self.positions.insert(p);
+        self.pending.insert((due, order), p);
+        true
     }
     fn drain(&mut self, time: u64) -> Vec<(i32, i32, i32)> {
         let keys: Vec<_> = self
@@ -818,6 +849,164 @@ pub fn scheduler_replay(
     Ok((
         format!(
             "water_ticks=80\nsnapshots={rows}\ncompared_cells={cells}\nsource_events={event_count}\nstate_mismatches={diff}\nqueue_mismatches={queue_diff}\norder_mismatches={order_diff}\nsource_removed_at=40\n"
+        ),
+        snapshots,
+    ))
+}
+/// Exercise the real native World, including active chunk storage and actual save/restore of the queue mid-run.
+pub fn verify_world_scheduler(
+    path: &Path,
+    dir: &Path,
+) -> Result<(
+    String,
+    Vec<(u64, crate::world::World, crate::world::Player)>,
+)> {
+    use crate::world::*;
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut world = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![AIR],
+        },
+    );
+    let origin = (15, 4, 8);
+    let camera = Player {
+        x: 15.,
+        y: 10.,
+        z: 18.,
+        yaw: 0.,
+        pitch: -31.,
+        vy: 0.,
+        grounded: false,
+        selected: 0,
+        hotbar: HOTBAR,
+    };
+    let mut snapshots = Vec::new();
+    let mut source_events = Vec::new();
+    let (mut rows, mut total, mut errors, mut queue_errors, mut order_errors, mut resumes) =
+        (0, 0, 0, 0, 0, 0);
+    for l in content.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<i32>().map_err(|e| e.to_string());
+        match p[0] {
+            "E" => source_events.push((n(2)? + origin.0, n(3)? + origin.1, n(4)? + origin.2)),
+            "REMOVE" => {}
+            "T" => {
+                let tick = n(1)? as u64;
+                if tick == 0 {
+                    let mut i = 3;
+                    for y in -2..=1 {
+                        for z in -5..=5 {
+                            for x in -5..=5 {
+                                let id = match oracle_cell(n(i)? as u8)? {
+                                    Cell::Air => AIR,
+                                    Cell::Solid => STONE,
+                                    Cell::Fluid(k, l) => fluid_id(k, l),
+                                    _ => return Err("Unexpected initial source state".into()),
+                                };
+                                if id != AIR {
+                                    world
+                                        .edits
+                                        .insert((x + origin.0, y + origin.1, z + origin.2), id);
+                                }
+                                i += 1;
+                            }
+                        }
+                    }
+                    world.stream(origin.0 as f32, origin.2 as f32, 1);
+                    world.begin_water_clock();
+                } else {
+                    let events = world.advance_water_tick();
+                    if events != source_events {
+                        order_errors += 1;
+                        if order_errors <= 3 {
+                            eprintln!(
+                                "world scheduler order tick {tick}: {events:?} source={source_events:?}"
+                            );
+                        }
+                    }
+                    if tick == 40 {
+                        world.set(origin, AIR);
+                    }
+                    if tick == 25 || tick == 45 {
+                        let save = dir.join(format!("native-water-resume-{tick}.xyo"));
+                        world.save(&save, &camera).map_err(|e| e.to_string())?;
+                        let (mut restored, _) = World::restore(&save).map_err(|e| e.to_string())?;
+                        if restored.water_tick != world.water_tick
+                            || restored.water_queue.pending != world.water_queue.pending
+                            || restored.water_queue.sequence != world.water_queue.sequence
+                        {
+                            return Err("Native water queue restore mismatch".into());
+                        }
+                        restored.stream(origin.0 as f32, origin.2 as f32, 1);
+                        world = restored;
+                        resumes += 1;
+                    }
+                }
+                source_events.clear();
+                if world.pending_water_ticks() != n(2)? as usize {
+                    queue_errors += 1;
+                    if queue_errors <= 3 {
+                        eprintln!(
+                            "world scheduler queue tick {tick} {} != {}",
+                            world.pending_water_ticks(),
+                            n(2)?
+                        );
+                    }
+                }
+                let mut i = 3;
+                for y in -2..=1 {
+                    for z in -5..=5 {
+                        for x in -5..=5 {
+                            let e = match oracle_cell(n(i)? as u8)? {
+                                Cell::Air => AIR,
+                                Cell::Solid => STONE,
+                                Cell::Fluid(k, l) => fluid_id(k, l),
+                                _ => return Err("Unexpected source block".into()),
+                            };
+                            let actual = world.get(x + origin.0, y + origin.1, z + origin.2);
+                            if actual != e {
+                                errors += 1;
+                                if errors <= 3 {
+                                    eprintln!(
+                                        "world scheduler state tick {tick} {x} {y} {z} {actual} != {e}"
+                                    );
+                                }
+                            }
+                            total += 1;
+                            i += 1;
+                        }
+                    }
+                }
+                if [0, 20, 40, 65, 80].contains(&tick) {
+                    let save = dir.join(format!("native-water-actual-{tick}.xyo"));
+                    world.save(&save, &camera).map_err(|e| e.to_string())?;
+                    let (snapshot, camera) = World::restore(&save).map_err(|e| e.to_string())?;
+                    snapshots.push((tick, snapshot, camera));
+                }
+                rows += 1;
+            }
+            _ => return Err("Invalid world scheduler row".into()),
+        }
+    }
+    if rows != 81
+        || resumes != 2
+        || errors != 0
+        || order_errors != 0
+        || queue_errors != 0
+        || world.water_deferred != 0
+    {
+        return Err(format!(
+            "World scheduler rows={rows} resumes={resumes} state_errors={errors} order_errors={order_errors} queue_errors={queue_errors} deferred={}",
+            world.water_deferred
+        ));
+    }
+    Ok((
+        format!(
+            "world_scheduler_snapshots={rows}\nworld_cells={total}\nsource_state_mismatches={errors}\nsource_event_order_mismatches={order_errors}\nsource_queue_mismatches={queue_errors}\nqueue_save_reopens={resumes}\nunsupported_deferred={}\n",
+            world.water_deferred
         ),
         snapshots,
     ))
@@ -1452,6 +1641,18 @@ pub fn verify(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn water_queue_retains_inactive_due_and_rejects_duplicate() {
+        let mut q = WaterQueue::new();
+        q.schedule((15, 4, 8), 5);
+        q.schedule((16, 4, 8), 5);
+        q.schedule((16, 4, 8), 6);
+        assert_eq!(q.drain_active(5, |p| p.0 < 16), vec![(15, 4, 8)]);
+        assert_eq!(q.pending.len(), 1);
+        assert_eq!(q.drain_active(9, |_| true), vec![(16, 4, 8)]);
+        assert!(q.restore_event(12, 0, (1, 1, 1)));
+        assert!(!q.restore_event(13, 0, (2, 1, 1)));
+    }
     #[test]
     fn pure_tick_source_enum_order() {
         let get = |x, y, z| {
