@@ -1399,6 +1399,8 @@ pub fn verify_world_scheduler_kind(
         selected: 0,
         hotbar: HOTBAR,
         hotbar_counts: [1; 9],
+        backpack: [crate::world::ItemStack::EMPTY; 27],
+        carried: crate::world::ItemStack::EMPTY,
     };
     let mut snapshots = Vec::new();
     let mut source_events = Vec::new();

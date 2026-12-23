@@ -1680,7 +1680,7 @@ impl StartupUi {
             ortho(gw, gh);
             let (left, top) = render::inventory_origin(gw, gh);
             for i in 0..9 {
-                if crate::world::food_item(p.hotbar[i]) && p.hotbar_counts[i] > 1 {
+                if p.hotbar[i] != crate::world::AIR && p.hotbar_counts[i] > 1 {
                     let count = p.hotbar_counts[i].to_string();
                     let (x, y) = if inventory {
                         (left + 9 + 18 * i as i32, top + 112)
@@ -1695,6 +1695,51 @@ impl StartupUi {
                         true,
                     );
                 }
+            }
+        }
+    }
+    pub unsafe fn draw_survival_text(
+        &self,
+        p: &crate::world::Player,
+        width: i32,
+        height: i32,
+        mouse: (i32, i32),
+    ) {
+        unsafe {
+            let (gw, gh) = render::gui_dimensions(width, height);
+            ortho(gw, gh);
+            let (left, top) = render::survival_origin(gw, gh);
+            self.font.draw(
+                self.tr("container.crafting"),
+                (left + 97) as f32,
+                (top + 6) as f32,
+                [64. / 255., 64. / 255., 64. / 255., 1.],
+                false,
+            );
+            for i in 0..36 {
+                let s = p.inventory_stack(i);
+                if s.count > 1 {
+                    let (x, y) = crate::world::inventory_slot_pos(i + 9).unwrap();
+                    let n = s.count.to_string();
+                    self.font.draw(
+                        &n,
+                        (left + x + 17 - self.font.width(&n)) as f32,
+                        (top + y + 9) as f32,
+                        WHITE,
+                        true,
+                    );
+                }
+            }
+            if p.carried.count > 1 {
+                let n = p.carried.count.to_string();
+                let (mx, my) = (mouse.0 * gw / width.max(1), mouse.1 * gh / height.max(1));
+                self.font.draw(
+                    &n,
+                    (mx + 9 - self.font.width(&n)) as f32,
+                    (my + 1) as f32,
+                    WHITE,
+                    true,
+                );
             }
         }
     }

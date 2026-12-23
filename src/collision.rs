@@ -425,6 +425,8 @@ pub fn verify_walk(path: &Path, out: &Path) -> Result<String, String> {
         selected: 0,
         hotbar: HOTBAR,
         hotbar_counts: [1; 9],
+        backpack: [crate::world::ItemStack::EMPTY; 27],
+        carried: crate::world::ItemStack::EMPTY,
     };
     let (mut rows, mut mismatch, mut max_error) = (0, 0, 0f64);
     for line in text.lines() {

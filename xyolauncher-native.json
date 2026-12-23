@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-33",
+  "worldFormat": "Native world readable versions 1-35",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -1247,5 +1247,25 @@
     ],
     "sourceFoodComponents": 3,
     "regressionChangedPixels": 0
+  },
+  "sourceInventoryOracle": {
+    "checkpoint": "7.2-dev",
+    "verifiedExeSha256": "8E2264C65FA0E0C2E52C5EFB0B6C3D621DED852C4175A628B2BDCDB24E8A0969",
+    "sourcePickupCases": 1024,
+    "sourceSlotPositions": 46,
+    "nativeItemCursor": true,
+    "nativePlayerPreview": false,
+    "sourceBucketStackCases": 16,
+    "nativeMultipleBuckets": true,
+    "nativeInventorySaveReopen": true,
+    "nativeBackpackSlots": 27,
+    "nativeHotbarSlots": 9,
+    "nativeFullBucketDrop": false,
+    "nativeArmorCraftingOffhand": false,
+    "sourceMismatches": 0,
+    "sourceRepresentativeStackLimits": 4,
+    "nativeRecipeBook": false,
+    "regressionChangedPixels": 0,
+    "testsPassed": 43
   }
 }

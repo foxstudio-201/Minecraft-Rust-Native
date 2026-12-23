@@ -199,6 +199,59 @@ pub const CATALOG: [u8; 51] = [
 pub fn plant(b: u8) -> bool {
     b == SHORT_GRASS || b == DANDELION
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemStack {
+    pub id: u8,
+    pub count: u8,
+}
+impl ItemStack {
+    pub const EMPTY: Self = Self { id: AIR, count: 0 };
+    pub fn new(id: u8, count: u8) -> Self {
+        if id == AIR || count == 0 {
+            Self::EMPTY
+        } else {
+            Self {
+                id,
+                count: count.min(max_stack(id)),
+            }
+        }
+    }
+}
+pub fn max_stack(id: u8) -> u8 {
+    match id {
+        AIR => 0,
+        BUCKET => 16,
+        WATER_BUCKET | LAVA_BUCKET => 1,
+        _ => 64,
+    }
+}
+pub fn pickup_stack(a: ItemStack, b: ItemStack, right: bool) -> (ItemStack, ItemStack) {
+    if a.id == AIR && b.id == AIR {
+        return (a, b);
+    }
+    if b.id == AIR {
+        let take = if right { (a.count + 1) / 2 } else { a.count };
+        return (
+            ItemStack::new(a.id, a.count - take),
+            ItemStack::new(a.id, take),
+        );
+    }
+    if a.id == AIR {
+        let put = if right { 1 } else { b.count };
+        return (
+            ItemStack::new(b.id, put),
+            ItemStack::new(b.id, b.count - put),
+        );
+    }
+    if a.id == b.id {
+        let put = (if right { 1 } else { b.count }).min(max_stack(a.id) - a.count);
+        return (
+            ItemStack::new(a.id, a.count + put),
+            ItemStack::new(b.id, b.count - put),
+        );
+    }
+    (b, a)
+}
 pub fn item_valid(b: u8) -> bool {
     b == AIR || CATALOG.contains(&b)
 }
@@ -410,8 +463,76 @@ pub struct Player {
     pub selected: usize,
     pub hotbar: [u8; 9],
     pub hotbar_counts: [u8; 9],
+    pub backpack: [ItemStack; 27],
+    pub carried: ItemStack,
 }
 impl Player {
+    pub fn inventory_stack(&self, index: usize) -> ItemStack {
+        if index < 27 {
+            self.backpack[index]
+        } else {
+            let i = index - 27;
+            ItemStack::new(self.hotbar[i], self.hotbar_counts[i])
+        }
+    }
+    pub fn set_inventory_stack(&mut self, index: usize, stack: ItemStack) {
+        if index < 27 {
+            self.backpack[index] = stack;
+        } else {
+            let i = index - 27;
+            self.hotbar[i] = stack.id;
+            self.hotbar_counts[i] = stack.count;
+        }
+    }
+    pub fn filled_bucket_destination(&self) -> Option<usize> {
+        if self.hotbar_counts[self.selected] <= 1 {
+            return Some(27 + self.selected);
+        }
+        (27..36)
+            .chain(0..27)
+            .find(|&i| self.inventory_stack(i).id == AIR)
+    }
+    pub fn exchange_bucket(&mut self, filled: u8, destination: usize) {
+        let selected = 27 + self.selected;
+        if destination == selected {
+            self.set_inventory_stack(selected, ItemStack::new(filled, 1));
+        } else {
+            let current = self.inventory_stack(selected);
+            self.set_inventory_stack(selected, ItemStack::new(current.id, current.count - 1));
+            self.set_inventory_stack(destination, ItemStack::new(filled, 1));
+        }
+    }
+    pub fn inventory_pickup(&mut self, index: usize, right: bool) {
+        let slot = self.inventory_stack(index);
+        let (a, b) = pickup_stack(slot, self.carried, right);
+        self.set_inventory_stack(index, a);
+        self.carried = b;
+    }
+    pub fn return_carried(&mut self) {
+        if self.carried.id == AIR {
+            return;
+        }
+        // First merge into compatible stacks; then fill empty slots. Keep any remainder persisted until ground drop entities exist.
+        let selected = 27 + self.selected;
+        for i in std::iter::once(selected).chain(27..36).chain(0..27) {
+            let a = self.inventory_stack(i);
+            if a.id == self.carried.id {
+                let (a, b) = pickup_stack(a, self.carried, false);
+                self.set_inventory_stack(i, a);
+                self.carried = b;
+                if b.id == AIR {
+                    return;
+                }
+            }
+        }
+        for i in (27..36).chain(0..27) {
+            if self.inventory_stack(i).id == AIR {
+                self.set_inventory_stack(i, self.carried);
+                self.carried = ItemStack::EMPTY;
+                return;
+            }
+        }
+    }
     pub fn physical_position(&self) -> [f64; 3] {
         self.motion_position
             .filter(|p| p[0] as f32 == self.x && p[1] as f32 == self.y && p[2] as f32 == self.z)
@@ -970,6 +1091,8 @@ impl World {
                             selected: 0,
                             hotbar: HOTBAR,
                             hotbar_counts: [1; 9],
+                            backpack: [crate::world::ItemStack::EMPTY; 27],
+                            carried: crate::world::ItemStack::EMPTY,
                         };
                     }
                 }
@@ -1000,6 +1123,8 @@ impl World {
             selected: 0,
             hotbar: HOTBAR,
             hotbar_counts: [1; 9],
+            backpack: [crate::world::ItemStack::EMPTY; 27],
+            carried: crate::world::ItemStack::EMPTY,
         }
     }
     pub fn stair_shape(&self, p: Pos, f: usize, top: bool) -> usize {
@@ -1313,10 +1438,14 @@ impl World {
     pub fn respawn(&self, p: &mut Player) {
         let items = p.hotbar;
         let counts = p.hotbar_counts;
+        let backpack = p.backpack;
+        let carried = p.carried;
         let selected = p.selected;
         *p = self.spawn();
         p.hotbar = items;
         p.hotbar_counts = counts;
+        p.backpack = backpack;
+        p.carried = carried;
         p.selected = selected;
     }
     pub fn ray(&self, origin: [f32; 3], dir: [f32; 3], distance: f32) -> Option<(Pos, Pos)> {
@@ -1453,8 +1582,11 @@ impl World {
             let Some(filled) = crate::fluid::bucket_pickup(b) else {
                 return false;
             };
+            let Some(destination) = p.filled_bucket_destination() else {
+                return false;
+            };
             if self.set(h.block, if wet_slab(b) { dry_slab(b) } else { AIR }) {
-                p.hotbar[p.selected] = filled;
+                p.exchange_bucket(filled, destination);
                 return true;
             }
             return false;
@@ -1476,6 +1608,7 @@ impl World {
         }
         if target == old || self.set(q, target) {
             p.hotbar[p.selected] = BUCKET;
+            p.hotbar_counts[p.selected] = 1;
             return true;
         }
         false
@@ -1574,11 +1707,15 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_motion = p.motion_velocity.is_some() || p.hotbar.iter().any(|&b| food_item(b));
+        let has_motion = p.motion_velocity.is_some()
+            || p.hotbar.iter().any(|&b| food_item(b))
+            || p.backpack.iter().any(|s| s.id != AIR)
+            || p.carried.id != AIR
+            || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if has_motion {
-                if self.flat.is_some() { 33 } else { 32 }
+                if self.flat.is_some() { 35 } else { 34 }
             } else if self.edits.values().any(|&b| wet_slab(b)) {
                 if self.flat.is_some() { 19 } else { 18 }
             } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
@@ -1640,19 +1777,20 @@ impl World {
                 .join(" ")
         ));
         if has_motion {
-            let counts = (0..9).map(|i| {
-                if p.hotbar[i] == AIR {
-                    0
-                } else if food_item(p.hotbar[i]) {
-                    p.hotbar_counts[i]
-                } else {
-                    1
-                }
-            });
+            let counts = (0..9).map(|i| p.inventory_stack(27 + i).count);
             s.push_str(&format!(
                 "stack_counts {}\n",
                 counts.map(|n| n.to_string()).collect::<Vec<_>>().join(" ")
             ));
+            s.push_str(&format!(
+                "inventory {}\n",
+                p.backpack
+                    .iter()
+                    .map(|s| format!("{}:{}", s.id, s.count))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ));
+            s.push_str(&format!("carried {} {}\n", p.carried.id, p.carried.count));
         }
         if self.water_running
             || has_motion
@@ -1738,6 +1876,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 31")
                 | Some("XYO_VOXEL_WORLD 32")
                 | Some("XYO_VOXEL_WORLD 33")
+                | Some("XYO_VOXEL_WORLD 34")
+                | Some("XYO_VOXEL_WORLD 35")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1770,7 +1910,9 @@ impl World {
             | Some("XYO_VOXEL_WORLD 30")
             | Some("XYO_VOXEL_WORLD 31")
             | Some("XYO_VOXEL_WORLD 32")
-            | Some("XYO_VOXEL_WORLD 33") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 33")
+            | Some("XYO_VOXEL_WORLD 34")
+            | Some("XYO_VOXEL_WORLD 35") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1796,6 +1938,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 29")
                 | Some("XYO_VOXEL_WORLD 31")
                 | Some("XYO_VOXEL_WORLD 33")
+                | Some("XYO_VOXEL_WORLD 35")
         ) {
             let g = it
                 .next()
@@ -1863,6 +2006,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 31")
                 | Some("XYO_VOXEL_WORLD 32")
                 | Some("XYO_VOXEL_WORLD 33")
+                | Some("XYO_VOXEL_WORLD 34")
+                | Some("XYO_VOXEL_WORLD 35")
         ) {
             let row = it
                 .next()
@@ -1883,6 +2028,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 31")
                     | Some("XYO_VOXEL_WORLD 32")
                     | Some("XYO_VOXEL_WORLD 33")
+                    | Some("XYO_VOXEL_WORLD 34")
+                    | Some("XYO_VOXEL_WORLD 35")
             );
             let fall_version = matches!(
                 header,
@@ -1896,6 +2043,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 31")
                     | Some("XYO_VOXEL_WORLD 32")
                     | Some("XYO_VOXEL_WORLD 33")
+                    | Some("XYO_VOXEL_WORLD 34")
+                    | Some("XYO_VOXEL_WORLD 35")
             );
             let health_version = matches!(
                 header,
@@ -1907,6 +2056,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 31")
                     | Some("XYO_VOXEL_WORLD 32")
                     | Some("XYO_VOXEL_WORLD 33")
+                    | Some("XYO_VOXEL_WORLD 34")
+                    | Some("XYO_VOXEL_WORLD 35")
             );
             let air_version = matches!(
                 header,
@@ -1916,6 +2067,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 31")
                     | Some("XYO_VOXEL_WORLD 32")
                     | Some("XYO_VOXEL_WORLD 33")
+                    | Some("XYO_VOXEL_WORLD 34")
+                    | Some("XYO_VOXEL_WORLD 35")
             );
             let food_version = matches!(
                 header,
@@ -1923,6 +2076,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 31")
                     | Some("XYO_VOXEL_WORLD 32")
                     | Some("XYO_VOXEL_WORLD 33")
+                    | Some("XYO_VOXEL_WORLD 34")
+                    | Some("XYO_VOXEL_WORLD 35")
             );
             if row.len()
                 != if food_version {
@@ -1995,9 +2150,18 @@ impl World {
         }
         let mut hotbar = HOTBAR;
         let mut hotbar_counts = [1u8; 9];
+        let mut backpack = [ItemStack::EMPTY; 27];
+        let mut carried = ItemStack::EMPTY;
+        let inventory_version = matches!(
+            header,
+            Some("XYO_VOXEL_WORLD 34") | Some("XYO_VOXEL_WORLD 35")
+        );
         let stack_version = matches!(
             header,
-            Some("XYO_VOXEL_WORLD 32") | Some("XYO_VOXEL_WORLD 33")
+            Some("XYO_VOXEL_WORLD 32")
+                | Some("XYO_VOXEL_WORLD 33")
+                | Some("XYO_VOXEL_WORLD 34")
+                | Some("XYO_VOXEL_WORLD 35")
         );
         if max_id >= DANDELION {
             let line = it.next().ok_or_else(invalid)?;
@@ -2035,6 +2199,8 @@ impl World {
                                         | Some("XYO_VOXEL_WORLD 31")
                                         | Some("XYO_VOXEL_WORLD 32")
                                         | Some("XYO_VOXEL_WORLD 33")
+                                        | Some("XYO_VOXEL_WORLD 34")
+                                        | Some("XYO_VOXEL_WORLD 35")
                                 ))
                 })
             {
@@ -2055,6 +2221,8 @@ impl World {
                 || slots.iter().enumerate().any(|(i, &n)| {
                     if hotbar[i] == AIR {
                         n != 0
+                    } else if inventory_version {
+                        n == 0 || n > max_stack(hotbar[i])
                     } else if food_item(hotbar[i]) {
                         n == 0 || n > 64
                     } else {
@@ -2065,6 +2233,42 @@ impl World {
                 return Err(invalid());
             }
             hotbar_counts.copy_from_slice(&slots);
+            if inventory_version {
+                let parse = |id: &str, count: &str| -> io::Result<ItemStack> {
+                    let id = id.parse::<u8>().map_err(|_| invalid())?;
+                    let count = count.parse::<u8>().map_err(|_| invalid())?;
+                    if !item_valid(id) || ItemStack::new(id, count) != (ItemStack { id, count }) {
+                        return Err(invalid());
+                    }
+                    Ok(ItemStack { id, count })
+                };
+                let bag = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .strip_prefix("inventory ")
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .map(|v| {
+                        let (a, b) = v.split_once(':').ok_or_else(invalid)?;
+                        parse(a, b)
+                    })
+                    .collect::<io::Result<Vec<_>>>()?;
+                if bag.len() != 27 {
+                    return Err(invalid());
+                }
+                backpack.copy_from_slice(&bag);
+                let c = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .strip_prefix("carried ")
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if c.len() != 2 {
+                    return Err(invalid());
+                }
+                carried = parse(c[0], c[1])?;
+            }
         } else {
             for i in 0..9 {
                 if hotbar[i] == AIR {
@@ -2099,6 +2303,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 31")
                 | Some("XYO_VOXEL_WORLD 32")
                 | Some("XYO_VOXEL_WORLD 33")
+                | Some("XYO_VOXEL_WORLD 34")
+                | Some("XYO_VOXEL_WORLD 35")
         ) {
             let p = it
                 .next()
@@ -2163,6 +2369,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 31")
                 | Some("XYO_VOXEL_WORLD 32")
                 | Some("XYO_VOXEL_WORLD 33")
+                | Some("XYO_VOXEL_WORLD 34")
+                | Some("XYO_VOXEL_WORLD 35")
         ) {
             let p = it
                 .next()
@@ -2337,6 +2545,8 @@ impl World {
                 selected,
                 hotbar,
                 hotbar_counts,
+                backpack,
+                carried,
             },
         ))
     }
@@ -2428,6 +2638,8 @@ mod tests {
             selected: 2,
             hotbar: HOTBAR,
             hotbar_counts: [1; 9],
+            backpack: [crate::world::ItemStack::EMPTY; 27],
+            carried: crate::world::ItemStack::EMPTY,
         };
         let path =
             std::env::temp_dir().join(format!("xyocraft-fluid-{}.world", std::process::id()));
@@ -2486,6 +2698,8 @@ mod tests {
             selected: 0,
             hotbar: HOTBAR,
             hotbar_counts: [1; 9],
+            backpack: [crate::world::ItemStack::EMPTY; 27],
+            carried: crate::world::ItemStack::EMPTY,
         };
         for (b, wet) in [(SLAB_BOTTOM, SLAB_WET_BOTTOM), (SLAB_TOP, SLAB_WET_TOP)] {
             w.set((0, 3, 0), b);
@@ -2557,6 +2771,8 @@ mod tests {
             selected: 0,
             hotbar: HOTBAR,
             hotbar_counts: [1; 9],
+            backpack: [crate::world::ItemStack::EMPTY; 27],
+            carried: crate::world::ItemStack::EMPTY,
         };
         p.hotbar[0] = BUCKET;
         w.set((0, 2, 0), STONE);
@@ -2653,6 +2869,8 @@ mod tests {
             selected: 7,
             hotbar: HOTBAR,
             hotbar_counts: [1; 9],
+            backpack: [crate::world::ItemStack::EMPTY; 27],
+            carried: crate::world::ItemStack::EMPTY,
         };
         assert!(w.interact(&p, true));
         assert_eq!(w.get(0, 46, 1), SLAB_BOTTOM);
@@ -2737,6 +2955,8 @@ mod tests {
                     selected: 8,
                     hotbar: HOTBAR,
                     hotbar_counts: [1; 9],
+                    backpack: [crate::world::ItemStack::EMPTY; 27],
+                    carried: crate::world::ItemStack::EMPTY,
                 };
                 assert!(w.interact(&actor, true));
                 assert_eq!(w.get(p.0, p.1, p.2), stair_id(f, top));
@@ -2938,6 +3158,8 @@ mod tests {
             selected: 0,
             hotbar: HOTBAR,
             hotbar_counts: [1; 9],
+            backpack: [crate::world::ItemStack::EMPTY; 27],
+            carried: crate::world::ItemStack::EMPTY,
         };
         for _ in 0..50 {
             w.step(&mut p, 1., 0., false, false, 0.016);
@@ -2958,4 +3180,77 @@ mod tests {
         assert!(p.grounded);
         assert!(p.y >= base - 0.07 && p.y <= base + 0.08);
     }
+}
+
+pub fn inventory_slot_pos(slot: usize) -> Option<(i32, i32)> {
+    Some(match slot {
+        0 => (154, 28),
+        1..=4 => (
+            98 + 18 * ((slot - 1) % 2) as i32,
+            18 + 18 * ((slot - 1) / 2) as i32,
+        ),
+        5..=8 => (8, 8 + 18 * (slot - 5) as i32),
+        9..=35 => (
+            8 + 18 * ((slot - 9) % 9) as i32,
+            84 + 18 * ((slot - 9) / 9) as i32,
+        ),
+        36..=44 => (8 + 18 * (slot - 36) as i32, 142),
+        45 => (77, 62),
+        _ => return None,
+    })
+}
+pub fn verify_inventory(path: &Path) -> Result<String, String> {
+    let s = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut layout, mut defs, mut clicks, mut buckets, mut errors) = (0, 0, 0, 0, 0);
+    let ids = [AIR, STONE, APPLE, BUCKET, WATER_BUCKET];
+    for l in s.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<usize>().map_err(|e| e.to_string());
+        match p[0] {
+            "L" => {
+                layout += 1;
+                errors +=
+                    (inventory_slot_pos(n(1)?) != Some((n(2)? as i32, n(3)? as i32))) as usize;
+            }
+            "H" => {
+                defs += 1;
+                errors += (max_stack(ids[n(1)?]) != n(2)? as u8) as usize;
+            }
+            "C" => {
+                clicks += 1;
+                let a = ItemStack::new(ids[n(3)?], n(4)? as u8);
+                let b = ItemStack::new(ids[n(5)?], n(6)? as u8);
+                let got = pickup_stack(a, b, n(2)? != 0);
+                let want = (
+                    ItemStack::new(ids[n(7)?], n(8)? as u8),
+                    ItemStack::new(ids[n(9)?], n(10)? as u8),
+                );
+                errors += (got != want) as usize;
+            }
+            "K" => {
+                buckets += 1;
+                let n0 = n(1)? as u8;
+                let mut actor = World::new(2641).spawn();
+                actor.hotbar = [AIR; 9];
+                actor.hotbar_counts = [0; 9];
+                actor.selected = 0;
+                actor.hotbar[0] = BUCKET;
+                actor.hotbar_counts[0] = n0;
+                let dest = actor.filled_bucket_destination().unwrap();
+                actor.exchange_bucket(WATER_BUCKET, dest);
+                errors += (actor.inventory_stack(27) != ItemStack::new(ids[n(2)?], n(3)? as u8)
+                    || actor.inventory_stack(28) != ItemStack::new(ids[n(4)?], n(5)? as u8))
+                    as usize;
+            }
+            _ => return Err("Unknown inventory fixture".into()),
+        }
+    }
+    if layout != 46 || defs != 4 || clicks != 1024 || buckets != 16 || errors != 0 {
+        return Err(format!(
+            "Inventory source {layout}/{defs}/{clicks}, errors={errors}"
+        ));
+    }
+    Ok(format!(
+        "source_inventory_slots={layout}\nsource_stack_limits={defs}\nsource_inventory_pickup_cases={clicks}\nsource_bucket_stack_cases={buckets}\nsource_inventory_mismatches={errors}\n"
+    ))
 }
