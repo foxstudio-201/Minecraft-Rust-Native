@@ -243,3 +243,197 @@ pub fn verify_wheat_cases(path: &std::path::Path) -> Result<String, String> {
         "source_wheat_cases={total}\nsource_mature_cases={ripe}\nsource_wheat_mismatches=0\n"
     ))
 }
+
+/// Level.getBlockRandomPos LCG; source arithmetic is signed Java 32-bit wrapping.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FarmRandom {
+    pub selector: i32,
+    pub random: u64,
+}
+impl FarmRandom {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            selector: seed as i32,
+            random: (seed ^ 0x5deece66d) & ((1u64 << 48) - 1),
+        }
+    }
+    pub fn position(&mut self, x: i32, y: i32, z: i32) -> Pos {
+        self.selector = self.selector.wrapping_mul(3).wrapping_add(1013904223);
+        let v = self.selector >> 2;
+        (x + (v & 15), y + ((v >> 16) & 15), z + ((v >> 8) & 15))
+    }
+    fn bits(&mut self) -> u32 {
+        self.random = self.random.wrapping_mul(0x5deece66d).wrapping_add(11) & ((1u64 << 48) - 1);
+        (self.random >> 17) as u32
+    }
+    pub fn next_int(&mut self, b: u32) -> u32 {
+        if b.is_power_of_two() {
+            return ((b as u64 * self.bits() as u64) >> 31) as u32;
+        }
+        loop {
+            let n = self.bits();
+            let v = n % b;
+            if (n.wrapping_sub(v).wrapping_add(b - 1) as i32) >= 0 {
+                return v;
+            }
+        }
+    }
+}
+pub fn growth_speed(soil: u16, wet: u16, crop: u16) -> f32 {
+    let mut f = 1.;
+    for i in 0..9 {
+        let mut v = if soil & (1 << i) != 0 {
+            if wet & (1 << i) != 0 { 3. } else { 1. }
+        } else {
+            0.
+        };
+        if i != 4 {
+            v /= 4.;
+        }
+        f += v;
+    }
+    let lr = crop & ((1 << 1) | (1 << 7)) != 0;
+    let fb = crop & ((1 << 3) | (1 << 5)) != 0;
+    let diag = crop & ((1 << 0) | (1 << 2) | (1 << 6) | (1 << 8)) != 0;
+    if (lr && fb) || diag {
+        f /= 2.;
+    }
+    f
+}
+pub fn growth_age(age: u8, light: u8, speed: f32, rng: &mut FarmRandom) -> u8 {
+    if age < 7 && light >= 9 && rng.next_int((25. / speed) as u32 + 1) == 0 {
+        age + 1
+    } else {
+        age
+    }
+}
+pub fn hydrated_state(b: u8, water: bool, rain: bool, maintain: bool) -> u8 {
+    let m = b - FARMLAND_START;
+    if water || rain {
+        FARMLAND_END
+    } else if m > 0 {
+        b - 1
+    } else if maintain {
+        b
+    } else {
+        DIRT
+    }
+}
+pub fn cell_tick(w: &World, p: Pos, rng: &mut FarmRandom) -> Option<u8> {
+    let b = w.get(p.0, p.1, p.2);
+    if farmland(b) {
+        let water = (-4..=4).any(|dx| {
+            (-4..=4).any(|dz| {
+                (0..=1).any(|dy| {
+                    contained_fluid(w.get(p.0 + dx, p.1 + dy, p.2 + dz))
+                        .is_some_and(|(k, _)| k == crate::fluid::FluidKind::Water)
+                })
+            })
+        });
+        return Some(hydrated_state(
+            b,
+            water,
+            false,
+            wheat(w.get(p.0, p.1 + 1, p.2)),
+        ));
+    }
+    if wheat(b) {
+        if b == WHEAT_END {
+            return Some(b);
+        } // Covered lighting isn't implemented in live gameplay yet; defer rather than pretend.
+        if (p.1 + 1..w.max_y()).any(|y| w.get(p.0, y, p.2) != AIR) {
+            return None;
+        }
+        let (mut soil, mut wet, mut crop) = (0u16, 0u16, 0u16);
+        let mut i = 0;
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let s = w.get(p.0 + dx, p.1 - 1, p.2 + dz);
+                if farmland(s) {
+                    soil |= 1 << i;
+                    if s > FARMLAND_START {
+                        wet |= 1 << i;
+                    }
+                }
+                if wheat(w.get(p.0 + dx, p.1, p.2 + dz)) {
+                    crop |= 1 << i;
+                }
+                i += 1;
+            }
+        }
+        return Some(
+            WHEAT_START + growth_age(b - WHEAT_START, 15, growth_speed(soil, wet, crop), rng),
+        );
+    }
+    None
+}
+pub fn verify_growth(path: &std::path::Path) -> Result<String, String> {
+    let (mut r, mut g, mut f, mut t) = (0, 0, 0, 0);
+    let mut rng = FarmRandom::new(0);
+    for l in std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let v = l.split_whitespace().collect::<Vec<_>>();
+        let n = |i: usize| v[i].parse::<i32>().map_err(|e| e.to_string());
+        match v[0] {
+            "R" => {
+                if n(2)? == 0 {
+                    rng.selector = n(1)?;
+                }
+                let p = rng.position(-32, 80, 48);
+                if p != (n(3)?, n(4)?, n(5)?) || rng.selector != n(6)? {
+                    return Err(format!("random position mismatch {l}"));
+                }
+                r += 1;
+            }
+            "G" => {
+                let want = v[4].parse::<f32>().map_err(|e| e.to_string())?;
+                if growth_speed(n(1)? as u16, n(2)? as u16, n(3)? as u16) != want {
+                    return Err(format!("growth speed mismatch {l}"));
+                }
+                g += 1;
+            }
+            "F" => {
+                let b = hydrated_state(
+                    FARMLAND_START + n(1)? as u8,
+                    matches!(n(2)?, 1 | 2),
+                    false,
+                    n(3)? != 0,
+                );
+                let want = if v[4] == "dirt" {
+                    DIRT
+                } else {
+                    FARMLAND_START + n(5)? as u8
+                };
+                if b != want {
+                    return Err(format!("moisture mismatch {l}"));
+                }
+                f += 1;
+            }
+            "T" => {
+                let mut rng = FarmRandom::new(n(1)? as u64);
+                let speed = v[5].parse::<f32>().map_err(|e| e.to_string())?;
+                if growth_age(n(2)? as u8, n(3)? as u8, speed, &mut rng) != n(4)? as u8 {
+                    return Err(format!("crop tick mismatch {l}"));
+                }
+                t += 1;
+            }
+            _ => return Err("unknown growth row".into()),
+        }
+    }
+    if (r, g, f, t) != (1536, 512, 64, 512) {
+        return Err("missing growth source".into());
+    }
+    Ok(format!(
+        "source_random_positions={r}\nsource_growth_speed={g}\nsource_moisture_ticks={f}\nsource_crop_ticks={t}\nsource_growth_mismatches=0\n"
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn source_growth_if_supplied() {
+    if let Ok(p) = std::env::var("XYO_GROWTH_REFERENCE") {
+        println!("{}", verify_growth(std::path::Path::new(&p)).unwrap());
+    }
+}

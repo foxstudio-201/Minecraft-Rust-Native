@@ -132,6 +132,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    growth_reference: Option<PathBuf>,
     wheat_reference: Option<PathBuf>,
     farm_reference: Option<PathBuf>,
     sapling_reference: Option<PathBuf>,
@@ -213,6 +214,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut growth_reference = None;
     let mut wheat_reference = None;
     let mut farm_reference = None;
     let mut sapling_reference = None;
@@ -268,6 +270,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-growth-reference" => {
+                growth_reference = Some(PathBuf::from(it.next().ok_or("Missing growth source")?));
             }
             "--native-wheat-reference" => {
                 wheat_reference = Some(PathBuf::from(it.next().ok_or("Missing wheat source")?));
@@ -615,6 +620,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        growth_reference,
         wheat_reference,
         farm_reference,
         sapling_reference,
@@ -1078,6 +1084,95 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.growth_reference.as_ref() {
+                    let report = farm::verify_growth(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.x = 7.5;
+                    actor.y = 4.;
+                    actor.z = 14.5;
+                    actor.yaw = 0.;
+                    actor.pitch = -25.;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    for x in 5..=9 {
+                        for z in 5..=9 {
+                            scene.set(
+                                (x, 1, z),
+                                if (x, z) == (7, 7) {
+                                    world::WATER_START
+                                } else {
+                                    world::FARMLAND_START
+                                },
+                            );
+                        }
+                    }
+                    let crops = [(5, 2, 5), (9, 2, 5), (5, 2, 9), (9, 2, 9)];
+                    for p in crops {
+                        scene.set(p, world::WHEAT_START);
+                    }
+                    scene.set((14, 1, 14), world::FARMLAND_START);
+                    scene.load_chunk((0, 0));
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-farm-before-growth.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut changes = 0;
+                    for _ in 0..20000 {
+                        changes += scene.advance_farm_tick();
+                    }
+                    let before = scene.farm_random;
+                    let save = dir.join("growth-clock.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut continued, actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    continued.load_chunk((0, 0));
+                    assert_eq!(continued.farm_random, before);
+                    for _ in 0..500 {
+                        scene.advance_farm_tick();
+                        continued.advance_farm_tick();
+                    }
+                    assert_eq!(scene.farm_random, continued.farm_random);
+                    assert_eq!(scene.edits, continued.edits);
+                    scene = continued;
+                    let mut ticks = 20500;
+                    while crops
+                        .iter()
+                        .any(|&(x, y, z)| scene.get(x, y, z) != world::WHEAT_END)
+                        && ticks < 150000
+                    {
+                        changes += scene.advance_farm_tick();
+                        ticks += 1;
+                    }
+                    assert!(
+                        crops
+                            .iter()
+                            .all(|&(x, y, z)| scene.get(x, y, z) == world::WHEAT_END),
+                        "growth did not complete in {ticks}"
+                    );
+                    assert_eq!(scene.get(14, 1, 14), DIRT);
+                    for x in 5..=9 {
+                        for z in 5..=9 {
+                            if (x, z) != (7, 7) {
+                                assert_eq!(scene.get(x, 1, z), world::FARMLAND_END);
+                            }
+                        }
+                    }
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-farm-after-growth.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-growth-proof.txt"),format!("{report}native_tick_count={ticks}\n4_crops_mature=true\n24_soils_hydrated=true\ndry_soil_reverted=true\nclock_rng_save_reopen_and_500_tick_replay=true\nchanges={changes}\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.wheat_reference.as_ref() {
                     let report = farm::verify_wheat_cases(path)?
                         + &flat::verify(path, flat_items.as_ref().ok_or("Missing flat items")?)?;
@@ -5622,6 +5717,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             }
 
                             w.advance_water_tick();
+                            w.advance_farm_tick();
                             water_accumulator -= 0.05;
                         }
                     }
@@ -5822,6 +5918,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.growth_reference {
+        fs::write(
+            dir.join("original-growth-proof.txt"),
+            farm::verify_growth(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

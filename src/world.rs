@@ -731,6 +731,7 @@ pub struct World {
     drop_sequence: u64,
     copper_rng: Option<crate::worldgen::Xoroshiro>,
     random_loot: BTreeMap<u8, crate::worldgen::Xoroshiro>,
+    pub farm_random: Option<crate::farm::FarmRandom>,
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
     pub(crate) fast_lava: bool,
@@ -945,6 +946,7 @@ impl World {
             drop_sequence: 0,
             copper_rng: None,
             random_loot: BTreeMap::new(),
+            farm_random: None,
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
             fast_lava: false,
@@ -2049,6 +2051,40 @@ impl World {
         p.set_inventory_stack(slot, selected.with_count(selected.count - count));
         true
     }
+    /// Source section random-tick selection, restricted to loaded sections containing native crops/farmland.
+    pub fn advance_farm_tick(&mut self) -> usize {
+        let sections = self
+            .edits
+            .iter()
+            .filter(|&(&(x, _, z), &b)| {
+                (farmland(b) || wheat(b)) && self.chunks.contains_key(&Self::key(x, z))
+            })
+            .map(|(&(x, y, z), _)| {
+                (
+                    x.div_euclid(16) * 16,
+                    y.div_euclid(16) * 16,
+                    z.div_euclid(16) * 16,
+                )
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        if sections.is_empty() {
+            return 0;
+        }
+        let mut rng = self
+            .farm_random
+            .unwrap_or_else(|| crate::farm::FarmRandom::new(self.seed));
+        let mut changes = 0;
+        for (x, y, z) in sections {
+            for _ in 0..3 {
+                let p = rng.position(x, y, z);
+                if let Some(b) = crate::farm::cell_tick(self, p, &mut rng) {
+                    changes += usize::from(self.set(p, b));
+                }
+            }
+        }
+        self.farm_random = Some(rng);
+        changes
+    }
     pub fn tick_drops(&mut self, p: &mut Player) {
         let mut entities = std::mem::take(&mut self.drops);
         crate::drops::tick_entities(self, &mut entities);
@@ -2069,7 +2105,8 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_extended = !self.random_loot.is_empty()
+        let has_extended = self.farm_random.is_some()
+            || !self.random_loot.is_empty()
             || self.copper_rng.is_some()
             || (0..51)
                 .filter(|&i| i != 41)
@@ -2102,7 +2139,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if !self.random_loot.is_empty() {
+            if self.farm_random.is_some() {
+                if self.flat.is_some() { 57 } else { 56 }
+            } else if !self.random_loot.is_empty() {
                 if self.flat.is_some() { 55 } else { 54 }
             } else if self.copper_rng.is_some() {
                 if self.flat.is_some() { 53 } else { 52 }
@@ -2255,7 +2294,7 @@ impl World {
                 s.push('\n');
             }
         }
-        if !self.random_loot.is_empty() {
+        if self.farm_random.is_some() || !self.random_loot.is_empty() {
             s.push_str(&format!(
                 "loot_rngs {}\n",
                 self.random_loot.len() + usize::from(self.copper_rng.is_some())
@@ -2271,6 +2310,9 @@ impl World {
         } else if let Some(rng) = self.copper_rng {
             let [a, b] = rng.words();
             s.push_str(&format!("copper_rng {a} {b}\n"));
+        }
+        if let Some(r) = self.farm_random {
+            s.push_str(&format!("farm_random {} {}\n", r.selector, r.random));
         }
         let mut palette = BTreeMap::new();
         let mut cells = Vec::new();
@@ -2301,10 +2343,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_random = matches!(
+        let with_farm = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 54") | Some("XYO_VOXEL_WORLD 55")
+            Some("XYO_VOXEL_WORLD 56") | Some("XYO_VOXEL_WORLD 57")
         );
+        let with_random = with_farm
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 54") | Some("XYO_VOXEL_WORLD 55")
+            );
         let with_copper = matches!(
             raw_header,
             Some("XYO_VOXEL_WORLD 52") | Some("XYO_VOXEL_WORLD 53")
@@ -2335,14 +2382,16 @@ impl World {
             | Some("XYO_VOXEL_WORLD 48")
             | Some("XYO_VOXEL_WORLD 50")
             | Some("XYO_VOXEL_WORLD 52")
-            | Some("XYO_VOXEL_WORLD 54") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 54")
+            | Some("XYO_VOXEL_WORLD 56") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
             | Some("XYO_VOXEL_WORLD 49")
             | Some("XYO_VOXEL_WORLD 51")
             | Some("XYO_VOXEL_WORLD 53")
-            | Some("XYO_VOXEL_WORLD 55") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 55")
+            | Some("XYO_VOXEL_WORLD 57") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -3145,7 +3194,7 @@ impl World {
                 return Err(invalid());
             }
             let n = row[1].parse::<usize>().map_err(|_| invalid())?;
-            if n == 0 || n > 6 {
+            if (n == 0 && !with_farm) || n > 6 {
                 return Err(invalid());
             }
             for _ in 0..n {
@@ -3189,6 +3238,22 @@ impl World {
                 )
                 .ok_or_else(invalid)?,
             );
+        }
+        if with_farm {
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 3 || row[0] != "farm_random" {
+                return Err(invalid());
+            }
+            let selector = row[1].parse().map_err(|_| invalid())?;
+            let random = row[2].parse::<u64>().map_err(|_| invalid())?;
+            if random >= 1u64 << 48 {
+                return Err(invalid());
+            }
+            w.farm_random = Some(crate::farm::FarmRandom { selector, random });
         }
         let mut palette = Vec::new();
         let mut expected = BTreeMap::new();

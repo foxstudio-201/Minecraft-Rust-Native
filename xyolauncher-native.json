@@ -1528,5 +1528,18 @@
     "sequenceSave": true,
     "sourceCases": 3072,
     "seeds": 79
+  },
+  "farmGrowth": {
+    "sourceCropTicks": 512,
+    "verifiedExeSha256": "AC0BB00E5C7042D23850C2911E0852ADD6457DB26306438990F9A05809F08D0C",
+    "saveReplayTicks": 500,
+    "sourceMismatches": 0,
+    "sourceMoisture": 64,
+    "sourcePositions": 1536,
+    "sourceNeighborSpeed": 512,
+    "checkpoint": "9.2-dev",
+    "ripe": 4,
+    "liveTicks": 71683,
+    "hydrated": 24
   }
 }
