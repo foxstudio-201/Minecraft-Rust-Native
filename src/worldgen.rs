@@ -232,6 +232,204 @@ impl Normal {
         out
     }
 }
+#[derive(Clone)]
+enum Density {
+    Constant(f32),
+    Shift {
+        noise: String,
+        variant: u8,
+    },
+    Noise {
+        noise: String,
+        xz: f64,
+        y: f64,
+        shift: Box<[Density; 3]>,
+    },
+}
+impl Density {
+    fn sample(
+        &self,
+        n: &std::collections::BTreeMap<String, Normal>,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> f32 {
+        match self {
+            Self::Constant(v) => *v,
+            Self::Shift { noise, variant } => {
+                let (x, y, z) = (x as f64 * 0.25, y as f64 * 0.25, z as f64 * 0.25);
+                let p = match variant {
+                    0 => (x, 0., z),
+                    1 => (z, x, 0.),
+                    _ => (x, y, z),
+                };
+                n[noise].get(p.0, p.1, p.2) * 4.
+            }
+            Self::Noise {
+                noise,
+                xz,
+                y: ys,
+                shift,
+            } => n[noise].get(
+                x as f64 * xz + shift[0].sample(n, x, y, z) as f64,
+                y as f64 * ys + shift[1].sample(n, x, y, z) as f64,
+                z as f64 * xz + shift[2].sample(n, x, y, z) as f64,
+            ),
+        }
+    }
+}
+struct DensityCompiler<'a> {
+    reference: &'a mut crate::assets::Reference,
+    seed: u64,
+    n: std::collections::BTreeMap<String, Normal>,
+    active: std::collections::BTreeSet<String>,
+}
+impl DensityCompiler<'_> {
+    fn noise(&mut self, v: &serde_json::Value) -> Result<String> {
+        let name = v
+            .as_str()
+            .and_then(|s| s.strip_prefix("minecraft:"))
+            .ok_or("Unsupported density noise name")?
+            .to_owned();
+        if !self.n.contains_key(&name) {
+            self.n.insert(
+                name.clone(),
+                Normal::source(self.reference, &name, self.seed)?,
+            );
+        }
+        Ok(name)
+    }
+    fn compile(&mut self, v: &serde_json::Value) -> Result<Density> {
+        if let Some(n) = v.as_f64() {
+            return Ok(Density::Constant(n as f32));
+        }
+        if let Some(name) = v.as_str() {
+            let name = name
+                .strip_prefix("minecraft:")
+                .ok_or("Unsupported density namespace")?
+                .to_owned();
+            if !name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '/')
+                || !self.active.insert(name.clone())
+            {
+                return Err("Invalid/cyclic density reference".into());
+            }
+            let v: serde_json::Value = serde_json::from_slice(&self.reference.read(&format!(
+                "data/minecraft/worldgen/density_function/{name}.json"
+            ))?)
+            .map_err(|e| e.to_string())?;
+            let r = self.compile(&v);
+            self.active.remove(&name);
+            return r;
+        }
+        let kind = v["type"].as_str().ok_or("Missing density node type")?;
+        match kind {
+            "minecraft:cache" => self.compile(&v["input"]),
+            "minecraft:shift_a" | "minecraft:shift_b" | "minecraft:shift" => Ok(Density::Shift {
+                noise: self.noise(&v["noise"])?,
+                variant: if kind == "minecraft:shift_a" {
+                    0
+                } else if kind == "minecraft:shift_b" {
+                    1
+                } else {
+                    2
+                },
+            }),
+            "minecraft:noise" => {
+                let noise = self.noise(&v["noise"])?;
+                let xz = v["xz_scale"].as_f64().ok_or("Missing xz scale")?;
+                let y = v["y_scale"].as_f64().ok_or("Missing y scale")?;
+                let vals = ["shift_x", "shift_y", "shift_z"]
+                    .map(|k| v.get(k).cloned().unwrap_or(serde_json::json!(0)));
+                let shift = Box::new([
+                    self.compile(&vals[0])?,
+                    self.compile(&vals[1])?,
+                    self.compile(&vals[2])?,
+                ]);
+                Ok(Density::Noise {
+                    noise,
+                    xz,
+                    y,
+                    shift,
+                })
+            }
+            _ => Err(format!("Unsupported density graph node {kind}")),
+        }
+    }
+}
+struct ClimateRouter {
+    fields: Vec<Density>,
+    noise: std::collections::BTreeMap<String, Normal>,
+}
+impl ClimateRouter {
+    fn load(r: &mut crate::assets::Reference, seed: u64) -> Result<Self> {
+        let settings: serde_json::Value = serde_json::from_slice(
+            &r.read("data/minecraft/worldgen/noise_settings/overworld.json")?,
+        )
+        .map_err(|e| e.to_string())?;
+        let router = &settings["noise_router"];
+        let mut c = DensityCompiler {
+            reference: r,
+            seed,
+            n: Default::default(),
+            active: Default::default(),
+        };
+        let mut fields = Vec::new();
+        for name in [
+            "temperature",
+            "vegetation",
+            "continents",
+            "erosion",
+            "ridges",
+        ] {
+            fields.push(c.compile(&router[name])?);
+        }
+        Ok(Self { fields, noise: c.n })
+    }
+    fn sample(&self, field: usize, x: i32, y: i32, z: i32) -> f32 {
+        self.fields[field].sample(&self.noise, x, y, z)
+    }
+}
+pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
+    let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut seed = None;
+    let mut router = None;
+    let (mut count, mut mismatches, mut max_error) = (0, 0, 0f32);
+    for line in data.trim_start_matches('\u{feff}').lines() {
+        let p = line.split('\t').collect::<Vec<_>>();
+        if p.len() != 6 {
+            return Err("Invalid climate oracle".into());
+        }
+        let s = p[0].parse::<i64>().map_err(|e| e.to_string())? as u64;
+        if seed != Some(s) {
+            router = Some(ClimateRouter::load(r, s)?);
+            seed = Some(s);
+        }
+        let x = p[1].parse::<i32>().map_err(|e| e.to_string())?;
+        let y = p[2].parse::<i32>().map_err(|e| e.to_string())?;
+        let z = p[3].parse::<i32>().map_err(|e| e.to_string())?;
+        let field = p[4].parse::<usize>().map_err(|e| e.to_string())?;
+        if field >= 5 {
+            return Err("Invalid climate field".into());
+        }
+        let expected = f32::from_bits(u32::from_str_radix(p[5], 16).map_err(|e| e.to_string())?);
+        let v = router.as_ref().unwrap().sample(field, x, y, z);
+        if expected.to_bits() != v.to_bits() {
+            mismatches += 1;
+        }
+        max_error = max_error.max((v - expected).abs());
+        count += 1;
+    }
+    if count != 3840 || mismatches != 0 {
+        return Err(format!(
+            "Climate router oracle samples={count} mismatch={mismatches} maximum={max_error}"
+        ));
+    }
+    Ok(format!(
+        "original_climate_fields=5\nsource_router_graph_loaded=true\nsamples={count}\nbit_mismatches={mismatches}\nmax_error={max_error}\nno_default_worldgen_integration=true\n"
+    ))
+}
 pub fn verify_normal(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut key = None;

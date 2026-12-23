@@ -261,6 +261,20 @@
       "maxError": 0,
       "sourceNamedSeed": true,
       "defaultWorldgenIntegrated": false
+    },
+    "worldgenClimateRouter": {
+      "sourceFields": [
+        "temperature",
+        "vegetation",
+        "continents",
+        "erosion",
+        "ridges"
+      ],
+      "actualRegistryGraph": true,
+      "referenceSamples": 3840,
+      "exactFloatBits": true,
+      "maxError": 0,
+      "defaultWorldgenIntegrated": false
     }
   },
   "renderingFoundation": {
