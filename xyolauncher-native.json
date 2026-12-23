@@ -275,6 +275,21 @@
       "exactFloatBits": true,
       "maxError": 0,
       "defaultWorldgenIntegrated": false
+    },
+    "worldgenDepthSpline": {
+      "sourceFields": [
+        "depth",
+        "offset",
+        "factor",
+        "jaggedness",
+        "ridges_folded"
+      ],
+      "actualNestedSplineGraph": true,
+      "referenceSamples": 3840,
+      "exactFloatBits": true,
+      "maxError": 0,
+      "freshWorldOnly": true,
+      "defaultWorldgenIntegrated": false
     }
   },
   "renderingFoundation": {

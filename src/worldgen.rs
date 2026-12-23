@@ -235,6 +235,28 @@ impl Normal {
 #[derive(Clone)]
 enum Density {
     Constant(f32),
+    Binary {
+        kind: u8,
+        left: Box<Density>,
+        right: Box<Density>,
+    },
+    Abs(Box<Density>),
+    Gradient {
+        axis: usize,
+        from: i32,
+        to: i32,
+        first: f32,
+        factor: f32,
+    },
+    Lerp {
+        alpha: Box<Density>,
+        first: Box<Density>,
+        second: Box<Density>,
+    },
+    Spline {
+        coordinate: Box<Density>,
+        points: Vec<(f32, f32, Density)>,
+    },
     Shift {
         noise: String,
         variant: u8,
@@ -256,6 +278,72 @@ impl Density {
     ) -> f32 {
         match self {
             Self::Constant(v) => *v,
+            Self::Binary { kind, left, right } => {
+                let a = left.sample(n, x, y, z);
+                let b = right.sample(n, x, y, z);
+                if *kind == 0 { a + b } else { a * b }
+            }
+            Self::Abs(v) => v.sample(n, x, y, z).abs(),
+            Self::Gradient {
+                axis,
+                from,
+                to,
+                first,
+                factor,
+            } => {
+                *first
+                    + ([x, y, z][*axis].clamp((*from).min(*to), (*from).max(*to)) - *from) as f32
+                        * factor
+            }
+            Self::Lerp {
+                alpha,
+                first,
+                second,
+            } => {
+                let a = alpha.sample(n, x, y, z);
+                if a == 0. {
+                    return first.sample(n, x, y, z);
+                }
+                if a == 1. {
+                    return second.sample(n, x, y, z);
+                }
+                let b = first.sample(n, x, y, z);
+                let c = second.sample(n, x, y, z);
+                b + a * (c - b)
+            }
+            Self::Spline { coordinate, points } => {
+                let v = coordinate.sample(n, x, y, z);
+                if v.is_nan() {
+                    return f32::NAN;
+                }
+                let last = points.len() - 1;
+                let ext = |p: &(f32, f32, Density)| {
+                    let val = p.2.sample(n, x, y, z);
+                    if p.1 == 0. {
+                        val
+                    } else {
+                        val + p.1 * (v - p.0)
+                    }
+                };
+                if v <= points[0].0 {
+                    return ext(&points[0]);
+                }
+                if v >= points[last].0 {
+                    return ext(&points[last]);
+                }
+                let j = points.partition_point(|p| p.0 <= v);
+                let l = &points[j - 1];
+                let r = &points[j];
+                let a = l.2.sample(n, x, y, z);
+                let b = r.2.sample(n, x, y, z);
+                let width = r.0 - l.0;
+                let diff = b - a;
+                let t = (v - l.0) / width;
+                let q = l.1 * width - diff;
+                let q2 = -r.1 * width + diff;
+                (a + t * (b - a)) + t * (1. - t) * (q + t * (q2 - q))
+            }
+
             Self::Shift { noise, variant } => {
                 let (x, y, z) = (x as f64 * 0.25, y as f64 * 0.25, z as f64 * 0.25);
                 let p = match variant {
@@ -299,6 +387,30 @@ impl DensityCompiler<'_> {
         }
         Ok(name)
     }
+    fn spline(&mut self, v: &serde_json::Value) -> Result<Density> {
+        if let Some(n) = v.as_f64() {
+            return Ok(Density::Constant(n as f32));
+        }
+        let coordinate = Box::new(self.compile(&v["coordinate"])?);
+        let mut points = Vec::new();
+        for p in v["points"].as_array().ok_or("Missing spline points")? {
+            let l = p["location"].as_f64().ok_or("Missing spline location")? as f32;
+            let d = p["derivative"]
+                .as_f64()
+                .ok_or("Missing spline derivative")? as f32;
+            if points
+                .last()
+                .is_some_and(|p: &(f32, f32, Density)| p.0 >= l)
+            {
+                return Err("Unordered spline points".into());
+            }
+            points.push((l, d, self.spline(&p["value"])?));
+        }
+        if points.is_empty() {
+            return Err("Empty spline".into());
+        }
+        Ok(Density::Spline { coordinate, points })
+    }
     fn compile(&mut self, v: &serde_json::Value) -> Result<Density> {
         if let Some(n) = v.as_f64() {
             return Ok(Density::Constant(n as f32));
@@ -326,6 +438,48 @@ impl DensityCompiler<'_> {
         let kind = v["type"].as_str().ok_or("Missing density node type")?;
         match kind {
             "minecraft:cache" => self.compile(&v["input"]),
+            "minecraft:add" | "minecraft:mul" => Ok(Density::Binary {
+                kind: u8::from(kind == "minecraft:mul"),
+                left: Box::new(self.compile(&v["left"])?),
+                right: Box::new(self.compile(&v["right"])?),
+            }),
+            "minecraft:abs" => Ok(Density::Abs(Box::new(self.compile(&v["input"])?))),
+            "minecraft:gradient" => {
+                let axis = match v["axis"].as_str() {
+                    Some("x") => 0,
+                    Some("y") => 1,
+                    Some("z") => 2,
+                    _ => return Err("Invalid gradient axis".into()),
+                };
+                let from = v["from_coordinate"]
+                    .as_i64()
+                    .ok_or("Missing gradient coordinate")? as i32;
+                let to = v["to_coordinate"]
+                    .as_i64()
+                    .ok_or("Missing gradient coordinate")? as i32;
+                let first = v["from_value"].as_f64().ok_or("Missing gradient value")? as f32;
+                let last = v["to_value"].as_f64().ok_or("Missing gradient value")? as f32;
+                if to == from {
+                    return Err("Invalid gradient span".into());
+                }
+                Ok(Density::Gradient {
+                    axis,
+                    from,
+                    to,
+                    first,
+                    factor: (last - first) / (to - from) as f32,
+                })
+            }
+            // Fresh, non-upgraded world only; old chunk blending is a distinct implementation.
+            "minecraft:blend_alpha" => Ok(Density::Constant(1.)),
+            "minecraft:blend_offset" => Ok(Density::Constant(0.)),
+            "minecraft:lerp" => Ok(Density::Lerp {
+                alpha: Box::new(self.compile(&v["alpha"])?),
+                first: Box::new(self.compile(&v["first"])?),
+                second: Box::new(self.compile(&v["second"])?),
+            }),
+            "minecraft:spline" => self.spline(&v["spline"]),
+
             "minecraft:shift_a" | "minecraft:shift_b" | "minecraft:shift" => Ok(Density::Shift {
                 noise: self.noise(&v["noise"])?,
                 variant: if kind == "minecraft:shift_a" {
@@ -387,15 +541,39 @@ impl ClimateRouter {
         }
         Ok(Self { fields, noise: c.n })
     }
+    fn depth(r: &mut crate::assets::Reference, seed: u64) -> Result<Self> {
+        let mut c = DensityCompiler {
+            reference: r,
+            seed,
+            n: Default::default(),
+            active: Default::default(),
+        };
+        let mut fields = Vec::new();
+        for name in [
+            "overworld/depth",
+            "overworld/offset",
+            "overworld/factor",
+            "overworld/jaggedness",
+            "overworld/ridges_folded",
+        ] {
+            fields.push(c.compile(&serde_json::json!(format!("minecraft:{name}")))?);
+        }
+        Ok(Self { fields, noise: c.n })
+    }
     fn sample(&self, field: usize, x: i32, y: i32, z: i32) -> f32 {
         self.fields[field].sample(&self.noise, x, y, z)
     }
 }
-pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
+pub fn verify_climate(
+    r: &mut crate::assets::Reference,
+    path: &Path,
+    depth: bool,
+) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut seed = None;
     let mut router = None;
     let (mut count, mut mismatches, mut max_error) = (0, 0, 0f32);
+    let mut per_field = [0usize; 5];
     for line in data.trim_start_matches('\u{feff}').lines() {
         let p = line.split('\t').collect::<Vec<_>>();
         if p.len() != 6 {
@@ -403,7 +581,11 @@ pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path) -> Result<S
         }
         let s = p[0].parse::<i64>().map_err(|e| e.to_string())? as u64;
         if seed != Some(s) {
-            router = Some(ClimateRouter::load(r, s)?);
+            router = Some(if depth {
+                ClimateRouter::depth(r, s)?
+            } else {
+                ClimateRouter::load(r, s)?
+            });
             seed = Some(s);
         }
         let x = p[1].parse::<i32>().map_err(|e| e.to_string())?;
@@ -417,13 +599,14 @@ pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path) -> Result<S
         let v = router.as_ref().unwrap().sample(field, x, y, z);
         if expected.to_bits() != v.to_bits() {
             mismatches += 1;
+            per_field[field] += 1;
         }
         max_error = max_error.max((v - expected).abs());
         count += 1;
     }
     if count != 3840 || mismatches != 0 {
         return Err(format!(
-            "Climate router oracle samples={count} mismatch={mismatches} maximum={max_error}"
+            "Climate router oracle samples={count} mismatch={mismatches} maximum={max_error} fields={per_field:?}"
         ));
     }
     Ok(format!(
