@@ -77,6 +77,7 @@ struct Launch {
     star_reference: Option<PathBuf>,
     scroll_reference: Option<PathBuf>,
     worldgen_reference: Option<PathBuf>,
+    normal_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -104,6 +105,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut star_reference = None;
     let mut scroll_reference = None;
     let mut worldgen_reference = None;
+    let mut normal_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -150,6 +152,11 @@ fn launch_args() -> Result<Launch, String> {
             "--native-data-proof" => {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
+                ))
+            }
+            "--native-normal-reference" => {
+                normal_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing normal noise oracle")?,
                 ))
             }
             "--native-worldgen-reference" => {
@@ -247,6 +254,7 @@ fn launch_args() -> Result<Launch, String> {
         star_reference,
         scroll_reference,
         worldgen_reference,
+        normal_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -1897,6 +1905,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-worldgen-noise-proof.txt"),
             worldgen::verify(path)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.normal_reference {
+        fs::write(
+            dir.join("original-normal-noise-proof.txt"),
+            worldgen::verify_normal(&mut reference, path)?,
         )
         .map_err(|e| e.to_string())?;
     }

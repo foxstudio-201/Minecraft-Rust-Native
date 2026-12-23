@@ -252,6 +252,15 @@
       "exactBits": true,
       "maxError": 0,
       "defaultWorldgenIntegrated": false
+    },
+    "worldgenNormalNoise": {
+      "sourceProfiles": 65,
+      "worldSeeds": 3,
+      "samples": 24960,
+      "exactFloatBits": true,
+      "maxError": 0,
+      "sourceNamedSeed": true,
+      "defaultWorldgenIntegrated": false
     }
   },
   "renderingFoundation": {

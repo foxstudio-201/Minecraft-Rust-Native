@@ -21,6 +21,26 @@ impl Xoroshiro {
             hi: mix(hi),
         }
     }
+    pub fn fork_positional(&mut self) -> Self {
+        Self {
+            lo: self.next_long(),
+            hi: self.next_long(),
+        }
+    }
+    pub fn named(&self, name: &str) -> Self {
+        use md5::{Digest, Md5};
+        let d = Md5::digest(name.as_bytes());
+        let lo = u64::from_be_bytes(d[0..8].try_into().unwrap()) ^ self.lo;
+        let hi = u64::from_be_bytes(d[8..16].try_into().unwrap()) ^ self.hi;
+        if lo == 0 && hi == 0 {
+            Self {
+                lo: 0x9e3779b97f4a7c15,
+                hi: 7640891576956012809,
+            }
+        } else {
+            Self { lo, hi }
+        }
+    }
     pub fn next_long(&mut self) -> u64 {
         let l = self.lo;
         let h = self.hi;
@@ -123,6 +143,139 @@ impl Perlin {
             lerp(v, lerp(u, g[4], g[5]), lerp(u, g[6], g[7])),
         )
     }
+}
+pub struct Normal {
+    layers: Vec<(Perlin, f64, f32)>,
+}
+impl Normal {
+    pub fn source(r: &mut crate::assets::Reference, name: &str, seed: u64) -> Result<Self> {
+        if !name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '/')
+        {
+            return Err("Invalid noise registry name".into());
+        }
+        let p: serde_json::Value =
+            serde_json::from_slice(&r.read(&format!("data/minecraft/worldgen/noise/{name}.json"))?)
+                .map_err(|e| e.to_string())?;
+        if p.get("normalize")
+            .and_then(|x| x.as_str())
+            .unwrap_or("enabled")
+            != "enabled"
+        {
+            return Err("Non-default noise normalization unsupported".into());
+        }
+        let octave = p["base_octave"].as_i64().ok_or("Missing octave")? as i32;
+        let count = p["octave_count"].as_u64().unwrap_or(1) as usize;
+        let base = p["base_amplitude"]
+            .as_f64()
+            .ok_or("Missing base amplitude")?;
+        if count == 0 || count > 32 || !base.is_finite() {
+            return Err("Invalid source noise".into());
+        }
+        let modifiers = p["amplitude_modifiers"].as_array();
+        let mut freq = 2f64.powi(octave);
+        let mut amplitude =
+            base * (0.5f64.powi(-((count as i32) - 1)) / (0.5f64.powi(-(count as i32)) - 1.));
+        let mut octaves = Vec::new();
+        for i in 0..count {
+            let m = match modifiers {
+                None => 1.,
+                Some(v) if v.is_empty() => 1.,
+                Some(v) => v
+                    .get(i)
+                    .and_then(|x| x.as_f64())
+                    .ok_or("Invalid amplitude modifier")?,
+            };
+            if m != 0. {
+                octaves.push((octave + i as i32, freq, amplitude * m));
+            }
+            freq *= 2.;
+            amplitude *= 0.5;
+        }
+        // Java DoubleStream.sum uses compensated summation of abs amplitudes.
+        let (mut sum, mut compensation, mut squares) = (0., 0., 0.);
+        for &(_, _, amp) in &octaves {
+            let value = amp.abs() - compensation;
+            let next = sum + value;
+            compensation = (next - sum) - value;
+            sum = next;
+            let d = 0.2702247831245211 * amp.abs();
+            squares += d * d;
+        }
+        sum -= compensation;
+        let sd = squares.sqrt();
+        let norm = if sd == 0. {
+            0.
+        } else {
+            sum * 0.3333333333333333 / (sd * 2f64.sqrt())
+        };
+        let mut root = Xoroshiro::new(seed)
+            .fork_positional()
+            .named(&format!("minecraft:{name}"));
+        let a = root.fork_positional();
+        let b = root.fork_positional();
+        let mut layers = Vec::new();
+        for (o, f, amp) in octaves {
+            let n = format!("octave_{o}");
+            let v = (norm * amp) as f32;
+            layers.push((Perlin::new(&mut a.named(&n)), f, v));
+            layers.push((Perlin::new(&mut b.named(&n)), f * 1.0181268882175227, v));
+        }
+        Ok(Self { layers })
+    }
+    pub fn get(&self, x: f64, y: f64, z: f64) -> f32 {
+        let mut out = 0f32;
+        for (n, f, a) in &self.layers {
+            out += a * n.get(x * f, y * f, z * f);
+        }
+        out
+    }
+}
+pub fn verify_normal(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
+    let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut key = None;
+    let mut normal: Option<Normal> = None;
+    let mut profiles = std::collections::BTreeSet::new();
+    let (mut samples, mut mismatches, mut max_error) = (0, 0, 0f32);
+    for line in data.trim_start_matches('\u{feff}').lines() {
+        let p = line.split('\t').collect::<Vec<_>>();
+        if p.len() != 6 {
+            return Err("Invalid normal noise oracle".into());
+        }
+        let seed = p[1].parse::<i64>().map_err(|e| e.to_string())? as u64;
+        if key != Some((p[0], seed)) {
+            key = Some((p[0], seed));
+            normal = Some(Normal::source(r, p[0], seed)?);
+            profiles.insert(p[0]);
+        }
+        let x = p[2].parse::<f64>().map_err(|e| e.to_string())?;
+        let y = p[3].parse::<f64>().map_err(|e| e.to_string())?;
+        let z = p[4].parse::<f64>().map_err(|e| e.to_string())?;
+        let expected = f32::from_bits(u32::from_str_radix(p[5], 16).map_err(|e| e.to_string())?);
+        let v = normal.as_ref().unwrap().get(x, y, z);
+        if expected.to_bits() != v.to_bits() {
+            mismatches += 1;
+            if mismatches <= 3 {
+                eprintln!(
+                    "normal sample mismatch {} actual {} expected {}",
+                    line, v, expected
+                );
+            }
+        }
+        max_error = max_error.max((v - expected).abs());
+        samples += 1;
+    }
+    if samples != 24960 || profiles.len() != 65 || mismatches != 0 {
+        return Err(format!(
+            "NormalNoise oracle: profiles={}, samples={samples}, bit mismatches={mismatches}, max_error={max_error}",
+            profiles.len()
+        ));
+    }
+    Ok(format!(
+        "source_profiles={}\nsamples={samples}\nbit_mismatches={mismatches}\nmax_error={max_error}\nactual_original_codec_and_named_seed=true\n",
+        profiles.len()
+    ))
 }
 pub fn verify(path: &Path) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
