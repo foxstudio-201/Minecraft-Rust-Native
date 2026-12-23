@@ -9,6 +9,7 @@ pub struct Travel {
     pub grounded: bool,
     pub pose: PlayerPose,
     pub swimming: bool,
+    pub fall_distance: f64,
 }
 fn trig(yaw: f32) -> (f64, f64) {
     let a = (yaw * 0.017453292f32) as f64;
@@ -74,6 +75,7 @@ pub fn step(
     sprint: bool,
     jump: bool,
     authoritative: bool,
+    shift: bool,
 ) {
     let speed = if sprint { 0.13000001f32 } else { 0.1f32 };
     if jump && state.grounded {
@@ -102,14 +104,22 @@ pub fn step(
     let a = add_input(input, accel, yaw);
     state.velocity[0] += a[0];
     state.velocity[2] += a[1];
-    move_entity(w, state, authoritative);
+    move_entity(w, state, authoritative, shift);
     let horizontal = (friction * modified(0.91f32)) as f64;
     state.velocity[0] *= horizontal;
     state.velocity[1] = (state.velocity[1] - 0.08) * modified(0.98f32) as f64;
     state.velocity[2] *= horizontal;
 }
-fn move_entity(w: &World, state: &mut Travel, authoritative: bool) -> bool {
-    let d = state.velocity;
+fn move_entity(w: &World, state: &mut Travel, authoritative: bool, shift: bool) -> bool {
+    let d = crate::collision::sneak_backoff(
+        w,
+        state.pos,
+        state.pose,
+        state.velocity,
+        shift,
+        state.grounded,
+        state.fall_distance,
+    );
     let moved = crate::collision::resolve(
         w,
         crate::collision::Bounds::player_pose(state.pos[0], state.pos[1], state.pos[2], state.pose),
@@ -312,7 +322,16 @@ pub fn fluid_or_air(
         ground_jump(state, yaw, sprint);
     }
     if !wet.water && !wet.lava {
-        step(w, state, yaw, input, sprint, ground_fire, authoritative);
+        step(
+            w,
+            state,
+            yaw,
+            input,
+            sprint,
+            ground_fire,
+            authoritative,
+            shift,
+        );
         return wet;
     }
     if state.swimming {
@@ -336,7 +355,7 @@ pub fn fluid_or_air(
     let a = add_input(input, 0.02f32, yaw);
     state.velocity[0] += a[0];
     state.velocity[2] += a[1];
-    let horizontal = move_entity(w, state, authoritative);
+    let horizontal = move_entity(w, state, authoritative, shift);
     if wet.water {
         let drag = if sprint { 0.9f32 } else { 0.8f32 };
         state.velocity[0] *= drag as f64;
@@ -384,6 +403,7 @@ pub fn verify_fluid_travel(path: &Path) -> Result<String, String> {
         grounded: false,
         pose: PlayerPose::Standing,
         swimming: false,
+        fall_distance: 0.,
     };
     for l in text.lines() {
         let p = l.split('\t').collect::<Vec<_>>();
@@ -425,6 +445,7 @@ pub fn verify_fluid_travel(path: &Path) -> Result<String, String> {
                 grounded: true,
                 pose: PlayerPose::Standing,
                 swimming: false,
+                fall_distance: 0.,
             };
             cases += 1;
         } else if p[0] == "T" {
@@ -598,6 +619,42 @@ pub fn verify_pose(path: &Path) -> Result<String, String> {
         "source_pose_dimensions={dims}\nsource_pose_transition_cases={rows}\nsource_pose_mismatches={errs}\nsource_swimming_cases={swim_rows}\nsource_crawling_cases={crawl_rows}\nsource_crouch_cases={crouch_rows}\n"
     ))
 }
+/// Source Entity.updateFallDistanceAndCheckFallDamage accounting, before separate damage handling.
+pub fn accumulate_fall(previous: f64, dy: f64, landed: bool, multiplier: f64) -> f64 {
+    let d = (if dy < 0. { previous - dy } else { previous }) * multiplier;
+    if landed { 0. } else { d }
+}
+pub fn verify_fall(path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut rows, mut errors, mut landings, mut fluid_rows) = (0, 0, 0, 0);
+    for l in text.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<f64>().map_err(|e| e.to_string());
+        if p[0] == "H" {
+            if n(1)? != 0. || n(2)? != 0.5 {
+                return Err("Unexpected fluid fall modifier".into());
+            }
+        } else if p[0] == "C" {
+            let f = n(1)? as usize;
+            let mult = [1., 0., 0.5][f];
+            let landed = p[4] == "true";
+            let expected = n(6)?;
+            let result = accumulate_fall(n(2)?, n(3)?, landed, mult);
+            errors += (mult != n(5)? || result != expected) as usize;
+            landings += landed as usize;
+            fluid_rows += (f != 0) as usize;
+            rows += 1;
+        } else {
+            return Err("Bad fall source row".into());
+        }
+    }
+    if rows != 512 || errors != 0 {
+        return Err(format!("fall rows={rows} mismatches={errors}"));
+    }
+    Ok(format!(
+        "source_fall_cases={rows}\nsource_fall_mismatches={errors}\nsource_fall_landings={landings}\nsource_fall_fluid_cases={fluid_rows}\n"
+    ))
+}
 pub fn verify_immersion(path: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut cases, mut errs, mut max_error, mut water, mut lava, mut eye_water, mut currents) =
@@ -721,6 +778,7 @@ pub fn verify(path: &Path) -> Result<String, String> {
         grounded: false,
         pose: PlayerPose::Standing,
         swimming: false,
+        fall_distance: 0.,
     };
     let (mut cases, mut ticks, mut errors, mut max_error, mut sprint, mut yaw) =
         (0, 0, 0, 0f64, false, 0f32);
@@ -748,6 +806,7 @@ pub fn verify(path: &Path) -> Result<String, String> {
                 grounded: true,
                 pose: PlayerPose::Standing,
                 swimming: false,
+                fall_distance: 0.,
             };
             sprint = p[3] == "true";
             yaw = n(2)? as f32;
@@ -771,6 +830,7 @@ pub fn verify(path: &Path) -> Result<String, String> {
                 [n(2)?, n(3)?],
                 sprint,
                 p[4] == "true",
+                false,
                 false,
             );
             for i in 0..6 {
@@ -840,6 +900,7 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 motion_position: Some([0.5, 101., 0.5]),
                 motion_velocity: Some([0., -0.08 * (0.98f32 as f64), 0.]),
                 jump_delay: 0,
+                fall_distance: 0.,
                 pose: PlayerPose::Standing,
                 swimming: false,
                 camera_eye_override: None,
@@ -990,6 +1051,7 @@ pub fn verify_pose_travel(dir: &Path) -> Result<String, String> {
                 pose: PlayerPose::Standing,
                 swimming: false,
                 jump_delay: 0,
+                fall_distance: 0.,
                 ..player
             };
             cases += 1;

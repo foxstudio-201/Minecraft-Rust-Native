@@ -109,6 +109,7 @@ struct Launch {
     travel_reference: Option<PathBuf>,
     immersion_reference: Option<PathBuf>,
     pose_reference: Option<PathBuf>,
+    sneak_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -165,6 +166,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut travel_reference = None;
     let mut immersion_reference = None;
     let mut pose_reference = None;
+    let mut sneak_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -212,6 +214,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-sneak-reference" => {
+                sneak_reference = Some(PathBuf::from(it.next().ok_or("Missing sneak oracle")?));
             }
             "--native-pose-reference" => {
                 pose_reference = Some(PathBuf::from(it.next().ok_or("Missing pose oracle")?));
@@ -459,6 +464,7 @@ fn launch_args() -> Result<Launch, String> {
         travel_reference,
         immersion_reference,
         pose_reference,
+        sneak_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -889,6 +895,96 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.sneak_reference.as_ref() {
+                    let report = collision::verify_sneak(path)?
+                        + &travel::verify_fall(
+                            &path
+                                .parent()
+                                .ok_or("Sneak fixture directory")?
+                                .join("source-fall2.tsv"),
+                        )?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -2..=2 {
+                        for z in -2..=2 {
+                            scene.set((x, 5, z), STONE);
+                        }
+                    }
+                    for x in -4..=6 {
+                        for z in -4..=4 {
+                            scene.set((x, 0, z), PLANK);
+                        }
+                    }
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 6.,
+                        z: 0.5,
+                        motion_position: None,
+                        motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
+                        yaw: 90.,
+                        pitch: -38.,
+                        pose: PlayerPose::Standing,
+                        grounded: true,
+                        fall_distance: 0.,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    for _ in 0..100 {
+                        scene.travel_tick_controls(&mut actor, 1., 0., false, false, true, true);
+                    }
+                    assert!(actor.x > 3.0 && actor.x < 3.3 && actor.y == 6. && actor.grounded);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-sneak-edge.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let edge_x = actor.x;
+                    for _ in 0..8 {
+                        scene.travel_tick_controls(&mut actor, 1., 0., false, false, false, true);
+                    }
+                    assert!(actor.y < 6. && actor.fall_distance > 0.);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-sneak-released.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("native-sneak-fall.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut restored) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(actor.fall_distance, restored.fall_distance);
+                    for _ in 0..25 {
+                        scene.travel_tick_controls(
+                            &mut restored,
+                            0.,
+                            0.,
+                            false,
+                            false,
+                            false,
+                            true,
+                        );
+                    }
+                    assert!(restored.grounded && restored.fall_distance == 0.);
+                    renderer.sync(&mut scene, &restored);
+                    renderer.draw(
+                        &scene,
+                        &Player {
+                            pitch: 10.,
+                            yaw: 270.,
+                            ..restored
+                        },
+                        1280,
+                        720,
+                    );
+                    Renderer::capture(&dir.join("native-sneak-landed.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-sneak-world-proof.txt"),report+&format!("native_sneak_edge_x={edge_x}\nnative_shift_release_fall=true\nnative_fall_distance_save_reopen=true\nnative_landing_resets_fall_distance=true\nfall_damage_not_implemented=true\n")).map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.pose_reference.as_ref() {
                     let report = travel::verify_pose(path)?
                         + &travel::verify_pose_travel(
@@ -927,6 +1023,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         pose: PlayerPose::Standing,
                         swimming: false,
                         jump_delay: 0,
+                        fall_distance: 0.,
                         ..p
                     };
                     renderer.set_showcase(Vec::new());
@@ -2050,6 +2147,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
+                        fall_distance: 0.,
                         pose: PlayerPose::Standing,
                         swimming: false,
                         camera_eye_override: None,
@@ -2108,6 +2206,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
+                        fall_distance: 0.,
                         pose: PlayerPose::Standing,
                         swimming: false,
                         camera_eye_override: None,
@@ -2185,6 +2284,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
+                        fall_distance: 0.,
                         pose: PlayerPose::Standing,
                         swimming: false,
                         camera_eye_override: None,
@@ -3079,6 +3179,19 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.sneak_reference {
+        fs::write(
+            dir.join("original-sneak-proof.txt"),
+            collision::verify_sneak(path)?
+                + &travel::verify_fall(
+                    &path
+                        .parent()
+                        .ok_or("Sneak fixture directory")?
+                        .join("source-fall2.tsv"),
+                )?,
         )
         .map_err(|e| e.to_string())?;
     }

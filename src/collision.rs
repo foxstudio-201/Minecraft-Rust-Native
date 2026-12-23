@@ -134,6 +134,123 @@ pub fn body_free(w: &World, pos: [f64; 3], pose: PlayerPose) -> bool {
     }
     true
 }
+/// Source Player.maybeBackOffFromEdge: test support under the swept horizontal footprint,
+/// reducing by 0.05 until movement stays on ground. This does not alter the stored input velocity.
+pub fn sneak_backoff(
+    w: &World,
+    pos: [f64; 3],
+    pose: PlayerPose,
+    d: [f64; 3],
+    shift: bool,
+    grounded: bool,
+    fall_distance: f64,
+) -> [f64; 3] {
+    let step = 0.6f32 as f64;
+    if !shift || d[1] > 0. {
+        return d;
+    }
+    let bbox = Bounds::player_pose(pos[0], pos[1], pos[2], pose);
+    let can_fall = |x: f64, z: f64, depth: f64| {
+        let b = Bounds {
+            min: [
+                bbox.min[0] + EPS + x,
+                bbox.min[1] - depth - EPS,
+                bbox.min[2] + EPS + z,
+            ],
+            max: [bbox.max[0] - EPS + x, bbox.min[1], bbox.max[2] - EPS + z],
+        };
+        groups(w, b, true).is_empty()
+    };
+    if !(grounded || fall_distance < step && !can_fall(0., 0., step - fall_distance)) {
+        return d;
+    }
+    let (mut x, mut z) = (d[0], d[2]);
+    let sx = x.signum() * 0.05;
+    let sz = z.signum() * 0.05;
+    while x != 0. && can_fall(x, 0., step) {
+        if x.abs() <= 0.05 {
+            x = 0.;
+            break;
+        }
+        x -= sx;
+    }
+    while z != 0. && can_fall(0., z, step) {
+        if z.abs() <= 0.05 {
+            z = 0.;
+            break;
+        }
+        z -= sz;
+    }
+    while x != 0. && z != 0. && can_fall(x, z, step) {
+        x = if x.abs() <= 0.05 { 0. } else { x - sx };
+        z = if z.abs() <= 0.05 { 0. } else { z - sz };
+    }
+    [x, d[1], z]
+}
+pub fn verify_sneak(path: &Path) -> Result<String, String> {
+    let s = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut rows, mut mismatches, mut changed, mut air_changed, mut max_error) =
+        (0, 0, 0, 0, 0f64);
+    for l in s.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p.len() != 65 {
+            return Err(format!("Bad sneak row length {}", p.len()));
+        }
+        let n = |i: usize| p[i].parse::<f64>().map_err(|e| e.to_string());
+        let pose = PlayerPose::parse(p[2]).ok_or("Invalid pose")?;
+        let pos = [n(6)?, n(7)?, n(8)?];
+        let d = [n(9)?, n(10)?, n(11)?];
+        let expected = [n(12)?, n(13)?, n(14)?];
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        let mut i = 15;
+        for x in -2..=2 {
+            for y in -1..=0 {
+                for z in -2..=2 {
+                    let id = match n(i)? as u8 {
+                        0 => AIR,
+                        1 => STONE,
+                        2 => SLAB_BOTTOM,
+                        3 => SLAB_TOP,
+                        _ => return Err("Invalid sneak fixture block".into()),
+                    };
+                    if id != AIR {
+                        w.edits.insert((x + 15, y + 101, z + 8), id);
+                    }
+                    i += 1;
+                }
+            }
+        }
+        let actual = sneak_backoff(&w, pos, pose, d, p[3] == "true", p[4] == "true", n(5)?);
+        changed += (d != expected) as usize;
+        air_changed += (d != expected && p[4] != "true") as usize;
+        let err = (0..3)
+            .map(|i| (actual[i] - expected[i]).abs())
+            .fold(0f64, f64::max);
+        max_error = max_error.max(err);
+        if err > 1e-9 {
+            mismatches += 1;
+            if mismatches <= 8 {
+                eprintln!("sneak row {rows} got={actual:?} expected={expected:?} motion={d:?}");
+            }
+        }
+        rows += 1;
+    }
+    if rows != 2048 || mismatches != 0 {
+        return Err(format!(
+            "sneak rows={rows} mismatch={mismatches} changed={changed} airborne={air_changed} max_error={max_error}"
+        ));
+    }
+    Ok(format!(
+        "source_sneak_cases={rows}\nsource_sneak_mismatches={mismatches}\nsource_sneak_adjusted_cases={changed}\nsource_sneak_airborne_adjusted={air_changed}\nmax_error={max_error}\n"
+    ))
+}
 pub fn resolve(w: &World, b: Bounds, d: [f64; 3], ground: bool, max_step: f32) -> [f64; 3] {
     if d == [0.; 3] {
         return d;
@@ -287,6 +404,7 @@ pub fn verify_walk(path: &Path, out: &Path) -> Result<String, String> {
         motion_position: None,
         motion_velocity: None,
         jump_delay: 0,
+        fall_distance: 0.,
         pose: PlayerPose::Standing,
         swimming: false,
         camera_eye_override: None,

@@ -380,6 +380,7 @@ pub struct Player {
     pub motion_position: Option<[f64; 3]>,
     pub motion_velocity: Option<[f64; 3]>,
     pub jump_delay: u8,
+    pub fall_distance: f64,
     pub pose: PlayerPose,
     pub swimming: bool,
     pub camera_eye_override: Option<f32>,
@@ -931,6 +932,7 @@ impl World {
                             motion_position: None,
                             motion_velocity: None,
                             jump_delay: 0,
+                            fall_distance: 0.,
                             pose: PlayerPose::Standing,
                             swimming: false,
                             camera_eye_override: None,
@@ -952,6 +954,7 @@ impl World {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            fall_distance: 0.,
             pose: PlayerPose::Standing,
             swimming: false,
             camera_eye_override: None,
@@ -1167,6 +1170,7 @@ impl World {
             grounded: p.grounded,
             pose: p.pose,
             swimming: p.swimming,
+            fall_distance: p.fall_distance,
         };
         let pre = crate::travel::immersion_pose(self, pos, state.velocity, p.pose);
         state.swimming = crate::travel::swim_transition(self, pos, pre, p.swimming, sprint);
@@ -1198,6 +1202,20 @@ impl World {
         if fire && !(wet.water_height > threshold || wet.lava_height > threshold) {
             p.jump_delay = 10;
         }
+        let after = crate::travel::immersion_pose(self, state.pos, state.velocity, state.pose);
+        let multiplier = if wet.water || after.water {
+            0.
+        } else if wet.lava || after.lava {
+            0.5
+        } else {
+            1.
+        };
+        p.fall_distance = crate::travel::accumulate_fall(
+            p.fall_distance,
+            state.pos[1] - pos[1],
+            state.grounded,
+            multiplier,
+        );
         state.pose = crate::travel::choose_pose(self, state.pos, state.pose, state.swimming, shift);
         p.motion_position = Some(state.pos);
         p.motion_velocity = Some(state.velocity);
@@ -1470,7 +1488,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if p.motion_velocity.is_some() {
-                if self.flat.is_some() { 23 } else { 22 }
+                if self.flat.is_some() { 25 } else { 24 }
             } else if self.edits.values().any(|&b| wet_slab(b)) {
                 if self.flat.is_some() { 19 } else { 18 }
             } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
@@ -1504,14 +1522,15 @@ impl World {
         ));
         if let Some(v) = p.motion_velocity {
             s.push_str(&format!(
-                "motion {} {} {} {} {} {} {}\n",
+                "motion {} {} {} {} {} {} {} {}\n",
                 v[0],
                 v[1],
                 v[2],
                 p.grounded,
                 p.jump_delay,
                 p.pose.name(),
-                p.swimming
+                p.swimming,
+                p.fall_distance
             ));
         }
         s.push_str(&format!(
@@ -1596,6 +1615,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 21")
                 | Some("XYO_VOXEL_WORLD 22")
                 | Some("XYO_VOXEL_WORLD 23")
+                | Some("XYO_VOXEL_WORLD 24")
+                | Some("XYO_VOXEL_WORLD 25")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1618,7 +1639,9 @@ impl World {
             | Some("XYO_VOXEL_WORLD 20")
             | Some("XYO_VOXEL_WORLD 21")
             | Some("XYO_VOXEL_WORLD 22")
-            | Some("XYO_VOXEL_WORLD 23") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 23")
+            | Some("XYO_VOXEL_WORLD 24")
+            | Some("XYO_VOXEL_WORLD 25") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1639,6 +1662,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 19")
                 | Some("XYO_VOXEL_WORLD 21")
                 | Some("XYO_VOXEL_WORLD 23")
+                | Some("XYO_VOXEL_WORLD 25")
         ) {
             let g = it
                 .next()
@@ -1682,12 +1706,15 @@ impl World {
         let (mut motion_velocity, mut grounded, mut jump_delay) = (None, false, 0u8);
         let mut pose = PlayerPose::Standing;
         let mut swimming = false;
+        let mut fall_distance = 0f64;
         if matches!(
             header,
             Some("XYO_VOXEL_WORLD 20")
                 | Some("XYO_VOXEL_WORLD 21")
                 | Some("XYO_VOXEL_WORLD 22")
                 | Some("XYO_VOXEL_WORLD 23")
+                | Some("XYO_VOXEL_WORLD 24")
+                | Some("XYO_VOXEL_WORLD 25")
         ) {
             let row = it
                 .next()
@@ -1696,9 +1723,25 @@ impl World {
                 .collect::<Vec<_>>();
             let pose_version = matches!(
                 header,
-                Some("XYO_VOXEL_WORLD 22") | Some("XYO_VOXEL_WORLD 23")
+                Some("XYO_VOXEL_WORLD 22")
+                    | Some("XYO_VOXEL_WORLD 23")
+                    | Some("XYO_VOXEL_WORLD 24")
+                    | Some("XYO_VOXEL_WORLD 25")
             );
-            if row.len() != if pose_version { 8 } else { 6 } || row[0] != "motion" {
+            let fall_version = matches!(
+                header,
+                Some("XYO_VOXEL_WORLD 24") | Some("XYO_VOXEL_WORLD 25")
+            );
+            if row.len()
+                != if fall_version {
+                    9
+                } else if pose_version {
+                    8
+                } else {
+                    6
+                }
+                || row[0] != "motion"
+            {
                 return Err(invalid());
             }
             let mut v = [0.; 3];
@@ -1717,6 +1760,12 @@ impl World {
             if pose_version {
                 pose = PlayerPose::parse(row[6]).ok_or_else(invalid)?;
                 swimming = row[7].parse().map_err(|_| invalid())?;
+                if fall_version {
+                    fall_distance = row[8].parse::<f64>().map_err(|_| invalid())?;
+                    if !fall_distance.is_finite() || fall_distance < 0. {
+                        return Err(invalid());
+                    }
+                }
             }
         }
         let mut hotbar = HOTBAR;
@@ -1745,6 +1794,8 @@ impl World {
                                         | Some("XYO_VOXEL_WORLD 21")
                                         | Some("XYO_VOXEL_WORLD 22")
                                         | Some("XYO_VOXEL_WORLD 23")
+                                        | Some("XYO_VOXEL_WORLD 24")
+                                        | Some("XYO_VOXEL_WORLD 25")
                                 ))
                 })
             {
@@ -1768,6 +1819,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 21")
                 | Some("XYO_VOXEL_WORLD 22")
                 | Some("XYO_VOXEL_WORLD 23")
+                | Some("XYO_VOXEL_WORLD 24")
+                | Some("XYO_VOXEL_WORLD 25")
         ) {
             let p = it
                 .next()
@@ -1822,6 +1875,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 21")
                 | Some("XYO_VOXEL_WORLD 22")
                 | Some("XYO_VOXEL_WORLD 23")
+                | Some("XYO_VOXEL_WORLD 24")
+                | Some("XYO_VOXEL_WORLD 25")
         ) {
             let p = it
                 .next()
@@ -1975,6 +2030,7 @@ impl World {
                 motion_position: Some([vals[0], vals[1], vals[2]]),
                 motion_velocity,
                 jump_delay,
+                fall_distance,
                 pose,
                 swimming,
                 camera_eye_override: None,
@@ -2057,6 +2113,7 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            fall_distance: 0.,
             pose: PlayerPose::Standing,
             swimming: false,
             camera_eye_override: None,
@@ -2106,6 +2163,7 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            fall_distance: 0.,
             pose: PlayerPose::Standing,
             swimming: false,
             camera_eye_override: None,
@@ -2168,6 +2226,7 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            fall_distance: 0.,
             pose: PlayerPose::Standing,
             swimming: false,
             camera_eye_override: None,
@@ -2255,6 +2314,7 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            fall_distance: 0.,
             pose: PlayerPose::Standing,
             swimming: false,
             camera_eye_override: None,
@@ -2330,6 +2390,7 @@ mod tests {
                     motion_position: None,
                     motion_velocity: None,
                     jump_delay: 0,
+                    fall_distance: 0.,
                     pose: PlayerPose::Standing,
                     swimming: false,
                     camera_eye_override: None,
@@ -2522,6 +2583,7 @@ mod tests {
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
+            fall_distance: 0.,
             pose: PlayerPose::Standing,
             swimming: false,
             camera_eye_override: None,

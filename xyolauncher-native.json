@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-23",
+  "worldFormat": "Native world readable versions 1-25",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -1130,5 +1130,27 @@
     "nativeSneakEdgeProtection": false,
     "checkpoint": "6.5-dev",
     "nativeCameraEyeInterpolation": true
+  },
+  "sourceSneakFallOracle": {
+    "sourceSneakAdjusted": 166,
+    "regressionChangedPixels": 0,
+    "sourceFallCases": 512,
+    "sourceSneakAirborneAdjusted": 29,
+    "checkpoint": "6.6-dev",
+    "nativeFullMovementFluidTrace": false,
+    "sourceSneakCases": 2048,
+    "nativeMotionSaveVersions": [
+      24,
+      25
+    ],
+    "nativeSneakProtection": true,
+    "sourceFallLandings": 103,
+    "verifiedExeSha256": "A30169BF134912966C466798952A3F85C63BCE03621A262805E5336D8ED64CC9",
+    "allMismatches": 0,
+    "nativeFallDistanceSaveReopen": true,
+    "testsPassed": 43,
+    "sourceFallFluidCases": 341,
+    "nativeFallDamage": false,
+    "maxError": 0
   }
 }
