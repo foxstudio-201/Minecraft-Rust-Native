@@ -145,6 +145,9 @@ pub const STICK: u8 = 206;
 pub const WOODEN_PICKAXE: u8 = 207;
 pub const STONE_PICKAXE: u8 = 208;
 pub const RAW_COPPER: u8 = 209;
+pub const FLINT: u8 = 210;
+pub const GLOWSTONE_DUST: u8 = 211;
+pub const WHEAT_SEEDS: u8 = 212;
 pub fn tool_item(id: u8) -> bool {
     matches!(id, WOODEN_PICKAXE | STONE_PICKAXE)
 }
@@ -161,7 +164,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 60] = [
+pub const CATALOG: [u8; 63] = [
     GRASS,
     DIRT,
     STONE,
@@ -222,6 +225,9 @@ pub const CATALOG: [u8; 60] = [
     COBBLED_DEEPSLATE,
     STONE_PICKAXE,
     RAW_COPPER,
+    FLINT,
+    GLOWSTONE_DUST,
+    WHEAT_SEEDS,
 ];
 pub fn plant(b: u8) -> bool {
     b == SHORT_GRASS || b == DANDELION
@@ -694,6 +700,7 @@ pub struct World {
     pub drops: Vec<crate::drops::DropEntity>,
     drop_sequence: u64,
     copper_rng: Option<crate::worldgen::Xoroshiro>,
+    random_loot: BTreeMap<u8, crate::worldgen::Xoroshiro>,
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
     pub(crate) fast_lava: bool,
@@ -907,6 +914,7 @@ impl World {
             drops: Vec::new(),
             drop_sequence: 0,
             copper_rng: None,
+            random_loot: BTreeMap::new(),
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
             fast_lava: false,
@@ -1894,6 +1902,15 @@ impl World {
             self.seed,
         ));
     }
+    pub fn random_loot(&mut self, b: u8) -> ItemStack {
+        let seed = self.seed;
+        let name = crate::mining::random_key(b).expect("unsupported loot");
+        let rng = self
+            .random_loot
+            .entry(b)
+            .or_insert_with(|| crate::worldgen::Xoroshiro::keyed_sequence(seed, name));
+        crate::mining::random_roll(b, rng)
+    }
     pub fn next_copper(&mut self) -> u8 {
         let rng = self.copper_rng.get_or_insert_with(|| {
             crate::worldgen::Xoroshiro::keyed_sequence(self.seed, "minecraft:blocks/copper_ore")
@@ -1944,11 +1961,12 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_extended = self.copper_rng.is_some()
+        let has_extended = !self.random_loot.is_empty()
+            || self.copper_rng.is_some()
             || (0..51)
                 .filter(|&i| i != 41)
-                .any(|i| p.inventory_stack(i).id == RAW_COPPER)
-            || p.carried.id == RAW_COPPER
+                .any(|i| p.inventory_stack(i).id >= RAW_COPPER)
+            || p.carried.id >= RAW_COPPER
             || self.drops.iter().any(|d| crate::flat::is_flat(d.stack.id));
         let has_tools = has_extended
             || (0..51)
@@ -1976,7 +1994,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if self.copper_rng.is_some() {
+            if !self.random_loot.is_empty() {
+                if self.flat.is_some() { 55 } else { 54 }
+            } else if self.copper_rng.is_some() {
                 if self.flat.is_some() { 53 } else { 52 }
             } else if has_extended {
                 if self.flat.is_some() { 51 } else { 50 }
@@ -2127,7 +2147,20 @@ impl World {
                 s.push('\n');
             }
         }
-        if let Some(rng) = self.copper_rng {
+        if !self.random_loot.is_empty() {
+            s.push_str(&format!(
+                "loot_rngs {}\n",
+                self.random_loot.len() + usize::from(self.copper_rng.is_some())
+            ));
+            if let Some(rng) = self.copper_rng {
+                let [a, b] = rng.words();
+                s.push_str(&format!("loot_rng {COPPER_ORE} {a} {b}\n"));
+            }
+            for (id, rng) in &self.random_loot {
+                let [a, b] = rng.words();
+                s.push_str(&format!("loot_rng {id} {a} {b}\n"));
+            }
+        } else if let Some(rng) = self.copper_rng {
             let [a, b] = rng.words();
             s.push_str(&format!("copper_rng {a} {b}\n"));
         }
@@ -2160,11 +2193,16 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
+        let with_random = matches!(
+            raw_header,
+            Some("XYO_VOXEL_WORLD 54") | Some("XYO_VOXEL_WORLD 55")
+        );
         let with_copper = matches!(
             raw_header,
             Some("XYO_VOXEL_WORLD 52") | Some("XYO_VOXEL_WORLD 53")
         );
-        let with_tools = with_copper
+        let with_tools = with_random
+            || with_copper
             || matches!(
                 raw_header,
                 Some("XYO_VOXEL_WORLD 48")
@@ -2188,13 +2226,15 @@ impl World {
             | Some("XYO_VOXEL_WORLD 46")
             | Some("XYO_VOXEL_WORLD 48")
             | Some("XYO_VOXEL_WORLD 50")
-            | Some("XYO_VOXEL_WORLD 52") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 52")
+            | Some("XYO_VOXEL_WORLD 54") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
             | Some("XYO_VOXEL_WORLD 49")
             | Some("XYO_VOXEL_WORLD 51")
-            | Some("XYO_VOXEL_WORLD 53") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 53")
+            | Some("XYO_VOXEL_WORLD 55") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -2617,7 +2657,7 @@ impl World {
                             || ((food_item(*b)
                                 || *b == STICK
                                 || tool_item(*b)
-                                || *b == RAW_COPPER)
+                                || *b >= RAW_COPPER)
                                 && stack_version)
                             || bucket_item(*b)
                                 && matches!(
@@ -2987,7 +3027,45 @@ impl World {
                 );
             }
         }
-        if with_copper {
+        if with_random {
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 2 || row[0] != "loot_rngs" {
+                return Err(invalid());
+            }
+            let n = row[1].parse::<usize>().map_err(|_| invalid())?;
+            if n == 0 || n > 4 {
+                return Err(invalid());
+            }
+            for _ in 0..n {
+                let row = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if row.len() != 4 || row[0] != "loot_rng" {
+                    return Err(invalid());
+                }
+                let id = row[1].parse::<u8>().map_err(|_| invalid())?;
+                let rng = crate::worldgen::Xoroshiro::from_words(
+                    row[2].parse().map_err(|_| invalid())?,
+                    row[3].parse().map_err(|_| invalid())?,
+                )
+                .ok_or_else(invalid)?;
+                if id == COPPER_ORE {
+                    if w.copper_rng.replace(rng).is_some() {
+                        return Err(invalid());
+                    }
+                } else if crate::mining::random_key(id).is_none()
+                    || w.random_loot.insert(id, rng).is_some()
+                {
+                    return Err(invalid());
+                }
+            }
+        } else if with_copper {
             let row = it
                 .next()
                 .ok_or_else(invalid)?

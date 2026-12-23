@@ -7,7 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-pub const NAMES: [&str; 10] = [
+pub const NAMES: [&str; 13] = [
     "bucket",
     "water_bucket",
     "lava_bucket",
@@ -18,9 +18,12 @@ pub const NAMES: [&str; 10] = [
     "wooden_pickaxe",
     "stone_pickaxe",
     "raw_copper",
+    "flint",
+    "glowstone_dust",
+    "wheat_seeds",
 ];
 pub fn is_flat(id: u8) -> bool {
-    (200..=209).contains(&id)
+    (200..=212).contains(&id)
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -241,6 +244,9 @@ fn seed(id: u8) -> Option<u64> {
         207 => Some(1050),
         208 => Some(1060),
         209 => Some(1042),
+        210 => Some(1119),
+        211 => Some(1213),
+        212 => Some(1088),
         _ => None,
     }
 }
@@ -292,7 +298,7 @@ pub fn verify(dir: &Path, items: &[FlatAsset]) -> Result<String, String> {
         }
     }
     let mut edge_count = 0;
-    for item in items {
+    for item in items.iter().filter(|i| source.contains_key(&i.id)) {
         let actual = item.edges.iter().copied().collect::<BTreeSet<_>>();
         if source.get(&item.id) != Some(&actual) {
             return Err(format!("Flat edges mismatch {}", item.id));
@@ -408,13 +414,19 @@ pub fn verify(dir: &Path, items: &[FlatAsset]) -> Result<String, String> {
             _ => {}
         }
     }
-    if items.len() != 10 || edge_count != 368 || quad_count != 388 || cluster_count != 40 {
+    let expected = match source.len() {
+        10 => (368, 388, 40),
+        13 => (480, 506, 52),
+        _ => return Err("Invalid flat source count".into()),
+    };
+    if (edge_count, quad_count, cluster_count) != expected {
         return Err(format!(
             "Incomplete flat source {edge_count}/{quad_count}/{cluster_count}"
         ));
     }
     Ok(format!(
-        "source_flat_items=10\nsource_flat_edges={edge_count}\nsource_flat_quads={quad_count}\nmax_quad_error={max_error}\nsource_flat_cluster_offsets={cluster_count}\nsource_flat_mismatches=0\n"
+        "source_flat_items={}\nsource_flat_edges={edge_count}\nsource_flat_quads={quad_count}\nmax_quad_error={max_error}\nsource_flat_cluster_offsets={cluster_count}\nsource_flat_mismatches=0\n",
+        source.len()
     ))
 }
 

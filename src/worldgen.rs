@@ -85,6 +85,9 @@ impl Xoroshiro {
             }
         }
     }
+    pub fn next_float(&mut self) -> f32 {
+        (self.next_long() >> 40) as f32 / 16777216.
+    }
     pub fn next_double(&mut self) -> f64 {
         (self.next_long() >> 11) as f64 * 1.1102230246251565e-16
     }

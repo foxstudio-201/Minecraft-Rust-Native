@@ -1461,5 +1461,17 @@
     "verifiedExeSha256": "A210EA37E81208AEF42B443A019D24EF0189DD4688203A47CF523E800D1C19A6",
     "saveSequence": true,
     "sourceMismatches": 0
+  },
+  "randomLoot": {
+    "glowstoneCraft": true,
+    "sourceEdges": 480,
+    "sourceQuads": 506,
+    "independentSequenceSave": true,
+    "sourceCases": 2304,
+    "liveBlocks": 42,
+    "verifiedExeSha256": "5C78820A316B8476340663DE435B2DBA49B44EA3E33598C59B21C1A608E32A2A",
+    "checkpoint": "8.7-dev",
+    "sourceMismatches": 0,
+    "sourceFlatItems": 13
   }
 }

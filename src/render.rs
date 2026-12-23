@@ -1268,7 +1268,7 @@ impl Renderer {
             if b == AIR {
                 return;
             }
-            if b == RAW_COPPER {
+            if (RAW_COPPER..=WHEAT_SEEDS).contains(&b) {
                 if let Some((tex, _, _)) = self.flat_models.get(&b) {
                     sprite(*tex, anchor[0] - 8., anchor[1] - 8., 16., 16.);
                 }

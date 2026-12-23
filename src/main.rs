@@ -131,6 +131,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    random_reference: Option<PathBuf>,
     copper_reference: Option<PathBuf>,
     flat_reference: Option<PathBuf>,
     stone_tool_reference: Option<PathBuf>,
@@ -207,6 +208,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut random_reference = None;
     let mut copper_reference = None;
     let mut flat_reference = None;
     let mut stone_tool_reference = None;
@@ -257,6 +259,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-random-reference" => {
+                random_reference = Some(PathBuf::from(it.next().ok_or("Missing random source")?));
             }
             "--native-copper-reference" => {
                 copper_reference = Some(PathBuf::from(it.next().ok_or("Missing copper oracle")?));
@@ -589,6 +594,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        random_reference,
         copper_reference,
         flat_reference,
         stone_tool_reference,
@@ -1047,6 +1053,106 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.random_reference.as_ref() {
+                    let loot = loot.as_ref().ok_or("Missing random loot")?;
+                    let report = loot.verify_random(&path.join("source-random.tsv"))?
+                        + &flat::verify(path, flat_items.as_ref().ok_or("Missing flat assets")?)?;
+                    let recipes = recipes.as_ref().ok_or("Missing recipes")?;
+                    let ui = startup_ui.as_ref().ok_or("Missing UI")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = 0.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    let blocks = [world::GRAVEL, world::GLOWSTONE, world::SHORT_GRASS];
+                    let mut rng = blocks.map(|b| {
+                        crate::worldgen::Xoroshiro::keyed_sequence(
+                            cfg.seed,
+                            mining::random_key(b).unwrap(),
+                        )
+                    });
+                    let mut counts = [0u32; 3];
+                    let mut flints = 0;
+                    let mut captures = [false; 3];
+                    for i in 0..14 {
+                        for (k, b) in blocks.into_iter().enumerate() {
+                            let y = if b == world::SHORT_GRASS { 1 } else { 2 };
+                            actor.pitch = if y == 1 { -25. } else { 0. };
+                            scene.set((0, y, 0), b);
+                            let before = scene.drops.len();
+                            let want = mining::random_roll(b, &mut rng[k]);
+                            let mut c = mining::Controller::default();
+                            for _ in 0..80 {
+                                if scene.get(0, y, 0) == AIR {
+                                    break;
+                                }
+                                c.tick(&mut scene, &mut actor, true, loot);
+                            }
+                            assert_eq!(scene.get(0, y, 0), AIR, "Failed mining block {b}");
+                            if want.id != AIR {
+                                assert_eq!(scene.drops.len(), before + 1);
+                                assert_eq!(scene.drops.last().unwrap().stack, want);
+                                counts[k] += want.count as u32;
+                                if want.id == world::FLINT {
+                                    flints += 1;
+                                }
+                                if !captures[k]
+                                    && (want.id == world::FLINT
+                                        || want.id == world::GLOWSTONE_DUST
+                                        || want.id == world::WHEAT_SEEDS)
+                                {
+                                    for _ in 0..12 {
+                                        scene.tick_drops(&mut actor);
+                                    }
+                                    actor.pitch = -25.;
+                                    renderer.sync(&mut scene, &actor);
+                                    renderer.draw(&scene, &actor, 1280, 720);
+                                    let name = [
+                                        "native-gravel-flint.bmp",
+                                        "native-glowstone-dust.bmp",
+                                        "native-grass-seeds.bmp",
+                                    ][k];
+                                    Renderer::capture(&dir.join(name), 1280, 720)
+                                        .map_err(|e| e.to_string())?;
+                                    captures[k] = true;
+                                }
+                            } else {
+                                assert_eq!(scene.drops.len(), before);
+                            }
+                            scene.drops.clear();
+                        }
+                        if i == 5 {
+                            let save = dir.join("random-loot.xyo");
+                            scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                            (scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                        }
+                    }
+                    assert_eq!(captures, [true; 3]);
+                    for i in [0, 1, 3, 4] {
+                        actor.table_crafting[i] = world::ItemStack::new(world::GLOWSTONE_DUST, 1);
+                    }
+                    let result = recipes.result(&actor.table_crafting);
+                    assert_eq!(result, world::ItemStack::new(world::GLOWSTONE, 1));
+                    renderer.draw_table_inventory(&actor, 1280, 720, (0, 0), result);
+                    ui.draw_table_text(&actor, 1280, 720, (0, 0), result);
+                    Renderer::capture(&dir.join("native-glowstone-craft.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-random-proof.txt"),format!("{report}live_blocks=42\nlive_counts={counts:?}\nlive_flints={flints}\nindependent_sequences_save_reopen=true\nglowstone_craft=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.copper_reference.as_ref() {
                     let loot = loot.as_ref().ok_or("Missing copper loot")?;
                     let report = loot.verify_copper(path)?;
@@ -5350,6 +5456,15 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.random_reference {
+        let loot = mining::Loot::load(&mut reference);
+        let items = flat::load(&mut reference)?;
+        fs::write(
+            dir.join("original-random-proof.txt"),
+            loot.verify_random(&path.join("source-random.tsv"))? + &flat::verify(path, &items)?,
         )
         .map_err(|e| e.to_string())?;
     }

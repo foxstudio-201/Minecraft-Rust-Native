@@ -19,6 +19,9 @@ pub(crate) fn item_id(name: &str) -> Option<u8> {
         "wooden_pickaxe" => Some(WOODEN_PICKAXE),
         "stone_pickaxe" => Some(STONE_PICKAXE),
         "raw_copper" => Some(RAW_COPPER),
+        "flint" => Some(FLINT),
+        "glowstone_dust" => Some(GLOWSTONE_DUST),
+        "wheat_seeds" => Some(WHEAT_SEEDS),
         "apple" => Some(APPLE),
         "bread" => Some(BREAD),
         "cooked_beef" => Some(COOKED_BEEF),
@@ -68,6 +71,7 @@ impl Recipes {
             "stone_pickaxe",
             "raw_copper_block",
             "raw_copper",
+            "glowstone",
         ] {
             let data: Value =
                 serde_json::from_slice(&r.read(&format!("data/minecraft/recipe/{key}.json"))?)

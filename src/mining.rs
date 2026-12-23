@@ -80,6 +80,7 @@ pub fn consume_placement(count: u8, success: bool) -> u8 {
 // Original loot tables read from installed JAR, deterministic hand context only; unsupported random/effect branches remain explicit.
 pub struct Loot {
     copper: bool,
+    random: std::collections::BTreeSet<u8>,
     by_state: BTreeMap<u8, Option<Vec<ItemStack>>>,
     by_tool: BTreeMap<u8, Option<Vec<ItemStack>>>,
     by_stone: BTreeMap<u8, Option<Vec<ItemStack>>>,
@@ -152,6 +153,103 @@ fn entry(v: &Value, b: u8) -> Option<(bool, Vec<ItemStack>)> {
         }
         _ => None,
     }
+}
+pub fn random_key(b: u8) -> Option<&'static str> {
+    match b {
+        GRAVEL => Some("minecraft:blocks/gravel"),
+        GLOWSTONE => Some("minecraft:blocks/glowstone"),
+        SHORT_GRASS => Some("minecraft:blocks/short_grass"),
+        _ => None,
+    }
+}
+pub fn random_roll(b: u8, rng: &mut crate::worldgen::Xoroshiro) -> ItemStack {
+    match b {
+        GRAVEL => ItemStack::new(
+            if rng.next_float() < 0.1 {
+                FLINT
+            } else {
+                GRAVEL
+            },
+            1,
+        ),
+        GLOWSTONE => {
+            let n = rng.next_int(3) + 2;
+            rng.next_int(1);
+            ItemStack::new(GLOWSTONE_DUST, n as u8)
+        }
+        SHORT_GRASS => {
+            if rng.next_float() < 0.125 {
+                rng.next_int(1);
+                ItemStack::new(WHEAT_SEEDS, 1)
+            } else {
+                ItemStack::EMPTY
+            }
+        }
+        _ => ItemStack::EMPTY,
+    }
+}
+fn random_schema(r: &mut Reference, b: u8) -> Option<bool> {
+    let key = random_key(b)?;
+    let v: Value = serde_json::from_slice(
+        &r.read(&format!(
+            "data/minecraft/loot_table/{}.json",
+            key.strip_prefix("minecraft:")?
+        ))
+        .ok()?,
+    )
+    .ok()?;
+    let p = &v["pools"][0];
+    let a = &p["entries"][0];
+    let x = &a["children"][1];
+    let m = &x["modifier"];
+    let valid = v["random_sequence"] == key
+        && v["pools"].as_array()?.len() == 1
+        && p["entries"].as_array()?.len() == 1
+        && p["rolls"] == 1
+        && a["type"] == "minecraft:alternatives"
+        && a["children"].as_array()?.len() == 2;
+    Some(
+        valid
+            && match b {
+                GRAVEL => {
+                    a["children"][0]["condition"] == "minecraft:tool/can_silk_touch"
+                        && x["type"] == "minecraft:alternatives"
+                        && x["condition"]["type"] == "minecraft:survives_explosion"
+                        && x["children"].as_array()?.len() == 2
+                        && x["children"][0]["name"] == "minecraft:flint"
+                        && x["children"][0]["condition"]["type"] == "minecraft:table_bonus"
+                        && x["children"][0]["condition"]["chances"][0] == 0.1
+                        && x["children"][1]["name"] == "minecraft:gravel"
+                }
+                GLOWSTONE => {
+                    a["children"][0]["condition"] == "minecraft:tool/can_silk_touch"
+                        && x["name"] == "minecraft:glowstone_dust"
+                        && m.as_array()?.len() == 4
+                        && m[0]["type"] == "minecraft:set_count"
+                        && m[0]["count"]["type"] == "minecraft:uniform"
+                        && m[0]["count"]["min"] == 2
+                        && m[0]["count"]["max"] == 4
+                        && m[1]["type"] == "minecraft:apply_bonus"
+                        && m[1]["formula"] == "minecraft:uniform_bonus_count"
+                        && m[1]["parameters"]["bonusMultiplier"] == 1
+                        && m[2]["type"] == "minecraft:limit_count"
+                        && m[2]["limit"]["max"] == 4
+                        && m[3]["type"] == "minecraft:explosion_decay"
+                }
+                SHORT_GRASS => {
+                    a["children"][0]["condition"] == "minecraft:tool/can_shear"
+                        && x["name"] == "minecraft:wheat_seeds"
+                        && x["condition"]["type"] == "minecraft:random_chance"
+                        && x["condition"]["chance"] == 0.125
+                        && m.as_array()?.len() == 2
+                        && m[0]["type"] == "minecraft:apply_bonus"
+                        && m[0]["formula"] == "minecraft:uniform_bonus_count"
+                        && m[0]["parameters"]["bonusMultiplier"] == 2
+                        && m[1]["type"] == "minecraft:explosion_decay"
+                }
+                _ => false,
+            },
+    )
 }
 impl Loot {
     pub fn load(r: &mut Reference) -> Self {
@@ -244,12 +342,64 @@ impl Loot {
             )
         })()
         .unwrap_or(false);
+        let random = [GRAVEL, GLOWSTONE, SHORT_GRASS]
+            .into_iter()
+            .filter(|&b| random_schema(r, b) == Some(true))
+            .collect();
         Self {
             copper,
+            random,
             by_state,
             by_tool,
             by_stone,
         }
+    }
+    pub fn verify_random(&self, path: &Path) -> Result<String, String> {
+        if self.random.len() != 3 {
+            return Err(format!(
+                "Unsupported random source schemas {:?}",
+                self.random
+            ));
+        }
+        let mut prev = None;
+        let mut rng = None;
+        let mut total = 0;
+        for l in std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())?
+            .lines()
+        {
+            let p = l.split_whitespace().collect::<Vec<_>>();
+            let b = crate::craft::item_id(&format!("minecraft:{}", p[0]))
+                .ok_or("Unknown random block")?;
+            let seed = p[1].parse::<i64>().map_err(|e| e.to_string())?;
+            if prev != Some((b, seed)) {
+                prev = Some((b, seed));
+                rng = Some(crate::worldgen::Xoroshiro::keyed_sequence(
+                    seed as u64,
+                    random_key(b).ok_or("Missing key")?,
+                ));
+            }
+            let a = random_roll(b, rng.as_mut().unwrap());
+            let want = if p[3] == "air" {
+                ItemStack::EMPTY
+            } else {
+                ItemStack::new(
+                    crate::craft::item_id(&format!("minecraft:{}", p[3]))
+                        .ok_or("Unmapped random item")?,
+                    p[4].parse().map_err(|_| "count")?,
+                )
+            };
+            if a != want || p[3] != p[5] || p[4] != p[6] {
+                return Err(format!("Random loot mismatch {l} {a:?}"));
+            }
+            total += 1;
+        }
+        if total != 2304 {
+            return Err("Incomplete random loot source".into());
+        }
+        Ok(format!(
+            "source_random_loot_cases={total}\nsource_random_mismatches=0\n"
+        ))
     }
     pub fn verify_copper(&self, path: &Path) -> Result<String, String> {
         if !self.copper {
@@ -398,7 +548,8 @@ impl Controller {
             return false;
         };
         let copper = loot.copper && name == "minecraft:copper_ore" && selected.id == STONE_PICKAXE;
-        let Some(items) = (if copper {
+        let random = loot.random.contains(&state);
+        let Some(items) = (if copper || random {
             Some(&[][..])
         } else if tool_item(selected.id) {
             loot.tool_drops_for(state, selected.id)
@@ -436,6 +587,12 @@ impl Controller {
                     27 + p.selected,
                     crate::tool::after_mining(selected, hardness(name).unwrap().0),
                 );
+            }
+            if random {
+                let item = w.random_loot(state);
+                if item.id != AIR {
+                    w.spawn_drop(pos, item);
+                }
             }
             if copper {
                 let count = w.next_copper();
