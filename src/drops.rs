@@ -827,6 +827,7 @@ fn cluster_seed(id: u8) -> Option<u64> {
         142 => Some(592),
         143 => Some(578),
         144 => Some(586),
+        145 => Some(110),
 
         _ => None,
     }

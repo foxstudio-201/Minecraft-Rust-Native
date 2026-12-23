@@ -129,6 +129,7 @@ pub fn game_state(b: u8) -> &'static State {
                     IRON_ORE => ("iron_ore", props(&[])),
                     DEEPSLATE_IRON_ORE => ("deepslate_iron_ore", props(&[])),
                     RAW_IRON_BLOCK => ("raw_iron_block", props(&[])),
+                    DEEPSLATE_COPPER_ORE => ("deepslate_copper_ore", props(&[])),
                     b if furnace(b) => (
                         "furnace",
                         props(&[

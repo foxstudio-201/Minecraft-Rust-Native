@@ -2712,6 +2712,7 @@ pub struct SourceTerrain {
     order: std::collections::VecDeque<(i32, i32)>,
     pub error: Option<String>,
     iron_enabled: bool,
+    copper_enabled: bool,
     iron_origins:
         std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>>>,
     iron_order: std::collections::VecDeque<(i32, i32)>,
@@ -2744,6 +2745,7 @@ impl SourceTerrain {
             order: Default::default(),
             error: None,
             iron_enabled: false,
+            copper_enabled: false,
             iron_origins: Default::default(),
             iron_order: Default::default(),
             iron_chunks: Default::default(),
@@ -2784,8 +2786,17 @@ impl SourceTerrain {
         self.iron_enabled = enabled;
         Ok(self)
     }
+    pub fn enable_copper(mut self, enabled: bool) -> Result<Self> {
+        if enabled && !self.iron_enabled {
+            return Err("Copper stage requires iron host validation".into());
+        }
+        self.copper_enabled = enabled;
+        Ok(self)
+    }
     pub fn generator_marker(&self) -> &'static str {
-        if self.iron_enabled {
+        if self.copper_enabled {
+            "overworld_source_pre_extensions_ore_v3"
+        } else if self.iron_enabled {
             "overworld_source_pre_extensions_iron_v2"
         } else {
             "overworld_source_pre_extensions_v1"
@@ -2979,7 +2990,12 @@ impl SourceTerrain {
         let mut result = std::collections::BTreeMap::new();
         let mut r = DecorationRandom::new(0);
         let d = r.decoration_seed(self.seed, k.0 * 16, k.1 * 16);
-        for i in 2..=4 {
+        let order: &[usize] = if self.copper_enabled {
+            &[0, 2, 3, 4, 6, 5]
+        } else {
+            &[2, 3, 4]
+        };
+        for (trace, &i) in order.iter().enumerate() {
             if mask & (1 << i) == 0 {
                 continue;
             }
@@ -2990,7 +3006,7 @@ impl SourceTerrain {
                 {
                     return;
                 }
-                result.extend(ore_spans(
+                for (pos, name) in ore_spans(
                     ORES[PLACED[i].feature],
                     p,
                     r,
@@ -3004,9 +3020,11 @@ impl SourceTerrain {
                         (p.0.div_euclid(16) - k.0).abs() <= 1
                             && (p.2.div_euclid(16) - k.1).abs() <= 1
                     },
-                ));
+                ) {
+                    result.entry(pos).or_insert(name);
+                }
             });
-            self.iron_trace.insert((k.0, k.1, i - 2), r.next_long());
+            self.iron_trace.insert((k.0, k.1, trace), r.next_long());
         }
         let v: std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>> = std::sync::Arc::new(
             result
@@ -3014,10 +3032,14 @@ impl SourceTerrain {
                 .map(|(p, n)| {
                     (
                         p,
-                        if n == "iron_ore" {
-                            IRON_ORE
-                        } else {
-                            DEEPSLATE_IRON_ORE
+                        match n {
+                            "iron_ore" => IRON_ORE,
+                            "deepslate_iron_ore" => DEEPSLATE_IRON_ORE,
+                            "copper_ore" => COPPER_ORE,
+                            "deepslate_copper_ore" => DEEPSLATE_COPPER_ORE,
+                            "coal_ore" => COAL_ORE,
+                            "deepslate_coal_ore" => DEEPSLATE_COAL_ORE,
+                            _ => unreachable!(),
                         },
                     )
                 })
@@ -3034,6 +3056,7 @@ impl SourceTerrain {
         Ok(v)
     }
     pub fn chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
+        use crate::world::*;
         if !self.iron_enabled {
             return self.raw_chunk(k);
         }
@@ -3045,8 +3068,13 @@ impl SourceTerrain {
             for z in k.1 - 1..=k.1 + 1 {
                 for &(p, b) in self.iron_origin((x, z))?.iter() {
                     if (p.0.div_euclid(16), p.2.div_euclid(16)) == k {
-                        c[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384 + p.1 + 64)
-                            as usize] = b;
+                        let at = ((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384 + p.1 + 64)
+                            as usize;
+                        // No discard-on-air in these profiles: earliest origin/feature owns
+                        // a shared host. Later attempts consume the same RNG without replacing.
+                        if matches!(c[at], STONE | DEEPSLATE | 27 | 29 | 31) {
+                            c[at] = b;
+                        }
                     }
                 }
             }
@@ -3077,10 +3105,14 @@ impl SourceTerrain {
                         v[2].parse::<i32>().unwrap(),
                         v[3].parse::<i32>().unwrap(),
                     ),
-                    if v[4] == "iron_ore" {
-                        IRON_ORE
-                    } else {
-                        DEEPSLATE_IRON_ORE
+                    match v[4] {
+                        "iron_ore" => IRON_ORE,
+                        "deepslate_iron_ore" => DEEPSLATE_IRON_ORE,
+                        "copper_ore" => COPPER_ORE,
+                        "deepslate_copper_ore" => DEEPSLATE_COPPER_ORE,
+                        "coal_ore" => COAL_ORE,
+                        "deepslate_coal_ore" => DEEPSLATE_COAL_ORE,
+                        _ => return Err("Unexpected source ore".into()),
                     },
                 );
             } else if v[0] == "F" {
@@ -3101,7 +3133,16 @@ impl SourceTerrain {
                 for z in 0..16 {
                     for y in -64..320 {
                         let b = c[((x * 16 + z) * 384 + y + 64) as usize];
-                        if matches!(b, IRON_ORE | DEEPSLATE_IRON_ORE) {
+                        if matches!(b, IRON_ORE | DEEPSLATE_IRON_ORE)
+                            || self.copper_enabled
+                                && matches!(
+                                    b,
+                                    COPPER_ORE
+                                        | DEEPSLATE_COPPER_ORE
+                                        | COAL_ORE
+                                        | DEEPSLATE_COAL_ORE
+                                )
+                        {
                             actual.insert((cx * 16 + x, y, z), b);
                         }
                     }
@@ -3133,13 +3174,16 @@ impl SourceTerrain {
                 ));
             }
         }
-        if expected.is_empty() || traces.len() != 36 {
+        if expected.is_empty() || traces.len() != if self.copper_enabled { 60 } else { 36 } {
             return Err("Incomplete source live iron fixture".into());
         }
         Ok(format!(
-            "source_live_iron_cells={}\nsource_live_iron_rng_traces={}\nsource_live_iron_mismatches=0\n",
+            "source_live_{}_cells={}\nsource_live_{}_rng_traces={}\nsource_live_{}_mismatches=0\n",
+            if self.copper_enabled { "ore" } else { "iron" },
             actual.len(),
-            traces.len()
+            if self.copper_enabled { "ore" } else { "iron" },
+            traces.len(),
+            if self.copper_enabled { "ore" } else { "iron" }
         ))
     }
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Result<u8> {
@@ -3152,6 +3196,9 @@ impl SourceTerrain {
 }
 
 pub fn verify_terrain_materials(path: &Path) -> Result<String> {
+    verify_material_profiles(path, 18)
+}
+pub fn verify_material_profiles(path: &Path, count: usize) -> Result<String> {
     use crate::world::*;
     let mut world = World::new(2641);
     let (mut profiles, mut outlines, mut collision) = (0, 0, 0);
@@ -3216,7 +3263,7 @@ pub fn verify_terrain_materials(path: &Path) -> Result<String> {
             _ => return Err("Unknown terrain source row".into()),
         }
     }
-    if (profiles, outlines, collision) != (18, 18, 18) {
+    if (profiles, outlines, collision) != (count, count, count) {
         return Err("terrain source count".into());
     }
     Ok(format!(
@@ -3244,6 +3291,33 @@ fn source_live_iron_if_supplied() {
     let mut terrain = SourceTerrain::open(&jar, None, &table, 2641)
         .unwrap()
         .enable_iron(true)
+        .unwrap();
+    println!("{}", terrain.verify_iron(&path).unwrap());
+}
+
+#[test]
+fn source_live_copper_if_supplied() {
+    let Ok(path) = std::env::var("XYO_LIVE_COPPER_REFERENCE") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = path
+        .parent()
+        .unwrap()
+        .with_file_name("milestone-39dev-biome-reference");
+    let mut refs = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let loot = crate::mining::Loot::load(&mut refs);
+    println!(
+        "{}",
+        loot.verify_deep_copper(&path.with_file_name("source-deep-copper.tsv"))
+            .unwrap()
+    );
+    let mut terrain = SourceTerrain::open(&jar, None, &table, 2641)
+        .unwrap()
+        .enable_iron(true)
+        .unwrap()
+        .enable_copper(true)
         .unwrap();
     println!("{}", terrain.verify_iron(&path).unwrap());
 }

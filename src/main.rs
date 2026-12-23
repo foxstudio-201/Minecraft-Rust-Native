@@ -1107,7 +1107,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let w = if is_proof || cfg.prototype {
                     World::new(cfg.seed)
                 } else {
-                    World::new_source(open_source_terrain(&cfg, cfg.seed)?.enable_iron(true)?)
+                    World::new_source(
+                        open_source_terrain(&cfg, cfg.seed)?
+                            .enable_iron(true)?
+                            .enable_copper(true)?,
+                    )
                 };
                 let p = w.spawn();
                 if let Some(e) = w.source_error() {
@@ -1948,6 +1952,102 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     Renderer::capture(&dir.join("native-live-iron-after.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     fs::write(dir.join("native-live-iron-proof.txt"),format!("{iron_report}normal_generated_mining=true\nnative_save_reload_preserved_mined_and_untouched_blocks=true\nold_generator_v1_preserved=true\n")).map_err(|e|e.to_string())?;
+                    let copper_reference = path.with_file_name("milestone-109dev-copper-reference");
+                    let mut copper_terrain = worldgen::SourceTerrain::open(
+                        &jar,
+                        cfg.assets_root.as_deref(),
+                        &table,
+                        2641,
+                    )?
+                    .enable_iron(true)?
+                    .enable_copper(true)?;
+                    let copper_report = copper_terrain
+                        .verify_iron(&copper_reference.join("source-live-copper.tsv"))?
+                        + &loot
+                            .verify_deep_copper(&copper_reference.join("source-deep-copper.tsv"))?
+                        + &worldgen::verify_material_profiles(
+                            &copper_reference.join("source-deep-copper-material.tsv"),
+                            1,
+                        )?
+                        + &furnace::verify_iron_smelt(
+                            smelt,
+                            &copper_reference.join("source-copper-smelt.tsv"),
+                        )?
+                        .replace("source_iron_", "source_copper_");
+                    assert_eq!(
+                        loot.tool_drops_for(world::DEEPSLATE_COPPER_ORE, world::WOODEN_PICKAXE),
+                        Some(&[][..])
+                    );
+                    let mut source_copper = World::new_source(copper_terrain);
+                    source_copper.load_chunk((0, 0));
+                    assert_eq!(source_copper.get(0, -9, 14), world::DEEPSLATE_COPPER_ORE);
+                    assert_eq!(source_copper.get(0, -9, 15), world::DEEPSLATE_COPPER_ORE);
+                    for x in -2..=2 {
+                        for y in -11..=-6 {
+                            for z in 16..=22 {
+                                source_copper.set((x, y, z), AIR);
+                            }
+                        }
+                    }
+                    let mut copper_camera = source_copper.spawn();
+                    copper_camera.x = 0.5;
+                    copper_camera.y = -10.;
+                    copper_camera.z = 18.5;
+                    copper_camera.yaw = 0.;
+                    copper_camera.pitch = 0.;
+                    copper_camera.motion_position = None;
+                    copper_camera.selected = 0;
+                    copper_camera
+                        .set_inventory_stack(27, world::ItemStack::new(world::STONE_PICKAXE, 1));
+                    renderer.sync(&mut source_copper, &copper_camera);
+                    if let Some(e) = source_copper.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&source_copper, &copper_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-live-copper-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert_eq!(
+                        source_copper
+                            .hit(copper_camera.eye(), copper_camera.direction(), 4.5)
+                            .ok_or("Copper vein hit")?
+                            .block,
+                        (0, -9, 15)
+                    );
+                    let mut ctl = mining::Controller::default();
+                    for _ in 0..200 {
+                        if ctl.tick(&mut source_copper, &mut copper_camera, true, loot) {
+                            break;
+                        }
+                    }
+                    assert_eq!(source_copper.get(0, -9, 15), AIR);
+                    assert!(source_copper.drops.iter().any(
+                        |d| d.stack.id == world::RAW_COPPER && (2..=5).contains(&d.stack.count)
+                    ));
+                    renderer.sync(&mut source_copper, &copper_camera);
+                    renderer.draw(&source_copper, &copper_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-live-copper-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("source-copper-overworld.xyo");
+                    source_copper
+                        .save(&save, &copper_camera)
+                        .map_err(|e| e.to_string())?;
+                    let (restored, _) = World::restore_with_source(&save, |seed| {
+                        worldgen::SourceTerrain::open(
+                            &jar,
+                            cfg.assets_root.as_deref(),
+                            &table,
+                            seed,
+                        )
+                    })
+                    .map_err(|e| e.to_string())?;
+                    assert_eq!(restored.get(0, -9, 15), AIR);
+                    assert_eq!(restored.get(0, -9, 14), world::DEEPSLATE_COPPER_ORE);
+                    assert!(
+                        fs::read_to_string(&save)
+                            .map_err(|e| e.to_string())?
+                            .contains("generator overworld_source_pre_extensions_ore_v3")
+                    );
+                    fs::write(dir.join("native-live-copper-proof.txt"),format!("{copper_report}native_generated_deep_copper_mine=true\nsave_reopened=true\nold_v1_v2_markers_preserved=true\n")).map_err(|e|e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {

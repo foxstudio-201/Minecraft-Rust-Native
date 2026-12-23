@@ -93,7 +93,8 @@ pub const TERRAIN_END: u8 = 144;
 pub const MUD: u8 = 131;
 pub const PACKED_ICE: u8 = 133;
 pub const RED_SAND: u8 = 135;
-pub const MAX_STATE: u8 = 144;
+pub const DEEPSLATE_COPPER_ORE: u8 = 145;
+pub const MAX_STATE: u8 = 145;
 pub const TERRAIN_MATERIALS: [&str; 18] = [
     "tuff",
     "calcite",
@@ -200,6 +201,7 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
         IRON_ORE => Some("cube/iron_ore".into()),
         DEEPSLATE_IRON_ORE => Some("cube/deepslate_iron_ore".into()),
         RAW_IRON_BLOCK => Some("cube/raw_iron_block".into()),
+        DEEPSLATE_COPPER_ORE => Some("cube/deepslate_copper_ore".into()),
         b if furnace(b) => Some(format!(
             "furnace/{}/{}",
             FACING[((b - FURNACE_START) / 2) as usize],
@@ -252,7 +254,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 96] = [
+pub const CATALOG: [u8; 97] = [
     GRASS,
     DIRT,
     STONE,
@@ -345,6 +347,7 @@ pub const CATALOG: [u8; 96] = [
     142,
     143,
     144,
+    DEEPSLATE_COPPER_ORE,
     RAW_IRON,
     IRON_INGOT,
     IRON_PICKAXE,
@@ -2910,10 +2913,13 @@ impl World {
                 .ok_or_else(invalid)?;
             if matches!(
                 g,
-                "overworld_source_pre_extensions_v1" | "overworld_source_pre_extensions_iron_v2"
+                "overworld_source_pre_extensions_v1"
+                    | "overworld_source_pre_extensions_iron_v2"
+                    | "overworld_source_pre_extensions_ore_v3"
             ) {
                 let terrain = open_source(seed)
-                    .and_then(|t| t.enable_iron(g == "overworld_source_pre_extensions_iron_v2"))
+                    .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
+                    .and_then(|t| t.enable_copper(g == "overworld_source_pre_extensions_ore_v3"))
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 Self::new_source(terrain)
             } else {
@@ -3602,7 +3608,7 @@ impl World {
                 return Err(invalid());
             }
             let n = row[1].parse::<usize>().map_err(|_| invalid())?;
-            if (n == 0 && !with_farm) || n > 6 {
+            if (n == 0 && !with_farm) || n > 7 {
                 return Err(invalid());
             }
             for _ in 0..n {
@@ -3754,7 +3760,7 @@ impl World {
                     .ok_or_else(invalid)?
                     .split_whitespace()
                     .collect::<Vec<_>>();
-                if !matches!(row.len(), 19 | 22 | 23 | 25 | 28) || row[0] != "furnace" {
+                if !matches!(row.len(), 19 | 22 | 23 | 25 | 28 | 29) || row[0] != "furnace" {
                     return Err(invalid());
                 }
                 let pos = (

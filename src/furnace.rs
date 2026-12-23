@@ -29,6 +29,7 @@ impl Recipes {
             "iron_ingot_from_smelting_raw_iron",
             "iron_ingot_from_smelting_iron_ore",
             "iron_ingot_from_smelting_deepslate_iron_ore",
+            "copper_ingot_from_smelting_deepslate_copper_ore",
         ]
         .into_iter()
         .enumerate()
@@ -89,7 +90,7 @@ pub struct Furnace {
     pub duration: u16,
     pub progress: u16,
     pub total: u16,
-    pub used: [u32; 11],
+    pub used: [u32; 12],
 }
 impl Default for Furnace {
     fn default() -> Self {
@@ -99,7 +100,7 @@ impl Default for Furnace {
             duration: 0,
             progress: 0,
             total: 200,
-            used: [0; 11],
+            used: [0; 12],
         }
     }
 }
@@ -168,7 +169,7 @@ impl Furnace {
         s
     }
     pub fn decode(v: &[&str]) -> Option<Self> {
-        if !matches!(v.len(), 15 | 18 | 19 | 21 | 24) {
+        if !matches!(v.len(), 15 | 18 | 19 | 21 | 24 | 25) {
             return None;
         }
         let mut f = Self {
@@ -179,6 +180,7 @@ impl Furnace {
             used: [
                 v[4].parse().ok()?,
                 v[5].parse().ok()?,
+                0,
                 0,
                 0,
                 0,

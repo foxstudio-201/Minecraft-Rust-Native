@@ -1227,6 +1227,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             crate::world::RAW_IRON_BLOCK,
         ])
         .chain(crate::world::TERRAIN_START..=crate::world::TERRAIN_END)
+        .chain([crate::world::DEEPSLATE_COPPER_ORE])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;

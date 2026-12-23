@@ -1752,5 +1752,28 @@
     "normalNewWorldGenerator": "overworld_source_pre_extensions_iron_v2",
     "sourceRngTraces": 36,
     "checkpoint": "10.8-dev"
+  },
+  "liveCopper": {
+    "verifiedExeSha256": "0D6B809092292E432618EFD9006C6FD88ED7C91690E998DE9D12BE980A0D8919",
+    "sourceDeepCopperLootCases": 768,
+    "normalNewWorldGenerator": "overworld_source_pre_extensions_ore_v3",
+    "sourceRngTraces": 60,
+    "sourceMismatches": 0,
+    "normalV1BaselinePixelsChanged": 49,
+    "sourceDeepCopperMineAndReopen": true,
+    "checkpoint": "10.9-dev",
+    "sourceCopperSmeltTicks": 1953,
+    "sourceOreCells": 352,
+    "oldV1V2Preserved": true,
+    "sourceSmeltFuelCases": 32,
+    "notComplete": [
+      "buried coal ordered placement",
+      "coal-upper positive high-elevation fixture",
+      "ice host rules",
+      "surface extensions",
+      "carvers",
+      "remaining decoration"
+    ],
+    "legacyBaselinePixelsChanged": 184
   }
 }

@@ -74,6 +74,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "deepslate" => Some((3.00000000f32, false)),
         "gravel" => Some((0.600000024f32, true)),
         "copper_ore" => Some((3.00000000f32, false)),
+        "deepslate_copper_ore" => Some((4.5, false)),
         "coal_ore" => Some((3., false)),
         "deepslate_coal_ore" => Some((4.5, false)),
         "iron_ore" => Some((3., false)),
@@ -199,6 +200,7 @@ pub fn random_key(b: u8) -> Option<&'static str> {
         LEAVES => Some("minecraft:blocks/oak_leaves"),
         WHEAT_END => Some("minecraft:blocks/wheat"),
         GRAVEL => Some("minecraft:blocks/gravel"),
+        DEEPSLATE_COPPER_ORE => Some("minecraft:blocks/deepslate_copper_ore"),
         GLOWSTONE => Some("minecraft:blocks/glowstone"),
         SHORT_GRASS => Some("minecraft:blocks/short_grass"),
         _ => None,
@@ -206,6 +208,7 @@ pub fn random_key(b: u8) -> Option<&'static str> {
 }
 pub fn random_roll(b: u8, rng: &mut crate::worldgen::Xoroshiro) -> ItemStack {
     match b {
+        DEEPSLATE_COPPER_ORE => ItemStack::new(RAW_COPPER, (rng.next_int(4) + 2) as u8),
         GRAVEL => ItemStack::new(
             if rng.next_float() < 0.1 {
                 FLINT
@@ -312,6 +315,19 @@ fn random_schema(r: &mut Reference, b: u8) -> Option<bool> {
                         && x["children"][0]["condition"]["type"] == "minecraft:table_bonus"
                         && x["children"][0]["condition"]["chances"][0] == 0.1
                         && x["children"][1]["name"] == "minecraft:gravel"
+                }
+                DEEPSLATE_COPPER_ORE => {
+                    a["children"][0]["condition"] == "minecraft:tool/can_silk_touch"
+                        && x["name"] == "minecraft:raw_copper"
+                        && m.as_array()?.len() == 3
+                        && m[0]["type"] == "minecraft:set_count"
+                        && m[0]["count"]["type"] == "minecraft:uniform"
+                        && m[0]["count"]["min"] == 2
+                        && m[0]["count"]["max"] == 5
+                        && m[1]["type"] == "minecraft:apply_bonus"
+                        && m[1]["enchantment"] == "minecraft:fortune"
+                        && m[1]["formula"] == "minecraft:ore_drops"
+                        && m[2]["type"] == "minecraft:explosion_decay"
                 }
                 GLOWSTONE => {
                     a["children"][0]["condition"] == "minecraft:tool/can_silk_touch"
@@ -434,7 +450,7 @@ impl Loot {
             )
         })()
         .unwrap_or(false);
-        let random = [GRAVEL, GLOWSTONE, SHORT_GRASS]
+        let random = [GRAVEL, GLOWSTONE, SHORT_GRASS, DEEPSLATE_COPPER_ORE]
             .into_iter()
             .filter(|&b| random_schema(r, b) == Some(true))
             .collect();
@@ -489,7 +505,11 @@ impl Loot {
         ))
     }
     pub fn verify_random(&self, path: &Path) -> Result<String, String> {
-        if self.random.len() != 3 {
+        if ![GRAVEL, GLOWSTONE, SHORT_GRASS, DEEPSLATE_COPPER_ORE]
+            .into_iter()
+            .all(|b| self.random.contains(&b))
+            || self.random.len() != 4
+        {
             return Err(format!(
                 "Unsupported random source schemas {:?}",
                 self.random
@@ -566,6 +586,37 @@ impl Loot {
         }
         Ok(format!(
             "source_copper_loot_cases={total}\nsource_copper_mismatches=0\n"
+        ))
+    }
+    pub fn verify_deep_copper(&self, path: &Path) -> Result<String, String> {
+        if !self.random.contains(&DEEPSLATE_COPPER_ORE) {
+            return Err("Missing source deep copper loot schema".into());
+        }
+        let (mut rows, mut prev, mut rng) = (0, None, None);
+        for l in std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())?
+            .lines()
+        {
+            let v = l.split_whitespace().collect::<Vec<_>>();
+            let seed = v[0].parse::<i64>().map_err(|e| e.to_string())?;
+            if prev != Some(seed) {
+                prev = Some(seed);
+                rng = Some(crate::worldgen::Xoroshiro::keyed_sequence(
+                    seed as u64,
+                    random_key(DEEPSLATE_COPPER_ORE).unwrap(),
+                ));
+            }
+            let got = random_roll(DEEPSLATE_COPPER_ORE, rng.as_mut().unwrap()).count as u32;
+            if v[2].parse::<u32>().ok() != Some(got) || v[3].parse::<u32>().ok() != Some(got) {
+                return Err(format!("Deep copper loot mismatch {l}"));
+            }
+            rows += 1;
+        }
+        if rows != 768 {
+            return Err("Incomplete source deep copper loot".into());
+        }
+        Ok(format!(
+            "source_deep_copper_loot_cases={rows}\nsource_deep_copper_loot_mismatches=0\n"
         ))
     }
     pub fn tool_drops_for(&self, b: u8, id: u8) -> Option<&[ItemStack]> {
@@ -689,7 +740,9 @@ impl Controller {
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
         let leaf = loot.leaf && state == LEAVES;
         let wheat = loot.wheat && wheat(state);
-        let random = loot.random.contains(&state);
+        let random = loot.random.contains(&state)
+            && (state != DEEPSLATE_COPPER_ORE
+                || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE));
         let Some(items) = (if copper || random || leaf || wheat {
             Some(&[][..])
         } else if tool_item(selected.id) {
