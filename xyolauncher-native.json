@@ -1661,5 +1661,16 @@
     "crossChunkCases": 39,
     "verifiedExeSha256": "6DB2DD374EDDB5CBAEDEDBC56F7C695A6495B9B395760302D9F166BF7863413C",
     "baselinePixelsChanged": 0
+  },
+  "orePlacement": {
+    "sourceAdapterCells": 1571,
+    "sourceCandidatePositions": 6912,
+    "verifiedExeSha256": "56AB602412D97FDFB1B97722AD10B3F18045C7DE1D24C5357F22DD32EBB8FA84",
+    "sourcePlacementFixtures": 252,
+    "checkpoint": "10.4-dev",
+    "sourceConfigs": 7,
+    "sourceMismatches": 0,
+    "baselinePixelsChanged": 0,
+    "sourceAdapterGeometryFixtures": 108
   }
 }

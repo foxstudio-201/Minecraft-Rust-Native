@@ -1,6 +1,85 @@
 //! Vanilla 26.4.1 OreFeature span geometry, separate from placed-feature biome/decorator scheduling.
 //! Source fixture covers stone/deepslate targets and cave air exposure; ice-host rules are not implemented.
 use crate::worldgen::Xoroshiro;
+pub trait OreRandom {
+    fn next_int(&mut self, bound: u32) -> u32;
+    fn next_float(&mut self) -> f32;
+    fn next_double(&mut self) -> f64;
+    fn next_long(&mut self) -> u64;
+}
+impl OreRandom for Xoroshiro {
+    fn next_int(&mut self, b: u32) -> u32 {
+        Xoroshiro::next_int(self, b)
+    }
+    fn next_float(&mut self) -> f32 {
+        Xoroshiro::next_float(self)
+    }
+    fn next_double(&mut self) -> f64 {
+        Xoroshiro::next_double(self)
+    }
+    fn next_long(&mut self) -> u64 {
+        Xoroshiro::next_long(self)
+    }
+}
+/// Vanilla WorldgenRandom wraps Xoroshiro in the BitRandomSource interface, so doubles
+/// and bounded integers consume different draws compared to direct Xoroshiro.
+pub struct DecorationRandom {
+    source: Xoroshiro,
+}
+impl DecorationRandom {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            source: Xoroshiro::new(seed),
+        }
+    }
+    fn bits(&mut self, n: u32) -> u32 {
+        (self.source.next_long() >> (64 - n)) as u32
+    }
+    pub fn decoration_seed(&mut self, seed: u64, x: i32, z: i32) -> u64 {
+        self.source = Xoroshiro::new(seed);
+        let a = self.next_long() | 1;
+        let b = self.next_long() | 1;
+        let d = (x as i64 as u64)
+            .wrapping_mul(a)
+            .wrapping_add((z as i64 as u64).wrapping_mul(b))
+            ^ seed;
+        self.source = Xoroshiro::new(d);
+        d
+    }
+    pub fn feature_seed(&mut self, d: u64, index: i32, step: i32) {
+        self.source = Xoroshiro::new(
+            d.wrapping_add(index as i64 as u64)
+                .wrapping_add(step.wrapping_mul(10000) as i64 as u64),
+        );
+    }
+}
+impl OreRandom for DecorationRandom {
+    fn next_int(&mut self, bound: u32) -> u32 {
+        assert!(bound > 0 && bound <= i32::MAX as u32);
+        if bound.is_power_of_two() {
+            return ((bound as u64 * self.bits(31) as u64) >> 31) as u32;
+        }
+        loop {
+            let i = self.bits(31);
+            let n = i % bound;
+            if (i.wrapping_sub(n).wrapping_add(bound - 1) as i32) >= 0 {
+                return n;
+            }
+        }
+    }
+    fn next_float(&mut self) -> f32 {
+        self.bits(24) as f32 * (1. / 16777216.)
+    }
+    fn next_double(&mut self) -> f64 {
+        (((self.bits(26) as u64) << 27) + self.bits(27) as u64) as f64 * (1. / 9007199254740992.)
+    }
+    fn next_long(&mut self) -> u64 {
+        let hi = self.bits(32) as i32 as i64;
+        let lo = self.bits(32) as i32 as i64;
+        (hi << 32).wrapping_add(lo) as u64
+    }
+}
+
 use std::{collections::BTreeMap, path::Path};
 pub type Pos = (i32, i32, i32);
 #[derive(Clone, Copy)]
@@ -72,7 +151,7 @@ fn mth_sin(a: f64) -> f32 {
 pub fn ore_spans(
     kind: Ore,
     origin: Pos,
-    r: &mut Xoroshiro,
+    r: &mut impl OreRandom,
     y_range: (i32, i32),
     height_matches: impl Fn(i32, i32, i32, i32, i32) -> bool,
     base_at: impl Fn(Pos) -> u8,
@@ -218,6 +297,12 @@ pub fn fixture_ore(kind: Ore, mode: u8, seed: u64) -> (BTreeMap<Pos, &'static st
     (result, r.next_long())
 }
 pub fn verify(path: &Path) -> Result<String, String> {
+    verify_with_rng(path, false)
+}
+pub fn verify_worldgen(path: &Path) -> Result<String, String> {
+    verify_with_rng(path, true)
+}
+fn verify_with_rng(path: &Path, worldgen: bool) -> Result<String, String> {
     let (mut configs, mut fixtures, mut placed, mut both, mut exposed) = (0, 0, 0, 0, 0);
     for line in std::fs::read_to_string(path)
         .map_err(|e| e.to_string())?
@@ -241,7 +326,21 @@ pub fn verify(path: &Path) -> Result<String, String> {
             "T" => {
                 let mode = v[2].parse::<u8>().unwrap();
                 let seed = v[3].parse::<i64>().unwrap() as u64;
-                let (actual, next) = fixture_ore(*ore, mode, seed);
+                let (actual, next) = if worldgen {
+                    let mut r = DecorationRandom::new(seed);
+                    let result = ore_spans(
+                        *ore,
+                        (15, 101, 15),
+                        &mut r,
+                        (-64, 319),
+                        |_, _, _, _, _| true,
+                        |p| fixture_base(p, mode),
+                        |_| true,
+                    );
+                    (result, r.next_long())
+                } else {
+                    fixture_ore(*ore, mode, seed)
+                };
                 let mut expected = BTreeMap::new();
                 for s in &v[6..] {
                     let (p, name) = s.split_once(':').ok_or("ore record")?;
@@ -291,5 +390,215 @@ pub fn verify(path: &Path) -> Result<String, String> {
 fn source_ore_feature_if_supplied() {
     if let Ok(p) = std::env::var("XYO_ORE_FEATURE_REFERENCE") {
         println!("{}", verify(Path::new(&p)).unwrap());
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Anchor {
+    Absolute(i32),
+    Bottom(i32),
+    Top(i32),
+}
+impl Anchor {
+    fn resolve(self, low: i32, height: i32) -> i32 {
+        match self {
+            Self::Absolute(y) => y,
+            Self::Bottom(n) => low + n,
+            Self::Top(n) => low + height - 1 - n,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub struct PlacedOre {
+    pub name: &'static str,
+    pub feature: usize,
+    pub count: u32,
+    pub min: Anchor,
+    pub max: Anchor,
+    pub triangle: bool,
+}
+pub const PLACED: [PlacedOre; 7] = [
+    PlacedOre {
+        name: "ore_coal_upper",
+        feature: 0,
+        count: 30,
+        min: Anchor::Absolute(136),
+        max: Anchor::Top(0),
+        triangle: false,
+    },
+    PlacedOre {
+        name: "ore_coal_lower",
+        feature: 1,
+        count: 20,
+        min: Anchor::Absolute(0),
+        max: Anchor::Absolute(192),
+        triangle: true,
+    },
+    PlacedOre {
+        name: "ore_iron_upper",
+        feature: 2,
+        count: 90,
+        min: Anchor::Absolute(80),
+        max: Anchor::Absolute(384),
+        triangle: true,
+    },
+    PlacedOre {
+        name: "ore_iron_middle",
+        feature: 2,
+        count: 10,
+        min: Anchor::Absolute(-24),
+        max: Anchor::Absolute(56),
+        triangle: true,
+    },
+    PlacedOre {
+        name: "ore_iron_small",
+        feature: 3,
+        count: 10,
+        min: Anchor::Bottom(0),
+        max: Anchor::Absolute(72),
+        triangle: false,
+    },
+    PlacedOre {
+        name: "ore_copper",
+        feature: 4,
+        count: 16,
+        min: Anchor::Absolute(-16),
+        max: Anchor::Absolute(112),
+        triangle: true,
+    },
+    PlacedOre {
+        name: "ore_copper_large",
+        feature: 5,
+        count: 16,
+        min: Anchor::Absolute(-16),
+        max: Anchor::Absolute(112),
+        triangle: true,
+    },
+];
+fn between(r: &mut impl OreRandom, lo: i32, hi: i32) -> i32 {
+    if lo >= hi {
+        lo
+    } else {
+        lo + r.next_int((hi - lo + 1) as u32) as i32
+    }
+}
+pub fn placed_ore_attempts(
+    p: PlacedOre,
+    x: i32,
+    z: i32,
+    low: i32,
+    height: i32,
+    r: &mut impl OreRandom,
+    mut visit: impl FnMut(Pos, &mut dyn OreRandom),
+) {
+    let lo = p.min.resolve(low, height);
+    let hi = p.max.resolve(low, height);
+    for _ in 0..p.count {
+        let xx = x + r.next_int(16) as i32;
+        let zz = z + r.next_int(16) as i32;
+        let yy = if p.triangle && lo < hi {
+            let span = hi - lo;
+            let a = span / 2;
+            lo + between(r, 0, span - a) + between(r, 0, a)
+        } else {
+            between(r, lo, hi)
+        };
+        visit((xx, yy, zz), r);
+    }
+}
+pub fn verify_placement(path: &Path) -> Result<String, String> {
+    use serde_json::{Value, json};
+    let (mut cfg, mut cases, mut points, mut normal) = (0, 0, 0, 0);
+    for line in std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let v = line.split_whitespace().collect::<Vec<_>>();
+        if v[0] == "V" {
+            if v[1..] != ["0", "384", "-63"] {
+                return Err("source fixture vertical context".into());
+            }
+            continue;
+        }
+        let i = v[1].parse::<usize>().unwrap();
+        let p = PLACED[i];
+        if v[0] == "F" {
+            let anchor = |a| match a {
+                Anchor::Absolute(y) => json!({"absolute":y}),
+                Anchor::Bottom(n) => json!({"above_bottom":n}),
+                Anchor::Top(n) => json!({"below_top":n}),
+            };
+            let expected = [
+                json!({"type":"minecraft:count","count":p.count}),
+                json!({"type":"minecraft:in_square"}),
+                json!({"type":"minecraft:height_range","height":{"type":if p.triangle{"minecraft:trapezoid"}else{"minecraft:uniform"},"min_inclusive":anchor(p.min),"max_inclusive":anchor(p.max)}}),
+                json!({"type":"minecraft:biome"}),
+            ];
+            if v[2] != p.name
+                || v[3] != ORES[p.feature].name
+                || v.len() != 8
+                || v[4..]
+                    .iter()
+                    .zip(expected)
+                    .any(|(a, b)| serde_json::from_str::<Value>(a).ok() != Some(b))
+            {
+                return Err(format!("placement config {line}"));
+            }
+            cfg += 1;
+            continue;
+        }
+        let seed = v[2].parse::<i64>().unwrap() as u64;
+        let x = v[3].parse::<i32>().unwrap();
+        let z = v[4].parse::<i32>().unwrap();
+        let mut r = DecorationRandom::new(0);
+        let ds = r.decoration_seed(seed, x, z);
+        if ds != v[5].parse::<i64>().unwrap() as u64 {
+            return Err(format!("decoration seed {line}"));
+        }
+        r.feature_seed(ds, i as i32 + 17, 6);
+        let low = if v[0] == "N" {
+            normal += 1;
+            -64
+        } else if v[0] == "T" {
+            0
+        } else {
+            return Err("unknown placement case".into());
+        };
+        let mut observed = Vec::new();
+        placed_ore_attempts(p, x, z, low, 384, &mut r, |q, r| {
+            observed.push(format!("{},{},{}:{}", q.0, q.1, q.2, r.next_long()))
+        });
+        if r.next_long() != v[6].parse::<i64>().unwrap() as u64
+            || observed.iter().map(String::as_str).collect::<Vec<_>>() != v[7..]
+        {
+            return Err(format!(
+                "placed ore mismatch {} {i} {seed} ({x},{z}): got {:?} want {:?}",
+                v[0],
+                observed.first(),
+                v.get(7)
+            ));
+        }
+        points += observed.len();
+        cases += 1;
+    }
+    if (cfg, cases, normal) != (7, 252, 126) {
+        return Err(format!("placement counts {cfg}/{cases}/{normal}"));
+    }
+    Ok(format!(
+        "source_ore_placed_configs={cfg}\nsource_ore_placement_fixtures={cases}\nsource_ore_normal_anchor_cases={normal}\nsource_ore_candidate_positions={points}\nsource_ore_placement_rng_mismatches=0\n"
+    ))
+}
+#[test]
+fn source_ore_placement_if_supplied() {
+    if let Ok(p) = std::env::var("XYO_ORE_PLACEMENT_REFERENCE") {
+        let path = Path::new(&p);
+        println!(
+            "{}",
+            verify_placement(&path.join("source-ore-placement.tsv")).unwrap()
+        );
+        println!(
+            "{}",
+            verify_worldgen(&path.join("source-ore-worldgen.tsv")).unwrap()
+        );
     }
 }

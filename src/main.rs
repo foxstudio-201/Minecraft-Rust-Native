@@ -1118,7 +1118,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let orepath = path
                         .with_file_name("milestone-103dev-ore-feature-reference")
                         .join("source-ore-feature.tsv");
+                    let placement = path.with_file_name("milestone-104dev-ore-placement-reference");
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &ore_feature::verify_placement(
+                            &placement.join("source-ore-placement.tsv"),
+                        )?
+                        + &ore_feature::verify_worldgen(
+                            &placement.join("source-ore-worldgen.tsv"),
+                        )?
                         + &ore_feature::verify(&orepath)?
                         + &tool::verify_for(
                             &irontool.join("source-iron-tool.tsv"),
@@ -1644,6 +1651,45 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.sync(&mut veins, &viewer);
                     renderer.draw(&veins, &viewer, 1280, 720);
                     Renderer::capture(&dir.join("native-ore-feature-cutaway.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut placed_view = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut viewer = placed_view.spawn();
+                    viewer.x = 0.5;
+                    viewer.y = 2.;
+                    viewer.z = 9.5;
+                    viewer.yaw = 0.;
+                    viewer.pitch = -8.;
+                    viewer.motion_position = None;
+                    for i in 0..37 {
+                        viewer.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    for (kind, offset, mode) in [(0, -5, 0), (1, 0, 1), (2, 5, 0)] {
+                        let mut random = ore_feature::DecorationRandom::new(2641);
+                        let result = ore_feature::ore_spans(
+                            ore_feature::ORES[kind],
+                            (15, 101, 15),
+                            &mut random,
+                            (-64, 319),
+                            |_, _, _, _, _| true,
+                            |p| ore_feature::fixture_base(p, mode),
+                            |_| true,
+                        );
+                        for (p, name) in result {
+                            let b = craft::item_id(&format!("minecraft:{name}"))
+                                .ok_or("ore registered model")?;
+                            placed_view.set((p.0 - 15 + offset, p.1 - 101 + 5, p.2 - 15), b);
+                        }
+                    }
+                    renderer.sync(&mut placed_view, &viewer);
+                    renderer.draw(&placed_view, &viewer, 1280, 720);
+                    Renderer::capture(&dir.join("native-ore-worldgen-rng-cutaway.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\niron_ore_tool_gate_and_smelt=true\niron_pickaxe_craft_mine_break=true\n")).map_err(|e|e.to_string())?;
                 }
@@ -6709,6 +6755,16 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-furnace-proof.txt"),
             furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &ore_feature::verify_placement(
+                    &path
+                        .with_file_name("milestone-104dev-ore-placement-reference")
+                        .join("source-ore-placement.tsv"),
+                )?
+                + &ore_feature::verify_worldgen(
+                    &path
+                        .with_file_name("milestone-104dev-ore-placement-reference")
+                        .join("source-ore-worldgen.tsv"),
+                )?
                 + &ore_feature::verify(
                     &path
                         .with_file_name("milestone-103dev-ore-feature-reference")
