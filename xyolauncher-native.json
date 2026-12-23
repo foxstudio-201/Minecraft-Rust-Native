@@ -490,5 +490,24 @@
     "defaultTerrainIntegrated": false,
     "materialAquiferAndBiomesIntegrated": false,
     "verifiedExeSha256": "F83B3CE76A0E984F731C5D42F19F2ACB8A4AC748C7B4F06E0AD527A0D1C31302"
+  },
+  "sourceBiomeClimateOracle": {
+    "checkpoint": "3.9-dev",
+    "presetIntervals": 7595,
+    "biomeDefinitions": 57,
+    "seeds": [
+      0,
+      2641,
+      -2641
+    ],
+    "quartQueries": 3072,
+    "axisSamples": 18432,
+    "axisMismatches": 0,
+    "sourceIndexMismatches": 0,
+    "sourceBruteMismatches": 0,
+    "privateOracleDataOnly": true,
+    "nativePresetBuilderIntegrated": false,
+    "worldBiomesIntegrated": false,
+    "verifiedExeSha256": "A77B65646EF8C52426761FD31CBE1250EA1A2AE3CC93AA49AF6ED3973CAEB798"
   }
 }

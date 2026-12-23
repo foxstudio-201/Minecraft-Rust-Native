@@ -841,6 +841,36 @@ impl ClimateRouter {
         }
         Ok(Self { fields, noise: c.n })
     }
+    fn biome(r: &mut crate::assets::Reference, seed: u64) -> Result<Self> {
+        let settings: serde_json::Value = serde_json::from_slice(
+            &r.read("data/minecraft/worldgen/noise_settings/overworld.json")?,
+        )
+        .map_err(|e| e.to_string())?;
+        let mut c = DensityCompiler {
+            reference: r,
+            seed,
+            n: Default::default(),
+            active: Default::default(),
+        };
+        let fields = [
+            "temperature",
+            "vegetation",
+            "continents",
+            "erosion",
+            "depth",
+            "ridges",
+        ]
+        .iter()
+        .map(|n| c.compile(&settings["noise_router"][*n]))
+        .collect::<Result<Vec<_>>>()?;
+        Ok(Self { fields, noise: c.n })
+    }
+    fn quart_climate(&self, x: i32, y: i32, z: i32) -> [i64; 6] {
+        std::array::from_fn(|k| {
+            (self.sample(k, x.wrapping_mul(4), y.wrapping_mul(4), z.wrapping_mul(4)) * 10000.)
+                as i64
+        })
+    }
     fn depth(r: &mut crate::assets::Reference, seed: u64) -> Result<Self> {
         let mut c = DensityCompiler {
             reference: r,
@@ -1004,6 +1034,130 @@ pub fn verify_volume(
     }
     Ok((solid, report))
 }
+#[derive(Debug)]
+struct BiomeClimateEntry {
+    ranges: [[i64; 2]; 6],
+    offset: i64,
+    name: String,
+}
+impl BiomeClimateEntry {
+    fn fitness(&self, p: [i64; 6]) -> i64 {
+        self.offset
+            .wrapping_mul(self.offset)
+            .wrapping_add(
+                self.ranges
+                    .iter()
+                    .zip(p)
+                    .fold(0i64, |sum, ([min, max], v)| {
+                        // Source 26.4.1 Parameter.distance treats max as exclusive.
+                        let upper = v.wrapping_sub(*max).wrapping_add(1);
+                        let d = if upper > 0 {
+                            upper
+                        } else {
+                            min.wrapping_sub(v).max(0)
+                        };
+                        sum.wrapping_add(d.wrapping_mul(d))
+                    }),
+            )
+    }
+}
+/// Verify against the actual local client's generated preset. The private oracle table is
+/// deliberately not bundled: built-in preset generation and R-tree tie semantics pending.
+pub fn verify_biomes(r: &mut crate::assets::Reference, dir: &Path) -> Result<String> {
+    let table = std::fs::read_to_string(dir.join("source-biome-parameters.tsv"))
+        .map_err(|e| e.to_string())?;
+    let parse = |s: &str| s.parse::<i64>().map_err(|e| e.to_string());
+    let mut entries = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
+    for line in table.lines() {
+        let p = line.split('\t').collect::<Vec<_>>();
+        if p.len() != 14 {
+            return Err("Invalid private biome interval oracle".into());
+        }
+        let mut ranges = [[0; 2]; 6];
+        for k in 0..6 {
+            ranges[k] = [parse(p[2 * k])?, parse(p[2 * k + 1])?];
+            if ranges[k][0] > ranges[k][1] {
+                return Err("Invalid biome interval".into());
+            }
+        }
+        let name = p[13].to_string();
+        names.insert(name.clone());
+        entries.push(BiomeClimateEntry {
+            ranges,
+            offset: parse(p[12])?,
+            name,
+        });
+    }
+    if entries.len() != 7595 || names.len() != 57 {
+        return Err(format!(
+            "Unexpected source biome preset: entries={} names={}",
+            entries.len(),
+            names.len()
+        ));
+    }
+    for name in &names {
+        let id = name
+            .strip_prefix("minecraft:")
+            .ok_or("Unexpected biome namespace")?;
+        let _: serde_json::Value =
+            serde_json::from_slice(&r.read(&format!("data/minecraft/worldgen/biome/{id}.json"))?)
+                .map_err(|e| e.to_string())?;
+    }
+    let table =
+        std::fs::read_to_string(dir.join("source-biome-targets.tsv")).map_err(|e| e.to_string())?;
+    let (mut seed, mut router) = (None, None);
+    let (mut count, mut axis_errors, mut index_errors, mut brute_errors, mut max_delta) =
+        (0, 0, 0, 0, 0i64);
+    let mut sampled = std::collections::BTreeSet::new();
+    for line in table.lines() {
+        let p = line.split('\t').collect::<Vec<_>>();
+        if p.len() != 12 {
+            return Err("Invalid private biome targets oracle".into());
+        }
+        let s = parse(p[0])? as u64;
+        if seed != Some(s) {
+            router = Some(ClimateRouter::biome(r, s)?);
+            seed = Some(s);
+        }
+        let xyz = p[1..4]
+            .iter()
+            .map(|v| v.parse::<i32>().map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>>>()?;
+        let target = router
+            .as_ref()
+            .unwrap()
+            .quart_climate(xyz[0], xyz[1], xyz[2]);
+        for k in 0..6 {
+            let expected = parse(p[k + 4])?;
+            if target[k] != expected {
+                axis_errors += 1;
+            }
+            max_delta = max_delta.max((target[k] - expected).abs());
+        }
+        // Stable first-minimum exactly matches Java findValueBruteForce.
+        let entry = entries.iter().min_by_key(|e| e.fitness(target)).unwrap();
+        if entry.name != p[10] {
+            index_errors += 1;
+        }
+        if entry.name != p[11] {
+            brute_errors += 1;
+        }
+        sampled.insert(entry.name.clone());
+        count += 1;
+    }
+    let report = format!(
+        "source_preset_entries={}\nsource_biome_definitions={}\nquart_samples={count}\nquantized_axis_samples={}\naxis_mismatches={axis_errors}\nmax_axis_delta={max_delta}\nsource_index_mismatches={index_errors}\nsource_brute_mismatches={brute_errors}\nsampled_biome_names={}\nprivate_source_table_only=true\nworld_biomes_integrated=false\n",
+        entries.len(),
+        names.len(),
+        count * 6,
+        sampled.len()
+    );
+    if count != 3072 || axis_errors != 0 || index_errors != 0 || brute_errors != 0 {
+        return Err(report);
+    }
+    Ok(report)
+}
 pub fn verify_normal(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut key = None;
@@ -1105,6 +1259,18 @@ pub fn verify(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn biome_exclusive_upper_endpoint() {
+        let e = BiomeClimateEntry {
+            ranges: [[0, 10]; 6],
+            offset: 0,
+            name: "test".into(),
+        };
+        assert_eq!(e.fitness([9; 6]), 0);
+        assert_eq!(e.fitness([10; 6]), 6);
+        assert_eq!(e.fitness([-1; 6]), 6);
+        assert_eq!(e.fitness([11; 6]), 24);
+    }
     #[test]
     fn deterministic_primitive() {
         let mut a = Xoroshiro::new(2641);
