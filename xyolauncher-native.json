@@ -1327,5 +1327,24 @@
     "checkpoint": "7.5-dev",
     "sourceNoMatch": 384,
     "verifiedExeSha256": "EC2F6904E6E507FB860B838E56C3A8F1AA5BD3B45AAC42D18D36937871C651C0"
+  },
+  "sourceMiningPlacementOracle": {
+    "nativeFinitePlacement": true,
+    "nativePlacementSaveReopen": true,
+    "nativeFailedPlaceNoConsumption": true,
+    "sourceMismatches": 0,
+    "checkpoint": "7.6-dev",
+    "sourceHandMiningCases": 196,
+    "sourceBlockNames": 49,
+    "testsPassed": 43,
+    "nativeEmptySlotAfterPlacement": true,
+    "nativeMiningProgressData": true,
+    "verifiedExeSha256": "77B588C557537DFDEC95B099350D1CAEB3958C09D3DB74AE794DB174B6645AD3",
+    "sourceDeterministicLootCases": 46,
+    "regressionChangedPixels": 0,
+    "nativeLiveSurvivalMining": false,
+    "nativeLootRuntimeJson": true,
+    "nativeItemDropEntities": false,
+    "sourcePlacementCountCases": 64
   }
 }

@@ -9,6 +9,7 @@ mod fluid;
 mod lightblocks;
 mod lightdata;
 mod lighting;
+mod mining;
 mod nbt;
 mod palette;
 mod registry;
@@ -120,6 +121,7 @@ struct Launch {
     inventory_actions_reference: Option<PathBuf>,
     craft_reference: Option<PathBuf>,
     table_reference: Option<PathBuf>,
+    mining_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -186,6 +188,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut inventory_actions_reference = None;
     let mut craft_reference = None;
     let mut table_reference = None;
+    let mut mining_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -233,6 +236,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-mining-reference" => {
+                mining_reference = Some(PathBuf::from(it.next().ok_or("Missing mining oracle")?));
             }
             "--native-table-reference" => {
                 table_reference = Some(PathBuf::from(it.next().ok_or("Missing table oracle")?));
@@ -524,6 +530,7 @@ fn launch_args() -> Result<Launch, String> {
         inventory_actions_reference,
         craft_reference,
         table_reference,
+        mining_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -605,6 +612,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut celestial_images = None;
         let mut startup_ui = None;
         let mut recipes = None;
+        let mut loot = None;
         let mut flat_source = None;
         let mut fluid_visuals = None;
         let atlas = if cfg.prototype {
@@ -618,6 +626,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 assets::Reference::open(&jar, cfg.assets_root.as_deref(), &cfg.packs)?;
             let ui = startup::StartupUi::load(&mut reference, cfg.seed)?;
             recipes = Some(craft::Recipes::load(&mut reference)?);
+            loot = Some(mining::Loot::load(&mut reference));
             flat_source = Some(FlatSpec::source(&mut reference)?);
             if !is_proof {
                 ShowWindow(hwnd, SW_SHOW);
@@ -956,6 +965,65 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.mining_reference.as_ref() {
+                    let loot = loot.as_ref().ok_or("Missing source loot data")?;
+                    let report = loot.verify(path)?;
+                    let ui = startup_ui.as_ref().ok_or("Missing item font")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.hotbar[0] = CRAFTING_TABLE;
+                    actor.hotbar_counts[0] = 2;
+                    actor.pitch = -89.;
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    ui.draw_food_counts(&actor, 1280, 720, false);
+                    Renderer::capture(&dir.join("native-finite-placement-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(!scene.interact_item(&mut actor, true));
+                    assert_eq!(actor.hotbar_counts[0], 2);
+                    actor.y = 3.;
+                    actor.motion_position = None;
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(
+                        (actor.hotbar[0], actor.hotbar_counts[0]),
+                        (CRAFTING_TABLE, 1)
+                    );
+                    assert_eq!(scene.get(0, 1, 0), CRAFTING_TABLE);
+                    actor.x = 2.5;
+                    actor.motion_position = None;
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!((actor.hotbar[0], actor.hotbar_counts[0]), (AIR, 0));
+                    assert_eq!(scene.get(2, 1, 0), CRAFTING_TABLE);
+                    let save = dir.join("finite-placement.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(actor.hotbar[0], AIR);
+                    assert_eq!(scene.get(2, 1, 0), CRAFTING_TABLE);
+                    let cam = Player {
+                        x: 1.5,
+                        y: 3.2,
+                        z: 4.5,
+                        yaw: 0.,
+                        pitch: -20.,
+                        ..actor
+                    };
+                    renderer.sync(&mut scene, &cam);
+                    renderer.draw(&scene, &cam, 1280, 720);
+                    ui.draw_food_counts(&cam, 1280, 720, false);
+                    Renderer::capture(&dir.join("native-finite-placement-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-mining-proof.txt"),report+"native_failed_place_no_consumption=true\nnative_success_consumes_one=true\nnative_empty_after_second=true\nnative_save_reopen=true\nmining_progress_loot_data_only=true\n").map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.table_reference.as_ref() {
                     let recipes = recipes.as_ref().ok_or("Missing table recipes")?;
                     let report = recipes.verify_table(path)?;
@@ -3990,9 +4058,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 continue;
                             }
                             if y < 0. {
-                                inventory_page = 1;
+                                inventory_page = (inventory_page + 1).min(2);
                             } else if y > 0. {
-                                inventory_page = 0;
+                                inventory_page = inventory_page.saturating_sub(1);
                             }
                         }
                         if (l && !last_left) || (r && !last_right) {
@@ -4347,6 +4415,11 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
             worldgen::verify_climate(&mut reference, path, 3)?,
         )
         .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.mining_reference {
+        let loot = mining::Loot::load(&mut reference);
+        fs::write(dir.join("original-mining-proof.txt"), loot.verify(path)?)
+            .map_err(|e| e.to_string())?;
     }
     if let Some(path) = &cfg.table_reference {
         let recipes = craft::Recipes::load(&mut reference)?;

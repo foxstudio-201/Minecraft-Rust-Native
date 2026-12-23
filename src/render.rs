@@ -1382,7 +1382,7 @@ impl Renderer {
             sprite(
                 h.scroller,
                 left + 175.,
-                top + 18. + 75. * row.min(1) as f32,
+                top + 18. + 37.5 * row.min(2) as f32,
                 12.,
                 15.,
             );
@@ -1393,7 +1393,7 @@ impl Renderer {
                 24.,
                 24.,
             );
-            for (i, &b) in CATALOG.iter().skip(row.min(1) * 9).take(45).enumerate() {
+            for (i, &b) in CATALOG.iter().skip(row.min(2) * 9).take(45).enumerate() {
                 self.icon(
                     b,
                     [
@@ -1534,7 +1534,7 @@ pub fn inventory_click_page(
     }
     if (18..108).contains(&y) && (y - 18) % 18 < 16 {
         let row = (y - 18) / 18;
-        let id = (row * 9 + col) as usize + page.min(1) * 9;
+        let id = (row * 9 + col) as usize + page.min(2) * 9;
         if let Some(&b) = CATALOG.get(id) {
             if !right {
                 if item_valid(b) {

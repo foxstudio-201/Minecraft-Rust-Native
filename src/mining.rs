@@ -1,0 +1,252 @@
+use crate::{assets::Reference, world::*};
+use serde_json::Value;
+use std::{collections::BTreeMap, path::Path};
+pub fn hardness(name: &str) -> Option<(f32, bool)> {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "grass_block" => Some((0.600000024f32, true)),
+        "dirt" => Some((0.500000000f32, true)),
+        "stone" => Some((1.50000000f32, false)),
+        "oak_log" => Some((2.00000000f32, true)),
+        "oak_leaves" => Some((0.200000003f32, true)),
+        "sand" => Some((0.500000000f32, true)),
+        "oak_planks" => Some((2.00000000f32, true)),
+        "bedrock" => Some((-1.00000000f32, true)),
+        "oak_slab" => Some((2.00000000f32, true)),
+        "oak_stairs" => Some((2.00000000f32, true)),
+        "oak_fence" => Some((2.00000000f32, true)),
+        "short_grass" => Some((0.00000000f32, true)),
+        "dandelion" => Some((0.00000000f32, true)),
+        "cobblestone" => Some((2.00000000f32, false)),
+        "mossy_cobblestone" => Some((2.00000000f32, false)),
+        "granite" => Some((1.50000000f32, false)),
+        "polished_granite" => Some((1.50000000f32, false)),
+        "diorite" => Some((1.50000000f32, false)),
+        "polished_diorite" => Some((1.50000000f32, false)),
+        "andesite" => Some((1.50000000f32, false)),
+        "polished_andesite" => Some((1.50000000f32, false)),
+        "sandstone" => Some((0.800000012f32, false)),
+        "red_sandstone" => Some((0.800000012f32, false)),
+        "bricks" => Some((2.00000000f32, false)),
+        "stone_bricks" => Some((1.50000000f32, false)),
+        "mossy_stone_bricks" => Some((1.50000000f32, false)),
+        "cracked_stone_bricks" => Some((1.50000000f32, false)),
+        "chiseled_stone_bricks" => Some((1.50000000f32, false)),
+        "spruce_planks" => Some((2.00000000f32, true)),
+        "birch_planks" => Some((2.00000000f32, true)),
+        "jungle_planks" => Some((2.00000000f32, true)),
+        "acacia_planks" => Some((2.00000000f32, true)),
+        "dark_oak_planks" => Some((2.00000000f32, true)),
+        "mangrove_planks" => Some((2.00000000f32, true)),
+        "cherry_planks" => Some((2.00000000f32, true)),
+        "bamboo_planks" => Some((2.00000000f32, true)),
+        "pale_oak_planks" => Some((2.00000000f32, true)),
+        "obsidian" => Some((50.0000000f32, false)),
+        "coal_block" => Some((5.00000000f32, false)),
+        "iron_block" => Some((5.00000000f32, false)),
+        "glowstone" => Some((0.300000012f32, true)),
+        "deepslate" => Some((3.00000000f32, false)),
+        "gravel" => Some((0.600000024f32, true)),
+        "copper_ore" => Some((3.00000000f32, false)),
+        "raw_copper_block" => Some((5.00000000f32, false)),
+        "basalt" => Some((1.25000000f32, false)),
+        "soul_soil" => Some((0.500000000f32, true)),
+        "blue_ice" => Some((2.79999995f32, true)),
+        "crafting_table" => Some((2.50000000f32, true)),
+        _ => None,
+    }
+}
+pub fn progress(name: &str, ground: bool, eye_water: bool) -> Option<f32> {
+    let (hardness, correct) = hardness(name)?;
+    if hardness == -1. {
+        return Some(0.);
+    }
+    let mut speed = 1f32;
+    if eye_water {
+        speed *= 0.2;
+    }
+    if !ground {
+        speed /= 5.;
+    }
+    Some(speed / hardness / if correct { 30. } else { 100. })
+}
+pub fn consume_placement(count: u8, success: bool) -> u8 {
+    if success {
+        count.saturating_sub(1)
+    } else {
+        count
+    }
+}
+// Original loot tables read from installed JAR, deterministic hand context only; unsupported random/effect branches remain explicit.
+pub struct Loot {
+    by_state: BTreeMap<u8, Option<Vec<ItemStack>>>,
+}
+fn cond(v: &Value, block: u8) -> Option<bool> {
+    if v.is_null() {
+        return Some(true);
+    }
+    if let Some(s) = v.as_str() {
+        return match s {
+            "minecraft:tool/can_silk_touch" | "minecraft:tool/can_shear" => Some(false),
+            _ => None,
+        };
+    }
+    if let Some(arr) = v.as_array() {
+        let mut result = true;
+        for c in arr {
+            result &= cond(c, block)?;
+        }
+        return Some(result);
+    }
+    match v["type"].as_str()? {
+        "minecraft:survives_explosion" => Some(true),
+        "minecraft:match_block" => {
+            let state = crate::palette::game_state(block);
+            let name = v["blocks"].as_str()?;
+            if state.name != name {
+                return Some(false);
+            }
+            for (k, val) in v["state"].as_object()? {
+                if state.properties.get(k).map(String::as_str) != val.as_str() {
+                    return Some(false);
+                }
+            }
+            Some(true)
+        }
+        "minecraft:inverted" => Some(!cond(&v["term"], block)?),
+        _ => None,
+    }
+}
+fn entry(v: &Value, b: u8) -> Option<(bool, Vec<ItemStack>)> {
+    if !cond(&v["condition"], b)? {
+        return Some((false, vec![]));
+    }
+    match v["type"].as_str()? {
+        "minecraft:alternatives" => {
+            for child in v["children"].as_array()? {
+                let (ok, loot) = entry(child, b)?;
+                if ok {
+                    return Some((true, loot));
+                }
+            }
+            Some((false, vec![]))
+        }
+        "minecraft:item" => {
+            let id = crate::craft::item_id(v["name"].as_str()?)?;
+            let mut count = 1;
+            if let Some(mods) = v["modifier"].as_array() {
+                for m in mods {
+                    if cond(&m["condition"], b)? {
+                        match m["type"].as_str()? {
+                            "minecraft:set_count" => count = m["count"].as_u64()? as u8,
+                            "minecraft:explosion_decay" => {}
+                            _ => return None,
+                        }
+                    }
+                }
+            }
+            Some((true, vec![ItemStack::new(id, count)]))
+        }
+        _ => None,
+    }
+}
+impl Loot {
+    pub fn load(r: &mut Reference) -> Self {
+        let mut by_state = BTreeMap::new();
+        for b in 1..=MAX_STATE {
+            let name = &crate::palette::game_state(b).name;
+            let Some((hard, correct)) = hardness(name) else {
+                continue;
+            };
+            if hard < 0. || !correct {
+                by_state.insert(b, Some(vec![]));
+                continue;
+            }
+            let result = (|| {
+                let name = name.strip_prefix("minecraft:")?;
+                let data: Value = serde_json::from_slice(
+                    &r.read(&format!("data/minecraft/loot_table/blocks/{name}.json"))
+                        .ok()?,
+                )
+                .ok()?;
+                let mut drops = vec![];
+                for pool in data["pools"].as_array()? {
+                    if !cond(&pool["condition"], b)? {
+                        continue;
+                    }
+                    if pool["rolls"].as_u64() != Some(1) {
+                        return None;
+                    }
+                    let entries = pool["entries"].as_array()?;
+                    if entries.len() != 1 {
+                        return None;
+                    }
+                    let (_, mut items) = entry(&entries[0], b)?;
+                    drops.append(&mut items);
+                }
+                Some(drops)
+            })();
+            by_state.insert(b, result);
+        }
+        Self { by_state }
+    }
+    pub fn drops(&self, b: u8) -> Option<&[ItemStack]> {
+        self.by_state.get(&b)?.as_deref()
+    }
+    pub fn verify(&self, path: &Path) -> Result<String, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let (mut mining, mut loot, mut place, mut errors) = (0, 0, 0, 0);
+        for l in text.lines() {
+            let p = l.split('\t').collect::<Vec<_>>();
+            let n = |i: usize| -> Result<f32, String> {
+                if p[i] == "Infinity" {
+                    Ok(f32::INFINITY)
+                } else {
+                    p[i].parse::<f32>().map_err(|e| e.to_string())
+                }
+            };
+            match p[0] {
+                "H" => errors += (n(1)? != 0.2) as usize,
+                "M" => {
+                    mining += 1;
+                    errors += (hardness(p[1]) != Some((n(4)?, p[5] == "true"))
+                        || progress(p[1], p[2] == "true", p[3] == "true") != Some(n(6)?))
+                        as usize;
+                }
+                "D" => {
+                    loot += 1;
+                    let id = if p[1] == "oak_slab_double" {
+                        SLAB_DOUBLE
+                    } else {
+                        let name = format!("minecraft:{}", p[1]);
+                        (1..=MAX_STATE)
+                            .find(|&b| crate::palette::game_state(b).name == name)
+                            .ok_or("Unknown source block")?
+                    };
+                    let mut want = vec![];
+                    for val in &p[2..] {
+                        let (a, b) = val.rsplit_once(':').ok_or("Bad loot")?;
+                        want.push(ItemStack::new(
+                            crate::craft::item_id(a).ok_or("Unmapped drop")?,
+                            b.parse().map_err(|_| "Invalid count")?,
+                        ));
+                    }
+                    errors += (self.drops(id) != Some(&want)) as usize;
+                }
+                "P" => {
+                    place += 1;
+                    errors +=
+                        (consume_placement(n(3)? as u8, p[5] == "true") != n(4)? as u8) as usize;
+                }
+                _ => return Err("Unknown mining fixture".into()),
+            }
+        }
+        if mining != 196 || loot != 46 || place != 64 || errors != 0 {
+            return Err(format!(
+                "Mining oracle {mining}/{loot}/{place}, errors={errors}"
+            ));
+        }
+        Ok(format!(
+            "source_hand_mining_cases={mining}\nsource_deterministic_loot_cases={loot}\nsource_placement_count_cases={place}\nsource_mining_mismatches={errors}\n"
+        ))
+    }
+}

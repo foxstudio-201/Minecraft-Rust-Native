@@ -12,7 +12,7 @@ struct Recipe {
 pub struct Recipes {
     recipes: Vec<Recipe>,
 }
-fn item_id(name: &str) -> Option<u8> {
+pub(crate) fn item_id(name: &str) -> Option<u8> {
     let key = name.strip_prefix("minecraft:")?;
     match key {
         "stick" => Some(STICK),

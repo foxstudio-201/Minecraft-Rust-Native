@@ -146,7 +146,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 53] = [
+pub const CATALOG: [u8; 56] = [
     GRASS,
     DIRT,
     STONE,
@@ -200,6 +200,9 @@ pub const CATALOG: [u8; 53] = [
     COOKED_BEEF,
     STICK,
     CRAFTING_TABLE,
+    BASALT,
+    SOUL_SOIL,
+    BLUE_ICE,
 ];
 pub fn plant(b: u8) -> bool {
     b == SHORT_GRASS || b == DANDELION
@@ -1699,8 +1702,19 @@ impl World {
     }
     pub fn interact_item(&mut self, p: &mut Player, place: bool) -> bool {
         let item = p.hotbar[p.selected];
-        if !bucket_item(item) || !place {
-            return self.interact(p, place);
+        if !place {
+            return self.interact(p, false);
+        }
+        if !bucket_item(item) {
+            if p.hotbar_counts[p.selected] == 0 {
+                return false;
+            }
+            if !self.interact(p, true) {
+                return false;
+            }
+            let count = crate::mining::consume_placement(p.hotbar_counts[p.selected], true);
+            p.set_inventory_stack(27 + p.selected, ItemStack::new(item, count));
+            return true;
         }
         let Some(h) = self.hit_with_sources(p.eye(), p.direction(), 4.5, item == BUCKET) else {
             return false;
