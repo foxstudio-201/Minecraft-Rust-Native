@@ -1012,7 +1012,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     } else if cfg.prototype {
                                         World::new(cfg.seed)
                                     } else {
-                                        World::new_source(open_source_terrain(&cfg, cfg.seed)?)
+                                        World::new_source(
+                                            open_source_terrain(&cfg, cfg.seed)?
+                                                .enable_iron(true)?,
+                                        )
                                     };
                                     let player = fresh.spawn();
                                     if let Some(e) = fresh.source_error() {
@@ -1104,7 +1107,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let w = if is_proof || cfg.prototype {
                     World::new(cfg.seed)
                 } else {
-                    World::new_source(open_source_terrain(&cfg, cfg.seed)?)
+                    World::new_source(open_source_terrain(&cfg, cfg.seed)?.enable_iron(true)?)
                 };
                 let p = w.spawn();
                 if let Some(e) = w.source_error() {
@@ -1859,6 +1862,92 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     Renderer::capture(&dir.join("native-source-overworld.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     fs::write(dir.join("native-source-overworld-proof.txt"),format!("live_source_cells={cells}\nsource_save_reopened=true\nstreamed_chunks={}\npre_extensions_only=true\n",source_restored.chunks.len())).map_err(|e|e.to_string())?;
+                    // Actual Normal provider, same stage as new worlds. Verify source
+                    // positions+RNG before rendering and mining a naturally generated ore.
+                    let mut iron_terrain = worldgen::SourceTerrain::open(
+                        &jar,
+                        cfg.assets_root.as_deref(),
+                        &table,
+                        2641,
+                    )?
+                    .enable_iron(true)?;
+                    let iron_report = iron_terrain.verify_iron(
+                        &path
+                            .with_file_name("milestone-108dev-live-iron-reference")
+                            .join("source-live-iron-tagged.tsv"),
+                    )?;
+                    let mut source_iron = World::new_source(iron_terrain);
+                    source_iron.load_chunk((0, 0));
+                    assert_eq!(source_iron.get(0, -33, 2), world::DEEPSLATE_IRON_ORE);
+                    assert_eq!(source_iron.get(0, -33, 3), world::DEEPSLATE_IRON_ORE);
+                    // QA excavation only. No injected ore: expose original generated vein.
+                    for x in -2..=2 {
+                        for y in -35..=-30 {
+                            for z in 4..=10 {
+                                source_iron.set((x, y, z), AIR);
+                            }
+                        }
+                    }
+                    let mut iron_camera = source_iron.spawn();
+                    iron_camera.x = 0.5;
+                    iron_camera.y = -34.;
+                    iron_camera.z = 6.5;
+                    iron_camera.yaw = 0.;
+                    iron_camera.pitch = 0.;
+                    iron_camera.motion_position = None;
+                    iron_camera.selected = 0;
+                    iron_camera
+                        .set_inventory_stack(27, world::ItemStack::new(world::STONE_PICKAXE, 1));
+                    renderer.sync(&mut source_iron, &iron_camera);
+                    if let Some(e) = source_iron.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&source_iron, &iron_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-live-iron-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let h = source_iron
+                        .hit(iron_camera.eye(), iron_camera.direction(), 4.5)
+                        .ok_or("Iron vein hit")?;
+                    assert_eq!(h.block, (0, -33, 3));
+                    let mut c = mining::Controller::default();
+                    for _ in 0..200 {
+                        if c.tick(&mut source_iron, &mut iron_camera, true, loot) {
+                            break;
+                        }
+                    }
+                    assert_eq!(source_iron.get(0, -33, 3), AIR);
+                    assert!(
+                        source_iron
+                            .drops
+                            .iter()
+                            .any(|d| d.stack.id == world::RAW_IRON)
+                    );
+                    let save = dir.join("source-iron-overworld.xyo");
+                    source_iron
+                        .save(&save, &iron_camera)
+                        .map_err(|e| e.to_string())?;
+                    let (mut source_iron, iron_camera) =
+                        World::restore_with_source(&save, |seed| {
+                            worldgen::SourceTerrain::open(
+                                &jar,
+                                cfg.assets_root.as_deref(),
+                                &table,
+                                seed,
+                            )
+                        })
+                        .map_err(|e| e.to_string())?;
+                    assert_eq!(source_iron.get(0, -33, 3), AIR);
+                    assert_eq!(source_iron.get(0, -33, 2), world::DEEPSLATE_IRON_ORE);
+                    assert!(
+                        fs::read_to_string(&save)
+                            .map_err(|e| e.to_string())?
+                            .contains("generator overworld_source_pre_extensions_iron_v2")
+                    );
+                    renderer.sync(&mut source_iron, &iron_camera);
+                    renderer.draw(&source_iron, &iron_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-live-iron-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-live-iron-proof.txt"),format!("{iron_report}normal_generated_mining=true\nnative_save_reload_preserved_mined_and_untouched_blocks=true\nold_generator_v1_preserved=true\n")).map_err(|e|e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {

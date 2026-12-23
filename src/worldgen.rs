@@ -2711,6 +2711,13 @@ pub struct SourceTerrain {
     chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<u8>>>,
     order: std::collections::VecDeque<(i32, i32)>,
     pub error: Option<String>,
+    iron_enabled: bool,
+    iron_origins:
+        std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>>>,
+    iron_order: std::collections::VecDeque<(i32, i32)>,
+    iron_chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<u8>>>,
+    iron_chunk_order: std::collections::VecDeque<(i32, i32)>,
+    iron_trace: std::collections::BTreeMap<(i32, i32, usize), u64>,
 }
 impl SourceTerrain {
     pub fn open(jar: &Path, assets: Option<&Path>, table: &Path, seed: u64) -> Result<Self> {
@@ -2736,7 +2743,53 @@ impl SourceTerrain {
             chunks: Default::default(),
             order: Default::default(),
             error: None,
+            iron_enabled: false,
+            iron_origins: Default::default(),
+            iron_order: Default::default(),
+            iron_chunks: Default::default(),
+            iron_chunk_order: Default::default(),
+            iron_trace: Default::default(),
         })
+    }
+    pub fn enable_iron(mut self, enabled: bool) -> Result<Self> {
+        if enabled {
+            for (tag, expected) in [
+                (
+                    "stone_ore_replaceables",
+                    vec![
+                        "minecraft:stone",
+                        "minecraft:granite",
+                        "minecraft:diorite",
+                        "minecraft:andesite",
+                    ],
+                ),
+                ("deepslate_ore_replaceables", vec!["minecraft:deepslate"]),
+            ] {
+                let bytes = self
+                    .reference
+                    .read(&format!("data/minecraft/tags/block/{tag}.json"))?;
+                let v: serde_json::Value =
+                    serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let got = v["values"]
+                    .as_array()
+                    .ok_or("ore host tag missing")?
+                    .iter()
+                    .map(|v| v.as_str().unwrap_or(""))
+                    .collect::<Vec<_>>();
+                if got != expected {
+                    return Err(format!("Unsupported 26.4.1 ore host tag {tag}"));
+                }
+            }
+        }
+        self.iron_enabled = enabled;
+        Ok(self)
+    }
+    pub fn generator_marker(&self) -> &'static str {
+        if self.iron_enabled {
+            "overworld_source_pre_extensions_iron_v2"
+        } else {
+            "overworld_source_pre_extensions_v1"
+        }
     }
     pub fn seed(&self) -> u64 {
         self.seed
@@ -2843,7 +2896,7 @@ impl SourceTerrain {
         }
         Ok(out)
     }
-    pub fn chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
+    fn raw_chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
         if let Some(c) = self.chunks.get(&k) {
             return Ok(c.clone());
         }
@@ -2859,12 +2912,235 @@ impl SourceTerrain {
         };
         self.chunks.insert(k, v.clone());
         self.order.push_back(k);
-        while self.order.len() > 96 {
+        while self.order.len() > if self.iron_enabled { 256 } else { 96 } {
             if let Some(c) = self.order.pop_front() {
                 self.chunks.remove(&c);
             }
         }
         Ok(v)
+    }
+    // The three vanilla ordinary iron features have discard-on-air=0. They do not
+    // consume random draws when a previous iron feature has already replaced a host.
+    // Thus the union of independently evaluated origins is order-invariant; we do not
+    // extend this rule to coal_buried or other features requiring ordered mutable hosts.
+    fn iron_origin(
+        &mut self,
+        k: (i32, i32),
+    ) -> Result<std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>>> {
+        use crate::ore_feature::*;
+        use crate::world::*;
+        if let Some(v) = self.iron_origins.get(&k) {
+            return Ok(v.clone());
+        }
+        let mut mask = 0u16;
+        for x in (k.0 - 1) * 4..(k.0 + 2) * 4 {
+            for z in (k.1 - 1) * 4..(k.1 + 2) * 4 {
+                for y in -16..80 {
+                    let q = self.biomes.quart([x, y, z]);
+                    mask |= biome_ore_mask(&self.biomes.entries[q].name)
+                        .ok_or("Unknown biome ore profile")?;
+                }
+            }
+        }
+        let mut raw = std::collections::HashMap::new();
+        let mut heights = std::collections::HashMap::new();
+        for cx in k.0 - 1..=k.0 + 1 {
+            for cz in k.1 - 1..=k.1 + 1 {
+                let c = self.raw_chunk((cx, cz))?;
+                for x in 0..16usize {
+                    for z in 0..16usize {
+                        let begin = (x * 16 + z) * 384;
+                        let h = c[begin..begin + 384]
+                            .iter()
+                            .rposition(|&b| b != AIR && fluid_state(b).is_none())
+                            .map(|i| i as i32 - 63)
+                            .unwrap_or(-64);
+                        heights.insert((cx * 16 + x as i32, cz * 16 + z as i32), h);
+                    }
+                }
+                raw.insert((cx, cz), c);
+            }
+        }
+        let host = |p: crate::ore_feature::Pos| -> u8 {
+            if !(-64..320).contains(&p.1) {
+                return 0;
+            }
+            let Some(c) = raw.get(&(p.0.div_euclid(16), p.2.div_euclid(16))) else {
+                return 3;
+            };
+            let b = c[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384 + p.1 + 64) as usize];
+            match b {
+                AIR => 0,
+                STONE | 27 | 29 | 31 => 1,
+                DEEPSLATE => 2,
+                _ => 3,
+            }
+        };
+        let mut result = std::collections::BTreeMap::new();
+        let mut r = DecorationRandom::new(0);
+        let d = r.decoration_seed(self.seed, k.0 * 16, k.1 * 16);
+        for i in 2..=4 {
+            if mask & (1 << i) == 0 {
+                continue;
+            }
+            r.feature_seed(d, FEATURE_INDICES[i], 6);
+            placed_ore_attempts(PLACED[i], k.0 * 16, k.1 * 16, -64, 384, &mut r, |p, r| {
+                if biome_ore_mask(self.biomes.get([p.0, p.1, p.2]))
+                    .is_none_or(|m| m & (1 << i) == 0)
+                {
+                    return;
+                }
+                result.extend(ore_spans(
+                    ORES[PLACED[i].feature],
+                    p,
+                    r,
+                    (-64, 319),
+                    |a, b, c, d, y| {
+                        (a..=c)
+                            .any(|x| (b..=d).any(|z| heights.get(&(x, z)).is_some_and(|&h| h >= y)))
+                    },
+                    host,
+                    |p| {
+                        (p.0.div_euclid(16) - k.0).abs() <= 1
+                            && (p.2.div_euclid(16) - k.1).abs() <= 1
+                    },
+                ));
+            });
+            self.iron_trace.insert((k.0, k.1, i - 2), r.next_long());
+        }
+        let v: std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>> = std::sync::Arc::new(
+            result
+                .into_iter()
+                .map(|(p, n)| {
+                    (
+                        p,
+                        if n == "iron_ore" {
+                            IRON_ORE
+                        } else {
+                            DEEPSLATE_IRON_ORE
+                        },
+                    )
+                })
+                .collect(),
+        );
+        self.iron_origins.insert(k, v.clone());
+        self.iron_order.push_back(k);
+        while self.iron_order.len() > 256 {
+            if let Some(old) = self.iron_order.pop_front() {
+                self.iron_origins.remove(&old);
+                self.iron_trace.retain(|&(x, z, _), _| (x, z) != old);
+            }
+        }
+        Ok(v)
+    }
+    pub fn chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
+        if !self.iron_enabled {
+            return self.raw_chunk(k);
+        }
+        if let Some(c) = self.iron_chunks.get(&k) {
+            return Ok(c.clone());
+        }
+        let mut c = (*self.raw_chunk(k)?).clone();
+        for x in k.0 - 1..=k.0 + 1 {
+            for z in k.1 - 1..=k.1 + 1 {
+                for &(p, b) in self.iron_origin((x, z))?.iter() {
+                    if (p.0.div_euclid(16), p.2.div_euclid(16)) == k {
+                        c[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384 + p.1 + 64)
+                            as usize] = b;
+                    }
+                }
+            }
+        }
+        let v = std::sync::Arc::new(c);
+        self.iron_chunks.insert(k, v.clone());
+        self.iron_chunk_order.push_back(k);
+        while self.iron_chunk_order.len() > 96 {
+            if let Some(old) = self.iron_chunk_order.pop_front() {
+                self.iron_chunks.remove(&old);
+            }
+        }
+        Ok(v)
+    }
+    pub fn verify_iron(&mut self, path: &Path) -> Result<String> {
+        use crate::world::*;
+        let mut expected = std::collections::BTreeMap::new();
+        let mut traces = std::collections::BTreeMap::new();
+        for l in std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())?
+            .lines()
+        {
+            let v = l.split_whitespace().collect::<Vec<_>>();
+            if v[0] == "B" {
+                expected.insert(
+                    (
+                        v[1].parse::<i32>().unwrap(),
+                        v[2].parse::<i32>().unwrap(),
+                        v[3].parse::<i32>().unwrap(),
+                    ),
+                    if v[4] == "iron_ore" {
+                        IRON_ORE
+                    } else {
+                        DEEPSLATE_IRON_ORE
+                    },
+                );
+            } else if v[0] == "F" {
+                traces.insert(
+                    (
+                        v[1].parse::<i32>().unwrap(),
+                        v[2].parse::<i32>().unwrap(),
+                        v[3].parse::<usize>().unwrap(),
+                    ),
+                    v[5].parse::<i64>().unwrap() as u64,
+                );
+            }
+        }
+        let mut actual = std::collections::BTreeMap::new();
+        for cx in [1, 0] {
+            let c = self.chunk((cx, 0))?;
+            for x in 0..16 {
+                for z in 0..16 {
+                    for y in -64..320 {
+                        let b = c[((x * 16 + z) * 384 + y + 64) as usize];
+                        if matches!(b, IRON_ORE | DEEPSLATE_IRON_ORE) {
+                            actual.insert((cx * 16 + x, y, z), b);
+                        }
+                    }
+                }
+            }
+        }
+        if actual != expected {
+            let a = actual
+                .iter()
+                .filter(|(p, b)| expected.get(p) != Some(b))
+                .take(5)
+                .collect::<Vec<_>>();
+            let e = expected
+                .iter()
+                .filter(|(p, b)| actual.get(p) != Some(b))
+                .take(5)
+                .collect::<Vec<_>>();
+            return Err(format!(
+                "Live iron cells expected {} actual {} extra {a:?} missing {e:?}",
+                expected.len(),
+                actual.len()
+            ));
+        }
+        for (k, v) in &traces {
+            if self.iron_trace.get(k) != Some(v) {
+                return Err(format!(
+                    "Iron source RNG mismatch {k:?}: expected {v}, actual {:?}",
+                    self.iron_trace.get(k)
+                ));
+            }
+        }
+        if expected.is_empty() || traces.len() != 36 {
+            return Err("Incomplete source live iron fixture".into());
+        }
+        Ok(format!(
+            "source_live_iron_cells={}\nsource_live_iron_rng_traces={}\nsource_live_iron_mismatches=0\n",
+            actual.len(),
+            traces.len()
+        ))
     }
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Result<u8> {
         if !(-64..320).contains(&y) {
@@ -2952,4 +3228,22 @@ fn source_terrain_materials_if_supplied() {
     if let Ok(p) = std::env::var("XYO_TERRAIN_MATERIALS_REFERENCE") {
         println!("{}", verify_terrain_materials(Path::new(&p)).unwrap());
     }
+}
+
+#[test]
+fn source_live_iron_if_supplied() {
+    let Ok(path) = std::env::var("XYO_LIVE_IRON_REFERENCE") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = path
+        .parent()
+        .unwrap()
+        .with_file_name("milestone-39dev-biome-reference");
+    let mut terrain = SourceTerrain::open(&jar, None, &table, 2641)
+        .unwrap()
+        .enable_iron(true)
+        .unwrap();
+    println!("{}", terrain.verify_iron(&path).unwrap());
 }

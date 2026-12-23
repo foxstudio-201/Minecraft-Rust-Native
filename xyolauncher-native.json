@@ -1732,5 +1732,25 @@
     "checkpoint": "10.7-dev",
     "sourceProfiles": 18,
     "sourceCollisionShapes": 18
+  },
+  "liveIron": {
+    "oldSourceMarkerPreserved": true,
+    "sourceProfiles": 3,
+    "sourceMismatches": 0,
+    "verifiedExeSha256": "AE31FDDE520CCE08FD0A5C52B240C5A1C674695AEDFEF7C3EEDF957F521B177A",
+    "actualMineAndReopen": true,
+    "nativeTests": 61,
+    "reverseChunkGeneration": true,
+    "sourceOreCells": 167,
+    "notComplete": [
+      "other ores",
+      "surface extensions",
+      "carvers",
+      "remaining placed feature decoration",
+      "full vanilla terrain"
+    ],
+    "normalNewWorldGenerator": "overworld_source_pre_extensions_iron_v2",
+    "sourceRngTraces": 36,
+    "checkpoint": "10.8-dev"
   }
 }

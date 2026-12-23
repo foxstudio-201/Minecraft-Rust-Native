@@ -2496,8 +2496,8 @@ impl World {
         if let Some(flat) = self.flat.as_ref() {
             s.push_str(&format!(
                 "generator {}\n",
-                if self.source.is_some() {
-                    "overworld_source_pre_extensions_v1".to_string()
+                if let Some(source) = self.source.as_ref() {
+                    source.borrow().generator_marker().to_string()
                 } else {
                     flat.encode()
                 }
@@ -2908,9 +2908,13 @@ impl World {
                 .ok_or_else(invalid)?
                 .strip_prefix("generator ")
                 .ok_or_else(invalid)?;
-            if g == "overworld_source_pre_extensions_v1" {
-                let terrain =
-                    open_source(seed).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            if matches!(
+                g,
+                "overworld_source_pre_extensions_v1" | "overworld_source_pre_extensions_iron_v2"
+            ) {
+                let terrain = open_source(seed)
+                    .and_then(|t| t.enable_iron(g == "overworld_source_pre_extensions_iron_v2"))
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 Self::new_source(terrain)
             } else {
                 Self::new_flat(seed, FlatSpec::decode(g).ok_or_else(invalid)?)
