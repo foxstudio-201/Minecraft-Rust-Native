@@ -171,6 +171,8 @@ pub const OAK_SAPLING_ITEM: u8 = 213;
 pub const WOODEN_HOE: u8 = 214;
 pub const WHEAT_ITEM: u8 = 215;
 pub const COPPER_INGOT: u8 = 216;
+pub const COAL: u8 = 217;
+pub const CHARCOAL: u8 = 218;
 pub fn tool_item(id: u8) -> bool {
     matches!(id, WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE)
 }
@@ -187,7 +189,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 68] = [
+pub const CATALOG: [u8; 70] = [
     GRASS,
     DIRT,
     STONE,
@@ -255,6 +257,8 @@ pub const CATALOG: [u8; 68] = [
     WOODEN_HOE,
     WHEAT_ITEM,
     COPPER_INGOT,
+    COAL,
+    CHARCOAL,
     FURNACE_START,
 ];
 pub fn sapling(b: u8) -> bool {
@@ -2297,7 +2301,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if !self.furnaces.is_empty() {
-                if self.flat.is_some() { 63 } else { 62 }
+                if self.flat.is_some() { 65 } else { 64 }
             } else if self.falling.active() {
                 if self.flat.is_some() { 59 } else { 58 }
             } else if self.farm_random.is_some() {
@@ -2542,6 +2546,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 61")
                 | Some("XYO_VOXEL_WORLD 62")
                 | Some("XYO_VOXEL_WORLD 63")
+                | Some("XYO_VOXEL_WORLD 64")
+                | Some("XYO_VOXEL_WORLD 65")
         );
         let with_falling = with_furnaces
             || matches!(
@@ -2592,7 +2598,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 56")
             | Some("XYO_VOXEL_WORLD 58")
             | Some("XYO_VOXEL_WORLD 60")
-            | Some("XYO_VOXEL_WORLD 62") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 62")
+            | Some("XYO_VOXEL_WORLD 64") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -2603,7 +2610,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 57")
             | Some("XYO_VOXEL_WORLD 59")
             | Some("XYO_VOXEL_WORLD 61")
-            | Some("XYO_VOXEL_WORLD 63") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 63")
+            | Some("XYO_VOXEL_WORLD 65") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -3558,7 +3566,7 @@ impl World {
                     .ok_or_else(invalid)?
                     .split_whitespace()
                     .collect::<Vec<_>>();
-                if !matches!(row.len(), 19 | 22) || row[0] != "furnace" {
+                if !matches!(row.len(), 19 | 22 | 23) || row[0] != "furnace" {
                     return Err(invalid());
                 }
                 let pos = (

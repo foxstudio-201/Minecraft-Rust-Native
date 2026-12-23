@@ -1110,7 +1110,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     .map_err(|e| e.to_string())?;
                 if let Some(path) = cfg.furnace_reference.as_ref() {
                     let smelt = smelt_recipes.as_ref().ok_or("Missing smelt recipes")?;
+                    let charcoal = path.with_file_name("milestone-99dev-charcoal-reference");
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &furnace::verify_charcoal(smelt, &charcoal.join("source-charcoal.tsv"))?
+                        + &flat::verify(
+                            &charcoal,
+                            flat_items.as_ref().ok_or("Missing flat assets")?,
+                        )?
                         + &furnace::verify_extra(smelt, &path.join("source-extra.tsv"))?
                         + &furnace::verify_menu(smelt, &path.join("source-menu.tsv"))?
                         + &furnace::verify_actions(smelt, &path.join("source-actions.tsv"))?
@@ -1336,7 +1342,56 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &reloaded.furnaces[&pos]);
                     Renderer::capture(&dir.join("native-furnace-extra.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\n")).map_err(|e|e.to_string())?;
+                    let mut actor = actor;
+                    let f = reloaded.furnaces.get_mut(&pos).unwrap();
+                    f.set_slot(0, world::ItemStack::new(LOG, 3), smelt);
+                    f.set_slot(1, world::ItemStack::new(PLANK, 2), smelt);
+                    for _ in 0..601 {
+                        reloaded.advance_furnaces(smelt);
+                    }
+                    assert_eq!(
+                        reloaded.furnaces[&pos].slots[2],
+                        world::ItemStack::new(world::CHARCOAL, 3)
+                    );
+                    let f = reloaded.furnaces.get_mut(&pos).unwrap();
+                    f.quick_move(&mut actor, 2, smelt);
+                    f.set_slot(0, world::ItemStack::new(world::RAW_COPPER, 8), smelt);
+                    f.set_slot(1, world::ItemStack::new(world::CHARCOAL, 1), smelt);
+                    for _ in 0..1601 {
+                        reloaded.advance_furnaces(smelt);
+                    }
+                    assert_eq!(
+                        reloaded.furnaces[&pos].slots[2],
+                        world::ItemStack::new(world::COPPER_INGOT, 8)
+                    );
+                    for i in 0..9 {
+                        actor.table_crafting[i] = world::ItemStack::new(world::COAL, 1);
+                    }
+                    let out = recipes.result(&actor.table_crafting);
+                    assert_eq!(out, world::ItemStack::new(50, 1));
+                    assert!(recipes.take_grid(&mut actor, true));
+                    let block = actor.carried;
+                    actor.carried = world::ItemStack::EMPTY;
+                    actor.table_crafting[0] = block;
+                    assert_eq!(
+                        recipes.result(&actor.table_crafting),
+                        world::ItemStack::new(world::COAL, 9)
+                    );
+                    assert!(recipes.take_grid(&mut actor, true));
+                    assert_eq!(actor.carried, world::ItemStack::new(world::COAL, 9));
+                    actor.return_carried();
+                    renderer.draw(&reloaded, &actor, 1280, 720);
+                    renderer.draw_furnace_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        &reloaded.furnaces[&pos],
+                    );
+                    ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &reloaded.furnaces[&pos]);
+                    Renderer::capture(&dir.join("native-charcoal.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\n")).map_err(|e|e.to_string())?;
                 }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
                     let report = falling::verify_shapes(path)?;
@@ -6400,6 +6455,16 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-furnace-proof.txt"),
             furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &furnace::verify_charcoal(
+                    &r,
+                    &path
+                        .with_file_name("milestone-99dev-charcoal-reference")
+                        .join("source-charcoal.tsv"),
+                )?
+                + &flat::verify(
+                    &path.with_file_name("milestone-99dev-charcoal-reference"),
+                    &items,
+                )?
                 + &furnace::verify_extra(&r, &path.join("source-extra.tsv"))?
                 + &furnace::verify_menu(&r, &path.join("source-menu.tsv"))?
                 + &furnace::verify_actions(&r, &path.join("source-actions.tsv"))?

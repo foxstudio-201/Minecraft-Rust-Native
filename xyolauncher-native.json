@@ -1604,5 +1604,17 @@
     "sourceExtraTicks": 1953,
     "verifiedExeSha256": "B0DC2BE1530CCC300AC1E8A21496EAB8ADFE1AEF34F0EA123A499281A5BCF034",
     "saveCounters": 5
+  },
+  "charcoal": {
+    "sourceTicks": 4953,
+    "nativeCharcoal": true,
+    "sourceQuads": 802,
+    "coalBlockCraft": true,
+    "checkpoint": "9.9-dev",
+    "verifiedExeSha256": "EC5CD21E630B54B3250D7DAE682B40A34453B1D7702A7106BA4152C15B3481A6",
+    "sourceMismatches": 0,
+    "sourceFuel": 34,
+    "sourceFlatItems": 19,
+    "baselinePixelsChanged": 0
   }
 }
