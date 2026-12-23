@@ -303,6 +303,17 @@
       "exactFloatBits": true,
       "maxError": 0,
       "actualTerrainIntegrated": false
+    },
+    "worldgenBlendedNoise": {
+      "sourceFields": [
+        "base_3d_noise",
+        "sloped_cheese"
+      ],
+      "smearedPerlinLayers": 40,
+      "referenceSamples": 1536,
+      "exactFloatBits": true,
+      "maxError": 0,
+      "actualTerrainIntegrated": false
     }
   },
   "renderingFoundation": {

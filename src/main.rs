@@ -81,6 +81,7 @@ struct Launch {
     climate_reference: Option<PathBuf>,
     depth_reference: Option<PathBuf>,
     caves_reference: Option<PathBuf>,
+    blended_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -112,6 +113,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut climate_reference = None;
     let mut depth_reference = None;
     let mut caves_reference = None;
+    let mut blended_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -158,6 +160,11 @@ fn launch_args() -> Result<Launch, String> {
             "--native-data-proof" => {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
+                ))
+            }
+            "--native-blended-reference" => {
+                blended_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing blended noise oracle")?,
                 ))
             }
             "--native-caves-reference" => {
@@ -273,6 +280,7 @@ fn launch_args() -> Result<Launch, String> {
         climate_reference,
         depth_reference,
         caves_reference,
+        blended_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -1951,6 +1959,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-caves-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 2)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.blended_reference {
+        fs::write(
+            dir.join("original-blended-noise-proof.txt"),
+            worldgen::verify_climate(&mut reference, path, 3)?,
         )
         .map_err(|e| e.to_string())?;
     }

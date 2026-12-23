@@ -64,6 +64,7 @@ impl Xoroshiro {
         (self.next_long() >> 11) as f64 * 1.1102230246251565e-16
     }
 }
+#[derive(Clone)]
 pub struct Perlin {
     offset: [f64; 3],
     perm: [u8; 256],
@@ -112,6 +113,10 @@ impl Perlin {
         a as f32 * x + b as f32 * y + c as f32 * z
     }
     pub fn get(&self, x: f64, y: f64, z: f64) -> f32 {
+        self.sample(x, y, z, None)
+    }
+    fn sample(&self, x: f64, y: f64, z: f64, smear: Option<f64>) -> f32 {
+        let original_y = y;
         let p = [x, y, z].map(Self::wrap);
         let s = std::array::from_fn::<_, 3, _>(|i| p[i] + self.offset[i]);
         let [ix, iy, iz] = s.map(|v| v.floor() as i32);
@@ -120,13 +125,25 @@ impl Perlin {
             (s[1] - iy as f64) as f32,
             (s[2] - iz as f64) as f32,
         ];
+        let gy = if let Some(scale) = smear {
+            let d = s[1] - iy as f64;
+            let limit = if original_y >= 0. && original_y < d {
+                original_y
+            } else {
+                d
+            };
+            let offset = (limit / scale + 1.0000000116860974e-7).floor() * scale;
+            (d - offset) as f32
+        } else {
+            y
+        };
         let mut g = [0f32; 8];
         for dz in 0..2 {
             for dy in 0..2 {
                 for dx in 0..2 {
                     let a = self.p(self.p(self.p(ix + dx) + iy + dy) + iz + dz);
                     g[(dz * 4 + dy * 2 + dx) as usize] =
-                        Self::dot(a, x - dx as f32, y - dy as f32, z - dz as f32);
+                        Self::dot(a, x - dx as f32, gy - dy as f32, z - dz as f32);
                 }
             }
         }
@@ -233,8 +250,84 @@ impl Normal {
     }
 }
 #[derive(Clone)]
+struct Fbm(Vec<(Perlin, f64, f32, f64)>);
+impl Fbm {
+    fn new(r: &mut Xoroshiro, octaves: usize, smear: f64, norm: f64) -> Self {
+        let mut layers = Vec::new();
+        let mut f = 1.;
+        let mut a = norm / (2f64.powi(octaves as i32) - 1.);
+        for _ in 0..octaves {
+            layers.push((Perlin::new(r), f, a as f32, smear * f));
+            f /= 2.;
+            a *= 2.;
+        }
+        Self(layers)
+    }
+    fn get(&self, x: f64, y: f64, z: f64) -> f32 {
+        let mut out = 0.;
+        for (n, f, a, smear) in &self.0 {
+            out += a * n.sample(x * f, y * f, z * f, Some(*smear));
+        }
+        out
+    }
+}
+#[derive(Clone)]
+struct Blended {
+    min: Fbm,
+    max: Fbm,
+    main: Fbm,
+    xz: f64,
+    y: f64,
+    xzf: f64,
+    yf: f64,
+}
+impl Blended {
+    fn new(v: &serde_json::Value, seed: u64) -> Result<Self> {
+        let num = |k: &str| v[k].as_f64().ok_or(format!("Missing blended noise {k}"));
+        let (xz, y, xzf, yf, smear) = (
+            684.412 * num("xz_scale")?,
+            684.412 * num("y_scale")?,
+            num("xz_factor")?,
+            num("y_factor")?,
+            num("smear_scale_multiplier")?,
+        );
+        let mut r = Xoroshiro::new(seed)
+            .fork_positional()
+            .named("minecraft:terrain");
+        let s = y * smear;
+        Ok(Self {
+            min: Fbm::new(&mut r, 16, s, 0.9999847412109375),
+            max: Fbm::new(&mut r, 16, s, 0.9999847412109375),
+            main: Fbm::new(&mut r, 8, s / yf, 12.75),
+            xz,
+            y,
+            xzf,
+            yf,
+        })
+    }
+    fn sample(&self, x: i32, y: i32, z: i32) -> f32 {
+        let (x, y, z) = (x as f64, y as f64, z as f64);
+        let alpha = (self.main.get(
+            x * (self.xz / self.xzf),
+            y * (self.y / self.yf),
+            z * (self.xz / self.xzf),
+        ) + 0.5)
+            .clamp(0., 1.);
+        if alpha == 0. {
+            return self.min.get(x * self.xz, y * self.y, z * self.xz);
+        }
+        if alpha == 1. {
+            return self.max.get(x * self.xz, y * self.y, z * self.xz);
+        }
+        let a = self.min.get(x * self.xz, y * self.y, z * self.xz);
+        let b = self.max.get(x * self.xz, y * self.y, z * self.xz);
+        a + alpha * (b - a)
+    }
+}
+#[derive(Clone)]
 enum Density {
     Constant(f32),
+    Blended(Box<Blended>),
     Binary {
         kind: u8,
         left: Box<Density>,
@@ -299,6 +392,7 @@ impl Density {
     ) -> f32 {
         match self {
             Self::Constant(v) => *v,
+            Self::Blended(v) => v.sample(x, y, z),
             Self::Binary { kind, left, right } => {
                 let a = left.sample(n, x, y, z);
                 let b = right.sample(n, x, y, z);
@@ -517,6 +611,9 @@ impl DensityCompiler<'_> {
         let kind = v["type"].as_str().ok_or("Missing density node type")?;
         match kind {
             "minecraft:cache" => self.compile(&v["input"]),
+            "minecraft:old_blended_noise" => {
+                Ok(Density::Blended(Box::new(Blended::new(v, self.seed)?)))
+            }
             "minecraft:add" | "minecraft:mul" | "minecraft:min" | "minecraft:max"
             | "minecraft:sub" | "minecraft:div" => Ok(Density::Binary {
                 kind: match kind {
@@ -725,6 +822,19 @@ impl ClimateRouter {
         }
         Ok(Self { fields, noise: c.n })
     }
+    fn blended(r: &mut crate::assets::Reference, seed: u64) -> Result<Self> {
+        let mut c = DensityCompiler {
+            reference: r,
+            seed,
+            n: Default::default(),
+            active: Default::default(),
+        };
+        let fields = ["overworld/base_3d_noise", "overworld/sloped_cheese"]
+            .iter()
+            .map(|name| c.compile(&serde_json::json!(format!("minecraft:{name}"))))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self { fields, noise: c.n })
+    }
     fn sample(&self, field: usize, x: i32, y: i32, z: i32) -> f32 {
         self.fields[field].sample(&self.noise, x, y, z)
     }
@@ -745,6 +855,7 @@ pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path, mode: u8) -
             router = Some(match mode {
                 1 => ClimateRouter::depth(r, s)?,
                 2 => ClimateRouter::caves(r, s)?,
+                3 => ClimateRouter::blended(r, s)?,
                 _ => ClimateRouter::load(r, s)?,
             });
             seed = Some(s);
@@ -765,7 +876,7 @@ pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path, mode: u8) -
         max_error = max_error.max((v - expected).abs());
         count += 1;
     }
-    if count != 3840 || mismatches != 0 {
+    if count != (if mode == 3 { 1536 } else { 3840 }) || mismatches != 0 {
         return Err(format!(
             "Climate router oracle samples={count} mismatch={mismatches} maximum={max_error} fields={per_field:?}"
         ));
