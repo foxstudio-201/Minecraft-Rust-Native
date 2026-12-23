@@ -1637,5 +1637,17 @@
     "liveMiningAndSmelt": true,
     "verifiedExeSha256": "ABDC50B90AE8ABDFDBB5F37B69D0FDC7DAB8F60509E41E6A89EA6099D4117151",
     "sourceSmeltTicks": 1953
+  },
+  "ironPickaxe": {
+    "sourceFlatItems": 22,
+    "sourceMining": 236,
+    "baselinePixelsChanged": 0,
+    "sourceMismatches": 0,
+    "checkpoint": "10.2-dev",
+    "sourceDurabilityBars": 250,
+    "sourceDurabilityUses": 250,
+    "sourceLoot": 51,
+    "liveCraftMineBreak": true,
+    "verifiedExeSha256": "56DB1C24E67FD9FE39D540088FC252FC8716BFF8EB224A2BFC4AD6D257506E1D"
   }
 }

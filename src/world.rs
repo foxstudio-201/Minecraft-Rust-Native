@@ -185,13 +185,18 @@ pub const COAL: u8 = 217;
 pub const CHARCOAL: u8 = 218;
 pub const RAW_IRON: u8 = 219;
 pub const IRON_INGOT: u8 = 220;
+pub const IRON_PICKAXE: u8 = 221;
 pub fn tool_item(id: u8) -> bool {
-    matches!(id, WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE)
+    matches!(
+        id,
+        WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE | IRON_PICKAXE
+    )
 }
 pub fn max_damage(id: u8) -> u16 {
     match id {
         WOODEN_PICKAXE | WOODEN_HOE => 59,
         STONE_PICKAXE => 131,
+        IRON_PICKAXE => 250,
         _ => 0,
     }
 }
@@ -201,7 +206,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 77] = [
+pub const CATALOG: [u8; 78] = [
     GRASS,
     DIRT,
     STONE,
@@ -278,6 +283,7 @@ pub const CATALOG: [u8; 77] = [
     RAW_IRON_BLOCK,
     RAW_IRON,
     IRON_INGOT,
+    IRON_PICKAXE,
     FURNACE_START,
 ];
 pub fn sapling(b: u8) -> bool {
@@ -337,7 +343,9 @@ pub fn max_stack(id: u8) -> u8 {
     match id {
         AIR => 0,
         BUCKET => 16,
-        WATER_BUCKET | LAVA_BUCKET | WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE => 1,
+        WATER_BUCKET | LAVA_BUCKET | WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE | IRON_PICKAXE => {
+            1
+        }
         _ => 64,
     }
 }

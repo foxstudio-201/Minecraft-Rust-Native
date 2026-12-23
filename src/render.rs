@@ -1318,7 +1318,7 @@ impl Renderer {
             if b == AIR {
                 return;
             }
-            if (RAW_COPPER..=IRON_INGOT).contains(&b) {
+            if (RAW_COPPER..=IRON_PICKAXE).contains(&b) {
                 if let Some((tex, _, _)) = self.flat_models.get(&b) {
                     sprite(*tex, anchor[0] - 8., anchor[1] - 8., 16., 16.);
                 }

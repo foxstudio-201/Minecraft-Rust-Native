@@ -549,7 +549,7 @@ impl Loot {
         if id == WOODEN_HOE {
             return self.drops(b);
         }
-        if id == STONE_PICKAXE {
+        if matches!(id, STONE_PICKAXE | IRON_PICKAXE) {
             self.by_stone.get(&b)?.as_deref()
         } else {
             self.by_tool.get(&b)?.as_deref()
@@ -661,7 +661,9 @@ impl Controller {
             self.abort();
             return false;
         };
-        let copper = loot.copper && name == "minecraft:copper_ore" && selected.id == STONE_PICKAXE;
+        let copper = loot.copper
+            && name == "minecraft:copper_ore"
+            && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
         let leaf = loot.leaf && state == LEAVES;
         let wheat = loot.wheat && wheat(state);
         let random = loot.random.contains(&state);

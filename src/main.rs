@@ -1113,7 +1113,17 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let charcoal = path.with_file_name("milestone-99dev-charcoal-reference");
                     let coalore = path.with_file_name("milestone-100dev-coal-ore-reference");
                     let iron = path.with_file_name("milestone-101dev-iron-reference");
+                    let irontool = path.with_file_name("milestone-102dev-iron-pickaxe-reference");
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &tool::verify_for(
+                            &irontool.join("source-iron-tool.tsv"),
+                            loot.as_ref().ok_or("Missing loot")?,
+                            world::IRON_PICKAXE,
+                        )?
+                        + &flat::verify(
+                            &irontool,
+                            flat_items.as_ref().ok_or("Missing flat assets")?,
+                        )?
                         + &furnace::verify_iron_smelt(smelt, &iron.join("source-iron-smelt.tsv"))?
                         + &loot
                             .as_ref()
@@ -1549,7 +1559,53 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &reloaded.furnaces[&pos]);
                     Renderer::capture(&dir.join("native-iron-smelt.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\niron_ore_tool_gate_and_smelt=true\n")).map_err(|e|e.to_string())?;
+                    let f = reloaded.furnaces.get_mut(&pos).unwrap();
+                    f.click(&mut actor, 2, false, smelt);
+                    assert_eq!(actor.carried, world::ItemStack::new(world::IRON_INGOT, 3));
+                    actor.return_carried();
+                    for i in 0..9 {
+                        actor.table_crafting[i] = world::ItemStack::EMPTY;
+                    }
+                    for i in 0..3 {
+                        actor.table_crafting[i] = world::ItemStack::new(world::IRON_INGOT, 1);
+                    }
+                    actor.table_crafting[4] = world::ItemStack::new(STICK, 1);
+                    actor.table_crafting[7] = world::ItemStack::new(STICK, 1);
+                    let result = recipes.result(&actor.table_crafting);
+                    assert_eq!(result, world::ItemStack::new(world::IRON_PICKAXE, 1));
+                    renderer.sync(&mut reloaded, &actor);
+                    renderer.draw(&reloaded, &actor, 1280, 720);
+                    renderer.draw_table_inventory(&actor, 1280, 720, (0, 0), result);
+                    ui.draw_table_text(&actor, 1280, 720, (0, 0), result);
+                    Renderer::capture(&dir.join("native-iron-pickaxe-craft.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(recipes.take_grid(&mut actor, true));
+                    assert_eq!(actor.carried, result);
+                    miner.pitch = 0.;
+                    miner.set_inventory_stack(27, result.with_damage(248));
+                    miner.selected = 0;
+                    iron_world.set((0, 2, 0), world::IRON_ORE);
+                    let mut c = mining::Controller::default();
+                    for _ in 0..60 {
+                        if c.tick(&mut iron_world, &mut miner, true, loot) {
+                            break;
+                        }
+                    }
+                    assert_eq!(iron_world.get(0, 2, 0), AIR);
+                    assert_eq!(miner.inventory_stack(27).damage, 249);
+                    renderer.sync(&mut iron_world, &miner);
+                    renderer.draw(&iron_world, &miner, 1280, 720);
+                    Renderer::capture(&dir.join("native-iron-pickaxe-durability.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    iron_world.set((0, 2, 0), world::COAL_ORE);
+                    let mut c = mining::Controller::default();
+                    for _ in 0..60 {
+                        if c.tick(&mut iron_world, &mut miner, true, loot) {
+                            break;
+                        }
+                    }
+                    assert_eq!(miner.inventory_stack(27), world::ItemStack::EMPTY);
+                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\niron_ore_tool_gate_and_smelt=true\niron_pickaxe_craft_mine_break=true\n")).map_err(|e|e.to_string())?;
                 }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
                     let report = falling::verify_shapes(path)?;
@@ -6613,6 +6669,17 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-furnace-proof.txt"),
             furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &tool::verify_for(
+                    &path
+                        .with_file_name("milestone-102dev-iron-pickaxe-reference")
+                        .join("source-iron-tool.tsv"),
+                    &mining::Loot::load(&mut reference),
+                    world::IRON_PICKAXE,
+                )?
+                + &flat::verify(
+                    &path.with_file_name("milestone-102dev-iron-pickaxe-reference"),
+                    &items,
+                )?
                 + &furnace::verify_iron_smelt(
                     &r,
                     &path
