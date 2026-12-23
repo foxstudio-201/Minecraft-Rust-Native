@@ -98,6 +98,7 @@ struct Launch {
     fluid_slope_reference: Option<PathBuf>,
     fluid_event_reference: Option<PathBuf>,
     fluid_scheduler_reference: Option<PathBuf>,
+    lava_scheduler_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -145,6 +146,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut fluid_slope_reference = None;
     let mut fluid_event_reference = None;
     let mut fluid_scheduler_reference = None;
+    let mut lava_scheduler_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -192,6 +194,11 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-lava-scheduler-reference" => {
+                lava_scheduler_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing lava scheduler oracle")?,
+                ));
             }
             "--native-fluid-scheduler-reference" => {
                 fluid_scheduler_reference = Some(PathBuf::from(
@@ -395,6 +402,7 @@ fn launch_args() -> Result<Launch, String> {
         fluid_slope_reference,
         fluid_event_reference,
         fluid_scheduler_reference,
+        lava_scheduler_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -825,6 +833,57 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(folder) = cfg.lava_scheduler_reference.as_ref() {
+                    use crate::fluid::{Cell, FluidKind};
+                    for (dim, fast) in [("overworld", false), ("nether", true)] {
+                        let (report, frames) = fluid::scheduler_replay_kind(
+                            &folder.join(format!("source-{dim}-lava.tsv")),
+                            FluidKind::Lava,
+                            fast,
+                        )?;
+                        fs::write(
+                            dir.join(format!("native-{dim}-lava-scheduler-proof.txt")),
+                            report,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        let camera = Player {
+                            x: 15.,
+                            y: 10.,
+                            z: 18.,
+                            yaw: 0.,
+                            pitch: -31.,
+                            ..p
+                        };
+                        for (tick, cells) in frames {
+                            let mut scene = World::new_flat(
+                                cfg.seed,
+                                FlatSpec {
+                                    min: -64,
+                                    height: 384,
+                                    layers: vec![AIR],
+                                },
+                            );
+                            for ((x, y, z), c) in cells {
+                                let b = match c {
+                                    Cell::Air => continue,
+                                    Cell::Solid => STONE,
+                                    Cell::Glass => return Err("Unexpected glass".into()),
+                                    Cell::Fluid(k, l) => fluid_id(k, l),
+                                };
+                                scene.set((x + 15, y + 4, z + 8), b);
+                            }
+                            renderer.sync(&mut scene, &camera);
+                            renderer.draw(&scene, &camera, 1280, 720);
+                            Renderer::capture(
+                                &dir.join(format!("native-{dim}-lava-tick-{tick}.bmp")),
+                                1280,
+                                720,
+                            )
+                            .map_err(|e| e.to_string())?;
+                        }
+                    }
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.fluid_scheduler_reference.as_ref() {
                     let (report, frames) = fluid::verify_world_scheduler(path, dir)?;
                     fs::write(dir.join("native-fluid-scheduler-proof.txt"), report)
@@ -2262,6 +2321,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.lava_scheduler_reference {
+        fs::write(
+            dir.join("original-lava-scheduler-proof.txt"),
+            fluid::verify_lava_scheduler(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

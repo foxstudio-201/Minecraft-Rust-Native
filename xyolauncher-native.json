@@ -903,5 +903,24 @@
       10,
       11
     ]
+  },
+  "sourceLavaScheduler": {
+    "comparedCells": 310728,
+    "stateMismatches": 0,
+    "netherRemoveTick": 80,
+    "orderMismatches": 0,
+    "liveLavaWorld": false,
+    "overworldEvents": 38,
+    "netherEvents": 69,
+    "verifiedExeSha256": "7EBC52B4417B8E35F1F53D258CC0509035A9C6496BDE4402554F48545795A961",
+    "queueMismatches": 0,
+    "overworldTicks": 480,
+    "totalSnapshots": 642,
+    "scope": "pure lava in active QA chunks; original dimension rules, diagnostic basin not Nether rendering",
+    "sourceLevelTicks": true,
+    "netherTicks": 160,
+    "checkpoint": "5.6-dev",
+    "overworldRemoveTick": 240,
+    "testsPassed": 39
   }
 }

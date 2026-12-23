@@ -694,20 +694,22 @@ impl WaterQueue {
             .collect()
     }
 }
-fn water_set(
+fn scheduler_set(
     grid: &mut std::collections::BTreeMap<(i32, i32, i32), Cell>,
     queue: &mut WaterQueue,
     p: (i32, i32, i32),
     cell: Cell,
     now: u64,
+    kind: FluidKind,
+    delay: u64,
 ) {
     let old = *grid.get(&p).unwrap_or(&Cell::Solid);
     if old == cell {
         return;
     }
     grid.insert(p, cell);
-    if cell.kind() == Some(FluidKind::Water) {
-        queue.schedule(p, now + 5);
+    if cell.kind() == Some(kind) {
+        queue.schedule(p, now + delay);
     }
     for d in [
         (-1, 0, 0),
@@ -718,8 +720,8 @@ fn water_set(
         (0, 0, 1),
     ] {
         let q = (p.0 + d.0, p.1 + d.1, p.2 + d.2);
-        if grid.get(&q).and_then(|c| c.kind()) == Some(FluidKind::Water) {
-            queue.schedule(q, now + 5);
+        if grid.get(&q).and_then(|c| c.kind()) == Some(kind) {
+            queue.schedule(q, now + delay);
         }
     }
 }
@@ -732,6 +734,26 @@ pub fn scheduler_replay(
     String,
     Vec<(u64, std::collections::BTreeMap<(i32, i32, i32), Cell>)>,
 )> {
+    scheduler_replay_kind(path, FluidKind::Water, false)
+}
+pub fn scheduler_replay_kind(
+    path: &Path,
+    kind: FluidKind,
+    fast: bool,
+) -> Result<(
+    String,
+    Vec<(u64, std::collections::BTreeMap<(i32, i32, i32), Cell>)>,
+)> {
+    let (delay, drop) = delay_and_drop(kind, fast);
+    let delay = delay as u64;
+    let slope = if kind == FluidKind::Lava && !fast {
+        2
+    } else {
+        4
+    };
+    let convert = kind == FluidKind::Water;
+    let end = delay * 16;
+    let remove = delay * 8;
     let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut grid = std::collections::BTreeMap::new();
     let mut snapshots = Vec::new();
@@ -762,7 +784,7 @@ pub fn scheduler_replay(
                             }
                         }
                     }
-                    queue.schedule((0, 0, 0), 5);
+                    queue.schedule((0, 0, 0), delay);
                 } else {
                     if now != previous + 1 {
                         return Err("Missing scheduler tick".into());
@@ -772,24 +794,32 @@ pub fn scheduler_replay(
                         let get = |dx, dy, dz| {
                             *grid.get(&(x + dx, y + dy, z + dz)).unwrap_or(&Cell::Solid)
                         };
-                        if get(0, 0, 0).kind() != Some(FluidKind::Water) {
+                        if get(0, 0, 0).kind() != Some(kind) {
                             continue;
                         }
-                        let writes = tick_pure(FluidKind::Water, true, 1, 4, &get);
+                        let writes = tick_pure(kind, convert, drop, slope, &get);
                         for ((dx, dy, dz), c) in writes {
                             let q = (x + dx, y + dy, z + dz);
                             let old = *grid.get(&q).unwrap_or(&Cell::Solid);
-                            water_set(&mut grid, &mut queue, q, c, now);
+                            scheduler_set(&mut grid, &mut queue, q, c, now, kind, delay);
                             if (dx, dy, dz) == (0, 0, 0)
                                 && old.kind() == c.kind()
-                                && c.kind() == Some(FluidKind::Water)
+                                && c.kind() == Some(kind)
                             {
-                                queue.schedule(q, now + 5);
+                                queue.schedule(q, now + delay);
                             }
                         }
                     }
-                    if now == 40 {
-                        water_set(&mut grid, &mut queue, (0, 0, 0), Cell::Air, now);
+                    if now == remove {
+                        scheduler_set(
+                            &mut grid,
+                            &mut queue,
+                            (0, 0, 0),
+                            Cell::Air,
+                            now,
+                            kind,
+                            delay,
+                        );
                     }
                 }
                 if actual_events != source_events {
@@ -832,7 +862,7 @@ pub fn scheduler_replay(
                         }
                     }
                 }
-                if [0, 20, 40, 65, 80].contains(&now) {
+                if [0, delay * 4, remove, delay * 13, end].contains(&now) {
                     snapshots.push((now, grid.clone()));
                 }
                 rows += 1;
@@ -841,19 +871,28 @@ pub fn scheduler_replay(
             _ => return Err("Unexpected scheduler oracle row".into()),
         }
     }
-    if rows != 81 || diff != 0 || queue_diff != 0 || order_diff != 0 {
+    if rows != (end + 1) as usize || diff != 0 || queue_diff != 0 || order_diff != 0 {
         return Err(format!(
             "scheduler snapshots={rows} state_mismatch={diff} queue_mismatch={queue_diff} event_order_mismatch={order_diff}"
         ));
     }
     Ok((
         format!(
-            "water_ticks=80\nsnapshots={rows}\ncompared_cells={cells}\nsource_events={event_count}\nstate_mismatches={diff}\nqueue_mismatches={queue_diff}\norder_mismatches={order_diff}\nsource_removed_at=40\n"
+            "fluid_ticks={end}\nsnapshots={rows}\ncompared_cells={cells}\nsource_events={event_count}\nstate_mismatches={diff}\nqueue_mismatches={queue_diff}\norder_mismatches={order_diff}\nsource_removed_at={remove}\n"
         ),
         snapshots,
     ))
 }
 /// Exercise the real native World, including active chunk storage and actual save/restore of the queue mid-run.
+pub fn verify_lava_scheduler(dir: &Path) -> Result<String> {
+    let (a, _) = scheduler_replay_kind(
+        &dir.join("source-overworld-lava.tsv"),
+        FluidKind::Lava,
+        false,
+    )?;
+    let (b, _) = scheduler_replay_kind(&dir.join("source-nether-lava.tsv"), FluidKind::Lava, true)?;
+    Ok(format!("overworld:\n{a}nether:\n{b}"))
+}
 pub fn verify_world_scheduler(
     path: &Path,
     dir: &Path,
