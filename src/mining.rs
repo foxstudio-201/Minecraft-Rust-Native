@@ -328,3 +328,41 @@ impl Controller {
         done
     }
 }
+
+/// Source SheetedDecalTextureGenerator: local axis projection (textureScale=1).
+/// Integral rotations remove floating noise from the source 90/180-degree quaternion transforms.
+pub fn crack_uv(n: [i32; 3], p: [f32; 3]) -> [f32; 2] {
+    let [x, y, z] = p;
+    match n {
+        [1, 0, 0] => [z, -y],
+        [-1, 0, 0] => [-z, -y],
+        [0, 1, 0] => [x, z],
+        [0, -1, 0] => [x, -z],
+        [0, 0, 1] => [x, -y],
+        [0, 0, -1] => [-x, -y],
+        _ => [0., 0.],
+    }
+}
+pub fn verify_crack_uv(path: &Path) -> Result<String, String> {
+    let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut rows, mut max_error) = (0, 0f32);
+    for line in source.lines() {
+        let row = line.split_whitespace().collect::<Vec<_>>();
+        if row.len() != 8 {
+            return Err("Invalid crack oracle row".into());
+        }
+        let n = |i: usize| row[i].parse::<i32>().map_err(|e| e.to_string());
+        let v = |i: usize| row[i].parse::<f32>().map_err(|e| e.to_string());
+        let actual = crack_uv([n(0)?, n(1)?, n(2)?], [v(3)?, v(4)?, v(5)?]);
+        for i in 0..2 {
+            max_error = max_error.max((actual[i] - v(6 + i)?).abs())
+        }
+        rows += 1;
+    }
+    if rows != 750 || max_error > 1e-6 {
+        return Err(format!("Source UV mismatch {rows} {max_error}"));
+    }
+    Ok(format!(
+        "source_sheeted_decal_uv={rows}\nmax_uv_error={max_error}\nsource_crack_uv_mismatches=0\n"
+    ))
+}

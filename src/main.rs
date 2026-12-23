@@ -124,6 +124,7 @@ struct Launch {
     table_reference: Option<PathBuf>,
     mining_reference: Option<PathBuf>,
     drop_reference: Option<PathBuf>,
+    crack_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -192,6 +193,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut table_reference = None;
     let mut mining_reference = None;
     let mut drop_reference = None;
+    let mut crack_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -239,6 +241,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-crack-reference" => {
+                crack_reference = Some(PathBuf::from(it.next().ok_or("Missing crack oracle")?));
             }
             "--native-drop-reference" => {
                 drop_reference = Some(PathBuf::from(it.next().ok_or("Missing drop oracle")?));
@@ -538,6 +543,7 @@ fn launch_args() -> Result<Launch, String> {
         table_reference,
         mining_reference,
         drop_reference,
+        crack_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -620,6 +626,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut startup_ui = None;
         let mut recipes = None;
         let mut loot = None;
+        let mut crack_images: Option<[assets::Image; 10]> = None;
         let mut flat_source = None;
         let mut fluid_visuals = None;
         let atlas = if cfg.prototype {
@@ -634,6 +641,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let ui = startup::StartupUi::load(&mut reference, cfg.seed)?;
             recipes = Some(craft::Recipes::load(&mut reference)?);
             loot = Some(mining::Loot::load(&mut reference));
+            crack_images = Some(
+                (0..10)
+                    .map(|i| {
+                        assets::png(reference.read(&format!(
+                            "assets/minecraft/textures/block/destroy_stage_{i}.png"
+                        ))?)
+                    })
+                    .collect::<Result<Vec<_>, String>>()?
+                    .try_into()
+                    .map_err(|_| "Missing crack textures")?,
+            );
+
             flat_source = Some(FlatSpec::source(&mut reference)?);
             if !is_proof {
                 ShowWindow(hwnd, SW_SHOW);
@@ -701,6 +720,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         };
         let mut renderer = Renderer::new(atlas);
         renderer.set_fluid_visuals(fluid_visuals);
+        if let Some(images) = crack_images.as_ref() {
+            renderer.load_cracks(images);
+        }
         if cfg.star_reference.is_some() {
             renderer.enable_proof_stars();
         }
@@ -972,6 +994,69 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.crack_reference.as_ref() {
+                    let report = mining::verify_crack_uv(path)?;
+                    let loot = loot.as_ref().ok_or("Missing loot")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.yaw = 0.;
+                    actor.pitch = 0.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    scene.set((0, 2, 0), DIRT);
+                    let mut c = mining::Controller::default();
+                    let mut seen = [false; 10];
+                    for tick in 0..16 {
+                        c.tick(&mut scene, &actor, true, loot);
+                        renderer.set_crack_stage(c.stage());
+                        if let Some((_, stage)) = c.stage() {
+                            if !seen[stage as usize] {
+                                seen[stage as usize] = true;
+                                renderer.sync(&mut scene, &actor);
+                                renderer.draw(&scene, &actor, 1280, 720);
+                                Renderer::capture(
+                                    &dir.join(format!("native-crack-stage-{stage}.bmp")),
+                                    1280,
+                                    720,
+                                )
+                                .map_err(|e| e.to_string())?;
+                            }
+                        }
+                        if tick == 0 {
+                            assert!(c.stage().is_none());
+                        }
+                    }
+                    assert!(seen.into_iter().all(|x| x));
+                    assert_eq!(scene.get(0, 2, 0), AIR);
+                    assert!(c.stage().is_none());
+                    renderer.set_crack_stage(None);
+                    scene.set((0, 2, 0), DIRT);
+                    c = mining::Controller::default();
+                    c.tick(&mut scene, &actor, true, loot);
+                    c.tick(&mut scene, &actor, true, loot);
+                    assert!(c.stage().is_some());
+                    c.tick(&mut scene, &actor, false, loot);
+                    assert!(c.stage().is_none());
+                    renderer.set_crack_stage(c.stage());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-crack-release.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(
+                        dir.join("native-crack-proof.txt"),
+                        report + "native_crack_all_10_stages=true\nrelease_clears_overlay=true\n",
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
                 if let Some(path) = cfg.drop_reference.as_ref() {
                     let report = drops::verify(path)?;
                     let mut scene = World::new_flat(
@@ -4365,6 +4450,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             water_accumulator -= 0.05;
                         }
                     }
+                    renderer.set_crack_stage(mining_control.stage());
                     renderer.sync(&mut w, &p);
                     let curr = p.physical_position();
                     let t = (water_accumulator / 0.05).clamp(0., 1.);
@@ -4561,6 +4647,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.crack_reference {
+        fs::write(
+            dir.join("original-crack-proof.txt"),
+            mining::verify_crack_uv(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

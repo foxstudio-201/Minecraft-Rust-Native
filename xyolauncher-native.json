@@ -1368,5 +1368,15 @@
     "scope": "deterministic hand loot with supported cube model or no drops; dry item physics only",
     "checkpoint": "7.8-dev",
     "pickupIntoHotbar": true
+  },
+  "miningCrumbling": {
+    "maxUvError": 1.1920929E-07,
+    "scope": "full cube mining; resource stack precedence; standard source blend",
+    "actualNativeStages": 10,
+    "sourceDecalUV": 750,
+    "verifiedExeSha256": "C329608382B8C9A33DC8EC3800B06CD8906115BDC62A0A109AF99AECD3C01857",
+    "sourceTextures": 10,
+    "checkpoint": "7.9-dev",
+    "releaseClearsOverlay": true
   }
 }

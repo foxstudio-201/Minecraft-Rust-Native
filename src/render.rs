@@ -367,6 +367,8 @@ pub struct Renderer {
     weights: BTreeMap<String, Vec<u32>>,
     showcase: Vec<(String, Pos)>,
     drop_fixture: Option<crate::drops::DropBody>,
+    cracks: Option<[u32; 10]>,
+    crack_stage: Option<(Pos, u8)>,
     proof_lighting: Option<crate::lightblocks::ProofLighting>,
     proof_sky: Option<crate::environment::SkyAttributes>,
     celestial_textures: Option<[u32; 9]>,
@@ -438,6 +440,8 @@ impl Renderer {
                 weights: atlas.weights,
                 showcase: Vec::new(),
                 drop_fixture: None,
+                cracks: None,
+                crack_stage: None,
                 proof_lighting: None,
                 proof_sky: None,
                 celestial_textures: None,
@@ -682,6 +686,20 @@ impl Renderer {
             glEnable(GL_DEPTH_TEST);
         }
     }
+    pub unsafe fn load_cracks(&mut self, images: &[Image; 10]) {
+        unsafe {
+            self.cracks = Some(images.each_ref().map(|img| {
+                let t = upload(img);
+                glBindTexture(GL_TEXTURE_2D, t);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT as i32);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT as i32);
+                t
+            }));
+        }
+    }
+    pub fn set_crack_stage(&mut self, stage: Option<(Pos, u8)>) {
+        self.crack_stage = stage;
+    }
     pub fn set_drop_fixture(&mut self, body: Option<crate::drops::DropBody>) {
         self.drop_fixture = body;
     }
@@ -762,6 +780,47 @@ impl Renderer {
             glDisableClientState(GL_VERTEX_ARRAY);
             glDisableClientState(GL_TEXTURE_COORD_ARRAY);
             glDisableClientState(GL_COLOR_ARRAY);
+            if let (Some(tex), Some((at, stage))) = (&self.cracks, self.crack_stage) {
+                let b = w.get(at.0, at.1, at.2);
+                if stage < 10 && (b <= BEDROCK && b != AIR || generic_cube_key(b).is_some()) {
+                    // Source shader discards alpha<.1 and ordinary crumbling blend is
+                    // DST_COLOR/SRC_COLOR (RGB), no depth writes. Conventional non-reversed
+                    // depth here requires opposite offset sign from source RenderPearl.
+                    glEnable(GL_TEXTURE_2D);
+                    glEnable(GL_BLEND);
+                    glBlendFunc(GL_DST_COLOR, GL_SRC_COLOR);
+                    glDepthMask(0);
+                    glEnable(GL_POLYGON_OFFSET_FILL);
+                    glPolygonOffset(-1., -10.);
+                    glEnable(GL_ALPHA_TEST);
+                    glAlphaFunc(GL_GEQUAL, 0.1);
+                    glColor4f(1., 1., 1., 1.);
+                    glBindTexture(GL_TEXTURE_2D, tex[stage as usize]);
+                    for f in 0..6 {
+                        let n = NORMALS[f];
+                        let neighbor = w.get(at.0 + n[0], at.1 + n[1], at.2 + n[2]);
+                        if neighbor != AIR
+                            && neighbor != LEAVES
+                            && w.occupied_mask((at.0 + n[0], at.1 + n[1], at.2 + n[2])) == 255
+                        {
+                            continue;
+                        }
+                        glBegin(GL_QUADS);
+                        for v in FACES[f] {
+                            let [u, t] = crate::mining::crack_uv(n, v);
+                            glTexCoord2f(u, t);
+                            glVertex3f(at.0 as f32 + v[0], at.1 as f32 + v[1], at.2 as f32 + v[2]);
+                        }
+                        glEnd();
+                    }
+                    glDisable(GL_POLYGON_OFFSET_FILL);
+                    glDepthMask(1);
+                    glDisable(GL_BLEND);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    glAlphaFunc(GL_GREATER, 0.5);
+                    glBindTexture(GL_TEXTURE_2D, self.tex);
+                }
+            }
             // Isolated dirt item QA: source cube model, ground scale .25, minY corrected
             // by source ItemEntityRenderer to hover .0625 plus sin(age/10 + bob)*.1+.1.
             let fixture = self.drop_fixture.map(|body| crate::drops::DropEntity {
