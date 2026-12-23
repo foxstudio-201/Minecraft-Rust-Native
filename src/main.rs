@@ -112,6 +112,7 @@ struct Launch {
     sneak_reference: Option<PathBuf>,
     health_reference: Option<PathBuf>,
     air_reference: Option<PathBuf>,
+    food_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -171,6 +172,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut sneak_reference = None;
     let mut health_reference = None;
     let mut air_reference = None;
+    let mut food_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -218,6 +220,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-food-reference" => {
+                food_reference = Some(PathBuf::from(it.next().ok_or("Missing food oracle")?));
             }
             "--native-air-reference" => {
                 air_reference = Some(PathBuf::from(it.next().ok_or("Missing air oracle")?));
@@ -477,6 +482,7 @@ fn launch_args() -> Result<Launch, String> {
         sneak_reference,
         health_reference,
         air_reference,
+        food_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -907,6 +913,101 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.food_reference.as_ref() {
+                    let report = travel::verify_food(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -80..=80 {
+                        for z in -3..=3 {
+                            scene.set((x, 0, z), GRASS);
+                        }
+                    }
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 1.,
+                        z: 0.5,
+                        motion_position: None,
+                        motion_velocity: Some([0., 0., 0.]),
+                        health: 16.,
+                        food: 20,
+                        air: 300,
+                        eye_water: false,
+                        saturation: 5.,
+                        exhaustion: 0.,
+                        food_timer: 0,
+                        pose: PlayerPose::Standing,
+                        grounded: true,
+                        fall_distance: 0.,
+                        yaw: 90.,
+                        pitch: -12.,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    for _ in 0..10 {
+                        scene.travel_tick_controls(&mut actor, 0., 0., false, false, false, true);
+                    }
+                    assert_eq!(actor.health, 16. + 5. / 6.);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-food-regen.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.food = 20;
+                    actor.saturation = 0.;
+                    actor.exhaustion = 3.95;
+                    actor.health = 20.;
+                    actor.food_timer = 0;
+                    for _ in 0..30 {
+                        scene.travel_tick_controls(&mut actor, 1., 0., false, true, false, true);
+                    }
+                    assert!(actor.food < 20 && actor.exhaustion > 0.);
+                    let save = dir.join("food.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor2) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(
+                        (
+                            actor.food,
+                            actor.saturation,
+                            actor.exhaustion,
+                            actor.food_timer
+                        ),
+                        (
+                            actor2.food,
+                            actor2.saturation,
+                            actor2.exhaustion,
+                            actor2.food_timer
+                        )
+                    );
+                    renderer.sync(&mut scene, &actor2);
+                    renderer.draw(&scene, &actor2, 1280, 720);
+                    Renderer::capture(&dir.join("native-food-sprint.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor2.food = 0;
+                    actor2.saturation = 0.;
+                    actor2.exhaustion = 0.;
+                    actor2.food_timer = 0;
+                    actor2.health = 2.;
+                    for _ in 0..80 {
+                        scene.travel_tick_controls(&mut actor2, 0., 0., false, false, false, true);
+                    }
+                    assert_eq!(actor2.health, 1.);
+                    for _ in 0..80 {
+                        scene.travel_tick_controls(&mut actor2, 0., 0., false, false, false, true);
+                    }
+                    assert_eq!(actor2.health, 1.);
+                    renderer.sync(&mut scene, &actor2);
+                    renderer.draw(&scene, &actor2, 1280, 720);
+                    Renderer::capture(&dir.join("native-food-starve.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-food-proof.txt"),report+&format!("native_saturation_regen=5/6\nnative_sprint_food={}\nnative_save_reopen=true\nnative_normal_starvation_health=1\n",actor.food)).map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.air_reference.as_ref() {
                     let report = travel::verify_air(path)?;
                     let mut scene = World::new_flat(
@@ -932,8 +1033,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
-                        food: 20,
+                        food: 17,
                         air: 300,
+                        saturation: 5.,
+                        exhaustion: 0.,
+                        food_timer: 0,
                         eye_water: false,
                         pose: PlayerPose::Standing,
                         grounded: true,
@@ -1004,8 +1108,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
-                        food: 20,
+                        food: 17,
                         air: 300,
+                        saturation: 5.,
+                        exhaustion: 0.,
+                        food_timer: 0,
                         eye_water: false,
                         grounded: false,
                         fall_distance: 0.,
@@ -1036,7 +1143,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .map_err(|e| e.to_string())?;
                     fs::write(
                         dir.join("native-health-proof.txt"),
-                        report + "actual_9block_fall_damage=6\nhealth_save_reopen=14\nfood=20\n",
+                        report + "actual_9block_fall_damage=6\nhealth_save_reopen=14\nfood=17\n",
                     )
                     .map_err(|e| e.to_string())?;
                     renderer.sync(&mut w, &p);
@@ -1081,6 +1188,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         health: 20.,
                         food: 20,
                         air: 300,
+                        saturation: 5.,
+                        exhaustion: 0.,
+                        food_timer: 0,
                         eye_water: false,
                         ..p
                     };
@@ -1177,6 +1287,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         health: 20.,
                         food: 20,
                         air: 300,
+                        saturation: 5.,
+                        exhaustion: 0.,
+                        food_timer: 0,
                         eye_water: false,
                         ..p
                     };
@@ -2305,6 +2418,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         health: 20.,
                         food: 20,
                         air: 300,
+                        saturation: 5.,
+                        exhaustion: 0.,
+                        food_timer: 0,
                         eye_water: false,
                         pose: PlayerPose::Standing,
                         swimming: false,
@@ -2368,6 +2484,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         health: 20.,
                         food: 20,
                         air: 300,
+                        saturation: 5.,
+                        exhaustion: 0.,
+                        food_timer: 0,
                         eye_water: false,
                         pose: PlayerPose::Standing,
                         swimming: false,
@@ -2450,6 +2569,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         health: 20.,
                         food: 20,
                         air: 300,
+                        saturation: 5.,
+                        exhaustion: 0.,
+                        food_timer: 0,
                         eye_water: false,
                         pose: PlayerPose::Standing,
                         swimming: false,
@@ -3345,6 +3467,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.food_reference {
+        fs::write(
+            dir.join("original-food-proof.txt"),
+            travel::verify_food(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

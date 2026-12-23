@@ -383,6 +383,9 @@ pub struct Player {
     pub fall_distance: f64,
     pub health: f32,
     pub food: u8,
+    pub saturation: f32,
+    pub exhaustion: f32,
+    pub food_timer: u8,
     pub air: i16,
     pub eye_water: bool,
     pub pose: PlayerPose,
@@ -940,6 +943,9 @@ impl World {
                             health: 20.,
                             food: 20,
                             air: 300,
+                            saturation: 5.,
+                            exhaustion: 0.,
+                            food_timer: 0,
                             eye_water: false,
                             pose: PlayerPose::Standing,
                             swimming: false,
@@ -966,6 +972,9 @@ impl World {
             health: 20.,
             food: 20,
             air: 300,
+            saturation: 5.,
+            exhaustion: 0.,
+            food_timer: 0,
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
@@ -1175,6 +1184,7 @@ impl World {
         shift: bool,
         authoritative: bool,
     ) {
+        let sprint = sprint && p.food > 6;
         let pos = p.physical_position();
         let mut state = crate::travel::Travel {
             pos,
@@ -1218,6 +1228,7 @@ impl World {
         );
         if fire && !(wet.water_height > threshold || wet.lava_height > threshold) {
             p.jump_delay = 10;
+            p.exhaustion = (p.exhaustion + crate::travel::jump_exhaustion(sprint)).min(40.);
         }
         let after = crate::travel::immersion_pose(self, state.pos, state.velocity, state.pose);
         let multiplier = if wet.water || after.water {
@@ -1252,6 +1263,34 @@ impl World {
         p.grounded = state.grounded;
         p.pose = state.pose;
         p.swimming = state.swimming;
+        let moved = [
+            state.pos[0] - pos[0],
+            state.pos[1] - pos[1],
+            state.pos[2] - pos[2],
+        ];
+        p.exhaustion = (p.exhaustion
+            + crate::travel::movement_exhaustion(
+                moved,
+                state.swimming,
+                after.eye_water,
+                after.water,
+                state.grounded,
+                sprint,
+            ))
+        .min(40.);
+        let mut food = crate::travel::FoodState {
+            food: p.food,
+            saturation: p.saturation,
+            exhaustion: p.exhaustion,
+            timer: p.food_timer,
+            health: p.health,
+        };
+        food.tick("NORMAL");
+        p.food = food.food;
+        p.saturation = food.saturation;
+        p.exhaustion = food.exhaustion;
+        p.food_timer = food.timer;
+        p.health = food.health;
         if p.y < self.min_y() as f32 - 5. {
             *p = self.spawn();
         }
@@ -1514,7 +1553,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if p.motion_velocity.is_some() {
-                if self.flat.is_some() { 29 } else { 28 }
+                if self.flat.is_some() { 31 } else { 30 }
             } else if self.edits.values().any(|&b| wet_slab(b)) {
                 if self.flat.is_some() { 19 } else { 18 }
             } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
@@ -1548,7 +1587,7 @@ impl World {
         ));
         if let Some(v) = p.motion_velocity {
             s.push_str(&format!(
-                "motion {} {} {} {} {} {} {} {} {} {} {} {}\n",
+                "motion {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
                 v[0],
                 v[1],
                 v[2],
@@ -1560,7 +1599,10 @@ impl World {
                 p.health,
                 p.food,
                 p.air,
-                p.eye_water
+                p.eye_water,
+                p.saturation,
+                p.exhaustion,
+                p.food_timer
             ));
         }
         s.push_str(&format!(
@@ -1651,6 +1693,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 27")
                 | Some("XYO_VOXEL_WORLD 28")
                 | Some("XYO_VOXEL_WORLD 29")
+                | Some("XYO_VOXEL_WORLD 30")
+                | Some("XYO_VOXEL_WORLD 31")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1679,7 +1723,9 @@ impl World {
             | Some("XYO_VOXEL_WORLD 26")
             | Some("XYO_VOXEL_WORLD 27")
             | Some("XYO_VOXEL_WORLD 28")
-            | Some("XYO_VOXEL_WORLD 29") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 29")
+            | Some("XYO_VOXEL_WORLD 30")
+            | Some("XYO_VOXEL_WORLD 31") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1703,6 +1749,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 25")
                 | Some("XYO_VOXEL_WORLD 27")
                 | Some("XYO_VOXEL_WORLD 29")
+                | Some("XYO_VOXEL_WORLD 31")
         ) {
             let g = it
                 .next()
@@ -1749,6 +1796,9 @@ impl World {
         let mut fall_distance = 0f64;
         let mut health = 20f32;
         let mut food = 20u8;
+        let mut saturation = 5f32;
+        let mut exhaustion = 0f32;
+        let mut food_timer = 0u8;
         let mut air = 300i16;
         let mut eye_water = false;
         if matches!(
@@ -1763,6 +1813,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 27")
                 | Some("XYO_VOXEL_WORLD 28")
                 | Some("XYO_VOXEL_WORLD 29")
+                | Some("XYO_VOXEL_WORLD 30")
+                | Some("XYO_VOXEL_WORLD 31")
         ) {
             let row = it
                 .next()
@@ -1779,6 +1831,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 27")
                     | Some("XYO_VOXEL_WORLD 28")
                     | Some("XYO_VOXEL_WORLD 29")
+                    | Some("XYO_VOXEL_WORLD 30")
+                    | Some("XYO_VOXEL_WORLD 31")
             );
             let fall_version = matches!(
                 header,
@@ -1788,6 +1842,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 27")
                     | Some("XYO_VOXEL_WORLD 28")
                     | Some("XYO_VOXEL_WORLD 29")
+                    | Some("XYO_VOXEL_WORLD 30")
+                    | Some("XYO_VOXEL_WORLD 31")
             );
             let health_version = matches!(
                 header,
@@ -1795,13 +1851,24 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 27")
                     | Some("XYO_VOXEL_WORLD 28")
                     | Some("XYO_VOXEL_WORLD 29")
+                    | Some("XYO_VOXEL_WORLD 30")
+                    | Some("XYO_VOXEL_WORLD 31")
             );
             let air_version = matches!(
                 header,
-                Some("XYO_VOXEL_WORLD 28") | Some("XYO_VOXEL_WORLD 29")
+                Some("XYO_VOXEL_WORLD 28")
+                    | Some("XYO_VOXEL_WORLD 29")
+                    | Some("XYO_VOXEL_WORLD 30")
+                    | Some("XYO_VOXEL_WORLD 31")
+            );
+            let food_version = matches!(
+                header,
+                Some("XYO_VOXEL_WORLD 30") | Some("XYO_VOXEL_WORLD 31")
             );
             if row.len()
-                != if air_version {
+                != if food_version {
+                    16
+                } else if air_version {
                     13
                 } else if health_version {
                     11
@@ -1840,6 +1907,19 @@ impl World {
                         if air_version {
                             air = row[11].parse().map_err(|_| invalid())?;
                             eye_water = row[12].parse().map_err(|_| invalid())?;
+                            if food_version {
+                                saturation = row[13].parse().map_err(|_| invalid())?;
+                                exhaustion = row[14].parse().map_err(|_| invalid())?;
+                                food_timer = row[15].parse().map_err(|_| invalid())?;
+                                if !saturation.is_finite()
+                                    || !(0. ..=20.).contains(&saturation)
+                                    || !exhaustion.is_finite()
+                                    || !(0. ..=40.).contains(&exhaustion)
+                                    || food_timer > 80
+                                {
+                                    return Err(invalid());
+                                }
+                            }
                             if !(-19..=300).contains(&air) {
                                 return Err(invalid());
                             }
@@ -1886,6 +1966,8 @@ impl World {
                                         | Some("XYO_VOXEL_WORLD 27")
                                         | Some("XYO_VOXEL_WORLD 28")
                                         | Some("XYO_VOXEL_WORLD 29")
+                                        | Some("XYO_VOXEL_WORLD 30")
+                                        | Some("XYO_VOXEL_WORLD 31")
                                 ))
                 })
             {
@@ -1915,6 +1997,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 27")
                 | Some("XYO_VOXEL_WORLD 28")
                 | Some("XYO_VOXEL_WORLD 29")
+                | Some("XYO_VOXEL_WORLD 30")
+                | Some("XYO_VOXEL_WORLD 31")
         ) {
             let p = it
                 .next()
@@ -1975,6 +2059,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 27")
                 | Some("XYO_VOXEL_WORLD 28")
                 | Some("XYO_VOXEL_WORLD 29")
+                | Some("XYO_VOXEL_WORLD 30")
+                | Some("XYO_VOXEL_WORLD 31")
         ) {
             let p = it
                 .next()
@@ -2131,6 +2217,9 @@ impl World {
                 fall_distance,
                 health,
                 food,
+                saturation,
+                exhaustion,
+                food_timer,
                 air,
                 eye_water,
                 pose,
@@ -2219,6 +2308,9 @@ mod tests {
             health: 20.,
             food: 20,
             air: 300,
+            saturation: 5.,
+            exhaustion: 0.,
+            food_timer: 0,
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
@@ -2273,6 +2365,9 @@ mod tests {
             health: 20.,
             food: 20,
             air: 300,
+            saturation: 5.,
+            exhaustion: 0.,
+            food_timer: 0,
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
@@ -2340,6 +2435,9 @@ mod tests {
             health: 20.,
             food: 20,
             air: 300,
+            saturation: 5.,
+            exhaustion: 0.,
+            food_timer: 0,
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
@@ -2432,6 +2530,9 @@ mod tests {
             health: 20.,
             food: 20,
             air: 300,
+            saturation: 5.,
+            exhaustion: 0.,
+            food_timer: 0,
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
@@ -2512,6 +2613,9 @@ mod tests {
                     health: 20.,
                     food: 20,
                     air: 300,
+                    saturation: 5.,
+                    exhaustion: 0.,
+                    food_timer: 0,
                     eye_water: false,
                     pose: PlayerPose::Standing,
                     swimming: false,
@@ -2709,6 +2813,9 @@ mod tests {
             health: 20.,
             food: 20,
             air: 300,
+            saturation: 5.,
+            exhaustion: 0.,
+            food_timer: 0,
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,

@@ -904,6 +904,9 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 health: 20.,
                 food: 20,
                 air: 300,
+                saturation: 5.,
+                exhaustion: 0.,
+                food_timer: 0,
                 eye_water: false,
                 pose: PlayerPose::Standing,
                 swimming: false,
@@ -1059,6 +1062,9 @@ pub fn verify_pose_travel(dir: &Path) -> Result<String, String> {
                 health: 20.,
                 food: 20,
                 air: 300,
+                saturation: 5.,
+                exhaustion: 0.,
+                food_timer: 0,
                 eye_water: false,
                 ..player
             };
@@ -1202,5 +1208,144 @@ pub fn verify_air(path: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "source_air_cases={rows}\nsource_hud_bubble_cases={bubbles}\nsource_air_mismatches={mismatch}\n"
+    ))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FoodState {
+    pub food: u8,
+    pub saturation: f32,
+    pub exhaustion: f32,
+    pub timer: u8,
+    pub health: f32,
+}
+impl FoodState {
+    pub fn tick(&mut self, difficulty: &str) -> f32 {
+        if self.exhaustion > 4. {
+            self.exhaustion -= 4.;
+            if self.saturation > 0. {
+                self.saturation = (self.saturation - 1.).max(0.);
+            } else if difficulty != "PEACEFUL" {
+                self.food = self.food.saturating_sub(1);
+            }
+        }
+        let can_heal = self.health > 0. && self.health < 20.;
+        if self.saturation > 0. && can_heal && self.food >= 20 {
+            self.timer += 1;
+            if self.timer >= 10 {
+                let amount = self.saturation.min(6.);
+                self.health = (self.health + amount / 6.).min(20.);
+                self.exhaustion = (self.exhaustion + amount).min(40.);
+                self.timer = 0;
+            }
+        } else if self.food >= 18 && can_heal {
+            self.timer += 1;
+            if self.timer >= 80 {
+                self.health = (self.health + 1.).min(20.);
+                self.exhaustion = (self.exhaustion + 6.).min(40.);
+                self.timer = 0;
+            }
+        } else if self.food == 0 {
+            self.timer += 1;
+            if self.timer >= 80 {
+                let damage = self.health > 10.
+                    || difficulty == "HARD"
+                    || (self.health > 1. && difficulty == "NORMAL");
+                self.timer = 0;
+                if damage {
+                    self.health = (self.health - 1.).max(0.);
+                    return 1.;
+                }
+            }
+        } else {
+            self.timer = 0;
+        }
+        0.
+    }
+}
+pub fn jump_exhaustion(sprint: bool) -> f32 {
+    if sprint { 0.2 } else { 0.05 }
+}
+pub fn movement_exhaustion(
+    delta: [f64; 3],
+    swimming: bool,
+    eye: bool,
+    water: bool,
+    ground: bool,
+    sprint: bool,
+) -> f32 {
+    let [x, y, z] = delta;
+    let three = swimming || eye;
+    let cm = (((x * x + z * z + if three { y * y } else { 0. }).sqrt() as f32) * 100.).round();
+    if swimming || eye || water {
+        0.01f32 * cm * 0.01f32
+    } else if ground && sprint {
+        0.1f32 * cm * 0.01f32
+    } else {
+        0.
+    }
+}
+pub fn verify_food(path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut rows, mut movement, mut jumps, mut mismatch, mut starve) = (0, 0, 0, 0, 0);
+    for l in text.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<f32>().map_err(|e| e.to_string());
+        match p[0] {
+            "H" => {
+                if n(1)? != 20. || n(2)? != 5. || n(3)? != 0. || n(4)? != 0. {
+                    return Err("Unexpected food defaults".into());
+                }
+            }
+            "C" => {
+                rows += 1;
+                let mut s = FoodState {
+                    food: n(2)? as u8,
+                    saturation: n(3)?,
+                    exhaustion: n(4)?,
+                    timer: n(5)? as u8,
+                    health: n(6)?,
+                };
+                let d = s.tick(p[1]);
+                starve += (d > 0.) as usize;
+                let want = FoodState {
+                    food: n(7)? as u8,
+                    saturation: n(8)?,
+                    exhaustion: n(9)?,
+                    timer: n(10)? as u8,
+                    health: n(11)?,
+                };
+                mismatch += (s != want || d != n(12)?) as usize;
+            }
+            "M" => {
+                movement += 1;
+                let d = [
+                    p[6].parse::<f64>().map_err(|e| e.to_string())?,
+                    p[7].parse::<f64>().map_err(|e| e.to_string())?,
+                    p[8].parse::<f64>().map_err(|e| e.to_string())?,
+                ];
+                mismatch += (movement_exhaustion(
+                    d,
+                    p[1] == "true",
+                    p[2] == "true",
+                    p[3] == "true",
+                    p[4] == "true",
+                    p[5] == "true",
+                ) != n(9)?) as usize;
+            }
+            "J" => {
+                jumps += 1;
+                mismatch += (jump_exhaustion(p[1] == "true") != n(2)?) as usize;
+            }
+            _ => return Err("Invalid food oracle".into()),
+        }
+    }
+    if rows != 1024 || movement != 512 || jumps != 2 || mismatch != 0 {
+        return Err(format!(
+            "Food oracle: {rows}/{movement}/{jumps}, mismatch {mismatch}"
+        ));
+    }
+    Ok(format!(
+        "source_food_cases={rows}\nsource_movement_exhaustion_cases={movement}\nsource_jump_cases={jumps}\nsource_starvation_damage_requests={starve}\nsource_food_mismatches={mismatch}\n"
     ))
 }

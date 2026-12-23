@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-29",
+  "worldFormat": "Native world readable versions 1-31",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -1189,5 +1189,25 @@
     "refillTicks": 75,
     "verifiedExeSha256": "026DD42B1021A31D4487D1F132EB014F16123AB841052501376DBA4EDB57012E",
     "nativeBubbleSprites": 3
+  },
+  "sourceFoodOracle": {
+    "nativeDifficultySelection": false,
+    "nativeEating": false,
+    "regressionChangedPixels": 0,
+    "testsPassed": 43,
+    "verifiedExeSha256": "6C690F7FEA1B6A5761B53CED308E80CCB32F69DCF5728E869F4298B9668A88F7",
+    "nativeDifficulty": "NORMAL",
+    "nativeHudShake": false,
+    "sourceFoodCases": 1024,
+    "sourceStarveDamageRequests": 36,
+    "sourceMovementCases": 512,
+    "checkpoint": "6.9-dev",
+    "sourceJumpCases": 2,
+    "nativeDeathRespawn": false,
+    "nativeRegeneration": true,
+    "sourceMismatches": 0,
+    "nativeStarvationHealth": 1,
+    "nativeSprintFood": 19,
+    "nativeSaveReopen": true
   }
 }
