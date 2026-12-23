@@ -1153,7 +1153,9 @@ impl ProofLighting {
                             .get(&palette::effective_state(w, (x, y, z), b).id)
                             .ok_or("Missing dynamic light profile")?
                     } else {
-                        by_id[b as usize]
+                        *by_id
+                            .get(b as usize)
+                            .ok_or("Source light profile for pure fluid not yet integrated")?
                     };
                     cells.push(i);
                 }

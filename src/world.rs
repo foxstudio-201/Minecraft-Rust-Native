@@ -65,6 +65,25 @@ pub const EXTRA_CUBES: [&str; 32] = [
     "raw_copper_block",
 ];
 pub const MAX_BLOCK: u8 = EXTRA_CUBE_START + EXTRA_CUBES.len() as u8 - 1;
+/// Native pure fluid state IDs are not item IDs. Keep the original solid IDs stable.
+pub const WATER_START: u8 = 57;
+pub const LAVA_START: u8 = 73;
+pub const MAX_STATE: u8 = 88;
+pub fn fluid_state(b: u8) -> Option<(crate::fluid::FluidKind, u8)> {
+    use crate::fluid::FluidKind;
+    match b {
+        57..=72 => Some((FluidKind::Water, b - WATER_START)),
+        73..=88 => Some((FluidKind::Lava, b - LAVA_START)),
+        _ => None,
+    }
+}
+pub fn fluid_id(k: crate::fluid::FluidKind, level: u8) -> u8 {
+    assert!(level <= 15);
+    match k {
+        crate::fluid::FluidKind::Water => WATER_START + level,
+        crate::fluid::FluidKind::Lava => LAVA_START + level,
+    }
+}
 pub fn extra_cube(b: u8) -> Option<&'static str> {
     if (EXTRA_CUBE_START..=MAX_BLOCK).contains(&b) {
         Some(EXTRA_CUBES[(b - EXTRA_CUBE_START) as usize])
@@ -204,13 +223,20 @@ pub fn slab_model(b: u8) -> Option<&'static str> {
 pub fn bounds(b: u8) -> Option<([f32; 3], [f32; 3])> {
     match b {
         AIR => None,
+        b if fluid_state(b).is_some() => None,
         SLAB_BOTTOM => Some(([0.; 3], [1., 0.5, 1.])),
         SLAB_TOP => Some(([0., 0.5, 0.], [1.; 3])),
         _ => Some(([0.; 3], [1.; 3])),
     }
 }
 pub fn occludes(b: u8, face: usize, range: (f32, f32)) -> bool {
-    if b == AIR || b == LEAVES || b == FENCE || plant(b) || stair_state(b).is_some() {
+    if b == AIR
+        || fluid_state(b).is_some()
+        || b == LEAVES
+        || b == FENCE
+        || plant(b)
+        || stair_state(b).is_some()
+    {
         return false;
     }
     match b {
@@ -573,7 +599,7 @@ impl World {
     pub fn set(&mut self, p: Pos, b: u8) -> bool {
         let (x, y, z) = p;
         if !((self.min_y() + 1)..self.max_y()).contains(&y)
-            || b > MAX_BLOCK
+            || b > MAX_STATE
             || self.get(x, y, z) == b
         {
             return false;
@@ -657,6 +683,7 @@ impl World {
             let b = self.get(q.0, q.1, q.2);
             let connect = b == FENCE
                 || (b != AIR
+                    && fluid_state(b).is_none()
                     && b != LEAVES
                     && !plant(b)
                     && b != SLAB_BOTTOM
@@ -700,6 +727,7 @@ impl World {
         } else {
             match b {
                 AIR => 0,
+                b if fluid_state(b).is_some() => 0,
                 SLAB_BOTTOM => 0x0f,
                 SLAB_TOP => 0xf0,
                 _ => 0xff,
@@ -968,6 +996,11 @@ impl World {
         }
         let before = self.get(neighbor.0, neighbor.1, neighbor.2);
         if before != AIR
+            && !(fluid_state(before).is_some()
+                && bounds(target) == Some(([0.; 3], [1.; 3]))
+                && !plant(target)
+                && target != FENCE
+                && stair_state(target).is_none())
             && !(target == SLAB_DOUBLE && (before == SLAB_BOTTOM || before == SLAB_TOP))
         {
             return false;
@@ -987,7 +1020,15 @@ impl World {
         }
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if self.flat.is_some() { 7 } else { 6 },
+            match (
+                self.flat.is_some(),
+                self.edits.values().any(|&b| fluid_state(b).is_some())
+            ) {
+                (true, true) => 9,
+                (false, true) => 8,
+                (true, false) => 7,
+                _ => 6,
+            },
             self.seed
         );
         if let Some(flat) = self.flat.as_ref() {
@@ -1036,7 +1077,11 @@ impl World {
         let header = it.next();
         let named = matches!(
             header,
-            Some("XYO_VOXEL_WORLD 5") | Some("XYO_VOXEL_WORLD 6") | Some("XYO_VOXEL_WORLD 7")
+            Some("XYO_VOXEL_WORLD 5")
+                | Some("XYO_VOXEL_WORLD 6")
+                | Some("XYO_VOXEL_WORLD 7")
+                | Some("XYO_VOXEL_WORLD 8")
+                | Some("XYO_VOXEL_WORLD 9")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1044,6 +1089,7 @@ impl World {
             Some("XYO_VOXEL_WORLD 3") => STAIR_END,
             Some("XYO_VOXEL_WORLD 4") | Some("XYO_VOXEL_WORLD 5") => DANDELION,
             Some("XYO_VOXEL_WORLD 6") | Some("XYO_VOXEL_WORLD 7") => MAX_BLOCK,
+            Some("XYO_VOXEL_WORLD 8") | Some("XYO_VOXEL_WORLD 9") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1053,7 +1099,10 @@ impl World {
             .ok_or_else(invalid)?
             .parse::<u64>()
             .map_err(|_| invalid())?;
-        let mut w = if header == Some("XYO_VOXEL_WORLD 7") {
+        let mut w = if matches!(
+            header,
+            Some("XYO_VOXEL_WORLD 7") | Some("XYO_VOXEL_WORLD 9")
+        ) {
             let g = it
                 .next()
                 .ok_or_else(invalid)?
@@ -1223,6 +1272,68 @@ mod tests {
         w.save(&path, &player).unwrap();
         assert_eq!(World::restore(&path).unwrap().0.get(p.0, p.1, p.2), AIR);
         let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn pure_fluid_state_persistence_collision_and_block_interaction() {
+        use crate::fluid::FluidKind;
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        for (k, start) in [(FluidKind::Water, -16), (FluidKind::Lava, 0)] {
+            for l in 0..16 {
+                let q = (start + l as i32, 2, 0);
+                assert!(w.set(q, fluid_id(k, l)));
+                assert!(w.boxes(q).iter().all(Option::is_none));
+                assert!(!w.solid_body(q.0 as f32 + 0.5, 2.1, 0.5));
+                assert!(!occludes(fluid_id(k, l), 0, (0., 1.)));
+                assert_eq!(
+                    crate::palette::native_projection(crate::palette::game_state(fluid_id(k, l))),
+                    Some(fluid_id(k, l))
+                );
+            }
+        }
+        assert!(w.set((-1, 1, 0), STONE));
+        assert_eq!(
+            w.ray([-0.5, 4.5, 0.5], [0., -1., 0.], 5.).unwrap().0,
+            (-1, 1, 0)
+        );
+        let p = Player {
+            x: -0.5,
+            y: 4.,
+            z: 0.5,
+            yaw: 0.,
+            pitch: -89.,
+            vy: 0.,
+            grounded: false,
+            selected: 2,
+            hotbar: HOTBAR,
+        };
+        let path =
+            std::env::temp_dir().join(format!("xyocraft-fluid-{}.world", std::process::id()));
+        w.stream(0., 0., 1);
+        w.save(&path, &p).unwrap();
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("XYO_VOXEL_WORLD 9\n")
+        );
+        let (mut w, p) = World::restore(&path).unwrap();
+        w.stream(0., 0., 1);
+        for (k, start) in [(FluidKind::Water, -16), (FluidKind::Lava, 0)] {
+            for l in 0..16 {
+                assert_eq!(w.get(start + l as i32, 2, 0), fluid_id(k, l));
+            }
+        }
+        assert!(w.interact(&p, true));
+        assert_eq!(w.get(-1, 2, 0), STONE);
+        assert!(w.interact(&p, false));
+        assert_eq!(w.get(-1, 2, 0), AIR);
+        fs::remove_file(path).unwrap();
     }
     #[test]
     fn slab_state_placement_selection_and_collision() {

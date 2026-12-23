@@ -439,6 +439,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut celestial_images = None;
         let mut startup_ui = None;
         let mut flat_source = None;
+        let mut fluid_visuals = None;
         let atlas = if cfg.prototype {
             if !cfg.packs.is_empty() {
                 return Err("Cannot layer resource packs over prototype QA textures".into());
@@ -509,11 +510,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     report.push_str(&format!("source_shader_audit_unavailable={e}\nterrain_lighting_runtime=not_integrated\n"));
                 }
             }
+            fluid_visuals = Some(render::FluidVisuals::load(&mut reference)?);
             let atlas = assets::build_atlas(&mut reference, cfg.proof.is_some())?;
             report.push_str(&atlas.summary);
             atlas
         };
         let mut renderer = Renderer::new(atlas);
+        renderer.set_fluid_visuals(fluid_visuals);
         if cfg.star_reference.is_some() {
             renderer.enable_proof_stars();
         }
@@ -849,6 +852,42 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         report + "diagnostic_only=true\nfluid_simulation=false\n",
                     )
                     .map_err(|e| e.to_string())?;
+                    // Store identical fluid cells in the normal chunk/palette/save pipeline, reopen and render the actual World.
+                    for (&pos, &cell) in &cells {
+                        if let Cell::Fluid(k, l) = cell {
+                            assert!(terrain.set(pos, fluid_id(k, l)));
+                        }
+                    }
+                    let fluid_save = dir.join("native-pure-fluid-world.xyo");
+                    terrain
+                        .save(&fluid_save, &camera)
+                        .map_err(|e| e.to_string())?;
+                    let (mut reopened, camera) =
+                        World::restore(&fluid_save).map_err(|e| e.to_string())?;
+                    let mut count = 0;
+                    for (&(x, y, z), &cell) in &cells {
+                        if let Cell::Fluid(k, l) = cell {
+                            assert_eq!(reopened.get(x, y, z), fluid_id(k, l));
+                            count += 1;
+                        }
+                    }
+                    renderer.sync(&mut reopened, &camera);
+                    renderer.draw(&reopened, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-fluid-world-reopened.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let close = Player {
+                        x: -3.5,
+                        y: 6.5,
+                        z: 4.,
+                        yaw: 0.,
+                        pitch: -24.,
+                        ..camera
+                    };
+                    renderer.sync(&mut reopened, &close);
+                    renderer.draw(&reopened, &close, 1280, 720);
+                    Renderer::capture(&dir.join("native-fluid-world-closeup.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-fluid-world-proof.txt"),format!("saved_fluid_cells={count}\nexact_reopened_states={count}\nsource_simulation=false\nwaterlogged=false\n" )).map_err(|e|e.to_string())?;
                     renderer.sync(&mut w, &p);
                 }
                 if let Some(path) = &cfg.density_volume_reference {

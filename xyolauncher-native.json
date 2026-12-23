@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "XYO_VOXEL_WORLD 6 (legacy) / 7 (flat source profile); reads 1–7",
+  "worldFormat": "XYO_VOXEL_WORLD 6/7 (nonfluid) / 8/9 (pure fluids); reads 1–9",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -755,5 +755,29 @@
     "vanillaTransparencyLightmapParity": false,
     "verifiedExeSha256": "A3115B291BDE20D86A6BC32D9EB42BD60CD9D343108CB4B30A228982DEBDA235",
     "lavaRenderLayer": "native diagnostic opaque"
+  },
+  "sourceFluidWorld": {
+    "all32StateIdsRoundtrip": true,
+    "savedReopenedCells": 108,
+    "nativePureFluidStates": 32,
+    "fluidTickSimulation": false,
+    "bucketAndSwimming": false,
+    "levels": "water/lava level=0..15",
+    "ordinaryBlockRayIgnoresFluid": true,
+    "vanillaFluidLighting": false,
+    "staticFluidsInWorldRenderer": true,
+    "nativeSaveVersions": [
+      8,
+      9
+    ],
+    "collisionEmpty": true,
+    "waterlogged": false,
+    "nativeSceneScope": "pure fluids with air and full solids; partial neighbor geometry not source-verified (provisional)",
+    "solidPlacementInFluidVerified": true,
+    "stableIds": "57..88, original 0..56 preserved",
+    "previousSaveFormatsRetained": true,
+    "verifiedExeSha256": "66FE076569FC2FC7418087806CFE99CEE162C5F029A9B8444DD854020B5D4840",
+    "checkpoint": "4.9-dev",
+    "testsPassed": 37
   }
 }

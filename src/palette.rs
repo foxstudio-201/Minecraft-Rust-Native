@@ -67,7 +67,7 @@ fn props(p: &[(&str, &str)]) -> BTreeMap<String, String> {
 static GAME_STATES: OnceLock<Vec<State>> = OnceLock::new();
 pub fn game_state(b: u8) -> &'static State {
     &GAME_STATES.get_or_init(|| {
-        (0..=MAX_BLOCK)
+        (0..=MAX_STATE)
             .map(|b| {
                 let (name, p) = match b {
                     AIR => ("air", props(&[])),
@@ -115,6 +115,17 @@ pub fn game_state(b: u8) -> &'static State {
                     LOG_X => ("oak_log", props(&[("axis", "x")])),
                     LOG_Z => ("oak_log", props(&[("axis", "z")])),
                     DEEPSLATE => ("deepslate", props(&[("axis", "y")])),
+                    b if fluid_state(b).is_some() => {
+                        let (k, l) = fluid_state(b).unwrap();
+                        (
+                            if k == crate::fluid::FluidKind::Water {
+                                "water"
+                            } else {
+                                "lava"
+                            },
+                            BTreeMap::from([("level".into(), l.to_string())]),
+                        )
+                    }
                     b if extra_cube(b).is_some() => (extra_cube(b).unwrap(), props(&[])),
                     _ => {
                         let (f, t) = stair_state(b).expect("Known native state");
@@ -135,7 +146,7 @@ pub fn game_state(b: u8) -> &'static State {
     })[b as usize]
 }
 pub fn gameplay(s: &State) -> Option<u8> {
-    (0..=MAX_BLOCK).find(|&b| game_state(b) == s)
+    (0..=MAX_STATE).find(|&b| game_state(b) == s)
 }
 
 pub fn effective_state(w: &World, p: Pos, b: u8) -> State {

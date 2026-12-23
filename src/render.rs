@@ -201,7 +201,7 @@ fn mesh(
                 let x = k.0 * CHUNK + lx;
                 let z = k.1 * CHUNK + lz;
                 let b = w.get(x, y, z);
-                if b == AIR {
+                if b == AIR || fluid_state(b).is_some() {
                     continue;
                 }
                 if let Some(model) = w.model_key((x, y, z), b).and_then(|key| {
@@ -311,8 +311,45 @@ struct HudTextures {
     highlight: u32,
     plant_icons: [u32; 2],
 }
+pub struct FluidVisuals {
+    animations: Vec<crate::fluid::Animation>,
+    tint: [f32; 3],
+}
+impl FluidVisuals {
+    pub fn load(src: &mut assets::Reference) -> Result<Self, String> {
+        let biome: serde_json::Value =
+            serde_json::from_slice(&src.read("data/minecraft/worldgen/biome/plains.json")?)
+                .map_err(|e| e.to_string())?;
+        let color = u32::from_str_radix(
+            biome["effects"]["water_color"]
+                .as_str()
+                .ok_or("Missing original plains water color")?
+                .trim_start_matches('#'),
+            16,
+        )
+        .map_err(|e| e.to_string())?;
+        let tint = [
+            ((color >> 16) & 255) as f32 / 255.,
+            ((color >> 8) & 255) as f32 / 255.,
+            (color & 255) as f32 / 255.,
+        ];
+        let animations = [
+            ("water_still", true),
+            ("water_flow", true),
+            ("water_overlay", false),
+            ("lava_still", true),
+            ("lava_flow", true),
+        ]
+        .into_iter()
+        .map(|(n, a)| crate::fluid::Animation::load(src, n, a))
+        .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self { animations, tint })
+    }
+}
 pub struct Renderer {
     pub fov: f64,
+    fluid_visuals: Option<FluidVisuals>,
+    fluid_clock: std::time::Instant,
     tex: u32,
     hud: Option<HudTextures>,
     models: BTreeMap<String, Vec<ModelQuad>>,
@@ -370,6 +407,8 @@ impl Renderer {
             });
             Self {
                 fov: 70.,
+                fluid_visuals: None,
+                fluid_clock: std::time::Instant::now(),
                 tex,
                 hud,
                 models: atlas.models,
@@ -387,6 +426,40 @@ impl Renderer {
                 tiles: (atlas.width / atlas.height) as usize,
             }
         }
+    }
+    pub fn set_fluid_visuals(&mut self, visuals: Option<FluidVisuals>) {
+        self.fluid_visuals = visuals;
+    }
+    /// Native saved-fluid render scope is full solid blocks, air and pure fluids. Partial/waterlogged neighbouring blocks are still unsupported.
+    pub fn world_fluid_cells(w: &World, p: &Player) -> BTreeMap<Pos, crate::fluid::Cell> {
+        use crate::fluid::Cell;
+        let mut out = BTreeMap::new();
+        for (&(x, y, z), &b) in &w.edits {
+            let Some((k, l)) = fluid_state(b) else {
+                continue;
+            };
+            if (x as f32 - p.x).abs() > 48. || (z as f32 - p.z).abs() > 48. {
+                continue;
+            }
+            out.insert((x, y, z), Cell::Fluid(k, l));
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    for dx in -1..=1 {
+                        let q = (x + dx, y + dy, z + dz);
+                        let b = w.get(q.0, q.1, q.2);
+                        let c = if let Some((kind, level)) = fluid_state(b) {
+                            Cell::Fluid(kind, level)
+                        } else if b == AIR || plant(b) {
+                            Cell::Air
+                        } else {
+                            Cell::Solid
+                        };
+                        out.insert(q, c);
+                    }
+                }
+            }
+        }
+        out
     }
     pub unsafe fn load_proof_celestials(&mut self, images: &[Image; 9]) {
         unsafe {
@@ -660,6 +733,17 @@ impl Renderer {
             glDisable(GL_ALPHA_TEST);
             glDisable(GL_TEXTURE_2D);
             glDisable(GL_FOG);
+            if let Some(visuals) = self.fluid_visuals.as_ref() {
+                let cells = Self::world_fluid_cells(w, p);
+                if !cells.is_empty() {
+                    let _ = Self::render_fluid_cells(
+                        visuals,
+                        &cells,
+                        p,
+                        (self.fluid_clock.elapsed().as_millis() / 50) as u64,
+                    );
+                }
+            }
             if let Some((pos, _)) = w.ray(eye, p.direction(), 5.0) {
                 let (x, y, z) = (pos.0 as f32, pos.1 as f32, pos.2 as f32);
                 glColor3f(0.08, 0.08, 0.10);
@@ -735,33 +819,20 @@ impl Renderer {
         p: &Player,
         tick: u64,
     ) -> Result<(usize, [usize; 5]), String> {
-        use crate::fluid::{Animation, Cell, FluidKind, face_texture, flow_vector, surface_faces};
+        let visual = FluidVisuals::load(src)?;
+        unsafe { Self::render_fluid_cells(&visual, cells, p, tick) }
+    }
+    unsafe fn render_fluid_cells(
+        visual: &FluidVisuals,
+        cells: &BTreeMap<Pos, crate::fluid::Cell>,
+        p: &Player,
+        tick: u64,
+    ) -> Result<(usize, [usize; 5]), String> {
+        use crate::fluid::{Cell, FluidKind, face_texture, flow_vector, surface_faces};
+        let tint = visual.tint;
         let mut textures = [0; 5];
         let mut frames = [0; 5];
-        let biome: serde_json::Value =
-            serde_json::from_slice(&src.read("data/minecraft/worldgen/biome/plains.json")?)
-                .map_err(|e| e.to_string())?;
-        let color = biome["effects"]["water_color"]
-            .as_str()
-            .ok_or("Missing original plains water color")?;
-        let color =
-            u32::from_str_radix(color.trim_start_matches('#'), 16).map_err(|e| e.to_string())?;
-        let tint = [
-            ((color >> 16) & 255) as f32 / 255.,
-            ((color >> 8) & 255) as f32 / 255.,
-            (color & 255) as f32 / 255.,
-        ];
-        for (i, (n, a)) in [
-            ("water_still", true),
-            ("water_flow", true),
-            ("water_overlay", false),
-            ("lava_still", true),
-            ("lava_flow", true),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let a = Animation::load(src, n, a)?;
+        for (i, a) in visual.animations.iter().enumerate() {
             let frame = a.frame(tick);
             frames[i] = frame;
             textures[i] = unsafe {
