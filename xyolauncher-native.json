@@ -1209,5 +1209,23 @@
     "nativeStarvationHealth": 1,
     "nativeSprintFood": 19,
     "nativeSaveReopen": true
+  },
+  "sourceDeathUiOracle": {
+    "nativeInventoryDrop": false,
+    "nativeRespawn": true,
+    "nativeLethalFall": true,
+    "regressionChangedPixels": 0,
+    "sourceConfirmLayoutCases": 25,
+    "nativeTitleConfirm": true,
+    "sourceMismatches": 0,
+    "verifiedExeSha256": "636CC42EA2611AEA36032F058221787D6E4F95FB911D68756F24A5259BEAD6A2",
+    "testsPassed": 43,
+    "nativeDeathAnimation": false,
+    "nativeDeadMovementBlocked": true,
+    "nativeHardcore": false,
+    "sourceDelayTicks": 20,
+    "nativeDeathMessage": false,
+    "nativeDeadSaveReopen": true,
+    "checkpoint": "7.0-dev"
   }
 }

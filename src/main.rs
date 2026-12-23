@@ -113,6 +113,7 @@ struct Launch {
     health_reference: Option<PathBuf>,
     air_reference: Option<PathBuf>,
     food_reference: Option<PathBuf>,
+    death_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -173,6 +174,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut health_reference = None;
     let mut air_reference = None;
     let mut food_reference = None;
+    let mut death_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -220,6 +222,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-death-reference" => {
+                death_reference = Some(PathBuf::from(it.next().ok_or("Missing death oracle")?));
             }
             "--native-food-reference" => {
                 food_reference = Some(PathBuf::from(it.next().ok_or("Missing food oracle")?));
@@ -483,6 +488,7 @@ fn launch_args() -> Result<Launch, String> {
         health_reference,
         air_reference,
         food_reference,
+        death_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -913,6 +919,88 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.death_reference.as_ref() {
+                    let report = startup::verify_death_layout(path)?;
+                    let ui = startup_ui.as_ref().ok_or("Death UI resources absent")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 26.,
+                        z: 0.5,
+                        motion_position: None,
+                        motion_velocity: Some([0., 0., 0.]),
+                        health: 20.,
+                        food: 17,
+                        air: 300,
+                        eye_water: false,
+                        saturation: 5.,
+                        exhaustion: 0.,
+                        food_timer: 0,
+                        pose: PlayerPose::Standing,
+                        grounded: false,
+                        fall_distance: 0.,
+                        yaw: 0.,
+                        pitch: -12.,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    for _ in 0..90 {
+                        scene.travel_tick_controls(&mut actor, 0., 0., false, false, false, true);
+                    }
+                    assert_eq!(actor.health, 0.);
+                    let dead = actor;
+                    scene.travel_tick_controls(&mut actor, 1., 0., true, true, false, true);
+                    assert_eq!(actor, dead);
+                    let save = dir.join("death.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(actor.health, 0.);
+                    let mut flow = startup::DeathFlow::default();
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    ui.draw_death(1280, 720, (0, 0), flow);
+                    Renderer::capture(&dir.join("native-death-disabled.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert_eq!(flow.click(1280, 720, 640, 440), startup::DeathAction::None);
+                    for _ in 0..20 {
+                        flow.tick();
+                    }
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    ui.draw_death(1280, 720, (0, 0), flow);
+                    Renderer::capture(&dir.join("native-death-screen.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let (gw, gh) = render::gui_dimensions(1280, 720);
+                    let y = (gh / 4 + 106) * 720 / gh;
+                    assert_eq!(flow.click(1280, 720, 640, y), startup::DeathAction::None);
+                    assert!(flow.confirm);
+                    for _ in 0..20 {
+                        flow.tick();
+                    }
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    ui.draw_death(1280, 720, (0, 0), flow);
+                    Renderer::capture(&dir.join("native-death-confirm.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let y = ((gh - 61) / 2 + 51) * 720 / gh;
+                    let x = (gw / 2 + 60) * 1280 / gw;
+                    assert_eq!(flow.click(1280, 720, x, y), startup::DeathAction::Respawn);
+                    scene.respawn(&mut actor);
+                    assert_eq!((actor.health, actor.food, actor.air), (20., 20, 300));
+                    assert_eq!(actor.hotbar, dead.hotbar);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-death-respawn.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-death-proof.txt"),report+"native_lethal_fall=true\ndead_motion_blocked=true\ndead_save_reopen=true\nsource_buttons_delay_ticks=20\nconfirm_respawn=true\nrespawn_health_food_air=20/20/300\nhotbar_drop_not_implemented=true\n").map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.food_reference.as_ref() {
                     let report = travel::verify_food(path)?;
                     let mut scene = World::new_flat(
@@ -3097,6 +3185,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut frames = 0_u32;
                 let mut msg = MSG::default();
                 let mut wheel_state = startup::WheelState::default();
+                let mut death_flow = startup::DeathFlow::default();
+                let mut dead_last = false;
+                let mut death_clock = 0f64;
                 'game: loop {
                     let mut wheel_events = Vec::new();
                     while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -3131,6 +3222,66 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let r = focus && down(VK_RBUTTON as i32);
                     let e = focus && down(VK_ESCAPE as i32);
                     let inv = focus && down('E' as i32);
+                    if p.health <= 0. {
+                        if !dead_last {
+                            death_flow = startup::DeathFlow::default();
+                            death_clock = 0.;
+                            dead_last = true;
+                            paused = false;
+                            inventory = false;
+                            options_open = false;
+                            last_left = l;
+                            w.save(&cfg.world, &p).map_err(|e| e.to_string())?;
+                        }
+                        if captured {
+                            ShowCursor(1);
+                            captured = false;
+                        }
+                        death_clock += elapsed;
+                        while death_clock >= 0.05 {
+                            death_clock -= 0.05;
+                            death_flow.tick();
+                            w.advance_water_tick();
+                        }
+                        let mut mouse = POINT::default();
+                        GetCursorPos(&mut mouse);
+                        windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
+                        if e && !esc {
+                            death_flow.escape();
+                        }
+                        esc = e;
+                        if l && !last_left {
+                            match death_flow.click(width, height, mouse.x, mouse.y) {
+                                startup::DeathAction::Title => {
+                                    return_title = true;
+                                    break 'game;
+                                }
+                                startup::DeathAction::Respawn => {
+                                    w.respawn(&mut p);
+                                    previous_player_position = p.physical_position();
+                                    camera_eye = p.pose.eye();
+                                    camera_eye_old = camera_eye;
+                                    water_accumulator = 0.;
+                                    w.save(&cfg.world, &p).map_err(|e| e.to_string())?;
+                                }
+                                _ => {}
+                            }
+                        }
+                        last_left = l;
+                        last_right = r;
+                        renderer.sync(&mut w, &p);
+                        renderer.draw(&w, &p, width, height);
+                        if p.health <= 0. {
+                            if let Some(ui) = startup_ui.as_ref() {
+                                ui.draw_death(width, height, (mouse.x, mouse.y), death_flow);
+                            }
+                        }
+                        SwapBuffers(dc);
+                        std::thread::sleep(Duration::from_millis(16));
+                        continue;
+                    } else {
+                        dead_last = false;
+                    }
                     if e && !esc && !inventory && startup_ui.is_some() {
                         if options_open {
                             options.save(&cfg.world)?;
@@ -3467,6 +3618,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.death_reference {
+        fs::write(
+            dir.join("original-death-proof.txt"),
+            startup::verify_death_layout(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

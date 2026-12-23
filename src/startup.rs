@@ -1668,6 +1668,80 @@ impl StartupUi {
             glFinish();
         }
     }
+    pub unsafe fn draw_death(&self, width: i32, height: i32, mouse: (i32, i32), flow: DeathFlow) {
+        unsafe {
+            let (w, h) = render::gui_dimensions(width, height);
+            ortho(w, h);
+            // DeathScreen.extractDeathBackground: ARGB 0x60500000 -> 0xa0803030.
+            glDisable(GL_TEXTURE_2D);
+            glBegin(GL_QUADS);
+            glColor4f(80. / 255., 0., 0., 96. / 255.);
+            glVertex2f(0., 0.);
+            glVertex2f(w as f32, 0.);
+            glColor4f(128. / 255., 48. / 255., 48. / 255., 160. / 255.);
+            glVertex2f(w as f32, h as f32);
+            glVertex2f(0., h as f32);
+            glEnd();
+            let (mx, my) = (mouse.0 * w / width.max(1), mouse.1 * h / height.max(1));
+            let rows = death_rows(w, h, flow.confirm);
+            if flow.confirm {
+                self.font.centered(
+                    self.tr("deathScreen.quit.confirm"),
+                    w / 2,
+                    death_confirm_title(h),
+                    WHITE,
+                );
+                self.button(
+                    rows[0],
+                    self.tr("deathScreen.titleScreen"),
+                    flow.active(),
+                    rows[0].contains(mx, my),
+                );
+                self.button(
+                    rows[1],
+                    self.tr("deathScreen.respawn"),
+                    flow.active(),
+                    rows[1].contains(mx, my),
+                );
+            } else {
+                glPushMatrix();
+                glScalef(2., 2., 1.);
+                self.font
+                    .centered(self.tr("deathScreen.title"), w / 4, 30, WHITE);
+                glPopMatrix();
+                let format = self.tr("deathScreen.score.value").replace("%1$s", "%s");
+                if let Some((before, after)) = format.split_once("%s") {
+                    let total =
+                        self.font.width(before) + self.font.width("0") + self.font.width(after);
+                    let left = w / 2 - total / 2;
+                    let mid = left + self.font.width(before);
+                    self.font.draw(before, left as f32, 100., WHITE, true);
+                    self.font
+                        .draw("0", mid as f32, 100., [1., 1., 85. / 255., 1.], true);
+                    self.font.draw(
+                        after,
+                        (mid + self.font.width("0")) as f32,
+                        100.,
+                        WHITE,
+                        true,
+                    );
+                }
+                self.button(
+                    rows[0],
+                    self.tr("deathScreen.respawn"),
+                    flow.active(),
+                    rows[0].contains(mx, my),
+                );
+                self.button(
+                    rows[1],
+                    self.tr("deathScreen.titleScreen"),
+                    flow.active(),
+                    rows[1].contains(mx, my),
+                );
+            }
+            glFinish();
+        }
+    }
     pub unsafe fn draw_pause(&self, width: i32, height: i32, mouse: (i32, i32)) {
         unsafe {
             let (w, h) = render::gui_dimensions(width, height);
@@ -2118,4 +2192,119 @@ mod tests {
             Action::Play
         );
     }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DeathFlow {
+    pub confirm: bool,
+    pub ticks: u8,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeathAction {
+    None,
+    Respawn,
+    Title,
+}
+fn death_confirm_title(h: i32) -> i32 {
+    (h - 61) / 2
+}
+fn death_rows(w: i32, h: i32, confirm: bool) -> [Rect; 2] {
+    if confirm {
+        let x = (w - 304) / 2;
+        let y = death_confirm_title(h) + 41;
+        [
+            Rect {
+                i: x,
+                j: y,
+                w: 150,
+                h: 20,
+            },
+            Rect {
+                i: x + 154,
+                j: y,
+                w: 150,
+                h: 20,
+            },
+        ]
+    } else {
+        [
+            Rect {
+                i: w / 2 - 100,
+                j: h / 4 + 72,
+                w: 200,
+                h: 20,
+            },
+            Rect {
+                i: w / 2 - 100,
+                j: h / 4 + 96,
+                w: 200,
+                h: 20,
+            },
+        ]
+    }
+}
+impl DeathFlow {
+    pub fn active(self) -> bool {
+        self.ticks >= 20
+    }
+    pub fn tick(&mut self) {
+        self.ticks = (self.ticks + 1).min(20);
+    }
+    pub fn escape(&mut self) {
+        if self.confirm && self.active() {
+            self.confirm = false;
+            self.ticks = 0;
+        }
+    }
+    pub fn click(&mut self, w: i32, h: i32, x: i32, y: i32) -> DeathAction {
+        if !self.active() {
+            return DeathAction::None;
+        }
+        let (gw, gh) = render::gui_dimensions(w, h);
+        let (x, y) = (x * gw / w.max(1), y * gh / h.max(1));
+        let rows = death_rows(gw, gh, self.confirm);
+        if rows[0].contains(x, y) {
+            return if self.confirm {
+                DeathAction::Title
+            } else {
+                DeathAction::Respawn
+            };
+        }
+        if rows[1].contains(x, y) {
+            if self.confirm {
+                return DeathAction::Respawn;
+            }
+            self.confirm = true;
+            self.ticks = 0;
+        }
+        DeathAction::None
+    }
+}
+pub fn verify_death_layout(path: &Path) -> Result<String> {
+    let s = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut rows, mut errors) = (0, 0);
+    for l in s.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<i32>().map_err(|e| e.to_string());
+        if p[0] != "C" {
+            return Err("Unknown death layout".into());
+        }
+        let (w, h) = (n(1)?, n(2)?);
+        let r = death_rows(w, h, true);
+        rows += 1;
+        errors += (death_confirm_title(h) != n(3)?
+            || n(4)? != 0
+            || r[0].i != n(5)?
+            || r[0].j != n(6)?
+            || r[0].w != n(7)?
+            || r[0].h != n(8)?
+            || r[1].i != n(9)?
+            || r[1].j != n(10)?) as usize;
+    }
+    if rows != 25 || errors != 0 {
+        return Err(format!("Death layout oracle {rows}, mismatch {errors}"));
+    }
+    Ok(format!(
+        "source_confirmation_layout_cases={rows}\nsource_confirmation_layout_mismatches={errors}\n"
+    ))
 }

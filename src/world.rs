@@ -1184,6 +1184,9 @@ impl World {
         shift: bool,
         authoritative: bool,
     ) {
+        if p.health <= 0. {
+            return;
+        }
         let sprint = sprint && p.food > 6;
         let pos = p.physical_position();
         let mut state = crate::travel::Travel {
@@ -1294,6 +1297,13 @@ impl World {
         if p.y < self.min_y() as f32 - 5. {
             *p = self.spawn();
         }
+    }
+    pub fn respawn(&self, p: &mut Player) {
+        let items = p.hotbar;
+        let selected = p.selected;
+        *p = self.spawn();
+        p.hotbar = items;
+        p.selected = selected;
     }
     pub fn ray(&self, origin: [f32; 3], dir: [f32; 3], distance: f32) -> Option<(Pos, Pos)> {
         self.hit(origin, dir, distance).map(|h| {
