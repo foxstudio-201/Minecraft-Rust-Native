@@ -81,7 +81,9 @@ pub const FARMLAND_START: u8 = 98;
 pub const FARMLAND_END: u8 = 105;
 pub const WHEAT_START: u8 = 106;
 pub const WHEAT_END: u8 = 113;
-pub const MAX_STATE: u8 = 113;
+pub const FURNACE_START: u8 = 114;
+pub const FURNACE_END: u8 = 121;
+pub const MAX_STATE: u8 = 121;
 pub fn wet_slab(b: u8) -> bool {
     matches!(b, SLAB_WET_BOTTOM | SLAB_WET_TOP)
 }
@@ -128,6 +130,12 @@ pub fn extra_cube(b: u8) -> Option<&'static str> {
         None
     }
 }
+pub fn furnace(b: u8) -> bool {
+    (FURNACE_START..=FURNACE_END).contains(&b)
+}
+pub fn furnace_id(f: usize, lit: bool) -> u8 {
+    FURNACE_START + (f * 2) as u8 + u8::from(lit)
+}
 pub fn generic_cube_key(b: u8) -> Option<String> {
     match b {
         LOG_X => Some("cube/oak_log/axis=x".into()),
@@ -138,6 +146,11 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
         BLUE_ICE => Some("cube/blue_ice".into()),
         CRAFTING_TABLE => Some("cube/crafting_table".into()),
         COBBLED_DEEPSLATE => Some("cube/cobbled_deepslate".into()),
+        b if furnace(b) => Some(format!(
+            "furnace/{}/{}",
+            FACING[((b - FURNACE_START) / 2) as usize],
+            (b - FURNACE_START) % 2 == 1
+        )),
         _ => extra_cube(b).map(|n| format!("cube/{n}")),
     }
 }
@@ -157,6 +170,7 @@ pub const WHEAT_SEEDS: u8 = 212;
 pub const OAK_SAPLING_ITEM: u8 = 213;
 pub const WOODEN_HOE: u8 = 214;
 pub const WHEAT_ITEM: u8 = 215;
+pub const COPPER_INGOT: u8 = 216;
 pub fn tool_item(id: u8) -> bool {
     matches!(id, WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE)
 }
@@ -173,7 +187,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 66] = [
+pub const CATALOG: [u8; 68] = [
     GRASS,
     DIRT,
     STONE,
@@ -240,6 +254,8 @@ pub const CATALOG: [u8; 66] = [
     OAK_SAPLING_ITEM,
     WOODEN_HOE,
     WHEAT_ITEM,
+    COPPER_INGOT,
+    FURNACE_START,
 ];
 pub fn sapling(b: u8) -> bool {
     matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
@@ -733,6 +749,7 @@ pub struct World {
     random_loot: BTreeMap<u8, crate::worldgen::Xoroshiro>,
     pub farm_random: Option<crate::farm::FarmRandom>,
     pub falling: crate::falling::Falling,
+    pub furnaces: BTreeMap<Pos, crate::furnace::Furnace>,
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
     pub(crate) fast_lava: bool,
@@ -949,6 +966,7 @@ impl World {
             random_loot: BTreeMap::new(),
             farm_random: None,
             falling: crate::falling::Falling::default(),
+            furnaces: BTreeMap::new(),
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
             fast_lava: false,
@@ -1030,6 +1048,18 @@ impl World {
             || self.get(x, y, z) == b
         {
             return false;
+        }
+        let old = self.get(x, y, z);
+        if furnace(b) && !furnace(old) {
+            self.furnaces.insert(p, crate::furnace::Furnace::default());
+        } else if furnace(old) && !furnace(b) {
+            if let Some(f) = self.furnaces.remove(&p) {
+                for stack in f.slots {
+                    if stack.id != AIR {
+                        self.spawn_drop(p, stack);
+                    }
+                }
+            }
         }
         if b == self.base(x, y, z) {
             self.edits.remove(&p);
@@ -1967,6 +1997,10 @@ impl World {
                 LOG
             };
         }
+        if held == FURNACE_START {
+            let f = ((p.yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize + 2) % 4;
+            target = furnace_id(f, false);
+        }
         if held == STAIR_START {
             let facing = ((p.yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4;
             target = stair_id(facing, h.face.1 == -1 || h.face.1 == 0 && h.local_y > 0.5);
@@ -2081,6 +2115,24 @@ impl World {
         true
     }
     /// Source section random-tick selection, restricted to loaded sections containing native crops/farmland.
+    pub fn advance_furnaces(&mut self, recipes: &crate::furnace::Recipes) {
+        let mut states = std::mem::take(&mut self.furnaces);
+        for (&p, f) in &mut states {
+            if !self.chunks.contains_key(&Self::key(p.0, p.2)) {
+                continue;
+            }
+            let b = self.get(p.0, p.1, p.2);
+            if !furnace(b) {
+                continue;
+            }
+            f.tick(recipes);
+            let next = furnace_id(((b - FURNACE_START) / 2) as usize, f.lit > 0);
+            if next != b {
+                self.set(p, next);
+            }
+        }
+        self.furnaces = states;
+    }
     pub fn advance_falling_tick(&mut self) {
         if self.falling.pending.is_empty() && self.falling.bodies.is_empty() {
             return;
@@ -2184,7 +2236,8 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_extended = self.falling.active()
+        let has_extended = !self.furnaces.is_empty()
+            || self.falling.active()
             || self.farm_random.is_some()
             || !self.random_loot.is_empty()
             || self.copper_rng.is_some()
@@ -2219,7 +2272,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if self.falling.active() {
+            if !self.furnaces.is_empty() {
+                if self.flat.is_some() { 61 } else { 60 }
+            } else if self.falling.active() {
                 if self.flat.is_some() { 59 } else { 58 }
             } else if self.farm_random.is_some() {
                 if self.flat.is_some() { 57 } else { 56 }
@@ -2376,7 +2431,11 @@ impl World {
                 s.push('\n');
             }
         }
-        if self.falling.active() || self.farm_random.is_some() || !self.random_loot.is_empty() {
+        if !self.furnaces.is_empty()
+            || self.falling.active()
+            || self.farm_random.is_some()
+            || !self.random_loot.is_empty()
+        {
             s.push_str(&format!(
                 "loot_rngs {}\n",
                 self.random_loot.len() + usize::from(self.copper_rng.is_some())
@@ -2395,10 +2454,10 @@ impl World {
         }
         if let Some(r) = self.farm_random {
             s.push_str(&format!("farm_random {} {}\n", r.selector, r.random));
-        } else if self.falling.active() {
+        } else if self.falling.active() || !self.furnaces.is_empty() {
             s.push_str("farm_random none\n");
         }
-        if self.falling.active() {
+        if self.falling.active() || !self.furnaces.is_empty() {
             let f = &self.falling;
             s.push_str(&format!(
                 "falling {} {} {} {}\n",
@@ -2418,6 +2477,12 @@ impl World {
             }
         }
 
+        if !self.furnaces.is_empty() {
+            s.push_str(&format!("furnaces {}\n", self.furnaces.len()));
+            for (&(x, y, z), f) in &self.furnaces {
+                s.push_str(&format!("furnace {x} {y} {z} {}\n", f.encode()));
+            }
+        }
         let mut palette = BTreeMap::new();
         let mut cells = Vec::new();
         for (&p, &b) in &self.edits {
@@ -2447,10 +2512,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_falling = matches!(
+        let with_furnaces = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 58") | Some("XYO_VOXEL_WORLD 59")
+            Some("XYO_VOXEL_WORLD 60") | Some("XYO_VOXEL_WORLD 61")
         );
+        let with_falling = with_furnaces
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 58") | Some("XYO_VOXEL_WORLD 59")
+            );
         let with_farm = with_falling
             || matches!(
                 raw_header,
@@ -2493,7 +2563,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 52")
             | Some("XYO_VOXEL_WORLD 54")
             | Some("XYO_VOXEL_WORLD 56")
-            | Some("XYO_VOXEL_WORLD 58") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 58")
+            | Some("XYO_VOXEL_WORLD 60") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -2502,7 +2573,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 53")
             | Some("XYO_VOXEL_WORLD 55")
             | Some("XYO_VOXEL_WORLD 57")
-            | Some("XYO_VOXEL_WORLD 59") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 59")
+            | Some("XYO_VOXEL_WORLD 61") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -3438,6 +3510,39 @@ impl World {
             }
         }
 
+        if with_furnaces {
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 2 || row[0] != "furnaces" {
+                return Err(invalid());
+            }
+            let n = row[1].parse::<usize>().map_err(|_| invalid())?;
+            if n == 0 || n > 100000 {
+                return Err(invalid());
+            }
+            for _ in 0..n {
+                let row = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if row.len() != 19 || row[0] != "furnace" {
+                    return Err(invalid());
+                }
+                let pos = (
+                    row[1].parse().map_err(|_| invalid())?,
+                    row[2].parse().map_err(|_| invalid())?,
+                    row[3].parse().map_err(|_| invalid())?,
+                );
+                let f = crate::furnace::Furnace::decode(&row[4..]).ok_or_else(invalid)?;
+                if w.furnaces.insert(pos, f).is_some() {
+                    return Err(invalid());
+                }
+            }
+        }
         let mut palette = Vec::new();
         let mut expected = BTreeMap::new();
         let mut seen_block = false;

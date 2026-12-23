@@ -7,7 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 17] = [
     "bucket",
     "water_bucket",
     "lava_bucket",
@@ -24,9 +24,10 @@ pub const NAMES: [&str; 16] = [
     "oak_sapling",
     "wooden_hoe",
     "wheat",
+    "copper_ingot",
 ];
 pub fn is_flat(id: u8) -> bool {
-    (200..=215).contains(&id)
+    (200..=216).contains(&id)
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -253,6 +254,7 @@ fn seed(id: u8) -> Option<u64> {
         213 => Some(89),
         214 => Some(1052),
         215 => Some(1089),
+        216 => Some(1043),
         _ => None,
     }
 }
@@ -426,6 +428,7 @@ pub fn verify(dir: &Path, items: &[FlatAsset]) -> Result<String, String> {
         14 => (554, 582, 56),
         15 => (604, 634, 60),
         16 => (662, 694, 64),
+        17 => (696, 730, 68),
         _ => return Err("Invalid flat source count".into()),
     };
     if (edge_count, quad_count, cluster_count) != expected {

@@ -5,7 +5,7 @@ pub fn profile(name: &str) -> Option<(f32, bool)> {
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
-        "stone" => Some((2.0f32, true)),
+        "stone" | "furnace" => Some((2.0f32, true)),
         "oak_log" => Some((1.0f32, true)),
         "oak_leaves" => Some((1.0f32, true)),
         "sand" => Some((1.0f32, true)),
@@ -259,7 +259,7 @@ pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
-        "stone" => Some((4.0f32, true)),
+        "stone" | "furnace" => Some((4.0f32, true)),
         "oak_log" => Some((1.0f32, true)),
         "oak_leaves" => Some((1.0f32, true)),
         "sand" => Some((1.0f32, true)),

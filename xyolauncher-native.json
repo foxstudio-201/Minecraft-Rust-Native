@@ -1562,5 +1562,17 @@
     "verifiedExeSha256": "DF8FA08EFCC91A47CE47D3B58D6AAD29797CEB0B66CF0FCA42A81407227702D8",
     "pickupSave": true,
     "sourceDropCases": 64
+  },
+  "furnaceCore": {
+    "liveTicks": 601,
+    "checkpoint": "9.5-dev",
+    "sourceLitTransition": true,
+    "sourceMismatches": 0,
+    "liveCopper": 3,
+    "sourceFuelCases": 32,
+    "midSmeltSave": true,
+    "sourceFlatItems": 17,
+    "sourceTicks": 3906,
+    "verifiedExeSha256": "18F3817359EEEF3DAAC2F5AEE8F46E31C96EF519C259512259682F560F59A69A"
   }
 }

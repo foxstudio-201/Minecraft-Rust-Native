@@ -888,6 +888,15 @@ fn build_model_examples(
         "oak_sapling",
         props(&[("stage", "0")]),
     ));
+    for f in crate::world::FACING {
+        for lit in ["false", "true"] {
+            cases.push((
+                format!("furnace/{f}/{lit}"),
+                "furnace",
+                props(&[("facing", f), ("lit", lit)]),
+            ));
+        }
+    }
     for age in 0..8 {
         cases.push((
             format!("wheat/{age}"),

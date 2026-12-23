@@ -10,6 +10,7 @@ mod falling;
 mod farm;
 mod flat;
 mod fluid;
+mod furnace;
 mod lightblocks;
 mod lightdata;
 mod lighting;
@@ -133,6 +134,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    furnace_reference: Option<PathBuf>,
     falling_shapes_reference: Option<PathBuf>,
     falling_reference: Option<PathBuf>,
     growth_reference: Option<PathBuf>,
@@ -217,6 +219,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut furnace_reference = None;
     let mut falling_shapes_reference = None;
     let mut falling_reference = None;
     let mut growth_reference = None;
@@ -275,6 +278,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-furnace-reference" => {
+                furnace_reference = Some(PathBuf::from(it.next().ok_or("Missing furnace source")?));
             }
             "--native-falling-shapes-reference" => {
                 falling_shapes_reference = Some(PathBuf::from(
@@ -633,6 +639,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        furnace_reference,
         falling_shapes_reference,
         falling_reference,
         growth_reference,
@@ -725,6 +732,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut celestial_images = None;
         let mut startup_ui = None;
         let mut recipes = None;
+        let mut smelt_recipes = None;
         let mut loot = None;
         let mut flat_items = None;
         let mut crack_images: Option<[assets::Image; 10]> = None;
@@ -741,6 +749,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 assets::Reference::open(&jar, cfg.assets_root.as_deref(), &cfg.packs)?;
             let ui = startup::StartupUi::load(&mut reference, cfg.seed)?;
             recipes = Some(craft::Recipes::load(&mut reference)?);
+            smelt_recipes = Some(furnace::Recipes::load(&mut reference)?);
             loot = Some(mining::Loot::load(&mut reference));
             flat_items = Some(flat::load(&mut reference)?);
             crack_images = Some(
@@ -1099,6 +1108,86 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.furnace_reference.as_ref() {
+                    let smelt = smelt_recipes.as_ref().ok_or("Missing smelt recipes")?;
+                    let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &flat::verify(path, flat_items.as_ref().ok_or("Missing flat items")?)?;
+                    let recipes = recipes.as_ref().ok_or("Missing craft recipes")?;
+                    let ui = startup_ui.as_ref().ok_or("Missing UI")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.yaw = 0.;
+                    actor.pitch = -20.;
+                    actor.motion_position = None;
+                    actor.selected = 0;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    let cobble = crate::craft::item_id("minecraft:cobblestone").unwrap();
+                    for i in [0, 1, 2, 3, 5, 6, 7, 8] {
+                        actor.table_crafting[i] = world::ItemStack::new(cobble, 1);
+                    }
+                    let result = recipes.result(&actor.table_crafting);
+                    assert_eq!(result, world::ItemStack::new(world::FURNACE_START, 1));
+                    renderer.draw_table_inventory(&actor, 1280, 720, (0, 0), result);
+                    ui.draw_table_text(&actor, 1280, 720, (0, 0), result);
+                    Renderer::capture(&dir.join("native-furnace-craft.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(recipes.take_grid(&mut actor, true));
+                    actor.inventory_pickup(27, false);
+                    scene.set((0, 1, 1), STONE);
+                    assert!(scene.interact_item(&mut actor, true));
+                    let pos = (0, 2, 1);
+                    assert_eq!(scene.get(pos.0, pos.1, pos.2), world::furnace_id(2, false));
+                    let f = scene.furnaces.get_mut(&pos).unwrap();
+                    f.set_slot(0, world::ItemStack::new(world::RAW_COPPER, 3), smelt);
+                    f.set_slot(1, world::ItemStack::new(PLANK, 2), smelt);
+                    scene.load_chunk((0, 0));
+                    scene.advance_furnaces(smelt);
+                    assert_eq!(scene.get(pos.0, pos.1, pos.2), world::furnace_id(2, true));
+                    actor.pitch = 0.;
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-furnace-lit.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    for _ in 1..350 {
+                        scene.advance_furnaces(smelt);
+                    }
+                    let save = dir.join("furnace-mid-smelt.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut restored, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                    restored.load_chunk((0, 0));
+                    assert_eq!(scene.furnaces, restored.furnaces);
+                    for _ in 350..601 {
+                        scene.advance_furnaces(smelt);
+                        restored.advance_furnaces(smelt);
+                    }
+                    assert_eq!(scene.furnaces, restored.furnaces);
+                    let f = restored.furnaces.get(&pos).unwrap();
+                    assert_eq!(f.slots[2], world::ItemStack::new(world::COPPER_INGOT, 3));
+                    assert_eq!(f.used[0], 3);
+                    assert_eq!(
+                        restored.get(pos.0, pos.1, pos.2),
+                        world::furnace_id(2, false)
+                    );
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut restored, &actor);
+                    renderer.draw(&restored, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-furnace-unlit.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
                     let report = falling::verify_shapes(path)?;
                     let mut scene = World::new_flat(
@@ -5890,6 +5979,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             w.advance_water_tick();
                             w.advance_farm_tick();
                             w.advance_falling_tick();
+                            if let Some(r) = smelt_recipes.as_ref() {
+                                w.advance_furnaces(r);
+                            }
                             water_accumulator -= 0.05;
                         }
                     }
@@ -6090,6 +6182,15 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.furnace_reference {
+        let r = furnace::Recipes::load(&mut reference)?;
+        let items = flat::load(&mut reference)?;
+        fs::write(
+            dir.join("original-furnace-proof.txt"),
+            furnace::verify(&r, &path.join("source-furnace.tsv"))? + &flat::verify(path, &items)?,
         )
         .map_err(|e| e.to_string())?;
     }
