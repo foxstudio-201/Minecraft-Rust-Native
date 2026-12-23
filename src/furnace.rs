@@ -1,6 +1,9 @@
 use crate::{assets::Reference, world::*};
 use serde_json::Value;
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SmeltRecipe {
     pub output: ItemStack,
@@ -9,6 +12,7 @@ pub struct SmeltRecipe {
 }
 pub struct Recipes {
     map: BTreeMap<u8, SmeltRecipe>,
+    accepted: BTreeSet<u8>,
 }
 impl Recipes {
     pub fn load(r: &mut Reference) -> Result<Self, String> {
@@ -34,7 +38,14 @@ impl Recipes {
             };
             map.insert(input, recipe);
         }
-        Ok(Self { map })
+        let mut accepted = BTreeSet::new();
+        for name in r.base_recipe_paths() {
+            let v: Value = serde_json::from_slice(&r.read(&name)?).map_err(|e| e.to_string())?;
+            if v["type"] == "minecraft:smelting" {
+                accepted.extend(crate::craft::ingredient(r, &v["ingredient"])?);
+            }
+        }
+        Ok(Self { map, accepted })
     }
     pub fn get(&self, id: u8) -> Option<SmeltRecipe> {
         self.map.get(&id).copied()
@@ -399,6 +410,193 @@ fn source_furnace_menu_if_supplied() {
         println!(
             "{}",
             verify_menu(&recipes, &Path::new(&path).join("source-menu.tsv")).unwrap()
+        );
+    }
+}
+
+impl Furnace {
+    fn menu_stack(&self, p: &Player, i: usize) -> ItemStack {
+        if i < 3 {
+            self.slots[i]
+        } else {
+            p.inventory_stack(i - 3)
+        }
+    }
+    fn put_menu(&mut self, p: &mut Player, i: usize, s: ItemStack, r: &Recipes) {
+        if i < 3 {
+            self.set_slot(i, s, r);
+        } else {
+            p.set_inventory_stack(i - 3, s);
+        }
+    }
+    fn allowed(i: usize, b: ItemStack) -> bool {
+        b.id == AIR || i != 2 && (i != 1 || fuel(b.id) > 0 || b.id == BUCKET)
+    }
+    fn limit(i: usize, b: ItemStack) -> u8 {
+        if i == 1 && b.id == BUCKET {
+            1
+        } else {
+            max_stack(b.id)
+        }
+    }
+    pub fn quick_move(&mut self, p: &mut Player, i: usize, r: &Recipes) {
+        if i >= 39 {
+            return;
+        }
+        let mut b = self.menu_stack(p, i);
+        if b.id == AIR {
+            return;
+        }
+        let dest: Vec<usize> = match i {
+            2 => (3..39).rev().collect(),
+            0 | 1 => (3..39).collect(),
+            _ if r.accepted.contains(&b.id) => vec![0],
+            _ if fuel(b.id) > 0 => vec![1],
+            3..=29 => (30..39).collect(),
+            _ => (3..30).collect(),
+        };
+        for &j in &dest {
+            let a = self.menu_stack(p, j);
+            if a.same_item(b) && a.id != AIR {
+                let n = b.count.min(Self::limit(j, b).saturating_sub(a.count));
+                if n > 0 {
+                    self.put_menu(p, j, a.with_count(a.count + n), r);
+                    b = b.with_count(b.count - n);
+                    if b.id == AIR {
+                        break;
+                    }
+                }
+            }
+        }
+        if b.id != AIR {
+            for &j in &dest {
+                if self.menu_stack(p, j).id == AIR && Self::allowed(j, b) {
+                    let n = b.count.min(Self::limit(j, b));
+                    self.put_menu(p, j, b.with_count(n), r);
+                    b = b.with_count(b.count - n);
+                    break;
+                }
+            }
+        }
+        self.put_menu(p, i, b, r);
+    }
+    pub fn swap(&mut self, p: &mut Player, i: usize, button: usize, r: &Recipes) -> ItemStack {
+        if i >= 39 || button > 8 && button != 40 {
+            return ItemStack::EMPTY;
+        }
+        let j = if button == 40 { 36 } else { 27 + button };
+        if i >= 3 && i - 3 == j {
+            return ItemStack::EMPTY;
+        }
+        let a = self.menu_stack(p, i);
+        let b = p.inventory_stack(j);
+        if b.id == AIR {
+            self.put_menu(p, i, ItemStack::EMPTY, r);
+            p.set_inventory_stack(j, a);
+        } else if Self::allowed(i, b) {
+            let limit = Self::limit(i, b);
+            if a.id == AIR {
+                let n = b.count.min(limit);
+                self.put_menu(p, i, b.with_count(n), r);
+                p.set_inventory_stack(j, b.with_count(b.count - n));
+            } else if b.count <= limit {
+                self.put_menu(p, i, b, r);
+                p.set_inventory_stack(j, a);
+            } else {
+                self.put_menu(p, i, b.with_count(limit), r);
+                p.set_inventory_stack(j, b.with_count(b.count - limit));
+                // Source Inventory.add fills existing stacks and then first vacant inventory slot. No remainder in supported fixture.
+                let mut rem = a;
+                for k in std::iter::once(27 + p.selected)
+                    .chain(std::iter::once(36))
+                    .chain(27..36)
+                    .chain(0..27)
+                {
+                    let x = p.inventory_stack(k);
+                    if x.same_item(rem) {
+                        let n = rem.count.min(max_stack(rem.id).saturating_sub(x.count));
+                        p.set_inventory_stack(k, x.with_count(x.count + n));
+                        rem = rem.with_count(rem.count - n);
+                        if rem.id == AIR {
+                            break;
+                        }
+                    }
+                }
+                if rem.id != AIR {
+                    for k in (27..36).chain(0..27) {
+                        if p.inventory_stack(k).id == AIR {
+                            p.set_inventory_stack(k, rem);
+                            rem = ItemStack::EMPTY;
+                            break;
+                        }
+                    }
+                }
+                return rem;
+            }
+        }
+        ItemStack::EMPTY
+    }
+}
+pub fn verify_actions(r: &Recipes, path: &Path) -> Result<String, String> {
+    let mut p = World::new(2641).spawn();
+    let mut f = Furnace::default();
+    let (mut quick, mut swaps) = (0, 0);
+    for line in std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let v = line.split_whitespace().collect::<Vec<_>>();
+        let i = v[2].parse::<usize>().map_err(|e| e.to_string())?;
+        let b = v[3].parse::<usize>().map_err(|e| e.to_string())?;
+        for j in 0..39 {
+            f.put_menu(
+                &mut p,
+                j,
+                parse_stack(v[4 + j]).ok_or("source action input")?,
+                r,
+            );
+        }
+        p.set_inventory_stack(36, parse_stack(v[43]).ok_or("offhand")?);
+        if v[1] == "true" {
+            f.quick_move(&mut p, i, r);
+            quick += 1;
+        } else {
+            f.swap(&mut p, i, b, r);
+            swaps += 1;
+        }
+        for j in 0..40 {
+            let got = if j == 39 {
+                p.inventory_stack(36)
+            } else {
+                f.menu_stack(&p, j)
+            };
+            let want = parse_stack(v[44 + j]).ok_or("source action output")?;
+            if got != want {
+                return Err(format!(
+                    "source furnace action {} {} slot={j} got={got:?} want={want:?}; {line}",
+                    v[1], i
+                ));
+            }
+        }
+    }
+    if (quick, swaps) != (1024, 512) {
+        return Err("action count".into());
+    }
+    Ok(format!(
+        "source_furnace_quick_moves={quick}\nsource_furnace_swaps={swaps}\nsource_furnace_action_mismatches=0\n"
+    ))
+}
+#[test]
+fn source_furnace_actions_if_supplied() {
+    if let (Ok(path), Ok(jar)) = (
+        std::env::var("XYO_FURNACE_REFERENCE"),
+        std::env::var("XYO_REFERENCE_JAR"),
+    ) {
+        let mut r = Reference::open(Path::new(&jar), None, &[]).unwrap();
+        let recipes = Recipes::load(&mut r).unwrap();
+        println!(
+            "{}",
+            verify_actions(&recipes, &Path::new(&path).join("source-actions.tsv")).unwrap()
         );
     }
 }

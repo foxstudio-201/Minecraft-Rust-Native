@@ -2116,6 +2116,14 @@ impl World {
         }
         let count = if all { selected.count } else { 1 };
         let stack = selected.with_count(count);
+        self.throw_stack(p, stack);
+        p.set_inventory_stack(slot, selected.with_count(selected.count - count));
+        true
+    }
+    pub fn throw_stack(&mut self, p: &Player, stack: ItemStack) {
+        if stack.id == AIR {
+            return;
+        }
         self.drop_sequence = self.drop_sequence.wrapping_add(1);
         let [x, y, z] = p.physical_position();
         let mut drop = crate::drops::spawn_block(
@@ -2129,8 +2137,6 @@ impl World {
             crate::flat::throw_velocity(p.yaw, p.pitch, self.seed.wrapping_add(self.drop_sequence));
         drop.body.delay = 40;
         self.drops.push(drop);
-        p.set_inventory_stack(slot, selected.with_count(selected.count - count));
-        true
     }
     /// Source section random-tick selection, restricted to loaded sections containing native crops/farmland.
     pub fn advance_furnaces(&mut self, recipes: &crate::furnace::Recipes) {

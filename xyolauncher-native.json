@@ -1585,5 +1585,14 @@
     "baselinePixelsChanged": 0,
     "liveMenuPickup": true,
     "verifiedExeSha256": "EE7AFCE4B014AA56E78DB05B18C27C24B91F67F312CA588C229D14E1E7002403"
+  },
+  "furnaceActions": {
+    "baselinePixelsChanged": 0,
+    "verifiedExeSha256": "81D7F6EC63EA2268581EEDF5E980AF88F2B1164BE6C8F3FF0226AB3BE29E733F",
+    "sourceMismatches": 0,
+    "liveOutputSix": true,
+    "sourceSwap": 512,
+    "sourceQuick": 1024,
+    "checkpoint": "9.7-dev"
   }
 }

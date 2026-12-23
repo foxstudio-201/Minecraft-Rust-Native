@@ -39,7 +39,7 @@ pub(crate) fn item_id(name: &str) -> Option<u8> {
             .find(|&id| crate::palette::game_state(id).name == name),
     }
 }
-fn ingredient(r: &mut Reference, v: &Value) -> Result<BTreeSet<u8>> {
+pub(crate) fn ingredient(r: &mut Reference, v: &Value) -> Result<BTreeSet<u8>> {
     let mut out = BTreeSet::new();
     if let Some(name) = v.as_str() {
         if let Some(tag) = name.strip_prefix("#minecraft:") {
