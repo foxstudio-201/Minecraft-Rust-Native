@@ -4,7 +4,7 @@ use std::path::Path;
 pub fn profile(name: &str) -> Option<(f32, bool)> {
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "grass_block" => Some((1.0f32, true)),
-        "dirt" => Some((1.0f32, true)),
+        "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" => Some((2.0f32, true)),
         "oak_log" => Some((1.0f32, true)),
         "oak_leaves" => Some((1.0f32, true)),
@@ -14,7 +14,7 @@ pub fn profile(name: &str) -> Option<(f32, bool)> {
         "oak_slab" => Some((1.0f32, true)),
         "oak_stairs" => Some((1.0f32, true)),
         "oak_fence" => Some((1.0f32, true)),
-        "short_grass" | "oak_sapling" => Some((1.0f32, true)),
+        "short_grass" | "oak_sapling" | "wheat" => Some((1.0f32, true)),
         "dandelion" => Some((1.0f32, true)),
         "cobblestone" => Some((2.0f32, true)),
         "mossy_cobblestone" => Some((2.0f32, true)),
@@ -238,6 +238,18 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: u8) -> Result<Str
 }
 
 pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
+    if id == WOODEN_HOE {
+        return crate::mining::hardness(name).map(|(_, c)| {
+            (
+                if name.strip_prefix("minecraft:").unwrap_or(name) == "oak_leaves" {
+                    2.
+                } else {
+                    1.
+                },
+                c,
+            )
+        });
+    }
     if id == WOODEN_PICKAXE {
         return profile(name);
     }
@@ -246,7 +258,7 @@ pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "grass_block" => Some((1.0f32, true)),
-        "dirt" => Some((1.0f32, true)),
+        "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" => Some((4.0f32, true)),
         "oak_log" => Some((1.0f32, true)),
         "oak_leaves" => Some((1.0f32, true)),
@@ -256,7 +268,7 @@ pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
         "oak_slab" => Some((1.0f32, true)),
         "oak_stairs" => Some((1.0f32, true)),
         "oak_fence" => Some((1.0f32, true)),
-        "short_grass" | "oak_sapling" => Some((1.0f32, true)),
+        "short_grass" | "oak_sapling" | "wheat" => Some((1.0f32, true)),
         "dandelion" => Some((1.0f32, true)),
         "cobblestone" => Some((4.0f32, true)),
         "mossy_cobblestone" => Some((4.0f32, true)),
@@ -299,7 +311,7 @@ pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
     }
 }
 pub fn bar_for(id: u8, damage: u16) -> (bool, u8, u32) {
-    if id == WOODEN_PICKAXE {
+    if id == WOODEN_PICKAXE || id == WOODEN_HOE {
         return bar(damage);
     }
     const BAR: [(bool, u8, u32); 131] = [

@@ -6,6 +6,7 @@ mod collision;
 mod craft;
 mod drops;
 mod environment;
+mod farm;
 mod flat;
 mod fluid;
 mod lightblocks;
@@ -131,6 +132,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    farm_reference: Option<PathBuf>,
     sapling_reference: Option<PathBuf>,
     leaf_reference: Option<PathBuf>,
     random_reference: Option<PathBuf>,
@@ -210,6 +212,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut farm_reference = None;
     let mut sapling_reference = None;
     let mut leaf_reference = None;
     let mut random_reference = None;
@@ -263,6 +266,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-farm-reference" => {
+                farm_reference = Some(PathBuf::from(it.next().ok_or("Missing farm source")?));
             }
             "--native-sapling-reference" => {
                 sapling_reference = Some(PathBuf::from(it.next().ok_or("Missing sapling source")?));
@@ -604,6 +610,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        farm_reference,
         sapling_reference,
         leaf_reference,
         random_reference,
@@ -1065,6 +1072,95 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.farm_reference.as_ref() {
+                    let report = farm::verify(path)?
+                        + &flat::verify(path, flat_items.as_ref().ok_or("Missing flat items")?)?;
+                    let loot = loot.as_ref().ok_or("Missing loot")?;
+                    let recipes = recipes.as_ref().ok_or("Missing recipes")?;
+                    let ui = startup_ui.as_ref().ok_or("Missing UI")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = -20.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    actor.table_crafting[0] = world::ItemStack::new(PLANK, 1);
+                    actor.table_crafting[1] = world::ItemStack::new(PLANK, 1);
+                    for i in [4, 7] {
+                        actor.table_crafting[i] = world::ItemStack::new(world::STICK, 1);
+                    }
+                    let result = recipes.result(&actor.table_crafting);
+                    assert_eq!(result, world::ItemStack::new(world::WOODEN_HOE, 1));
+                    renderer.draw_table_inventory(&actor, 1280, 720, (0, 0), result);
+                    ui.draw_table_text(&actor, 1280, 720, (0, 0), result);
+                    Renderer::capture(&dir.join("native-wooden-hoe-craft.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(recipes.take_grid(&mut actor, true));
+                    actor.inventory_pickup(27, false);
+                    assert_eq!(actor.inventory_stack(27), result);
+                    scene.set((0, 1, 1), DIRT);
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(scene.get(0, 1, 1), world::FARMLAND_START);
+                    assert_eq!(actor.inventory_stack(27).damage, 1);
+                    actor.pitch = -25.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-tilled-farmland.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.set_inventory_stack(28, world::ItemStack::new(world::WHEAT_SEEDS, 4));
+                    actor.selected = 1;
+                    actor.pitch = -21.;
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(actor.inventory_stack(28).count, 3);
+                    assert_eq!(scene.get(0, 2, 1), world::WHEAT_START);
+                    for i in 0..8 {
+                        scene.set((i - 4, 1, -1), world::FARMLAND_START + i as u8);
+                        scene.set((i - 4, 2, -1), world::WHEAT_START + i as u8);
+                    }
+                    let save = dir.join("farm-states.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    (scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                    for i in 0..8 {
+                        assert_eq!(scene.get(i - 4, 1, -1), world::FARMLAND_START + i as u8);
+                        assert_eq!(scene.get(i - 4, 2, -1), world::WHEAT_START + i as u8);
+                    }
+                    assert_eq!(actor.inventory_stack(27).damage, 1);
+                    assert_eq!(actor.inventory_stack(28).count, 3);
+                    actor.pitch = -18.;
+                    actor.y = 2.5;
+                    actor.z = 8.;
+                    actor.motion_position = None;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-farm-stage-fixture.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.pitch = -18.;
+                    actor.motion_position = None;
+                    let mut c = mining::Controller::default();
+                    assert!(c.tick(&mut scene, &mut actor, true, loot));
+                    assert_eq!(scene.get(0, 2, 1), AIR);
+                    assert_eq!(
+                        scene.drops.last().unwrap().stack,
+                        world::ItemStack::new(world::WHEAT_SEEDS, 1)
+                    );
+                    fs::write(dir.join("native-farm-proof.txt"),format!("{report}craft_hoe=true\ntill_and_wear=true\nplant_and_consume=true\nall_stage_moisture_save_reopen=true\nimmature_break_seed=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.sapling_reference.as_ref() {
                     let report = world::verify_sapling(path)?;
                     let loot = loot.as_ref().ok_or("Missing loot")?;
@@ -5630,6 +5726,14 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.farm_reference {
+        let items = flat::load(&mut reference)?;
+        fs::write(
+            dir.join("original-farm-proof.txt"),
+            farm::verify(path)? + &flat::verify(path, &items)?,
         )
         .map_err(|e| e.to_string())?;
     }

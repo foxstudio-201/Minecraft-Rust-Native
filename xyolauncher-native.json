@@ -1502,5 +1502,19 @@
     "sourceShapes": 2,
     "terrainCull": true,
     "livePlacement": true
+  },
+  "farmPlanting": {
+    "sourcePlant": 120,
+    "checkpoint": "9.0-dev",
+    "stageSave": true,
+    "sourceHoeBars": 59,
+    "sourceCropShapes": 8,
+    "sourceMismatches": 0,
+    "sourceHoeSpeed": 212,
+    "sourceHoeWear": 59,
+    "liveCraftTillPlant": true,
+    "verifiedExeSha256": "8A90E7958619CF3AB8AA552EAB8C2509ACAED0D695608230874151F6DF192CE2",
+    "sourceTill": 120,
+    "sourceFarmlandShapes": 8
   }
 }

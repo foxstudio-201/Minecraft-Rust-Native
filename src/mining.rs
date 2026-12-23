@@ -16,6 +16,8 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "oak_fence" => Some((2.00000000f32, true)),
         "short_grass" => Some((0.00000000f32, true)),
         "oak_sapling" => Some((0., true)),
+        "wheat" => Some((0., true)),
+        "farmland" => Some((0.6, true)),
         "dandelion" => Some((0.00000000f32, true)),
         "cobblestone" => Some((2.00000000f32, false)),
         "mossy_cobblestone" => Some((2.00000000f32, false)),
@@ -529,6 +531,9 @@ impl Loot {
         ))
     }
     pub fn tool_drops_for(&self, b: u8, id: u8) -> Option<&[ItemStack]> {
+        if id == WOODEN_HOE {
+            return self.drops(b);
+        }
         if id == STONE_PICKAXE {
             self.by_stone.get(&b)?.as_deref()
         } else {

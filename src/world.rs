@@ -77,7 +77,11 @@ pub const CRAFTING_TABLE: u8 = 94;
 pub const COBBLED_DEEPSLATE: u8 = 95;
 pub const SAPLING_STAGE0: u8 = 96;
 pub const SAPLING_STAGE1: u8 = 97;
-pub const MAX_STATE: u8 = 97;
+pub const FARMLAND_START: u8 = 98;
+pub const FARMLAND_END: u8 = 105;
+pub const WHEAT_START: u8 = 106;
+pub const WHEAT_END: u8 = 113;
+pub const MAX_STATE: u8 = 113;
 pub fn wet_slab(b: u8) -> bool {
     matches!(b, SLAB_WET_BOTTOM | SLAB_WET_TOP)
 }
@@ -151,12 +155,13 @@ pub const FLINT: u8 = 210;
 pub const GLOWSTONE_DUST: u8 = 211;
 pub const WHEAT_SEEDS: u8 = 212;
 pub const OAK_SAPLING_ITEM: u8 = 213;
+pub const WOODEN_HOE: u8 = 214;
 pub fn tool_item(id: u8) -> bool {
-    matches!(id, WOODEN_PICKAXE | STONE_PICKAXE)
+    matches!(id, WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE)
 }
 pub fn max_damage(id: u8) -> u16 {
     match id {
-        WOODEN_PICKAXE => 59,
+        WOODEN_PICKAXE | WOODEN_HOE => 59,
         STONE_PICKAXE => 131,
         _ => 0,
     }
@@ -167,7 +172,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 64] = [
+pub const CATALOG: [u8; 65] = [
     GRASS,
     DIRT,
     STONE,
@@ -232,6 +237,7 @@ pub const CATALOG: [u8; 64] = [
     GLOWSTONE_DUST,
     WHEAT_SEEDS,
     OAK_SAPLING_ITEM,
+    WOODEN_HOE,
 ];
 pub fn sapling(b: u8) -> bool {
     matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
@@ -239,8 +245,14 @@ pub fn sapling(b: u8) -> bool {
 pub fn sapling_soil(b: u8) -> bool {
     matches!(b, GRASS | DIRT)
 }
+pub fn farmland(b: u8) -> bool {
+    (FARMLAND_START..=FARMLAND_END).contains(&b)
+}
+pub fn wheat(b: u8) -> bool {
+    (WHEAT_START..=WHEAT_END).contains(&b)
+}
 pub fn plant(b: u8) -> bool {
-    b == SHORT_GRASS || b == DANDELION || sapling(b)
+    b == SHORT_GRASS || b == DANDELION || sapling(b) || wheat(b)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemStack {
@@ -284,7 +296,7 @@ pub fn max_stack(id: u8) -> u8 {
     match id {
         AIR => 0,
         BUCKET => 16,
-        WATER_BUCKET | LAVA_BUCKET | WOODEN_PICKAXE | STONE_PICKAXE => 1,
+        WATER_BUCKET | LAVA_BUCKET | WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE => 1,
         _ => 64,
     }
 }
@@ -381,6 +393,7 @@ pub fn bounds(b: u8) -> Option<([f32; 3], [f32; 3])> {
     match b {
         AIR => None,
         b if fluid_state(b).is_some() => None,
+        b if farmland(b) => Some(([0.; 3], [1., 0.9375, 1.])),
         SLAB_BOTTOM | SLAB_WET_BOTTOM => Some(([0.; 3], [1., 0.5, 1.])),
         SLAB_TOP | SLAB_WET_TOP => Some(([0., 0.5, 0.], [1.; 3])),
         _ => Some(([0.; 3], [1.; 3])),
@@ -397,6 +410,11 @@ pub fn occludes(b: u8, face: usize, range: (f32, f32)) -> bool {
         return false;
     }
     match b {
+        b if farmland(b) => match face {
+            2 => false,
+            3 => true,
+            _ => range.1 <= 0.9375,
+        },
         SLAB_BOTTOM | SLAB_WET_BOTTOM => match face {
             2 => false,
             3 => true,
@@ -1040,9 +1058,19 @@ impl World {
             self.react_lava_at((x + dx, y + dy, z + dz));
         }
         let above = self.get(x, y + 1, z);
-        if plant(above) && !sapling_soil(b) {
-            if self.set((x, y + 1, z), AIR) && sapling(above) {
-                self.spawn_drop((x, y + 1, z), ItemStack::new(OAK_SAPLING_ITEM, 1));
+        if plant(above)
+            && !(if wheat(above) {
+                farmland(b)
+            } else {
+                sapling_soil(b)
+            })
+        {
+            if self.set((x, y + 1, z), AIR) {
+                if sapling(above) {
+                    self.spawn_drop((x, y + 1, z), ItemStack::new(OAK_SAPLING_ITEM, 1));
+                } else if wheat(above) && above != WHEAT_END {
+                    self.spawn_drop((x, y + 1, z), ItemStack::new(WHEAT_SEEDS, 1));
+                }
             }
         }
 
@@ -1345,6 +1373,8 @@ impl World {
             SHORT_GRASS => return Some("short_grass".into()),
             DANDELION => return Some("dandelion".into()),
             SAPLING_STAGE0 | SAPLING_STAGE1 => return Some("oak_sapling".into()),
+            b if farmland(b) => return Some(format!("farmland/{}", b - FARMLAND_START)),
+            b if wheat(b) => return Some(format!("wheat/{}", b - WHEAT_START)),
             _ => {}
         }
         if let Some((f, top)) = stair_state(b) {
@@ -1396,6 +1426,8 @@ impl World {
         if plant(b) {
             out[0] = Some(if b == SHORT_GRASS {
                 ([0.125, 0., 0.125], [0.875, 0.8125, 0.875])
+            } else if wheat(b) {
+                ([0.; 3], [1., (b - WHEAT_START + 1) as f32 / 8., 1.])
             } else if sapling(b) {
                 ([0.125, 0., 0.125], [0.875, 0.75, 0.875])
             } else {
@@ -1769,6 +1801,42 @@ impl World {
         let item = p.hotbar[p.selected];
         if !place {
             return self.interact(p, false);
+        }
+        if matches!(item, WOODEN_HOE | WHEAT_SEEDS) {
+            let stack = p.inventory_stack(27 + p.selected);
+            if stack.id == AIR {
+                return false;
+            }
+            let Some(h) = self.hit(p.eye(), p.direction(), 4.5) else {
+                return false;
+            };
+            let b = self.get(h.block.0, h.block.1, h.block.2);
+            let above = (h.block.0, h.block.1 + 1, h.block.2);
+            let a = self.get(above.0, above.1, above.2);
+            if item == WOODEN_HOE {
+                if !crate::farm::can_till(b, a, h.face.1) {
+                    return false;
+                }
+                if !self.set(h.block, FARMLAND_START) {
+                    return false;
+                }
+                p.set_inventory_stack(27 + p.selected, crate::tool::after_mining(stack, 1.));
+                return true;
+            }
+            let target =
+                if b == SHORT_GRASS && farmland(self.get(h.block.0, h.block.1 - 1, h.block.2)) {
+                    h.block
+                } else {
+                    if !crate::farm::can_plant(b, a, h.face.1) {
+                        return false;
+                    }
+                    above
+                };
+            if !self.set(target, WHEAT_START) {
+                return false;
+            }
+            p.set_inventory_stack(27 + p.selected, stack.with_count(stack.count - 1));
+            return true;
         }
         if !bucket_item(item) {
             if p.hotbar_counts[p.selected] == 0 {

@@ -888,6 +888,18 @@ fn build_model_examples(
         "oak_sapling",
         props(&[("stage", "0")]),
     ));
+    for age in 0..8 {
+        cases.push((
+            format!("wheat/{age}"),
+            "wheat",
+            BTreeMap::from([("age".into(), age.to_string())]),
+        ));
+        cases.push((
+            format!("farmland/{age}"),
+            "farmland",
+            BTreeMap::from([("moisture".into(), age.to_string())]),
+        ));
+    }
     for m in 0_u8..16 {
         let p = ["north", "east", "south", "west"]
             .iter()

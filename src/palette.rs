@@ -124,6 +124,14 @@ pub fn game_state(b: u8) -> &'static State {
                     BLUE_ICE => ("blue_ice", props(&[])),
                     CRAFTING_TABLE => ("crafting_table", props(&[])),
                     COBBLED_DEEPSLATE => ("cobbled_deepslate", props(&[])),
+                    b if farmland(b) => (
+                        "farmland",
+                        BTreeMap::from([("moisture".into(), (b - FARMLAND_START).to_string())]),
+                    ),
+                    b if wheat(b) => (
+                        "wheat",
+                        BTreeMap::from([("age".into(), (b - WHEAT_START).to_string())]),
+                    ),
                     b if fluid_state(b).is_some() => {
                         let (k, l) = fluid_state(b).unwrap();
                         (

@@ -965,7 +965,7 @@ impl Renderer {
                 glLineWidth(2.0);
                 glBegin(GL_LINES);
                 let block = w.get(pos.0, pos.1, pos.2);
-                if block == FENCE || plant(block) {
+                if block == FENCE || plant(block) || farmland(block) {
                     for (lo, hi) in w.boxes(pos).into_iter().flatten() {
                         for axis in 0..3 {
                             let a = (axis + 1) % 3;
@@ -1275,7 +1275,7 @@ impl Renderer {
             if b == AIR {
                 return;
             }
-            if (RAW_COPPER..=OAK_SAPLING_ITEM).contains(&b) {
+            if (RAW_COPPER..=WOODEN_HOE).contains(&b) {
                 if let Some((tex, _, _)) = self.flat_models.get(&b) {
                     sprite(*tex, anchor[0] - 8., anchor[1] - 8., 16., 16.);
                 }
