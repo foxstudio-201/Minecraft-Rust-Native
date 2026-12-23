@@ -815,5 +815,26 @@
       "overworld",
       "nether"
     ]
+  },
+  "sourceFluidSlopeOracle": {
+    "verifiedExeSha256": "35C26F10B88FDCE59DF91E4FF410D378DDC9B05AD3FD18E8E2237DD9E34703D1",
+    "terrainCases": 512,
+    "selectedDirections": 684,
+    "crossChunkSeam": true,
+    "sourceConversionBothSettings": true,
+    "overworldLavaSlopeDistance": 2,
+    "actualServerLevel": true,
+    "fluidTickScheduler": false,
+    "fastLavaSlopeDistance": 4,
+    "checkpoint": "5.2-dev",
+    "sideDecisions": 2048,
+    "terrainCellsPerCase": 507,
+    "testsPassed": 37,
+    "dimensions": [
+      "overworld",
+      "nether"
+    ],
+    "mismatches": 0,
+    "waterSlopeDistance": 4
   }
 }

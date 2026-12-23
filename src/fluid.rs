@@ -447,6 +447,163 @@ pub fn new_liquid(kind: FluidKind, convert: bool, drop: u8, cells: [Cell; 7]) ->
         Cell::Fluid(kind, 8 - (max - drop))
     }
 }
+const HORIZONTAL: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+/// Source min-slope side spread; pure-fluid and full solid scope only.
+pub fn spread_sides(
+    kind: FluidKind,
+    convert: bool,
+    drop: u8,
+    slope: u8,
+    get: &impl Fn(i32, i32, i32) -> Cell,
+) -> [Option<Cell>; 4] {
+    let pass = |a: Cell, b: Cell| {
+        !matches!(a, Cell::Solid | Cell::Glass)
+            && !matches!(b, Cell::Solid | Cell::Glass)
+            && b != Cell::Fluid(kind, 0)
+    };
+    let hole = |x, z| {
+        !matches!(get(x, 0, z), Cell::Solid | Cell::Glass)
+            && !matches!(get(x, -1, z), Cell::Solid | Cell::Glass)
+    };
+    fn distance(
+        kind: FluidKind,
+        slope: u8,
+        get: &impl Fn(i32, i32, i32) -> Cell,
+        x: i32,
+        z: i32,
+        depth: u8,
+        ignore: usize,
+    ) -> u16 {
+        let here = get(x, 0, z);
+        let mut best = 1000;
+        for (i, (dx, dz)) in HORIZONTAL.iter().copied().enumerate() {
+            if i == ignore {
+                continue;
+            }
+            let (nx, nz) = (x + dx, z + dz);
+            let other = get(nx, 0, nz);
+            if matches!(here, Cell::Solid | Cell::Glass)
+                || matches!(other, Cell::Solid | Cell::Glass)
+                || other == Cell::Fluid(kind, 0)
+            {
+                continue;
+            }
+            if !matches!(get(nx, -1, nz), Cell::Solid | Cell::Glass) {
+                return depth as u16;
+            }
+            if depth < slope {
+                best = best.min(distance(kind, slope, get, nx, nz, depth + 1, (i + 2) % 4));
+            }
+        }
+        best
+    }
+    let mut best = 1000;
+    let mut result = [None; 4];
+    for (i, (x, z)) in HORIZONTAL.iter().copied().enumerate() {
+        let target = get(x, 0, z);
+        if !pass(get(0, 0, 0), target) {
+            continue;
+        }
+        let n = new_liquid(
+            kind,
+            convert,
+            drop,
+            [
+                target,
+                get(x, 0, z - 1),
+                get(x + 1, 0, z),
+                get(x, 0, z + 1),
+                get(x - 1, 0, z),
+                get(x, 1, z),
+                get(x, -1, z),
+            ],
+        );
+        let d = if hole(x, z) {
+            0
+        } else {
+            distance(kind, slope, get, x, z, 1, (i + 2) % 4)
+        };
+        if d < best {
+            result = [None; 4];
+        }
+        if d <= best {
+            if target == Cell::Air || can_replace_fluid(target, n, get(x, 1, z), false) {
+                result[i] = Some(n);
+            }
+            best = d;
+        }
+    }
+    result
+}
+pub fn verify_slope(path: &Path) -> Result<String> {
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut rows = 0;
+    let mut errors = 0;
+    let mut choices = 0;
+    let mut cases_with_holes = 0;
+    let mut grid = [Cell::Air; 507];
+    let mut kind = FluidKind::Water;
+    let (mut convert, mut drop, mut slope) = (false, 1, 4);
+    for l in content.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p[0] == "C" && p.len() == 512 {
+            kind = if p[1] == "3" {
+                FluidKind::Water
+            } else {
+                FluidKind::Lava
+            };
+            convert = p[2] == "true";
+            drop = p[3].parse::<u8>().map_err(|e| e.to_string())?;
+            slope = p[4].parse::<u8>().map_err(|e| e.to_string())?;
+            let (_, d) = delay_and_drop(kind, rows >= 256);
+            let expected_slope = if kind == FluidKind::Lava && rows < 256 {
+                2
+            } else {
+                4
+            };
+            if drop != d || slope != expected_slope {
+                return Err("Source slope radius mismatch".into());
+            }
+            for i in 0..507 {
+                grid[i] = oracle_cell(p[i + 5].parse::<u8>().map_err(|e| e.to_string())?)?;
+            }
+            cases_with_holes += grid[..169].iter().any(|c| *c == Cell::Air) as usize;
+        } else if p[0] == "S" && p.len() == 5 {
+            let get = |x: i32, y: i32, z: i32| -> Cell {
+                if x.abs() > 6 || z.abs() > 6 || y.abs() > 1 {
+                    return Cell::Solid;
+                }
+                grid[((y + 1) * 169 + (z + 6) * 13 + x + 6) as usize]
+            };
+            let got = spread_sides(kind, convert, drop, slope, &get);
+            for i in 0..4 {
+                let code = p[i + 1].parse::<i16>().map_err(|e| e.to_string())?;
+                let e = if code < 0 {
+                    None
+                } else {
+                    Some(oracle_cell(code as u8)?)
+                };
+                choices += e.is_some() as usize;
+                if got[i] != e {
+                    errors += 1;
+                    if errors <= 5 {
+                        eprintln!("spread case {rows} side {i}: {:?} != {e:?}", got[i]);
+                    }
+                }
+            }
+            rows += 1;
+        } else {
+            return Err("Invalid source slope oracle".into());
+        }
+    }
+    if rows != 512 || errors != 0 {
+        return Err(format!("Slope oracle rows={rows} mismatches={errors}"));
+    }
+    Ok(format!(
+        "server_cases={rows}\nside_decisions={}\nselected_directions={choices}\nterrain_hole_cases={cases_with_holes}\nmismatches={errors}\nfluid_tick_scheduler=false\n",
+        rows * 4
+    ))
+}
 pub fn verify_new_liquid(path: &Path) -> Result<String> {
     let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut rows, mut mismatch, mut seam, mut converted, mut falling, mut empty, mut flowing) =
