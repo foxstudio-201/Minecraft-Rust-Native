@@ -1860,26 +1860,15 @@ impl World {
     }
     pub fn tick_drops(&mut self, p: &mut Player) {
         for mut item in std::mem::take(&mut self.drops) {
-            let body = &mut item.body;
-            let mut delta = body.velocity;
-            delta[1] -= 0.04;
-            let b = body.bounds().expanded(delta);
-            // Lava damage/fire persistence is a separate source checkpoint. Preserve
-            // the item rather than deleting it under unverified damage rules.
-            let mut lava = false;
-            for y in b.min[1].floor() as i32..=b.max[1].floor() as i32 {
-                for x in b.min[0].floor() as i32..=b.max[0].floor() as i32 {
-                    for z in b.min[2].floor() as i32..=b.max[2].floor() as i32 {
-                        lava |= contained_fluid(self.get(x, y, z))
-                            .is_some_and(|(k, _)| k == crate::fluid::FluidKind::Lava);
-                    }
-                }
+            item.life_tick(self, false);
+            if item.health > 0 {
+                item.stack = crate::drops::try_pickup(item.body, p, item.stack);
             }
-            if !lava {
-                body.fluid_tick(self);
-                item.stack = crate::drops::try_pickup(*body, p, item.stack);
-            }
-            if item.stack.id != AIR && body.age < 6000 && body.pos[1] >= self.min_y() as f64 - 64. {
+            if item.health > 0
+                && item.stack.id != AIR
+                && item.body.age < 6000
+                && item.body.pos[1] >= self.min_y() as f64 - 64.
+            {
                 self.drops.push(item);
             }
         }
@@ -1905,7 +1894,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if self.drop_sequence != 0 || !self.drops.is_empty() {
-                if self.flat.is_some() { 43 } else { 42 }
+                if self.flat.is_some() { 45 } else { 44 }
             } else if has_motion {
                 if self.flat.is_some() { 41 } else { 40 }
             } else if self.edits.values().any(|&b| wet_slab(b)) {
@@ -2067,11 +2056,14 @@ impl World {
         let raw_header = it.next();
         let with_drops = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 42") | Some("XYO_VOXEL_WORLD 43")
+            Some("XYO_VOXEL_WORLD 42")
+                | Some("XYO_VOXEL_WORLD 43")
+                | Some("XYO_VOXEL_WORLD 44")
+                | Some("XYO_VOXEL_WORLD 45")
         );
         let header = match raw_header {
-            Some("XYO_VOXEL_WORLD 42") => Some("XYO_VOXEL_WORLD 40"),
-            Some("XYO_VOXEL_WORLD 43") => Some("XYO_VOXEL_WORLD 41"),
+            Some("XYO_VOXEL_WORLD 42") | Some("XYO_VOXEL_WORLD 44") => Some("XYO_VOXEL_WORLD 40"),
+            Some("XYO_VOXEL_WORLD 43") | Some("XYO_VOXEL_WORLD 45") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(

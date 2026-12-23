@@ -126,6 +126,7 @@ struct Launch {
     drop_reference: Option<PathBuf>,
     crack_reference: Option<PathBuf>,
     wet_drop_reference: Option<PathBuf>,
+    drop_life_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -196,6 +197,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_reference = None;
     let mut crack_reference = None;
     let mut wet_drop_reference = None;
+    let mut drop_life_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -243,6 +245,11 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-drop-life-reference" => {
+                drop_life_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing drop lifecycle oracle")?,
+                ));
             }
             "--native-wet-drop-reference" => {
                 wet_drop_reference =
@@ -551,6 +558,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_reference,
         crack_reference,
         wet_drop_reference,
+        drop_life_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -1001,6 +1009,63 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.drop_life_reference.as_ref() {
+                    let report = drops::verify_life(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    for x in -3..=3 {
+                        for z in -3..=3 {
+                            scene.set(
+                                (x, 1, z),
+                                if x == -3 || x == 3 || z == -3 || z == 3 {
+                                    STONE
+                                } else {
+                                    LAVA_START
+                                },
+                            );
+                        }
+                    }
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = -32.;
+                    actor.x = 0.5;
+                    actor.y = 2.5;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    scene.spawn_drop((0, 1, 0), world::ItemStack::new(DIRT, 1));
+                    scene.drops[0].body.pos = [0.5, 1.80, 0.5];
+                    scene.drops[0].body.velocity = [0.; 3];
+                    scene.tick_drops(&mut actor);
+                    assert_eq!(scene.drops[0].health, 1);
+                    assert_eq!(scene.drops[0].fire_ticks, 300);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-lava-drop-tick1.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("lava-drop.xyo");
+                    let before = scene.drops[0].encode();
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(scene.drops[0].encode(), before);
+                    scene.tick_drops(&mut actor);
+                    assert!(scene.drops.is_empty());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-lava-drop-tick2.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-drop-life-proof.txt"),report+"live_lava_damage_ticks=2\nitem_health_5_to_1_to_removed=true\nfire_ticks_save_reopen=true\nsource_merge_data_only=true\n").map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.wet_drop_reference.as_ref() {
                     let report = drops::verify_wet(path)?;
                     let mut scene = World::new_flat(
@@ -1265,7 +1330,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.draw(&scene, &actor, 1280, 720);
                     Renderer::capture(&dir.join("native-live-mining-pickup.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-live-mining-proof.txt"),format!("live_mining_held_ticks={held_ticks}\nrelease_resets_progress=true\nsource_deterministic_dirt_drop=1\nsource_drop_reopen_exact=true\nsource_pickup_into_hotbar=true\nworld_format=43\n")).map_err(|e|e.to_string())?;
+                    fs::write(dir.join("native-live-mining-proof.txt"),format!("live_mining_held_ticks={held_ticks}\nrelease_resets_progress=true\nsource_deterministic_dirt_drop=1\nsource_drop_reopen_exact=true\nsource_pickup_into_hotbar=true\nworld_format=45\n")).map_err(|e|e.to_string())?;
                     fs::write(
                         dir.join("native-drop-proof.txt"),
                         report + "native_dirt_drop_draw_and_pickup_fixture=true\n",
@@ -4731,6 +4796,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.drop_life_reference {
+        fs::write(
+            dir.join("original-drop-life-proof.txt"),
+            drops::verify_life(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

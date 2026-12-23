@@ -827,6 +827,8 @@ impl Renderer {
                 body,
                 stack: ItemStack::new(DIRT, 1),
                 bob: 0.,
+                health: 5,
+                fire_ticks: 0,
             });
             for drop in w.drops.iter().copied().chain(fixture) {
                 let body = drop.body;

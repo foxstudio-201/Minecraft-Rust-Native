@@ -120,6 +120,8 @@ pub struct DropEntity {
     pub body: DropBody,
     pub stack: ItemStack,
     pub bob: f32,
+    pub health: i8,
+    pub fire_ticks: u16,
 }
 pub fn supported_item(id: u8) -> bool {
     // Source ground cube model only in this checkpoint. Other item model types must
@@ -156,13 +158,48 @@ pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> Drop
         },
         stack,
         bob: next() as f32 * std::f32::consts::TAU,
+        health: 5,
+        fire_ticks: 0,
     }
 }
 impl DropEntity {
+    /// Source baseTick fire damage precedes ItemEntity movement; contact with lava
+    /// after movement ignites 300 ticks and deals 4 damage. Water extinguishes
+    /// surviving items. Only supported current items (none is fireproof) use this live.
+    pub fn life_tick(&mut self, w: &World, fireproof: bool) {
+        let old = crate::travel::immersion_bounds(
+            w,
+            self.body.pos,
+            self.body.velocity,
+            self.body.bounds(),
+            0.125,
+            true,
+        );
+        if self.fire_ticks > 0 {
+            if fireproof {
+                self.fire_ticks = 0;
+            } else {
+                if self.fire_ticks % 20 == 0 && !old.lava {
+                    self.health -= 1;
+                }
+                self.fire_ticks -= 1;
+            }
+        }
+        let post = self.body.fluid_tick(w);
+        if self.health > 0 && !fireproof {
+            if old.lava || post.lava {
+                self.fire_ticks = 300;
+                self.health -= 4;
+            }
+            if post.water && self.health > 0 {
+                self.fire_ticks = 0;
+            }
+        }
+    }
     pub fn encode(self) -> String {
         let b = self.body;
         format!(
-            "drop {} {} {} {} {} {} {} {} {} {} {} {} {}",
+            "drop {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
             self.stack.id,
             self.stack.count,
             b.pos[0],
@@ -175,12 +212,14 @@ impl DropEntity {
             b.age,
             b.delay,
             b.phase,
-            self.bob
+            self.bob,
+            self.health,
+            self.fire_ticks
         )
     }
     pub fn decode(line: &str) -> Option<Self> {
         let v: Vec<_> = line.split_whitespace().collect();
-        if v.len() != 14 || v[0] != "drop" {
+        if !matches!(v.len(), 14 | 16) || v[0] != "drop" {
             return None;
         }
         let id = v[1].parse::<u8>().ok()?;
@@ -196,6 +235,19 @@ impl DropEntity {
         let delay = v[11].parse().ok()?;
         let phase = v[12].parse().ok()?;
         let bob = v[13].parse::<f32>().ok()?;
+        let health = if v.len() == 16 {
+            v[14].parse::<i8>().ok()?
+        } else {
+            5
+        };
+        let fire_ticks = if v.len() == 16 {
+            v[15].parse::<u16>().ok()?
+        } else {
+            0
+        };
+        if !(1..=5).contains(&health) || fire_ticks > 300 {
+            return None;
+        }
         if pos.iter().any(|x| x.abs() > 30_000_000.)
             || velocity.iter().any(|x| x.abs() > 1000.)
             || age >= 6000
@@ -216,6 +268,8 @@ impl DropEntity {
             },
             stack: ItemStack::new(id, count),
             bob,
+            health,
+            fire_ticks,
         })
     }
 }
@@ -494,6 +548,15 @@ pub fn verify_wet(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn life_oracle_when_supplied() {
+        if let Ok(path) = std::env::var("XYO_DROP_LIFE_PATH") {
+            println!(
+                "{}",
+                super::verify_life(std::path::Path::new(&path)).unwrap()
+            );
+        }
+    }
+    #[test]
     fn wet_oracle_when_supplied() {
         if let Ok(path) = std::env::var("XYO_WET_ORACLE_PATH") {
             println!(
@@ -502,4 +565,150 @@ mod tests {
             );
         }
     }
+}
+
+pub fn verify_life(path: &Path) -> Result<String, String> {
+    let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut world = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 165],
+        },
+    );
+    let mut e = spawn_block((8, 101, 8), ItemStack::new(DIRT, 1), 0, 2641);
+    let mut case = 0usize;
+    let mut samples = 0;
+    let mut merges = 0;
+    let mut max_err = 0f64;
+    for line in source.lines() {
+        let f = line.split_whitespace().collect::<Vec<_>>();
+        let n = |i: usize| f[i].parse::<f64>().map_err(|e| e.to_string());
+        match f[0] {
+            "I" => {
+                case = n(1)? as usize;
+                world = World::new_flat(
+                    2641,
+                    FlatSpec {
+                        min: -64,
+                        height: 384,
+                        layers: vec![STONE; 165],
+                    },
+                );
+                for x in 2..=13 {
+                    for z in 2..=13 {
+                        for y in 101..=103 {
+                            world.set((x, y, z), LAVA_START);
+                        }
+                    }
+                }
+                e = spawn_block((8, 101, 8), ItemStack::new(DIRT, 1), 0, 2641);
+                e.body.pos = [8.5, 101.25, 8.5];
+                e.body.velocity = [0.; 3];
+                e.body.phase = n(2)? as u8;
+            }
+            "T" => {
+                if n(2)? == 1. && matches!(case, 1 | 2) {
+                    for x in 2..=13 {
+                        for z in 2..=13 {
+                            for y in 101..=103 {
+                                // Source fixture uses direct chunk writes, no mixing.
+                                world
+                                    .edits
+                                    .insert((x, y, z), if case == 1 { AIR } else { WATER_START });
+                            }
+                        }
+                    }
+                }
+                e.life_tick(&world, case == 3);
+                let mut err = 0f64;
+                for i in 0..3 {
+                    err = err
+                        .max((e.body.pos[i] - n(3 + i)?).abs())
+                        .max((e.body.velocity[i] - n(6 + i)?).abs());
+                }
+                max_err = max_err.max(err);
+                if err > 1e-8
+                    || e.body.grounded != (f[9] == "true")
+                    || e.body.delay != n(10)? as u16
+                    || e.body.age != n(11)? as u16
+                    || e.health != n(12)? as i8
+                    || e.fire_ticks != n(13)? as u16
+                    || (e.health <= 0) != (f[14] == "true")
+                {
+                    return Err(format!(
+                        "Drop life mismatch {case}:{} actual {e:?}; source {line}",
+                        f[2]
+                    ));
+                }
+                samples += 1;
+            }
+            "M" => {
+                let mut a = spawn_block(
+                    (0, 0, 0),
+                    ItemStack::new(if n(8)? == 0. { DIRT } else { STONE }, n(2)? as u8),
+                    1,
+                    2641,
+                );
+                let mut b = spawn_block(
+                    (0, 0, 0),
+                    ItemStack::new(if n(9)? == 0. { DIRT } else { STONE }, n(3)? as u8),
+                    2,
+                    2641,
+                );
+                a.body.age = n(4)? as u16;
+                b.body.age = n(5)? as u16;
+                a.body.delay = n(6)? as u16;
+                b.body.delay = n(7)? as u16;
+                merge_pair(&mut a, &mut b, n(10)? == n(11)?);
+                for (d, i) in [(a, 12), (b, 16)] {
+                    if d.stack.count != n(i)? as u8
+                        || d.body.age != n(i + 1)? as u16
+                        || d.body.delay != n(i + 2)? as u16
+                        || (d.stack.id == AIR) != (f[i + 3] == "true")
+                    {
+                        return Err(format!(
+                            "Merge source mismatch {} actual {d:?}: {line}",
+                            merges
+                        ));
+                    }
+                }
+                merges += 1;
+            }
+            _ => return Err("Invalid lifecycle oracle row".into()),
+        }
+    }
+    if samples != 51 || merges != 512 {
+        return Err(format!("Incomplete life data {samples} {merges}"));
+    }
+    Ok(format!(
+        "source_life_ticks={samples}\nsource_life_max_error={max_err}\nsource_life_mismatches=0\nsource_merge_pairs={merges}\nsource_merge_mismatches=0\n"
+    ))
+}
+pub fn merge_pair(a: &mut DropEntity, b: &mut DropEntity, owner_equal: bool) {
+    let can = |d: &DropEntity| {
+        d.health > 0
+            && d.stack.id != AIR
+            && d.stack.count < max_stack(d.stack.id)
+            && d.body.age < 6000
+            && d.body.delay != 32767
+    };
+    if !can(a)
+        || !can(b)
+        || !owner_equal
+        || a.stack.id != b.stack.id
+        || a.stack.count as u16 + b.stack.count as u16 > max_stack(a.stack.id) as u16
+    {
+        return;
+    }
+    let (to, from) = if a.stack.count > b.stack.count {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    to.stack.count += from.stack.count;
+    to.body.delay = to.body.delay.max(from.body.delay);
+    to.body.age = to.body.age.min(from.body.age);
+    from.stack = ItemStack::EMPTY;
 }

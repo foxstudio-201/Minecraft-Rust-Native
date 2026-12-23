@@ -1388,5 +1388,15 @@
     "liveWater": true,
     "maxError": 0,
     "saveReopen": true
+  },
+  "itemLifecycle": {
+    "liveLavaDamage": true,
+    "sourceLifeTicks": 51,
+    "sourceMergePairs": 512,
+    "mergeDataOnly": true,
+    "sourceLifeMaxError": 0,
+    "nativeWorldFormatVersions": "1-45",
+    "verifiedExeSha256": "10211684CBC9F04FA62AC56B2A92FE0098A0C80A52038FFB03941F6A3768218B",
+    "checkpoint": "8.1-dev"
   }
 }
