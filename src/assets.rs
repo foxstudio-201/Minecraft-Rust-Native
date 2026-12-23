@@ -883,6 +883,11 @@ fn build_model_examples(
     }
     cases.push(("short_grass".into(), "short_grass", BTreeMap::new()));
     cases.push(("dandelion".into(), "dandelion", BTreeMap::new()));
+    cases.push((
+        "oak_sapling".into(),
+        "oak_sapling",
+        props(&[("stage", "0")]),
+    ));
     for m in 0_u8..16 {
         let p = ["north", "east", "south", "west"]
             .iter()

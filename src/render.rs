@@ -752,6 +752,11 @@ impl Renderer {
             glAlphaFunc(GL_GREATER, 0.5);
             glEnable(GL_TEXTURE_2D);
             glBindTexture(GL_TEXTURE_2D, self.tex);
+            // Native terrain quads are wound clockwise as seen from the exterior.
+            // Source terrain pipeline culls back faces, especially opposite coplanar cross faces.
+            glEnable(GL_CULL_FACE);
+            glCullFace(GL_BACK);
+            glFrontFace(GL_CW);
             glEnableClientState(GL_VERTEX_ARRAY);
             glEnableClientState(GL_TEXTURE_COORD_ARRAY);
             glEnableClientState(GL_COLOR_ARRAY);
@@ -794,6 +799,8 @@ impl Renderer {
             glDisableClientState(GL_VERTEX_ARRAY);
             glDisableClientState(GL_TEXTURE_COORD_ARRAY);
             glDisableClientState(GL_COLOR_ARRAY);
+            glDisable(GL_CULL_FACE);
+            glFrontFace(GL_CCW);
             if let (Some(tex), Some((at, stage))) = (&self.cracks, self.crack_stage) {
                 let b = w.get(at.0, at.1, at.2);
                 if stage < 10 && (b <= BEDROCK && b != AIR || generic_cube_key(b).is_some()) {

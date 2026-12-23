@@ -1490,5 +1490,17 @@
     "sourceEdges": 554,
     "sourceMismatches": 0,
     "sourceCases": 3072
+  },
+  "plantedOakSapling": {
+    "sourceSupportUpdates": 2,
+    "sourceSoils": 102,
+    "checkpoint": "8.9-dev",
+    "liveUproot": true,
+    "stageSaveReopen": true,
+    "verifiedExeSha256": "21EFE4BAF0DCFD8FD00DD566C55B328760423C6F2F065697C6FC91AF961BD249",
+    "sourceMismatches": 0,
+    "sourceShapes": 2,
+    "terrainCull": true,
+    "livePlacement": true
   }
 }

@@ -75,7 +75,9 @@ pub const SLAB_WET_BOTTOM: u8 = 92;
 pub const SLAB_WET_TOP: u8 = 93;
 pub const CRAFTING_TABLE: u8 = 94;
 pub const COBBLED_DEEPSLATE: u8 = 95;
-pub const MAX_STATE: u8 = 95;
+pub const SAPLING_STAGE0: u8 = 96;
+pub const SAPLING_STAGE1: u8 = 97;
+pub const MAX_STATE: u8 = 97;
 pub fn wet_slab(b: u8) -> bool {
     matches!(b, SLAB_WET_BOTTOM | SLAB_WET_TOP)
 }
@@ -231,8 +233,14 @@ pub const CATALOG: [u8; 64] = [
     WHEAT_SEEDS,
     OAK_SAPLING_ITEM,
 ];
+pub fn sapling(b: u8) -> bool {
+    matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
+}
+pub fn sapling_soil(b: u8) -> bool {
+    matches!(b, GRASS | DIRT)
+}
 pub fn plant(b: u8) -> bool {
-    b == SHORT_GRASS || b == DANDELION
+    b == SHORT_GRASS || b == DANDELION || sapling(b)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemStack {
@@ -1031,9 +1039,13 @@ impl World {
         ] {
             self.react_lava_at((x + dx, y + dy, z + dz));
         }
-        if plant(self.get(x, y + 1, z)) && b != GRASS && b != DIRT {
-            self.set((x, y + 1, z), AIR);
+        let above = self.get(x, y + 1, z);
+        if plant(above) && !sapling_soil(b) {
+            if self.set((x, y + 1, z), AIR) && sapling(above) {
+                self.spawn_drop((x, y + 1, z), ItemStack::new(OAK_SAPLING_ITEM, 1));
+            }
         }
+
         true
     }
     fn react_lava_at(&mut self, p: Pos) -> bool {
@@ -1332,6 +1344,7 @@ impl World {
             FENCE => return Some(format!("oak_fence/{}", self.fence_mask(p))),
             SHORT_GRASS => return Some("short_grass".into()),
             DANDELION => return Some("dandelion".into()),
+            SAPLING_STAGE0 | SAPLING_STAGE1 => return Some("oak_sapling".into()),
             _ => {}
         }
         if let Some((f, top)) = stair_state(b) {
@@ -1383,6 +1396,8 @@ impl World {
         if plant(b) {
             out[0] = Some(if b == SHORT_GRASS {
                 ([0.125, 0., 0.125], [0.875, 0.8125, 0.875])
+            } else if sapling(b) {
+                ([0.125, 0., 0.125], [0.875, 0.75, 0.875])
             } else {
                 ([0.3125, 0., 0.3125], [0.6875, 0.625, 0.6875])
             });
@@ -1829,7 +1844,11 @@ impl World {
             h.block.1 + h.face.1,
             h.block.2 + h.face.2,
         );
-        let mut target = held;
+        let mut target = if held == OAK_SAPLING_ITEM {
+            SAPLING_STAGE0
+        } else {
+            held
+        };
         if held == SLAB_BOTTOM {
             let side = h.face.1 == 0;
             let merge = (dry_slab(current) == SLAB_BOTTOM
@@ -1860,9 +1879,7 @@ impl World {
             let facing = ((p.yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4;
             target = stair_id(facing, h.face.1 == -1 || h.face.1 == 0 && h.local_y > 0.5);
         }
-        if plant(target)
-            && ![GRASS, DIRT].contains(&self.get(neighbor.0, neighbor.1 - 1, neighbor.2))
-        {
+        if plant(target) && !sapling_soil(self.get(neighbor.0, neighbor.1 - 1, neighbor.2)) {
             return false;
         }
         let before = self.get(neighbor.0, neighbor.1, neighbor.2);
@@ -4008,4 +4025,113 @@ pub fn verify_inventory_actions(path: &Path) -> Result<String, String> {
     Ok(format!(
         "source_quick_move_cases={quick}\nsource_hotkey_swap_cases={swaps}\nsource_offhand_swap_cases={offswaps}\nsource_inventory_action_slot_mismatches={errors}\n"
     ))
+}
+
+pub fn verify_sapling(path: &Path) -> Result<String, String> {
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    let mut shapes = 0;
+    let mut soils = 0;
+    let mut updates = 0;
+    for l in fs::read_to_string(path).map_err(|e| e.to_string())?.lines() {
+        let p = l.split_whitespace().collect::<Vec<_>>();
+        let b = if p[1] == "0" {
+            SAPLING_STAGE0
+        } else if p[1] == "1" {
+            SAPLING_STAGE1
+        } else {
+            return Err("Unknown sapling stage".into());
+        };
+        match p[0] {
+            "S" => {
+                w.set((0, 1, 0), b);
+                let (a, z) = w.boxes((0, 1, 0))[0].ok_or("Missing sapling shape")?;
+                for (i, v) in a.into_iter().chain(z).enumerate() {
+                    if p[i + 2].parse::<f32>().ok() != Some(v) {
+                        return Err("Sapling shape mismatch".into());
+                    }
+                }
+                if p[8] != "true" || p[9] != "0" || !plant(b) {
+                    return Err("Sapling source collision/light mismatch".into());
+                }
+                shapes += 1;
+            }
+            "P" => {
+                let id = if p[2] == "air" {
+                    AIR
+                } else {
+                    crate::craft::item_id(&format!("minecraft:{}", p[2]))
+                        .or_else(|| {
+                            (0..=MAX_STATE).find(|&i| {
+                                crate::palette::game_state(i).name == format!("minecraft:{}", p[2])
+                            })
+                        })
+                        .ok_or("Unknown soil")?
+                };
+                if sapling_soil(id) != (p[3] == "true") {
+                    return Err(format!("Soil mismatch {l}"));
+                }
+                soils += 1;
+            }
+            "U" => {
+                if p[2] != "true" {
+                    return Err("Source support removal mismatch".into());
+                }
+                updates += 1;
+            }
+            _ => return Err("Unknown sapling source row".into()),
+        }
+    }
+    if shapes != 2 || soils != 102 || updates != 2 {
+        return Err(format!(
+            "Incomplete sapling source {shapes}/{soils}/{updates}"
+        ));
+    }
+    Ok(format!(
+        "source_sapling_shapes={shapes}\nsource_sapling_soils={soils}\nsource_support_state_updates={updates}\nsource_sapling_mismatches=0\n"
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn sapling_native_placement_and_stage() {
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    let mut p = w.spawn();
+    p.x = 0.5;
+    p.y = 1.;
+    p.z = 3.5;
+    p.motion_position = None;
+    p.yaw = 0.;
+    p.pitch = -20.;
+    p.selected = 0;
+    p.set_inventory_stack(27, ItemStack::new(OAK_SAPLING_ITEM, 3));
+    w.set((0, 1, 1), DIRT);
+    assert!(
+        w.interact_item(&mut p, true),
+        "hit={:?}",
+        w.hit(p.eye(), p.direction(), 5.).map(|h| (h.block, h.face))
+    );
+    assert_eq!(w.get(0, 2, 1), SAPLING_STAGE0);
+    assert_eq!(p.inventory_stack(27).count, 2);
+    w.set((0, 2, 1), SAPLING_STAGE1);
+    assert_eq!(
+        crate::palette::game_state(SAPLING_STAGE1).properties["stage"],
+        "1"
+    );
+    w.set((0, 1, 1), STONE);
+    assert_eq!(w.get(0, 2, 1), AIR);
+    assert_eq!(w.drops[0].stack, ItemStack::new(OAK_SAPLING_ITEM, 1));
 }

@@ -15,6 +15,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "oak_stairs" => Some((2.00000000f32, true)),
         "oak_fence" => Some((2.00000000f32, true)),
         "short_grass" => Some((0.00000000f32, true)),
+        "oak_sapling" => Some((0., true)),
         "dandelion" => Some((0.00000000f32, true)),
         "cobblestone" => Some((2.00000000f32, false)),
         "mossy_cobblestone" => Some((2.00000000f32, false)),

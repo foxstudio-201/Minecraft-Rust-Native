@@ -131,6 +131,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    sapling_reference: Option<PathBuf>,
     leaf_reference: Option<PathBuf>,
     random_reference: Option<PathBuf>,
     copper_reference: Option<PathBuf>,
@@ -209,6 +210,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut sapling_reference = None;
     let mut leaf_reference = None;
     let mut random_reference = None;
     let mut copper_reference = None;
@@ -261,6 +263,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-sapling-reference" => {
+                sapling_reference = Some(PathBuf::from(it.next().ok_or("Missing sapling source")?));
             }
             "--native-leaf-reference" => {
                 leaf_reference = Some(PathBuf::from(it.next().ok_or("Missing leaf source")?));
@@ -599,6 +604,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        sapling_reference,
         leaf_reference,
         random_reference,
         copper_reference,
@@ -1059,6 +1065,84 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.sapling_reference.as_ref() {
+                    let report = world::verify_sapling(path)?;
+                    let loot = loot.as_ref().ok_or("Missing loot")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = -35.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    actor
+                        .set_inventory_stack(27, world::ItemStack::new(world::OAK_SAPLING_ITEM, 3));
+                    assert!(!scene.interact_item(&mut actor, true));
+                    assert_eq!(actor.inventory_stack(27).count, 3);
+                    scene.set((0, 1, 1), DIRT);
+                    actor.pitch = -20.;
+                    assert!(scene.interact_item(&mut actor, true));
+                    let target = (0, 2, 1);
+                    assert_eq!(
+                        scene.get(target.0, target.1, target.2),
+                        world::SAPLING_STAGE0
+                    );
+                    assert_eq!(actor.inventory_stack(27).count, 2);
+                    assert_eq!(
+                        scene.boxes(target)[0],
+                        Some(([0.125, 0., 0.125], [0.875, 0.75, 0.875]))
+                    );
+                    actor.pitch = -16.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-planted-sapling.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    scene.set(target, world::SAPLING_STAGE1);
+                    let save = dir.join("sapling-stage.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    (scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(
+                        scene.get(target.0, target.1, target.2),
+                        world::SAPLING_STAGE1
+                    );
+                    assert_eq!(actor.inventory_stack(27).count, 2);
+                    actor.pitch = 0.;
+                    let mut c = mining::Controller::default();
+                    assert!(c.tick(&mut scene, &mut actor, true, loot));
+                    assert_eq!(scene.get(target.0, target.1, target.2), AIR);
+                    assert_eq!(
+                        scene.drops[0].stack,
+                        world::ItemStack::new(world::OAK_SAPLING_ITEM, 1)
+                    );
+                    scene.set(target, world::SAPLING_STAGE0);
+                    scene.set((0, 1, 1), STONE);
+                    assert_eq!(scene.get(target.0, target.1, target.2), AIR);
+                    assert_eq!(
+                        scene.drops[1].stack,
+                        world::ItemStack::new(world::OAK_SAPLING_ITEM, 1)
+                    );
+                    for _ in 0..12 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    actor.pitch = -25.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-uprooted-sapling.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-sapling-proof.txt"),format!("{report}live_placement_and_stack=true\nblocked_stone=true\nstage_save_reopen=true\nmanual_break_and_support_removed=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.leaf_reference.as_ref() {
                     let loot = loot.as_ref().ok_or("Missing source loot")?;
                     let report = loot.verify_leaf(&path.join("source-leaf.tsv"))?
@@ -5546,6 +5630,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.sapling_reference {
+        fs::write(
+            dir.join("original-sapling-proof.txt"),
+            world::verify_sapling(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

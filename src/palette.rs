@@ -112,6 +112,10 @@ pub fn game_state(b: u8) -> &'static State {
                     ),
                     SHORT_GRASS => ("short_grass", props(&[])),
                     DANDELION => ("dandelion", props(&[])),
+                    SAPLING_STAGE0 | SAPLING_STAGE1 => (
+                        "oak_sapling",
+                        props(&[("stage", if b == SAPLING_STAGE0 { "0" } else { "1" })]),
+                    ),
                     LOG_X => ("oak_log", props(&[("axis", "x")])),
                     LOG_Z => ("oak_log", props(&[("axis", "z")])),
                     DEEPSLATE => ("deepslate", props(&[("axis", "y")])),
