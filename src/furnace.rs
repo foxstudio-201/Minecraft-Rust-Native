@@ -17,9 +17,15 @@ pub struct Recipes {
 impl Recipes {
     pub fn load(r: &mut Reference) -> Result<Self, String> {
         let mut map = BTreeMap::new();
-        for (i, name) in ["copper_ingot_from_smelting_raw_copper", "stone"]
-            .into_iter()
-            .enumerate()
+        for (i, name) in [
+            "copper_ingot_from_smelting_raw_copper",
+            "stone",
+            "copper_ingot_from_smelting_copper_ore",
+            "cracked_stone_bricks",
+            "deepslate",
+        ]
+        .into_iter()
+        .enumerate()
         {
             let v: Value =
                 serde_json::from_slice(&r.read(&format!("data/minecraft/recipe/{name}.json"))?)
@@ -72,7 +78,7 @@ pub struct Furnace {
     pub duration: u16,
     pub progress: u16,
     pub total: u16,
-    pub used: [u32; 2],
+    pub used: [u32; 5],
 }
 impl Default for Furnace {
     fn default() -> Self {
@@ -82,7 +88,7 @@ impl Default for Furnace {
             duration: 0,
             progress: 0,
             total: 200,
-            used: [0; 2],
+            used: [0; 5],
         }
     }
 }
@@ -145,10 +151,13 @@ impl Furnace {
         for st in self.slots {
             s.push_str(&format!(" {} {} {}", st.id, st.count, st.damage));
         }
+        for n in &self.used[2..] {
+            s.push_str(&format!(" {n}"));
+        }
         s
     }
     pub fn decode(v: &[&str]) -> Option<Self> {
-        if v.len() != 15 {
+        if !matches!(v.len(), 15 | 18) {
             return None;
         }
         let mut f = Self {
@@ -156,7 +165,7 @@ impl Furnace {
             duration: v[1].parse().ok()?,
             progress: v[2].parse().ok()?,
             total: v[3].parse().ok()?,
-            used: [v[4].parse().ok()?, v[5].parse().ok()?],
+            used: [v[4].parse().ok()?, v[5].parse().ok()?, 0, 0, 0],
             slots: [ItemStack::EMPTY; 3],
         };
         if f.lit > f.duration || f.progress > f.total || f.total == 0 {
@@ -174,6 +183,11 @@ impl Furnace {
                 return None;
             }
             f.slots[i] = ItemStack::new(id, count).with_damage(damage);
+        }
+        if v.len() == 18 {
+            for j in 2..5 {
+                f.used[j] = v[13 + j].parse().ok()?;
+            }
         }
         Some(f)
     }
@@ -256,6 +270,72 @@ pub fn verify(recipes: &Recipes, path: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "source_furnace_timeline={cases}\nsource_furnace_fuels={fuels}\nsource_furnace_mismatches=0\n"
+    ))
+}
+
+pub fn verify_extra(recipes: &Recipes, path: &Path) -> Result<String, String> {
+    let (mut cases, mut fuels) = (0, 0);
+    let mut f = Furnace::default();
+    for l in std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let v = l.split_whitespace().collect::<Vec<_>>();
+        match v[0] {
+            "H" => {
+                if v[1] != "3.50000000"
+                    || v[2] != "true"
+                    || v[3] != "2.00000000"
+                    || v[4] != "true"
+                    || v[5] != "4.00000000"
+                    || v[6] != "true"
+                {
+                    return Err("furnace source hardness".into());
+                }
+            }
+            "F" => {
+                let id =
+                    crate::craft::item_id(&format!("minecraft:{}", v[1])).ok_or("unmapped fuel")?;
+                if v[2].parse::<u16>().ok() != Some(fuel(id)) {
+                    return Err(format!("fuel source mismatch {l}"));
+                }
+                fuels += 1;
+            }
+            "T" => {
+                let _scenario = v[1].parse::<u8>().map_err(|e| e.to_string())?;
+                let t = v[2].parse::<u16>().map_err(|e| e.to_string())?;
+                let slots = [
+                    parse_stack(v[3]).ok_or("input")?,
+                    parse_stack(v[4]).ok_or("fuel")?,
+                    parse_stack(v[5]).ok_or("output")?,
+                ];
+                if t == 0 {
+                    f = Furnace::default();
+                    for (i, s) in slots.into_iter().enumerate() {
+                        f.set_slot(i, s, recipes);
+                    }
+                } else {
+                    f.tick(recipes);
+                }
+                let a = [f.lit, f.duration, f.progress, f.total];
+                if f.slots != slots
+                    || a.into_iter()
+                        .enumerate()
+                        .any(|(i, x)| v[6 + i].parse::<u16>().ok() != Some(x))
+                    || (f.lit > 0) != (v[10] == "true")
+                {
+                    return Err(format!("furnace source mismatch {l}: {f:?}"));
+                }
+                cases += 1;
+            }
+            _ => return Err("unknown furnace source row".into()),
+        }
+    }
+    if (cases, fuels) != (1953, 32) {
+        return Err(format!("incomplete source {cases}/{fuels}"));
+    }
+    Ok(format!(
+        "source_extra_smelting_timeline={cases}\nsource_extra_smelting_fuels={fuels}\nsource_extra_smelting_mismatches=0\n"
     ))
 }
 
@@ -597,6 +677,21 @@ fn source_furnace_actions_if_supplied() {
         println!(
             "{}",
             verify_actions(&recipes, &Path::new(&path).join("source-actions.tsv")).unwrap()
+        );
+    }
+}
+
+#[test]
+fn source_furnace_extra_if_supplied() {
+    if let (Ok(path), Ok(jar)) = (
+        std::env::var("XYO_FURNACE_REFERENCE"),
+        std::env::var("XYO_REFERENCE_JAR"),
+    ) {
+        let mut r = Reference::open(Path::new(&jar), None, &[]).unwrap();
+        let recipes = Recipes::load(&mut r).unwrap();
+        println!(
+            "{}",
+            verify_extra(&recipes, &Path::new(&path).join("source-extra.tsv")).unwrap()
         );
     }
 }

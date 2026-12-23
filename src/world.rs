@@ -2297,7 +2297,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if !self.furnaces.is_empty() {
-                if self.flat.is_some() { 61 } else { 60 }
+                if self.flat.is_some() { 63 } else { 62 }
             } else if self.falling.active() {
                 if self.flat.is_some() { 59 } else { 58 }
             } else if self.farm_random.is_some() {
@@ -2538,7 +2538,10 @@ impl World {
         let raw_header = it.next();
         let with_furnaces = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 60") | Some("XYO_VOXEL_WORLD 61")
+            Some("XYO_VOXEL_WORLD 60")
+                | Some("XYO_VOXEL_WORLD 61")
+                | Some("XYO_VOXEL_WORLD 62")
+                | Some("XYO_VOXEL_WORLD 63")
         );
         let with_falling = with_furnaces
             || matches!(
@@ -2588,7 +2591,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 54")
             | Some("XYO_VOXEL_WORLD 56")
             | Some("XYO_VOXEL_WORLD 58")
-            | Some("XYO_VOXEL_WORLD 60") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 60")
+            | Some("XYO_VOXEL_WORLD 62") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -2598,7 +2602,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 55")
             | Some("XYO_VOXEL_WORLD 57")
             | Some("XYO_VOXEL_WORLD 59")
-            | Some("XYO_VOXEL_WORLD 61") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 61")
+            | Some("XYO_VOXEL_WORLD 63") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -3553,7 +3558,7 @@ impl World {
                     .ok_or_else(invalid)?
                     .split_whitespace()
                     .collect::<Vec<_>>();
-                if row.len() != 19 || row[0] != "furnace" {
+                if !matches!(row.len(), 19 | 22) || row[0] != "furnace" {
                     return Err(invalid());
                 }
                 let pos = (

@@ -1111,6 +1111,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 if let Some(path) = cfg.furnace_reference.as_ref() {
                     let smelt = smelt_recipes.as_ref().ok_or("Missing smelt recipes")?;
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &furnace::verify_extra(smelt, &path.join("source-extra.tsv"))?
                         + &furnace::verify_menu(smelt, &path.join("source-menu.tsv"))?
                         + &furnace::verify_actions(smelt, &path.join("source-actions.tsv"))?
                         + &flat::verify(path, flat_items.as_ref().ok_or("Missing flat items")?)?;
@@ -1300,7 +1301,42 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &restored.furnaces[&pos]);
                     Renderer::capture(&dir.join("native-furnace-menu-quick.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\n")).map_err(|e|e.to_string())?;
+                    for (i, input, out) in [
+                        (2, world::COPPER_ORE, world::COPPER_INGOT),
+                        (3, 36, 38),
+                        (4, world::COBBLED_DEEPSLATE, world::DEEPSLATE),
+                    ] {
+                        let f = restored.furnaces.get_mut(&pos).unwrap();
+                        f.set_slot(0, world::ItemStack::new(input, 3), smelt);
+                        f.set_slot(1, world::ItemStack::new(PLANK, 2), smelt);
+                        for _ in 0..601 {
+                            restored.advance_furnaces(smelt);
+                        }
+                        let f = restored.furnaces.get_mut(&pos).unwrap();
+                        assert_eq!(f.slots[2], world::ItemStack::new(out, 3));
+                        assert_eq!(f.used[i], 3);
+                        f.quick_move(&mut actor, 2, smelt);
+                    }
+                    let extra_save = dir.join("furnace-extra.xyo");
+                    restored
+                        .save(&extra_save, &actor)
+                        .map_err(|e| e.to_string())?;
+                    let (mut reloaded, actor) =
+                        World::restore(&extra_save).map_err(|e| e.to_string())?;
+                    assert_eq!(restored.furnaces, reloaded.furnaces);
+                    reloaded.load_chunk((0, 0));
+                    renderer.draw(&reloaded, &actor, 1280, 720);
+                    renderer.draw_furnace_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        &reloaded.furnaces[&pos],
+                    );
+                    ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &reloaded.furnaces[&pos]);
+                    Renderer::capture(&dir.join("native-furnace-extra.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\n")).map_err(|e|e.to_string())?;
                 }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
                     let report = falling::verify_shapes(path)?;
@@ -6364,6 +6400,7 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-furnace-proof.txt"),
             furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &furnace::verify_extra(&r, &path.join("source-extra.tsv"))?
                 + &furnace::verify_menu(&r, &path.join("source-menu.tsv"))?
                 + &furnace::verify_actions(&r, &path.join("source-actions.tsv"))?
                 + &flat::verify(path, &items)?,
