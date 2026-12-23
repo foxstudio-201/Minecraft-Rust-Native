@@ -225,11 +225,13 @@ pub type Pos = (i32, i32, i32);
 #[derive(Clone)]
 pub struct Chunk {
     sections: Vec<crate::palette::Section>,
+    min_y: i32,
 }
 impl Chunk {
-    fn new() -> Self {
+    fn new(min_y: i32, max_y: i32) -> Self {
         Self {
-            sections: (0..HEIGHT / 16)
+            min_y,
+            sections: (0..(max_y - min_y) / 16)
                 .map(|_| crate::palette::Section::new(crate::palette::game_state(AIR)))
                 .collect(),
         }
@@ -238,12 +240,12 @@ impl Chunk {
         ((y.rem_euclid(16) * CHUNK + z) * CHUNK + x) as usize
     }
     fn get(&self, x: i32, y: i32, z: i32) -> u8 {
-        self.sections[(y / 16) as usize]
+        self.sections[y.div_euclid(16).wrapping_sub(self.min_y.div_euclid(16)) as usize]
             .projected(Self::index(x, y, z))
             .expect("Playable state projection invariant")
     }
     fn set(&mut self, x: i32, y: i32, z: i32, b: u8) {
-        self.sections[(y / 16) as usize]
+        self.sections[y.div_euclid(16).wrapping_sub(self.min_y.div_euclid(16)) as usize]
             .set(Self::index(x, y, z), crate::palette::game_state(b))
             .expect("Known state palette invariant");
     }
@@ -278,9 +280,111 @@ impl Player {
 }
 pub struct World {
     pub seed: u64,
+    pub flat: Option<FlatSpec>,
     pub chunks: HashMap<Key, Chunk>,
     pub dirty: HashSet<Key>,
     pub edits: BTreeMap<Pos, u8>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlatSpec {
+    pub min: i32,
+    pub height: i32,
+    pub layers: Vec<u8>,
+}
+impl FlatSpec {
+    pub fn source(r: &mut crate::assets::Reference) -> Result<Self, String> {
+        let dim: serde_json::Value =
+            serde_json::from_slice(&r.read("data/minecraft/dimension_type/overworld.json")?)
+                .map_err(|e| e.to_string())?;
+        let preset: serde_json::Value =
+            serde_json::from_slice(&r.read("data/minecraft/worldgen/world_preset/flat.json")?)
+                .map_err(|e| e.to_string())?;
+        let min = dim["min_y"].as_i64().ok_or("Source min_y")? as i32;
+        let height = dim["height"].as_i64().ok_or("Source height")? as i32;
+        let g = &preset["dimensions"]["minecraft:overworld"]["generator"];
+        if g["type"] != "minecraft:flat"
+            || g["settings"]["features"] != false
+            || g["settings"]["lakes"] != false
+        {
+            return Err("Unsupported source flat settings".into());
+        }
+        let mut layers = Vec::new();
+        for entry in g["settings"]["layers"].as_array().ok_or("Source layers")? {
+            let n = entry["height"].as_u64().ok_or("Source layer height")? as usize;
+            let b = match entry["block"].as_str() {
+                Some("minecraft:bedrock") => BEDROCK,
+                Some("minecraft:dirt") => DIRT,
+                Some("minecraft:grass_block") => GRASS,
+                _ => return Err("Unsupported source flat state".into()),
+            };
+            if n == 0 || n > 384 || layers.len() + n > 384 {
+                return Err("Invalid flat layer".into());
+            }
+            layers.extend(std::iter::repeat_n(b, n));
+        }
+        let s = Self {
+            min,
+            height,
+            layers,
+        };
+        if !s.valid() {
+            return Err("Invalid source flat dimensions".into());
+        }
+        Ok(s)
+    }
+    fn valid(&self) -> bool {
+        self.min == -64
+            && self.height == 384
+            && !self.layers.is_empty()
+            && self.layers.len() <= 384
+            && self.layers.iter().all(|b| *b <= MAX_BLOCK)
+    }
+    fn base(&self, y: i32) -> u8 {
+        if y < self.min || y >= self.min + self.height {
+            AIR
+        } else {
+            self.layers
+                .get((y - self.min) as usize)
+                .copied()
+                .unwrap_or(AIR)
+        }
+    }
+    fn encode(&self) -> String {
+        format!(
+            "flat {} {} {}",
+            self.min,
+            self.height,
+            self.layers
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    }
+    fn decode(s: &str) -> Option<Self> {
+        let mut p = s.split_whitespace();
+        if p.next()? != "flat" {
+            return None;
+        }
+        let min = p.next()?.parse().ok()?;
+        let height = p.next()?.parse().ok()?;
+        let layers = p
+            .next()?
+            .split(',')
+            .map(str::parse::<u8>)
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        let out = Self {
+            min,
+            height,
+            layers,
+        };
+        if p.next().is_some() || !out.valid() {
+            None
+        } else {
+            Some(out)
+        }
+    }
 }
 fn hash(seed: u64, x: i32, z: i32) -> u64 {
     let mut v = seed
@@ -380,10 +484,30 @@ impl World {
     pub fn new(seed: u64) -> Self {
         Self {
             seed,
+            flat: None,
             chunks: HashMap::new(),
             dirty: HashSet::new(),
             edits: BTreeMap::new(),
         }
+    }
+    pub fn new_flat(seed: u64, spec: FlatSpec) -> Self {
+        let mut w = Self::new(seed);
+        w.flat = Some(spec);
+        w
+    }
+    pub fn min_y(&self) -> i32 {
+        self.flat.as_ref().map_or(0, |s| s.min)
+    }
+    pub fn max_y(&self) -> i32 {
+        self.flat.as_ref().map_or(HEIGHT, |s| s.min + s.height)
+    }
+    pub fn mesh_min_y(&self) -> i32 {
+        if self.flat.is_some() { self.min_y() } else { 1 }
+    }
+    fn base(&self, x: i32, y: i32, z: i32) -> u8 {
+        self.flat
+            .as_ref()
+            .map_or_else(|| generated(self.seed, x, y, z), |s| s.base(y))
     }
     pub fn key(x: i32, z: i32) -> Key {
         (x.div_euclid(CHUNK), z.div_euclid(CHUNK))
@@ -392,16 +516,16 @@ impl World {
         if self.chunks.contains_key(&k) {
             return;
         }
-        let mut c = Chunk::new();
+        let mut c = Chunk::new(self.min_y(), self.max_y());
         for z in 0..CHUNK {
             for x in 0..CHUNK {
-                for y in 0..HEIGHT {
+                for y in self.min_y()..self.max_y() {
                     let (px, pz) = (k.0 * CHUNK + x, k.1 * CHUNK + z);
                     let b = self
                         .edits
                         .get(&(px, y, pz))
                         .copied()
-                        .unwrap_or_else(|| generated(self.seed, px, y, pz));
+                        .unwrap_or_else(|| self.base(px, y, pz));
                     c.set(x, y, z, b);
                 }
             }
@@ -421,11 +545,8 @@ impl World {
         self.dirty.retain(|k| self.chunks.contains_key(k));
     }
     pub fn get(&self, x: i32, y: i32, z: i32) -> u8 {
-        if y < 0 {
-            return BEDROCK;
-        }
-        if y >= HEIGHT {
-            return AIR;
+        if y < self.min_y() || y >= self.max_y() {
+            return self.base(x, y, z);
         }
         if let Some(c) = self.chunks.get(&Self::key(x, z)) {
             return c.get(x.rem_euclid(CHUNK), y, z.rem_euclid(CHUNK));
@@ -433,14 +554,17 @@ impl World {
         self.edits
             .get(&(x, y, z))
             .copied()
-            .unwrap_or_else(|| generated(self.seed, x, y, z))
+            .unwrap_or_else(|| self.base(x, y, z))
     }
     pub fn set(&mut self, p: Pos, b: u8) -> bool {
         let (x, y, z) = p;
-        if !(1..HEIGHT).contains(&y) || b > MAX_BLOCK || self.get(x, y, z) == b {
+        if !((self.min_y() + 1)..self.max_y()).contains(&y)
+            || b > MAX_BLOCK
+            || self.get(x, y, z) == b
+        {
             return false;
         }
-        if b == generated(self.seed, x, y, z) {
+        if b == self.base(x, y, z) {
             self.edits.remove(&p);
         } else {
             self.edits.insert(p, b);
@@ -462,7 +586,10 @@ impl World {
         for r in 0..24 {
             for x in -r..=r {
                 for z in -r..=r {
-                    let h = altitude(self.seed, x, z);
+                    let h = self.flat.as_ref().map_or_else(
+                        || altitude(self.seed, x, z),
+                        |s| s.min + s.layers.len() as i32 - 1,
+                    );
                     if self.get(x, h + 1, z) == AIR && self.get(x, h + 2, z) == AIR {
                         return Player {
                             x: x as f32 + 0.5,
@@ -672,7 +799,7 @@ impl World {
             }
             p.y = next;
         }
-        if p.y < -5.0 {
+        if p.y < self.min_y() as f32 - 5.0 {
             *p = self.spawn();
         }
     }
@@ -845,9 +972,17 @@ impl World {
             fs::create_dir_all(parent)?;
         }
         let mut s = format!(
-            "XYO_VOXEL_WORLD 6\nseed {}\nplayer {} {} {} {} {} {}\n",
-            self.seed, p.x, p.y, p.z, p.yaw, p.pitch, p.selected
+            "XYO_VOXEL_WORLD {}\nseed {}\n",
+            if self.flat.is_some() { 7 } else { 6 },
+            self.seed
         );
+        if let Some(flat) = self.flat.as_ref() {
+            s.push_str(&format!("generator {}\n", flat.encode()));
+        }
+        s.push_str(&format!(
+            "player {} {} {} {} {} {}\n",
+            p.x, p.y, p.z, p.yaw, p.pitch, p.selected
+        ));
         s.push_str(&format!(
             "hotbar {}\n",
             p.hotbar
@@ -887,14 +1022,14 @@ impl World {
         let header = it.next();
         let named = matches!(
             header,
-            Some("XYO_VOXEL_WORLD 5") | Some("XYO_VOXEL_WORLD 6")
+            Some("XYO_VOXEL_WORLD 5") | Some("XYO_VOXEL_WORLD 6") | Some("XYO_VOXEL_WORLD 7")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
             Some("XYO_VOXEL_WORLD 2") => SLAB_DOUBLE,
             Some("XYO_VOXEL_WORLD 3") => STAIR_END,
             Some("XYO_VOXEL_WORLD 4") | Some("XYO_VOXEL_WORLD 5") => DANDELION,
-            Some("XYO_VOXEL_WORLD 6") => MAX_BLOCK,
+            Some("XYO_VOXEL_WORLD 6") | Some("XYO_VOXEL_WORLD 7") => MAX_BLOCK,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -904,6 +1039,17 @@ impl World {
             .ok_or_else(invalid)?
             .parse::<u64>()
             .map_err(|_| invalid())?;
+        let mut w = if header == Some("XYO_VOXEL_WORLD 7") {
+            let g = it
+                .next()
+                .ok_or_else(invalid)?
+                .strip_prefix("generator ")
+                .and_then(FlatSpec::decode)
+                .ok_or_else(invalid)?;
+            Self::new_flat(seed, g)
+        } else {
+            Self::new(seed)
+        };
         let mut line = it.next().ok_or_else(invalid)?.split_whitespace();
         if line.next() != Some("player") {
             return Err(invalid());
@@ -927,8 +1073,8 @@ impl World {
         if selected >= HOTBAR.len()
             || vals[0].abs() > 30_000_000.0
             || vals[2].abs() > 30_000_000.0
-            || vals[1] < -5.0
-            || vals[1] > HEIGHT as f32 + 64.0
+            || vals[1] < w.min_y() as f32 - 5.0
+            || vals[1] > w.max_y() as f32 + 64.0
             || vals[4].abs() > 89.0
         {
             return Err(invalid());
@@ -947,7 +1093,6 @@ impl World {
             }
             hotbar.copy_from_slice(&slots);
         }
-        let mut w = Self::new(seed);
         let mut palette = Vec::new();
         let mut expected = BTreeMap::new();
         let mut seen_block = false;
@@ -999,7 +1144,7 @@ impl World {
             } else {
                 v[4].parse::<u8>().map_err(|_| invalid())?
             };
-            if !(1..HEIGHT).contains(&y)
+            if !((w.min_y() + 1)..w.max_y()).contains(&y)
                 || b > max_id
                 || x.unsigned_abs() > 30_000_000
                 || z.unsigned_abs() > 30_000_000

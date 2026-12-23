@@ -200,6 +200,7 @@ pub enum CreateClick {
 pub struct CreateForm {
     pub name: String,
     pub seed: String,
+    pub flat: bool,
     tab: usize,
     focus: Option<usize>,
 }
@@ -208,6 +209,7 @@ impl CreateForm {
         Self {
             name,
             seed,
+            flat: false,
             tab: 0,
             focus: Some(0),
         }
@@ -245,6 +247,19 @@ impl CreateForm {
         }
         if f[0].contains(x, y) && self.valid() {
             return CreateClick::Confirm;
+        }
+        if self.tab == 1
+            && (Rect {
+                i: w / 2 - 155,
+                j: 42,
+                w: 150,
+                h: 20,
+            })
+            .contains(x, y)
+        {
+            self.flat = !self.flat;
+            self.focus = None;
+            return CreateClick::None;
         }
         self.focus = if self.tab == 0 && create_name(w).contains(x, y) {
             Some(0)
@@ -1541,8 +1556,16 @@ impl StartupUi {
                             w: 150,
                             h: 20,
                         },
-                        self.tr("selectWorld.mapType"),
-                        false,
+                        &format!(
+                            "{}: {}",
+                            self.tr("selectWorld.mapType"),
+                            self.tr(if form.flat {
+                                "generator.minecraft.flat"
+                            } else {
+                                "generator.minecraft.normal"
+                            })
+                        ),
+                        true,
                         false,
                     );
                     self.button(
@@ -1571,7 +1594,11 @@ impl StartupUi {
                             w: 310,
                             h: 20,
                         },
-                        self.tr("selectWorld.mapFeatures"),
+                        &format!(
+                            "{}: {}",
+                            self.tr("selectWorld.mapFeatures"),
+                            self.tr("options.off")
+                        ),
                         false,
                         false,
                     );
@@ -1587,7 +1614,11 @@ impl StartupUi {
                         false,
                     );
                     self.font.centered(
-                        "Provisional terrain; vanilla generation pending",
+                        if form.flat {
+                            "Original flat layers; structures disabled"
+                        } else {
+                            "Provisional terrain; vanilla generation pending"
+                        },
                         w / 2,
                         184,
                         gray,

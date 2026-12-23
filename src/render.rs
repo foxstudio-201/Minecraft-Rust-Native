@@ -136,7 +136,7 @@ fn mesh(
     lights: Option<&crate::lightblocks::ProofLighting>,
 ) -> Vec<Vertex> {
     let mut out = Vec::new();
-    for y in 1..HEIGHT {
+    for y in w.mesh_min_y()..w.max_y() {
         for lz in 0..CHUNK {
             for lx in 0..CHUNK {
                 let x = k.0 * CHUNK + lx;

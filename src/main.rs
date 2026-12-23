@@ -319,6 +319,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut moon_source = None;
         let mut celestial_images = None;
         let mut startup_ui = None;
+        let mut flat_source = None;
         let atlas = if cfg.prototype {
             if !cfg.packs.is_empty() {
                 return Err("Cannot layer resource packs over prototype QA textures".into());
@@ -329,6 +330,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let mut reference =
                 assets::Reference::open(&jar, cfg.assets_root.as_deref(), &cfg.packs)?;
             let ui = startup::StartupUi::load(&mut reference, cfg.seed)?;
+            flat_source = Some(FlatSpec::source(&mut reference)?);
             if !is_proof {
                 ShowWindow(hwnd, SW_SHOW);
                 windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
@@ -557,7 +559,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                                 .as_nanos()
                                                 as u64
                                         });
-                                    let fresh = World::new(cfg.seed);
+                                    let fresh = if form.flat {
+                                        World::new_flat(
+                                            cfg.seed,
+                                            flat_source
+                                                .clone()
+                                                .ok_or("Source flat preset unavailable")?,
+                                        )
+                                    } else {
+                                        World::new(cfg.seed)
+                                    };
                                     let player = fresh.spawn();
                                     fresh.save(&cfg.world, &player).map_err(|e| e.to_string())?;
                                     startup::save_name(&cfg.world, form.name.trim())?;
@@ -825,6 +836,63 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .map_err(|e| e.to_string())?;
                     fs::write(dir.join("pause-proof.txt"),"original_pause_sprites_and_rows=PASS\nresume_hit_test=PASS\noverlay_draw_non_mutating=PASS\nsave_restore=PASS\nreturned_title_render=PASS\n").map_err(|e|e.to_string())?;
                     renderer.draw(&w, &p, 1280, 720);
+                }
+                if let (Some(spec), Some(ui)) = (flat_source.as_ref(), startup_ui.as_ref()) {
+                    assert_eq!(spec.layers, vec![BEDROCK, DIRT, DIRT, GRASS]);
+                    let mut flat = World::new_flat(2641, spec.clone());
+                    let mut fp = flat.spawn();
+                    fp.pitch = -25.;
+                    fp.yaw = 0.;
+                    assert_eq!((flat.min_y(), flat.max_y()), (-64, 320));
+                    assert_eq!(flat.get(0, -64, 0), BEDROCK);
+                    assert_eq!(flat.get(0, -63, 0), DIRT);
+                    assert_eq!(flat.get(0, -62, 0), DIRT);
+                    assert_eq!(flat.get(0, -61, 0), GRASS);
+                    assert_eq!(flat.get(0, -60, 0), AIR);
+                    let mut form = startup::CreateForm::new("Native Flat QA".into(), "2641".into());
+                    form.click(1280, 720, 640, 30);
+                    form.click(1280, 720, 350, 150);
+                    assert!(form.flat);
+                    ui.draw_create(&form, 1280, 720, (350, 150), 0.);
+                    Renderer::capture(&dir.join("native-flat-create.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut flat, &fp);
+                    renderer.draw(&flat, &fp, 1280, 720);
+                    Renderer::capture(&dir.join("native-flat-world.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let hit = flat
+                        .hit(fp.eye(), fp.direction(), 5.)
+                        .ok_or("Flat ray missed")?;
+                    assert_eq!(hit.block.1, -61);
+                    assert!(flat.interact(&fp, false));
+                    assert_eq!(flat.get(hit.block.0, -61, hit.block.2), AIR);
+                    fp.hotbar[0] = GRASS;
+                    assert!(flat.interact(&fp, true));
+                    assert_eq!(flat.get(hit.block.0, -61, hit.block.2), GRASS);
+                    assert!(flat.set((3, 319, 4), STONE));
+                    assert!(!flat.set((3, 320, 4), STONE));
+                    assert!(flat.set((-17, -60, -17), PLANK));
+                    let mut floor = fp.clone();
+                    for _ in 0..120 {
+                        flat.step(&mut floor, 0., 0., false, false, 0.016);
+                    }
+                    assert!((floor.y + 60.).abs() < 0.08);
+                    let path = dir.join("source-flat-world.xyo");
+                    flat.save(&path, &fp).map_err(|e| e.to_string())?;
+                    let (mut reopened, rp) = World::restore(&path).map_err(|e| e.to_string())?;
+                    assert_eq!(reopened.flat.as_ref(), Some(spec));
+                    assert_eq!(reopened.get(3, 319, 4), STONE);
+                    assert_eq!(reopened.get(-17, -60, -17), PLANK);
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut reopened, &rp);
+                    renderer.draw(&reopened, &rp, 1280, 720);
+                    Renderer::capture(&dir.join("native-flat-reopened.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut w, &p);
+                    renderer.draw(&w, &p, 1280, 720);
+                    fs::write(dir.join("flat-proof.txt"),"source_dimension_min=-64\nsource_dimension_height=384\nsource_base_layers=bedrock,dirt,dirt,grass_block\nnegative_y_break_place_collision=PASS\nupper_limit_319=PASS\nnegative_chunk_edit_reload=PASS\nflat_v7_generator_reload=PASS\nstructures_disabled=true\nlegacy_default_world_unchanged=true\n").map_err(|e|e.to_string())?;
                 }
                 fs::write(dir.join("reference-assets.txt"), &report).map_err(|e| e.to_string())?;
                 let Some((broken, _)) = w.ray(p.eye(), p.direction(), 5.0) else {
