@@ -313,6 +313,7 @@ struct HudTextures {
     bucket_icons: [u32; 3],
     heart_icons: [u32; 3],
     food_icons: [u32; 3],
+    edible_icons: [u32; 3],
     air_icons: [u32; 3],
 }
 pub struct FluidVisuals {
@@ -411,6 +412,7 @@ impl Renderer {
                 bucket_icons: h.bucket_icons.each_ref().map(|i| upload(i)),
                 heart_icons: h.heart_icons.each_ref().map(|i| upload(i)),
                 food_icons: h.food_icons.each_ref().map(|i| upload(i)),
+                edible_icons: h.edible_icons.each_ref().map(|i| upload(i)),
                 air_icons: h.air_icons.each_ref().map(|i| upload(i)),
             });
             Self {
@@ -1036,6 +1038,18 @@ impl Renderer {
             if b == AIR {
                 return;
             }
+            if food_item(b) {
+                if let Some(h) = &self.hud {
+                    sprite(
+                        h.edible_icons[(b - APPLE) as usize],
+                        anchor[0] - 8.,
+                        anchor[1] - 8.,
+                        16.,
+                        16.,
+                    );
+                }
+                return;
+            }
             if bucket_item(b) {
                 if let Some(h) = &self.hud {
                     sprite(
@@ -1260,6 +1274,9 @@ impl Renderer {
                     h.food_icons[0],
                     h.food_icons[1],
                     h.food_icons[2],
+                    h.edible_icons[0],
+                    h.edible_icons[1],
+                    h.edible_icons[2],
                     h.air_icons[0],
                     h.air_icons[1],
                     h.air_icons[2],
@@ -1306,6 +1323,7 @@ pub fn inventory_click_page(
         p.selected = col as usize;
         if right {
             p.hotbar[p.selected] = AIR;
+            p.hotbar_counts[p.selected] = 0;
         }
         return true;
     }
@@ -1314,6 +1332,15 @@ pub fn inventory_click_page(
         let id = (row * 9 + col) as usize + page.min(1) * 9;
         if let Some(&b) = CATALOG.get(id) {
             if !right {
+                if food_item(b) {
+                    p.hotbar_counts[p.selected] = if p.hotbar[p.selected] == b {
+                        (p.hotbar_counts[p.selected] + 1).min(64)
+                    } else {
+                        1
+                    };
+                } else {
+                    p.hotbar_counts[p.selected] = 1;
+                }
                 p.hotbar[p.selected] = b;
                 return true;
             }

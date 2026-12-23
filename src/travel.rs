@@ -920,6 +920,7 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 grounded: true,
                 selected: 0,
                 hotbar: HOTBAR,
+                hotbar_counts: [1; 9],
             };
             sprint = p[3] == "true";
             cases += 1;
@@ -1347,5 +1348,101 @@ pub fn verify_food(path: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "source_food_cases={rows}\nsource_movement_exhaustion_cases={movement}\nsource_jump_cases={jumps}\nsource_starvation_damage_requests={starve}\nsource_food_mismatches={mismatch}\n"
+    ))
+}
+
+pub fn food_info(id: u8) -> Option<(u8, f32, u8, u8)> {
+    match id {
+        crate::world::APPLE => Some((4, 2.4, 64, 32)),
+        crate::world::BREAD => Some((5, 6., 64, 32)),
+        crate::world::COOKED_BEEF => Some((8, 12.8, 64, 32)),
+        _ => None,
+    }
+}
+pub fn food_eat(food: u8, sat: f32, nutrition: u8, value: f32) -> (u8, f32) {
+    let food = (food as u16 + nutrition as u16).min(20) as u8;
+    (food, (value + sat).clamp(0., food as f32))
+}
+pub fn stack_split(count: u8, amount: u8) -> (u8, u8) {
+    let n = count.min(amount);
+    (count - n, n)
+}
+#[derive(Default, Debug)]
+pub struct FoodUse {
+    slot: Option<(usize, u8)>,
+    pub ticks: u8,
+}
+impl FoodUse {
+    pub fn tick(&mut self, p: &mut Player, held: bool) -> bool {
+        let id = p.hotbar[p.selected];
+        if !held
+            || p.food >= 20
+            || p.health <= 0.
+            || !crate::world::food_item(id)
+            || p.hotbar_counts[p.selected] == 0
+        {
+            self.slot = None;
+            self.ticks = 0;
+            return false;
+        }
+        let slot = Some((p.selected, id));
+        if self.slot != slot {
+            self.slot = slot;
+            self.ticks = 0;
+        }
+        self.ticks += 1;
+        let (nutrition, value, _max, duration) = food_info(id).unwrap();
+        if self.ticks < duration {
+            return false;
+        }
+        self.ticks = 0;
+        (p.food, p.saturation) = food_eat(p.food, p.saturation, nutrition, value);
+        let (remain, _) = stack_split(p.hotbar_counts[p.selected], 1);
+        p.hotbar_counts[p.selected] = remain;
+        if remain == 0 {
+            p.hotbar[p.selected] = crate::world::AIR;
+            self.slot = None;
+        }
+        true
+    }
+}
+pub fn verify_food_stack(path: &Path) -> Result<String, String> {
+    let s = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut defs, mut eating, mut split, mut mismatches) = (0, 0, 0, 0);
+    for l in s.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<f32>().map_err(|e| e.to_string());
+        match p[0] {
+            "H" => {
+                defs += 1;
+                let id = crate::world::APPLE + n(1)? as u8;
+                let (a, b, c, d) = food_info(id).ok_or("Unknown food")?;
+                mismatches += (a != n(2)? as u8
+                    || b != n(3)?
+                    || p[4] != "false"
+                    || c != n(5)? as u8
+                    || d != n(6)? as u8
+                    || p[7] != "EAT") as usize;
+            }
+            "F" => {
+                eating += 1;
+                let (a, b, _, _) = food_info(crate::world::APPLE + n(1)? as u8).unwrap();
+                mismatches += (food_eat(n(2)? as u8, n(3)?, a, b) != (n(4)? as u8, n(5)?)) as usize;
+            }
+            "S" => {
+                split += 1;
+                mismatches +=
+                    (stack_split(n(2)? as u8, n(3)? as u8) != (n(4)? as u8, n(5)? as u8)) as usize;
+            }
+            _ => return Err("Unknown food stack row".into()),
+        }
+    }
+    if defs != 3 || eating != 384 || split != 384 || mismatches != 0 {
+        return Err(format!(
+            "Food stacks: {defs}/{eating}/{split}, mismatch {mismatches}"
+        ));
+    }
+    Ok(format!(
+        "source_food_components={defs}\nsource_food_eat_cases={eating}\nsource_stack_split_cases={split}\nsource_food_stack_mismatches={mismatches}\n"
     ))
 }

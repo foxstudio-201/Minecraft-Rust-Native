@@ -114,6 +114,7 @@ struct Launch {
     air_reference: Option<PathBuf>,
     food_reference: Option<PathBuf>,
     death_reference: Option<PathBuf>,
+    food_stack_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -175,6 +176,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut air_reference = None;
     let mut food_reference = None;
     let mut death_reference = None;
+    let mut food_stack_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -222,6 +224,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-food-stack-reference" => {
+                food_stack_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing food stack oracle")?));
             }
             "--native-death-reference" => {
                 death_reference = Some(PathBuf::from(it.next().ok_or("Missing death oracle")?));
@@ -489,6 +495,7 @@ fn launch_args() -> Result<Launch, String> {
         air_reference,
         food_reference,
         death_reference,
+        food_stack_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -919,6 +926,85 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.food_stack_reference.as_ref() {
+                    let report = travel::verify_food_stack(path)?;
+                    let ui = startup_ui.as_ref().ok_or("Missing food resource font")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.food = 8;
+                    actor.saturation = 0.;
+                    actor.hotbar[0] = APPLE;
+                    actor.hotbar[1] = BREAD;
+                    actor.hotbar[2] = COOKED_BEEF;
+                    actor.hotbar_counts[0] = 3;
+                    actor.hotbar_counts[1] = 2;
+                    actor.hotbar_counts[2] = 4;
+                    actor.selected = 0;
+                    actor.pitch = -12.;
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    ui.draw_food_counts(&actor, 1280, 720, false);
+                    Renderer::capture(&dir.join("native-food-stack-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut usage = travel::FoodUse::default();
+                    for _ in 0..31 {
+                        assert!(!usage.tick(&mut actor, true));
+                    }
+                    assert_eq!((actor.food, actor.hotbar_counts[0]), (8, 3));
+                    assert!(!usage.tick(&mut actor, false));
+                    for _ in 0..31 {
+                        assert!(!usage.tick(&mut actor, true));
+                    }
+                    assert!(usage.tick(&mut actor, true));
+                    assert_eq!(
+                        (actor.food, actor.hotbar_counts[0], actor.saturation),
+                        (12, 2, 2.4)
+                    );
+                    actor.selected = 1;
+                    for _ in 0..31 {
+                        assert!(!usage.tick(&mut actor, true));
+                    }
+                    assert!(usage.tick(&mut actor, true));
+                    assert_eq!(
+                        (actor.food, actor.hotbar_counts[1], actor.saturation),
+                        (17, 1, 8.4)
+                    );
+                    actor.selected = 2;
+                    for _ in 0..31 {
+                        assert!(!usage.tick(&mut actor, true));
+                    }
+                    assert!(usage.tick(&mut actor, true));
+                    assert_eq!(
+                        (actor.food, actor.hotbar_counts[2], actor.saturation),
+                        (20, 3, 20.)
+                    );
+                    for _ in 0..33 {
+                        assert!(!usage.tick(&mut actor, true));
+                    }
+                    let save = dir.join("food-stacks.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(&actor.hotbar_counts[..3], &[2, 1, 3]);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    ui.draw_food_counts(&actor, 1280, 720, false);
+                    Renderer::capture(&dir.join("native-food-stack-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.draw_inventory_page(&actor, 1280, 720, 1);
+                    ui.draw_food_counts(&actor, 1280, 720, true);
+                    Renderer::capture(&dir.join("native-food-stack-inventory.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-food-stack-proof.txt"),report+"native_32ticks_hold=true\ninterrupt_no_consume=true\nfull_food_no_consume=true\nthree_items_consumed=true\nfood_stack_save_reopen=2/1/3\n").map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.death_reference.as_ref() {
                     let report = startup::verify_death_layout(path)?;
                     let ui = startup_ui.as_ref().ok_or("Death UI resources absent")?;
@@ -2522,6 +2608,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         grounded: true,
                         selected: 8,
                         hotbar: HOTBAR,
+                        hotbar_counts: [1; 9],
                     };
                     renderer
                         .set_showcase(examples.iter().map(|(n, p)| (n.to_string(), *p)).collect());
@@ -2588,6 +2675,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         grounded: false,
                         selected: 7,
                         hotbar: HOTBAR,
+                        hotbar_counts: [1; 9],
                     };
                     for (x, y) in [(-0.5, 46.25), (0.5, 46.75), (1.5, 46.25)] {
                         actor.x = x;
@@ -2620,6 +2708,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         pitch: -25.,
                         selected: 7,
                         hotbar: HOTBAR,
+                        hotbar_counts: [1; 9],
                         ..actor
                     };
                     slab_world.save(&path, &camera).map_err(|e| e.to_string())?;
@@ -2673,6 +2762,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         grounded: false,
                         selected: 8,
                         hotbar: HOTBAR,
+                        hotbar_counts: [1; 9],
                     };
                     for (x, top) in [(-4, false), (-2, true), (0, false), (2, false), (4, false)] {
                         fixture.set((x, 54, 0), STONE);
@@ -2701,6 +2791,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         pitch: -23.,
                         selected: 8,
                         hotbar: HOTBAR,
+                        hotbar_counts: [1; 9],
                         ..actor
                     };
                     let path = dir.join("stairs-world.xyo");
@@ -3185,6 +3276,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut frames = 0_u32;
                 let mut msg = MSG::default();
                 let mut wheel_state = startup::WheelState::default();
+                let mut food_use = travel::FoodUse::default();
                 let mut death_flow = startup::DeathFlow::default();
                 let mut dead_last = false;
                 let mut death_clock = 0f64;
@@ -3475,6 +3567,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             );
                             camera_eye_old = camera_eye;
                             camera_eye += (p.pose.eye() - camera_eye) * 0.5;
+                            food_use.tick(&mut p, active && r);
                             w.advance_water_tick();
                             water_accumulator -= 0.05;
                         }
@@ -3500,6 +3593,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         ..p
                     };
                     renderer.draw(&w, &render_player, width, height);
+                    if let Some(ui) = startup_ui.as_ref() {
+                        ui.draw_food_counts(&p, width, height, false);
+                    }
                     if paused {
                         let mut mouse = POINT::default();
                         GetCursorPos(&mut mouse);
@@ -3521,6 +3617,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                     } else if inventory {
                         renderer.draw_inventory_page(&p, width, height, inventory_page);
+                        if let Some(ui) = startup_ui.as_ref() {
+                            ui.draw_food_counts(&p, width, height, true);
+                        }
                     }
                     SwapBuffers(dc);
                     frames += 1;
@@ -3618,6 +3717,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.food_stack_reference {
+        fs::write(
+            dir.join("original-food-stack-proof.txt"),
+            travel::verify_food_stack(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

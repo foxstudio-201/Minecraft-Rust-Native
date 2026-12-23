@@ -134,10 +134,16 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
 pub const BUCKET: u8 = 200;
 pub const WATER_BUCKET: u8 = 201;
 pub const LAVA_BUCKET: u8 = 202;
+pub const APPLE: u8 = 203;
+pub const BREAD: u8 = 204;
+pub const COOKED_BEEF: u8 = 205;
+pub fn food_item(b: u8) -> bool {
+    matches!(b, APPLE | BREAD | COOKED_BEEF)
+}
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 48] = [
+pub const CATALOG: [u8; 51] = [
     GRASS,
     DIRT,
     STONE,
@@ -186,6 +192,9 @@ pub const CATALOG: [u8; 48] = [
     BUCKET,
     WATER_BUCKET,
     LAVA_BUCKET,
+    APPLE,
+    BREAD,
+    COOKED_BEEF,
 ];
 pub fn plant(b: u8) -> bool {
     b == SHORT_GRASS || b == DANDELION
@@ -400,6 +409,7 @@ pub struct Player {
     pub grounded: bool,
     pub selected: usize,
     pub hotbar: [u8; 9],
+    pub hotbar_counts: [u8; 9],
 }
 impl Player {
     pub fn physical_position(&self) -> [f64; 3] {
@@ -959,6 +969,7 @@ impl World {
                             grounded: true,
                             selected: 0,
                             hotbar: HOTBAR,
+                            hotbar_counts: [1; 9],
                         };
                     }
                 }
@@ -988,6 +999,7 @@ impl World {
             grounded: false,
             selected: 0,
             hotbar: HOTBAR,
+            hotbar_counts: [1; 9],
         }
     }
     pub fn stair_shape(&self, p: Pos, f: usize, top: bool) -> usize {
@@ -1300,9 +1312,11 @@ impl World {
     }
     pub fn respawn(&self, p: &mut Player) {
         let items = p.hotbar;
+        let counts = p.hotbar_counts;
         let selected = p.selected;
         *p = self.spawn();
         p.hotbar = items;
+        p.hotbar_counts = counts;
         p.selected = selected;
     }
     pub fn ray(&self, origin: [f32; 3], dir: [f32; 3], distance: f32) -> Option<(Pos, Pos)> {
@@ -1481,7 +1495,7 @@ impl World {
             );
         }
         let held = p.hotbar[p.selected];
-        if held == AIR || bucket_item(held) {
+        if held == AIR || bucket_item(held) || food_item(held) {
             return false;
         }
         let current = self.get(h.block.0, h.block.1, h.block.2);
@@ -1560,10 +1574,11 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
+        let has_motion = p.motion_velocity.is_some() || p.hotbar.iter().any(|&b| food_item(b));
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if p.motion_velocity.is_some() {
-                if self.flat.is_some() { 31 } else { 30 }
+            if has_motion {
+                if self.flat.is_some() { 33 } else { 32 }
             } else if self.edits.values().any(|&b| wet_slab(b)) {
                 if self.flat.is_some() { 19 } else { 18 }
             } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
@@ -1595,7 +1610,8 @@ impl World {
             p.pitch,
             p.selected
         ));
-        if let Some(v) = p.motion_velocity {
+        if has_motion {
+            let v = p.motion_velocity.unwrap_or([0.; 3]);
             s.push_str(&format!(
                 "motion {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
                 v[0],
@@ -1623,8 +1639,23 @@ impl World {
                 .collect::<Vec<_>>()
                 .join(" ")
         ));
+        if has_motion {
+            let counts = (0..9).map(|i| {
+                if p.hotbar[i] == AIR {
+                    0
+                } else if food_item(p.hotbar[i]) {
+                    p.hotbar_counts[i]
+                } else {
+                    1
+                }
+            });
+            s.push_str(&format!(
+                "stack_counts {}\n",
+                counts.map(|n| n.to_string()).collect::<Vec<_>>().join(" ")
+            ));
+        }
         if self.water_running
-            || p.motion_velocity.is_some()
+            || has_motion
             || p.hotbar.iter().any(|&b| bucket_item(b))
             || self.edits.values().any(|&b| wet_slab(b))
         {
@@ -1705,6 +1736,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 29")
                 | Some("XYO_VOXEL_WORLD 30")
                 | Some("XYO_VOXEL_WORLD 31")
+                | Some("XYO_VOXEL_WORLD 32")
+                | Some("XYO_VOXEL_WORLD 33")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1735,7 +1768,9 @@ impl World {
             | Some("XYO_VOXEL_WORLD 28")
             | Some("XYO_VOXEL_WORLD 29")
             | Some("XYO_VOXEL_WORLD 30")
-            | Some("XYO_VOXEL_WORLD 31") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 31")
+            | Some("XYO_VOXEL_WORLD 32")
+            | Some("XYO_VOXEL_WORLD 33") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1760,6 +1795,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 27")
                 | Some("XYO_VOXEL_WORLD 29")
                 | Some("XYO_VOXEL_WORLD 31")
+                | Some("XYO_VOXEL_WORLD 33")
         ) {
             let g = it
                 .next()
@@ -1825,6 +1861,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 29")
                 | Some("XYO_VOXEL_WORLD 30")
                 | Some("XYO_VOXEL_WORLD 31")
+                | Some("XYO_VOXEL_WORLD 32")
+                | Some("XYO_VOXEL_WORLD 33")
         ) {
             let row = it
                 .next()
@@ -1843,6 +1881,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 29")
                     | Some("XYO_VOXEL_WORLD 30")
                     | Some("XYO_VOXEL_WORLD 31")
+                    | Some("XYO_VOXEL_WORLD 32")
+                    | Some("XYO_VOXEL_WORLD 33")
             );
             let fall_version = matches!(
                 header,
@@ -1854,6 +1894,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 29")
                     | Some("XYO_VOXEL_WORLD 30")
                     | Some("XYO_VOXEL_WORLD 31")
+                    | Some("XYO_VOXEL_WORLD 32")
+                    | Some("XYO_VOXEL_WORLD 33")
             );
             let health_version = matches!(
                 header,
@@ -1863,6 +1905,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 29")
                     | Some("XYO_VOXEL_WORLD 30")
                     | Some("XYO_VOXEL_WORLD 31")
+                    | Some("XYO_VOXEL_WORLD 32")
+                    | Some("XYO_VOXEL_WORLD 33")
             );
             let air_version = matches!(
                 header,
@@ -1870,10 +1914,15 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 29")
                     | Some("XYO_VOXEL_WORLD 30")
                     | Some("XYO_VOXEL_WORLD 31")
+                    | Some("XYO_VOXEL_WORLD 32")
+                    | Some("XYO_VOXEL_WORLD 33")
             );
             let food_version = matches!(
                 header,
-                Some("XYO_VOXEL_WORLD 30") | Some("XYO_VOXEL_WORLD 31")
+                Some("XYO_VOXEL_WORLD 30")
+                    | Some("XYO_VOXEL_WORLD 31")
+                    | Some("XYO_VOXEL_WORLD 32")
+                    | Some("XYO_VOXEL_WORLD 33")
             );
             if row.len()
                 != if food_version {
@@ -1945,6 +1994,11 @@ impl World {
             }
         }
         let mut hotbar = HOTBAR;
+        let mut hotbar_counts = [1u8; 9];
+        let stack_version = matches!(
+            header,
+            Some("XYO_VOXEL_WORLD 32") | Some("XYO_VOXEL_WORLD 33")
+        );
         if max_id >= DANDELION {
             let line = it.next().ok_or_else(invalid)?;
             let slots = line
@@ -1957,6 +2011,7 @@ impl World {
                 || !slots.iter().all(|b| {
                     item_valid(*b)
                         && (*b <= max_id
+                            || (food_item(*b) && stack_version)
                             || bucket_item(*b)
                                 && matches!(
                                     header,
@@ -1978,6 +2033,8 @@ impl World {
                                         | Some("XYO_VOXEL_WORLD 29")
                                         | Some("XYO_VOXEL_WORLD 30")
                                         | Some("XYO_VOXEL_WORLD 31")
+                                        | Some("XYO_VOXEL_WORLD 32")
+                                        | Some("XYO_VOXEL_WORLD 33")
                                 ))
                 })
             {
@@ -1985,6 +2042,37 @@ impl World {
             }
             hotbar.copy_from_slice(&slots);
         }
+        if stack_version {
+            let slots = it
+                .next()
+                .ok_or_else(invalid)?
+                .strip_prefix("stack_counts ")
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .map(|n| n.parse::<u8>().map_err(|_| invalid()))
+                .collect::<io::Result<Vec<_>>>()?;
+            if slots.len() != 9
+                || slots.iter().enumerate().any(|(i, &n)| {
+                    if hotbar[i] == AIR {
+                        n != 0
+                    } else if food_item(hotbar[i]) {
+                        n == 0 || n > 64
+                    } else {
+                        n != 1
+                    }
+                })
+            {
+                return Err(invalid());
+            }
+            hotbar_counts.copy_from_slice(&slots);
+        } else {
+            for i in 0..9 {
+                if hotbar[i] == AIR {
+                    hotbar_counts[i] = 0;
+                }
+            }
+        }
+
         if matches!(
             header,
             Some("XYO_VOXEL_WORLD 10")
@@ -2009,6 +2097,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 29")
                 | Some("XYO_VOXEL_WORLD 30")
                 | Some("XYO_VOXEL_WORLD 31")
+                | Some("XYO_VOXEL_WORLD 32")
+                | Some("XYO_VOXEL_WORLD 33")
         ) {
             let p = it
                 .next()
@@ -2071,6 +2161,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 29")
                 | Some("XYO_VOXEL_WORLD 30")
                 | Some("XYO_VOXEL_WORLD 31")
+                | Some("XYO_VOXEL_WORLD 32")
+                | Some("XYO_VOXEL_WORLD 33")
         ) {
             let p = it
                 .next()
@@ -2244,6 +2336,7 @@ impl World {
                 grounded,
                 selected,
                 hotbar,
+                hotbar_counts,
             },
         ))
     }
@@ -2334,6 +2427,7 @@ mod tests {
             grounded: false,
             selected: 2,
             hotbar: HOTBAR,
+            hotbar_counts: [1; 9],
         };
         let path =
             std::env::temp_dir().join(format!("xyocraft-fluid-{}.world", std::process::id()));
@@ -2391,6 +2485,7 @@ mod tests {
             grounded: false,
             selected: 0,
             hotbar: HOTBAR,
+            hotbar_counts: [1; 9],
         };
         for (b, wet) in [(SLAB_BOTTOM, SLAB_WET_BOTTOM), (SLAB_TOP, SLAB_WET_TOP)] {
             w.set((0, 3, 0), b);
@@ -2461,6 +2556,7 @@ mod tests {
             grounded: false,
             selected: 0,
             hotbar: HOTBAR,
+            hotbar_counts: [1; 9],
         };
         p.hotbar[0] = BUCKET;
         w.set((0, 2, 0), STONE);
@@ -2556,6 +2652,7 @@ mod tests {
             grounded: false,
             selected: 7,
             hotbar: HOTBAR,
+            hotbar_counts: [1; 9],
         };
         assert!(w.interact(&p, true));
         assert_eq!(w.get(0, 46, 1), SLAB_BOTTOM);
@@ -2639,6 +2736,7 @@ mod tests {
                     grounded: false,
                     selected: 8,
                     hotbar: HOTBAR,
+                    hotbar_counts: [1; 9],
                 };
                 assert!(w.interact(&actor, true));
                 assert_eq!(w.get(p.0, p.1, p.2), stair_id(f, top));
@@ -2839,6 +2937,7 @@ mod tests {
             grounded: true,
             selected: 0,
             hotbar: HOTBAR,
+            hotbar_counts: [1; 9],
         };
         for _ in 0..50 {
             w.step(&mut p, 1., 0., false, false, 0.016);

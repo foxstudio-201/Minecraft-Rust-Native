@@ -1398,6 +1398,7 @@ pub fn verify_world_scheduler_kind(
         grounded: false,
         selected: 0,
         hotbar: HOTBAR,
+        hotbar_counts: [1; 9],
     };
     let mut snapshots = Vec::new();
     let mut source_events = Vec::new();

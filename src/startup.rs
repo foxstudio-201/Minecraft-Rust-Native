@@ -1668,6 +1668,36 @@ impl StartupUi {
             glFinish();
         }
     }
+    pub unsafe fn draw_food_counts(
+        &self,
+        p: &crate::world::Player,
+        width: i32,
+        height: i32,
+        inventory: bool,
+    ) {
+        unsafe {
+            let (gw, gh) = render::gui_dimensions(width, height);
+            ortho(gw, gh);
+            let (left, top) = render::inventory_origin(gw, gh);
+            for i in 0..9 {
+                if crate::world::food_item(p.hotbar[i]) && p.hotbar_counts[i] > 1 {
+                    let count = p.hotbar_counts[i].to_string();
+                    let (x, y) = if inventory {
+                        (left + 9 + 18 * i as i32, top + 112)
+                    } else {
+                        (gw / 2 - 88 + 20 * i as i32, gh - 19)
+                    };
+                    self.font.draw(
+                        &count,
+                        (x + 17 - self.font.width(&count)) as f32,
+                        (y + 9) as f32,
+                        WHITE,
+                        true,
+                    );
+                }
+            }
+        }
+    }
     pub unsafe fn draw_death(&self, width: i32, height: i32, mouse: (i32, i32), flow: DeathFlow) {
         unsafe {
             let (w, h) = render::gui_dimensions(width, height);
