@@ -132,6 +132,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    wheat_reference: Option<PathBuf>,
     farm_reference: Option<PathBuf>,
     sapling_reference: Option<PathBuf>,
     leaf_reference: Option<PathBuf>,
@@ -212,6 +213,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut wheat_reference = None;
     let mut farm_reference = None;
     let mut sapling_reference = None;
     let mut leaf_reference = None;
@@ -266,6 +268,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-wheat-reference" => {
+                wheat_reference = Some(PathBuf::from(it.next().ok_or("Missing wheat source")?));
             }
             "--native-farm-reference" => {
                 farm_reference = Some(PathBuf::from(it.next().ok_or("Missing farm source")?));
@@ -610,6 +615,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        wheat_reference,
         farm_reference,
         sapling_reference,
         leaf_reference,
@@ -1072,6 +1078,96 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.wheat_reference.as_ref() {
+                    let report = farm::verify_wheat_cases(path)?
+                        + &flat::verify(path, flat_items.as_ref().ok_or("Missing flat items")?)?;
+                    let loot = loot.as_ref().ok_or("Missing loot")?;
+                    let recipes = recipes.as_ref().ok_or("Missing recipes")?;
+                    let ui = startup_ui.as_ref().ok_or("Missing UI")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = -10.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    scene.set((0, 1, 0), world::FARMLAND_START);
+                    let mut rng = crate::worldgen::Xoroshiro::keyed_sequence(
+                        cfg.seed,
+                        "minecraft:blocks/wheat",
+                    );
+                    let mut wheat_total = 0u32;
+                    let mut seeds_total = 0u32;
+                    for i in 0..64 {
+                        let b = world::WHEAT_START + (i % 8) as u8;
+                        scene.set((0, 2, 0), b);
+                        let want = farm::wheat_roll(b, &mut rng);
+                        actor.pitch = -10.;
+                        let mut c = mining::Controller::default();
+                        assert!(c.tick(&mut scene, &mut actor, true, loot), "age {}", i % 8);
+                        assert_eq!(scene.get(0, 2, 0), AIR);
+                        assert_eq!(
+                            scene.drops.iter().map(|a| a.stack).collect::<Vec<_>>(),
+                            want
+                        );
+                        for item in want {
+                            if item.id == world::WHEAT_ITEM {
+                                wheat_total += item.count as u32;
+                            } else {
+                                seeds_total += item.count as u32;
+                            }
+                        }
+                        if i == 7 {
+                            for _ in 0..12 {
+                                scene.tick_drops(&mut actor);
+                            }
+                            actor.pitch = -25.;
+                            renderer.sync(&mut scene, &actor);
+                            renderer.draw(&scene, &actor, 1280, 720);
+                            Renderer::capture(&dir.join("native-wheat-harvest.bmp"), 1280, 720)
+                                .map_err(|e| e.to_string())?;
+                        }
+                        scene.drops.clear();
+                        if i == 31 {
+                            let save = dir.join("wheat-loot-rng.xyo");
+                            scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                            (scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                        }
+                    }
+                    scene.set((0, 2, 0), world::WHEAT_END);
+                    let want = farm::wheat_roll(world::WHEAT_END, &mut rng);
+                    scene.set((0, 1, 0), DIRT);
+                    assert_eq!(scene.get(0, 2, 0), AIR);
+                    assert_eq!(
+                        scene.drops.iter().map(|a| a.stack).collect::<Vec<_>>(),
+                        want
+                    );
+                    for i in [3, 4, 5] {
+                        actor.table_crafting[i] = world::ItemStack::new(world::WHEAT_ITEM, 1);
+                    }
+                    let result = recipes.result(&actor.table_crafting);
+                    assert_eq!(result, world::ItemStack::new(world::BREAD, 1));
+                    renderer.draw_table_inventory(&actor, 1280, 720, (0, 0), result);
+                    ui.draw_table_text(&actor, 1280, 720, (0, 0), result);
+                    Renderer::capture(&dir.join("native-wheat-bread.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(recipes.take_grid(&mut actor, true));
+                    actor.inventory_pickup(27, false);
+                    assert_eq!(actor.inventory_stack(27), result);
+                    fs::write(dir.join("native-wheat-proof.txt"),format!("{report}live_harvests=64\nworld_wheat={wheat_total}\nworld_seeds={seeds_total}\nsequence_save_reopen=true\nmature_support_loot=true\nbread_craft=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.farm_reference.as_ref() {
                     let report = farm::verify(path)?
                         + &flat::verify(path, flat_items.as_ref().ok_or("Missing flat items")?)?;
@@ -5726,6 +5822,14 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.wheat_reference {
+        let items = flat::load(&mut reference)?;
+        fs::write(
+            dir.join("original-wheat-proof.txt"),
+            farm::verify_wheat(&mut reference, path)? + &flat::verify(path, &items)?,
         )
         .map_err(|e| e.to_string())?;
     }

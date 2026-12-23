@@ -151,3 +151,95 @@ pub fn verify(path: &std::path::Path) -> Result<String, String> {
         "source_supported_till={h}\nsource_seed_use={p}\nsource_farmland_shapes={f}\nsource_crop_shapes={c}\nsource_not_yet_supported_soils={defer}\nsource_hoe_speed={m}\nsource_hoe_bar={bars}\nsource_hoe_wear={wears}\nsource_farm_mismatches=0\n"
     ))
 }
+
+/// Source wheat loot: immature one seed, mature wheat then base seed + 3 Bernoulli trials.
+pub fn wheat_roll(b: u8, rng: &mut crate::worldgen::Xoroshiro) -> Vec<ItemStack> {
+    if b != WHEAT_END {
+        return vec![ItemStack::new(WHEAT_SEEDS, 1)];
+    }
+    let n = 1 + (0..3).filter(|_| rng.next_float() < 0.5714286).count() as u8;
+    vec![
+        ItemStack::new(WHEAT_ITEM, 1),
+        ItemStack::new(WHEAT_SEEDS, n),
+    ]
+}
+pub fn wheat_schema(r: &mut crate::assets::Reference) -> Option<bool> {
+    use serde_json::Value;
+    let v: Value =
+        serde_json::from_slice(&r.read("data/minecraft/loot_table/blocks/wheat.json").ok()?)
+            .ok()?;
+    let p = v["pools"].as_array()?;
+    if p.len() != 2
+        || v["random_sequence"] != "minecraft:blocks/wheat"
+        || p.iter()
+            .any(|p| p["rolls"] != 1 || p["entries"].as_array().is_none_or(|e| e.len() != 1))
+    {
+        return Some(false);
+    }
+    let a = &p[0]["entries"][0];
+    let b = &p[1]["entries"][0];
+    let m = &b["modifier"];
+    Some(
+        a["type"] == "minecraft:alternatives"
+            && a["children"].as_array()?.len() == 2
+            && a["children"][0]["name"] == "minecraft:wheat"
+            && a["children"][0]["condition"]["state"]["age"] == "7"
+            && a["children"][1]["name"] == "minecraft:wheat_seeds"
+            && p[1]["condition"] == a["children"][0]["condition"]
+            && b["name"] == "minecraft:wheat_seeds"
+            && m["type"] == "minecraft:apply_bonus"
+            && m["enchantment"] == "minecraft:fortune"
+            && m["formula"] == "minecraft:binomial_with_bonus_count"
+            && m["parameters"]["extra"] == 3
+            && m["parameters"]["probability"] == 0.5714286
+            && v["modifier"]["type"] == "minecraft:explosion_decay",
+    )
+}
+pub fn verify_wheat(
+    r: &mut crate::assets::Reference,
+    path: &std::path::Path,
+) -> Result<String, String> {
+    if wheat_schema(r) != Some(true) {
+        return Err("unsupported wheat schema".into());
+    }
+    verify_wheat_cases(path)
+}
+pub fn verify_wheat_cases(path: &std::path::Path) -> Result<String, String> {
+    let mut prev = None;
+    let mut rng = None;
+    let (mut total, mut ripe) = (0, 0);
+    for l in std::fs::read_to_string(path.join("source-wheat.tsv"))
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let p = l.split_whitespace().collect::<Vec<_>>();
+        let seed = p[0].parse::<i64>().map_err(|e| e.to_string())?;
+        if prev != Some(seed) {
+            prev = Some(seed);
+            rng = Some(crate::worldgen::Xoroshiro::keyed_sequence(
+                seed as u64,
+                "minecraft:blocks/wheat",
+            ));
+        }
+        let age = p[2].parse::<u8>().map_err(|e| e.to_string())?;
+        let items = wheat_roll(WHEAT_START + age, rng.as_mut().unwrap());
+        for (k, id) in [WHEAT_ITEM, WHEAT_SEEDS].into_iter().enumerate() {
+            let n = items
+                .iter()
+                .find(|a| a.id == id)
+                .map(|a| a.count)
+                .unwrap_or(0);
+            if p[3 + k].parse::<u8>().ok() != Some(n) || p[3 + k] != p[5 + k] {
+                return Err(format!("wheat oracle mismatch {l}"));
+            }
+        }
+        total += 1;
+        ripe += usize::from(age == 7);
+    }
+    if (total, ripe) != (3072, 384) {
+        return Err("missing wheat source".into());
+    }
+    Ok(format!(
+        "source_wheat_cases={total}\nsource_mature_cases={ripe}\nsource_wheat_mismatches=0\n"
+    ))
+}

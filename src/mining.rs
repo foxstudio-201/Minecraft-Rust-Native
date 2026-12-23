@@ -84,6 +84,7 @@ pub fn consume_placement(count: u8, success: bool) -> u8 {
 pub struct Loot {
     copper: bool,
     leaf: bool,
+    wheat: bool,
     random: std::collections::BTreeSet<u8>,
     by_state: BTreeMap<u8, Option<Vec<ItemStack>>>,
     by_tool: BTreeMap<u8, Option<Vec<ItemStack>>>,
@@ -161,6 +162,7 @@ fn entry(v: &Value, b: u8) -> Option<(bool, Vec<ItemStack>)> {
 pub fn random_key(b: u8) -> Option<&'static str> {
     match b {
         LEAVES => Some("minecraft:blocks/oak_leaves"),
+        WHEAT_END => Some("minecraft:blocks/wheat"),
         GRAVEL => Some("minecraft:blocks/gravel"),
         GLOWSTONE => Some("minecraft:blocks/glowstone"),
         SHORT_GRASS => Some("minecraft:blocks/short_grass"),
@@ -403,6 +405,7 @@ impl Loot {
             .collect();
         Self {
             leaf: leaf_schema(r) == Some(true),
+            wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
             by_state,
@@ -648,8 +651,9 @@ impl Controller {
         };
         let copper = loot.copper && name == "minecraft:copper_ore" && selected.id == STONE_PICKAXE;
         let leaf = loot.leaf && state == LEAVES;
+        let wheat = loot.wheat && wheat(state);
         let random = loot.random.contains(&state);
-        let Some(items) = (if copper || random || leaf {
+        let Some(items) = (if copper || random || leaf || wheat {
             Some(&[][..])
         } else if tool_item(selected.id) {
             loot.tool_drops_for(state, selected.id)
@@ -687,6 +691,11 @@ impl Controller {
                     27 + p.selected,
                     crate::tool::after_mining(selected, hardness(name).unwrap().0),
                 );
+            }
+            if wheat {
+                for item in w.wheat_loot(state) {
+                    w.spawn_drop(pos, item);
+                }
             }
             if leaf {
                 for item in w.leaf_loot() {

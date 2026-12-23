@@ -1516,5 +1516,17 @@
     "verifiedExeSha256": "8A90E7958619CF3AB8AA552EAB8C2509ACAED0D695608230874151F6DF192CE2",
     "sourceTill": 120,
     "sourceFarmlandShapes": 8
+  },
+  "wheatHarvest": {
+    "breadCraft": true,
+    "sourceMismatches": 0,
+    "wheat": 8,
+    "checkpoint": "9.1-dev",
+    "liveHarvests": 64,
+    "sourceMatureCases": 384,
+    "verifiedExeSha256": "DBA99BFF5B874DB8477A353D6F00824EE1AF94C6B0263C109745D1DBD162B98E",
+    "sequenceSave": true,
+    "sourceCases": 3072,
+    "seeds": 79
   }
 }

@@ -156,6 +156,7 @@ pub const GLOWSTONE_DUST: u8 = 211;
 pub const WHEAT_SEEDS: u8 = 212;
 pub const OAK_SAPLING_ITEM: u8 = 213;
 pub const WOODEN_HOE: u8 = 214;
+pub const WHEAT_ITEM: u8 = 215;
 pub fn tool_item(id: u8) -> bool {
     matches!(id, WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE)
 }
@@ -172,7 +173,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 65] = [
+pub const CATALOG: [u8; 66] = [
     GRASS,
     DIRT,
     STONE,
@@ -238,6 +239,7 @@ pub const CATALOG: [u8; 65] = [
     WHEAT_SEEDS,
     OAK_SAPLING_ITEM,
     WOODEN_HOE,
+    WHEAT_ITEM,
 ];
 pub fn sapling(b: u8) -> bool {
     matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
@@ -1068,8 +1070,10 @@ impl World {
             if self.set((x, y + 1, z), AIR) {
                 if sapling(above) {
                     self.spawn_drop((x, y + 1, z), ItemStack::new(OAK_SAPLING_ITEM, 1));
-                } else if wheat(above) && above != WHEAT_END {
-                    self.spawn_drop((x, y + 1, z), ItemStack::new(WHEAT_SEEDS, 1));
+                } else if wheat(above) {
+                    for item in self.wheat_loot(above) {
+                        self.spawn_drop((x, y + 1, z), item);
+                    }
                 }
             }
         }
@@ -1988,6 +1992,16 @@ impl World {
             self.drop_sequence,
             self.seed,
         ));
+    }
+    pub fn wheat_loot(&mut self, b: u8) -> Vec<ItemStack> {
+        if b != WHEAT_END {
+            return vec![ItemStack::new(WHEAT_SEEDS, 1)];
+        }
+        let seed = self.seed;
+        let rng = self.random_loot.entry(WHEAT_END).or_insert_with(|| {
+            crate::worldgen::Xoroshiro::keyed_sequence(seed, "minecraft:blocks/wheat")
+        });
+        crate::farm::wheat_roll(b, rng)
     }
     pub fn leaf_loot(&mut self) -> Vec<ItemStack> {
         let seed = self.seed;
@@ -3131,7 +3145,7 @@ impl World {
                 return Err(invalid());
             }
             let n = row[1].parse::<usize>().map_err(|_| invalid())?;
-            if n == 0 || n > 5 {
+            if n == 0 || n > 6 {
                 return Err(invalid());
             }
             for _ in 0..n {
