@@ -590,5 +590,47 @@
     "worldColumnDriverIntegrated": false,
     "surfaceExtensionsIntegrated": false,
     "verifiedExeSha256": "4E952BA380122382C2C7DB518C0E8E43132FC4FD366CE4F5F42E558A39E09A22"
+  },
+  "sourceColumnOracle": {
+    "checkpoint": "4.3-dev",
+    "seed": 2641,
+    "chunks": [
+      [
+        -1,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "columns": 768,
+    "cells": 294912,
+    "materialNameMismatches": 0,
+    "blockBiomeMismatches": 0,
+    "reverseOrderMismatches": 0,
+    "materialCounts": {
+      "air": 206283,
+      "bedrock": 2280,
+      "copper_ore": 56,
+      "deepslate": 40858,
+      "dirt": 11,
+      "granite": 310,
+      "grass_block": 7,
+      "gravel": 764,
+      "lava": 899,
+      "raw_copper_block": 1,
+      "stone": 32937,
+      "water": 10506
+    },
+    "scope": "actual source pre-surface-extension ChunkTerrainBuilder.fillColumn, no carvers/features",
+    "privateSourceBiomeIntervalsOnly": true,
+    "blockPropertiesCompared": false,
+    "playableWorldIntegrated": false,
+    "verifiedExeSha256": "8E2C2B06E2F77F6515504003C5E641F75751D97227390A485830F5DD2289635D"
   }
 }

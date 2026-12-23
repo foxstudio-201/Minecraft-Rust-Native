@@ -2292,6 +2292,261 @@ pub fn verify_surface_materials(r: &mut crate::assets::Reference, path: &Path) -
     }
     Ok(report)
 }
+// Original biome zoom is distinct from the quart climate lookup.
+struct NativeBiomeResolver {
+    router: ClimateRouter,
+    entries: Vec<BiomeClimateEntry>,
+    cache: std::collections::HashMap<[i32; 3], usize>,
+    zoom: i64,
+}
+impl NativeBiomeResolver {
+    fn new(r: &mut crate::assets::Reference, seed: u64, table: &Path) -> Result<Self> {
+        let v = std::fs::read_to_string(table.join("source-biome-parameters.tsv"))
+            .map_err(|e| e.to_string())?;
+        let mut entries = Vec::new();
+        for line in v.lines() {
+            let p = line.split('\t').collect::<Vec<_>>();
+            if p.len() != 14 {
+                return Err("Invalid biome source table".into());
+            }
+            let n = |i: usize| p[i].parse::<i64>().map_err(|e| e.to_string());
+            let mut ranges = [[0; 2]; 6];
+            for k in 0..6 {
+                ranges[k] = [n(2 * k)?, n(2 * k + 1)?];
+            }
+            entries.push(BiomeClimateEntry {
+                ranges,
+                offset: n(12)?,
+                name: p[13].to_string(),
+            });
+        }
+        if entries.len() != 7595 {
+            return Err("Incomplete private source biome table".into());
+        }
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(seed.to_le_bytes());
+        let zoom = i64::from_le_bytes(digest[..8].try_into().unwrap());
+        Ok(Self {
+            router: ClimateRouter::biome(r, seed)?,
+            entries,
+            cache: Default::default(),
+            zoom,
+        })
+    }
+    fn quart(&mut self, p: [i32; 3]) -> usize {
+        if let Some(i) = self.cache.get(&p) {
+            return *i;
+        }
+        let target = self.router.quart_climate(p[0], p[1], p[2]);
+        let idx = self
+            .entries
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, e)| e.fitness(target))
+            .unwrap()
+            .0;
+        self.cache.insert(p, idx);
+        idx
+    }
+    fn zoom_quart(&self, p: [i32; 3]) -> [i32; 3] {
+        let p = p.map(|n| n.wrapping_sub(2));
+        let base = p.map(|n| n >> 2);
+        let frac = p.map(|n| (n & 3) as f64 / 4.);
+        let mut best = f64::INFINITY;
+        let mut selected = base;
+        let step = |s: i64, v: i64| {
+            s.wrapping_mul(
+                s.wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407),
+            )
+            .wrapping_add(v)
+        };
+        let fiddle = |s: i64| (((s >> 24).rem_euclid(1024) as f64) / 1024. - 0.5) * 0.9;
+        for i in 0..8 {
+            let bit = [(i >> 2) & 1, (i >> 1) & 1, i & 1];
+            let q = std::array::from_fn(|k| base[k] + bit[k]);
+            let mut s = self.zoom;
+            for _ in 0..2 {
+                for v in q {
+                    s = step(s, v as i64);
+                }
+            }
+            let dx = frac[0] - bit[0] as f64 + fiddle(s);
+            s = step(s, self.zoom);
+            let dy = frac[1] - bit[1] as f64 + fiddle(s);
+            s = step(s, self.zoom);
+            let dz = frac[2] - bit[2] as f64 + fiddle(s);
+            let dist = dz * dz + dy * dy + dx * dx;
+            if dist < best {
+                best = dist;
+                selected = q;
+            }
+        }
+        selected
+    }
+    fn get(&mut self, p: [i32; 3]) -> &str {
+        let q = self.zoom_quart(p);
+        let idx = self.quart(q);
+        &self.entries[idx].name
+    }
+}
+pub fn verify_source_columns(
+    r: &mut crate::assets::Reference,
+    path: &Path,
+    biome_path: &Path,
+    out: &Path,
+    seed: u64,
+) -> Result<String> {
+    let router = ClimateRouter::final_density(r, seed)?;
+    let sm = SurfaceSystem::load(r, seed)?;
+    let mut biomes = NativeBiomeResolver::new(r, seed, biome_path)?;
+    let mut results = std::collections::BTreeMap::new();
+    let (mut count, mut material_mismatch, mut biome_mismatch, mut order_mismatch) = (0, 0, 0, 0);
+    let mut examples = Vec::new();
+    let mut counts = std::collections::BTreeMap::new();
+    for reverse in [false, true] {
+        for [cx, cz] in if reverse {
+            [[0, 1], [0, 0], [-1, 0]]
+        } else {
+            [[-1, 0], [0, 0], [0, 1]]
+        } {
+            let x0 = cx * 16;
+            let z0 = cz * 16;
+            let source = std::fs::read_to_string(path.join(format!("materials_{cx}_{cz}.tsv")))
+                .map_err(|e| e.to_string())?;
+            let expected = source
+                .lines()
+                .map(|l| {
+                    l.split_once('\t')
+                        .ok_or("Invalid source column row".to_string())
+                })
+                .collect::<Result<Vec<_>>>()?;
+            if expected.len() != 16 * 16 * 384 {
+                return Err("Incomplete material source chunk column".into());
+            }
+            let mut aq = AquiferNative::new(r, seed, x0, z0)?;
+            let mut raw = vec![0u8; 16 * 16 * 384];
+            let mut tops = [-1i32; 256];
+            let at = |x: usize, z: usize, y: usize| (x * 16 + z) * 384 + y;
+            for x in 0..16 {
+                for z in 0..16 {
+                    for y in 0..384 {
+                        let p = [x0 + x as i32, y as i32 - 64, z0 + z as i32];
+                        let density = router.sample(1, p[0], p[1], p[2]);
+                        let (kind, _) = aq.sample(p, density);
+                        raw[at(x, z, y)] = kind;
+                        if kind != 0 {
+                            tops[x * 16 + z] = y as i32;
+                        }
+                    }
+                }
+            }
+            for x in 0..16usize {
+                for z in 0..16usize {
+                    let gx = tops[(x + 1).min(15) * 16 + z] - tops[x.saturating_sub(1) * 16 + z];
+                    let gz = tops[x * 16 + (z + 1).min(15)] - tops[x * 16 + z.saturating_sub(1)];
+                    let (depth, min_surface, secondary) = sm.context(x0 + x as i32, z0 + z as i32);
+                    let (mut above, mut water, mut ceiling) = (0, i32::MIN, i32::MAX);
+                    for iy in (0..384).rev() {
+                        let y = iy as i32 - 64;
+                        let p = [x0 + x as i32, y, z0 + z as i32];
+                        let idx = at(x, z, iy);
+                        let kind = raw[idx];
+                        let biome = biomes.get(p);
+                        let result = match kind {
+                            0 => {
+                                above = 0;
+                                water = i32::MIN;
+                                "minecraft:air"
+                            }
+                            2 | 3 => {
+                                if water == i32::MIN {
+                                    water = y + 1;
+                                }
+                                if kind == 2 {
+                                    "minecraft:water"
+                                } else {
+                                    "minecraft:lava"
+                                }
+                            }
+                            _ => {
+                                if iy as i32 <= ceiling {
+                                    ceiling = -32512;
+                                    for k in (0..iy).rev() {
+                                        if raw[at(x, z, k)] != 1 {
+                                            ceiling = k as i32 + 1;
+                                            break;
+                                        }
+                                    }
+                                }
+                                above += 1;
+                                let below = iy as i32 - ceiling + 1;
+                                let ctx = SurfaceInput {
+                                    p,
+                                    biome,
+                                    above,
+                                    below,
+                                    water,
+                                    gx,
+                                    gz,
+                                    depth,
+                                    min_surface,
+                                    secondary,
+                                };
+                                sm.apply(&sm.rule, &ctx).unwrap_or("minecraft:stone")
+                            }
+                        };
+                        if !reverse {
+                            count += 1;
+                            let (b, bm) = expected[idx];
+                            if b != result {
+                                material_mismatch += 1;
+                            }
+                            if bm != biome {
+                                biome_mismatch += 1;
+                            }
+                            if (b != result || bm != biome) && examples.len() < 8 {
+                                examples.push(format!(
+                                    "{p:?}: native {result}/{biome}, source {b}/{bm}"
+                                ));
+                            }
+                            *counts.entry(result.to_string()).or_insert(0usize) += 1;
+                            results.insert(p, (result.to_string(), biome.to_string()));
+                        } else {
+                            order_mismatch +=
+                                (results.get(&p).map(|(a, b)| (a.as_str(), b.as_str()))
+                                    != Some((result, biome)))
+                                    as usize;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let report = format!(
+        "source_columns=768\nsource_cells={count}\nmaterial_name_mismatches={material_mismatch}\nblock_biome_mismatches={biome_mismatch}\nreverse_order_mismatches={order_mismatch}\nmaterial_counts={counts:?}\nexamples={examples:?}\npre_surface_extensions_only=true\nblock_state_properties_not_yet_compared=true\nprivate_source_biome_intervals_only=true\nplayable_world_integrated=false\n"
+    );
+    if count != 294912 || material_mismatch != 0 || biome_mismatch != 0 || order_mismatch != 0 {
+        return Err(report);
+    }
+    for [cx, cz] in [[-1, 0], [0, 0], [0, 1]] {
+        let mut lines = String::new();
+        for x in cx * 16..cx * 16 + 16 {
+            for z in cz * 16..cz * 16 + 16 {
+                for y in -64..320 {
+                    let (b, m) = &results[&[x, y, z]];
+                    lines.push_str(b);
+                    lines.push('\t');
+                    lines.push_str(m);
+                    lines.push('\n');
+                }
+            }
+        }
+        std::fs::write(out.join(format!("native-materials_{cx}_{cz}.tsv")), lines)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(report)
+}
 pub fn verify_normal(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut key = None;
