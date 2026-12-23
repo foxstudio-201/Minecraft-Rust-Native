@@ -1381,6 +1381,8 @@ pub fn verify_world_scheduler_kind(
         fall_distance: 0.,
         health: 20.,
         food: 20,
+        air: 300,
+        eye_water: false,
         pose: PlayerPose::Standing,
         swimming: false,
         camera_eye_override: None,

@@ -903,6 +903,8 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 fall_distance: 0.,
                 health: 20.,
                 food: 20,
+                air: 300,
+                eye_water: false,
                 pose: PlayerPose::Standing,
                 swimming: false,
                 camera_eye_override: None,
@@ -1056,6 +1058,8 @@ pub fn verify_pose_travel(dir: &Path) -> Result<String, String> {
                 fall_distance: 0.,
                 health: 20.,
                 food: 20,
+                air: 300,
+                eye_water: false,
                 ..player
             };
             cases += 1;
@@ -1143,5 +1147,60 @@ pub fn verify_health(path: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "source_fall_damage_cases={rows}\nsource_fall_damage_mismatches={mismatches}\n"
+    ))
+}
+
+pub fn air_tick(air: i16, eye_water: bool) -> (i16, f32) {
+    if eye_water {
+        let next = air - 1;
+        if next <= -20 { (0, 2.) } else { (next, 0.) }
+    } else {
+        ((air + 4).min(300), 0.)
+    }
+}
+// Default maximum 300, source uses float ceil and offsets for bursting/delayed empty.
+pub fn air_bubbles(air: i16, eye_water: bool) -> (i32, i32, i32) {
+    let air = (air as i32).clamp(0, 300);
+    let count = |offset| (((air + offset) * 10) as f32 / 300.).ceil() as i32;
+    (
+        count(-2),
+        count(0),
+        10 - count(if air == 0 || !eye_water { 0 } else { 1 }),
+    )
+}
+pub fn verify_air(path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut rows, mut bubbles, mut mismatch) = (0, 0, 0);
+    for l in text.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<i32>().map_err(|e| e.to_string());
+        match p[0] {
+            "H" => {
+                if n(1)? != 300 || p[2].parse::<f64>().map_err(|e| e.to_string())? != 0. {
+                    return Err("Unexpected original air defaults".into());
+                }
+            }
+            "C" => {
+                rows += 1;
+                let (dmg_air, dmg) = air_tick(n(1)? as i16, true);
+                let (refill, _) = air_tick(n(1)? as i16, false);
+                let hurt = p[4] == "true";
+                mismatch += (dmg_air as i32 != if hurt { 0 } else { n(2)? }
+                    || dmg != if hurt { 2. } else { 0. }
+                    || refill as i32 != n(3)?) as usize;
+            }
+            "B" => {
+                bubbles += 1;
+                mismatch +=
+                    (air_bubbles(n(1)? as i16, p[2] == "true") != (n(3)?, n(4)?, n(5)?)) as usize;
+            }
+            _ => return Err("Unknown air data".into()),
+        }
+    }
+    if rows != 321 || bubbles != 642 || mismatch != 0 {
+        return Err(format!("Air oracle: {rows}/{bubbles}, mismatch {mismatch}"));
+    }
+    Ok(format!(
+        "source_air_cases={rows}\nsource_hud_bubble_cases={bubbles}\nsource_air_mismatches={mismatch}\n"
     ))
 }

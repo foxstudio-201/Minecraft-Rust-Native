@@ -313,6 +313,7 @@ struct HudTextures {
     bucket_icons: [u32; 3],
     heart_icons: [u32; 3],
     food_icons: [u32; 3],
+    air_icons: [u32; 3],
 }
 pub struct FluidVisuals {
     animations: Vec<crate::fluid::Animation>,
@@ -410,6 +411,7 @@ impl Renderer {
                 bucket_icons: h.bucket_icons.each_ref().map(|i| upload(i)),
                 heart_icons: h.heart_icons.each_ref().map(|i| upload(i)),
                 food_icons: h.food_icons.each_ref().map(|i| upload(i)),
+                air_icons: h.air_icons.each_ref().map(|i| upload(i)),
             });
             Self {
                 fov: 70.,
@@ -984,6 +986,24 @@ impl Renderer {
                     );
                 }
             }
+            if p.eye_water || p.air < 300 {
+                let (full, any, empty) = crate::travel::air_bubbles(p.air, p.eye_water);
+                for i in 1..=10 {
+                    let x = cx + 91. - 9. - 8. * (i - 1) as f32;
+                    let icon = if i <= full {
+                        Some(0)
+                    } else if full != any && i == any && p.eye_water {
+                        Some(1)
+                    } else if i > 10 - empty {
+                        Some(2)
+                    } else {
+                        None
+                    };
+                    if let Some(icon) = icon {
+                        sprite(h.air_icons[icon], x, status_y - 10., 9., 9.);
+                    }
+                }
+            }
             sprite(
                 h.selection,
                 left - 1. + 20. * p.selected as f32,
@@ -1240,6 +1260,9 @@ impl Renderer {
                     h.food_icons[0],
                     h.food_icons[1],
                     h.food_icons[2],
+                    h.air_icons[0],
+                    h.air_icons[1],
+                    h.air_icons[2],
                 ] {
                     glDeleteTextures(1, &t);
                 }

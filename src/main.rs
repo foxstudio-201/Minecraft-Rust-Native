@@ -111,6 +111,7 @@ struct Launch {
     pose_reference: Option<PathBuf>,
     sneak_reference: Option<PathBuf>,
     health_reference: Option<PathBuf>,
+    air_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -169,6 +170,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut pose_reference = None;
     let mut sneak_reference = None;
     let mut health_reference = None;
+    let mut air_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -216,6 +218,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-air-reference" => {
+                air_reference = Some(PathBuf::from(it.next().ok_or("Missing air oracle")?));
             }
             "--native-health-reference" => {
                 health_reference = Some(PathBuf::from(it.next().ok_or("Missing health oracle")?));
@@ -471,6 +476,7 @@ fn launch_args() -> Result<Launch, String> {
         pose_reference,
         sneak_reference,
         health_reference,
+        air_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -901,6 +907,81 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.air_reference.as_ref() {
+                    let report = travel::verify_air(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -4..=4 {
+                        for z in -4..=4 {
+                            scene.set((x, 0, z), STONE);
+                            for y in 1..=4 {
+                                scene.set((x, y, z), WATER_START);
+                            }
+                        }
+                    }
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 1.,
+                        z: 0.5,
+                        motion_position: None,
+                        motion_velocity: Some([0., 0., 0.]),
+                        health: 20.,
+                        food: 20,
+                        air: 300,
+                        eye_water: false,
+                        pose: PlayerPose::Standing,
+                        grounded: true,
+                        fall_distance: 0.,
+                        yaw: 0.,
+                        pitch: -12.,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    for _ in 0..120 {
+                        scene.travel_tick_controls(&mut actor, 0., 0., false, false, false, true);
+                    }
+                    assert_eq!((actor.air, actor.health), (180, 20.));
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-air-partial.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("air.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(actor.air, 180);
+                    for _ in 0..200 {
+                        scene.travel_tick_controls(&mut actor, 0., 0., false, false, false, true);
+                    }
+                    assert_eq!((actor.air, actor.health), (0, 18.));
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-air-drowning.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.x = 0.5;
+                    actor.y = 6.;
+                    actor.z = 0.5;
+                    actor.motion_position = None;
+                    actor.motion_velocity = Some([0., 0., 0.]);
+                    scene.set((0, 5, 0), STONE);
+                    for _ in 0..75 {
+                        scene.travel_tick_controls(&mut actor, 0., 0., false, false, false, true);
+                    }
+                    assert_eq!((actor.air, actor.health), (300, 18.));
+                    assert!(!actor.eye_water);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-air-recovered.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-air-proof.txt"),report+"partial_120ticks=180\nsource_drowning_tick=320\nnative_drowning_damage=2\nrecovery_75ticks=300\nsave_reopen=180\n").map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.health_reference.as_ref() {
                     let report = travel::verify_health(path)?;
                     let mut scene = World::new_flat(
@@ -924,6 +1005,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
                         food: 20,
+                        air: 300,
+                        eye_water: false,
                         grounded: false,
                         fall_distance: 0.,
                         yaw: 0.,
@@ -997,6 +1080,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         fall_distance: 0.,
                         health: 20.,
                         food: 20,
+                        air: 300,
+                        eye_water: false,
                         ..p
                     };
                     renderer.set_showcase(Vec::new());
@@ -1091,6 +1176,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         fall_distance: 0.,
                         health: 20.,
                         food: 20,
+                        air: 300,
+                        eye_water: false,
                         ..p
                     };
                     renderer.set_showcase(Vec::new());
@@ -2217,6 +2304,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         fall_distance: 0.,
                         health: 20.,
                         food: 20,
+                        air: 300,
+                        eye_water: false,
                         pose: PlayerPose::Standing,
                         swimming: false,
                         camera_eye_override: None,
@@ -2278,6 +2367,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         fall_distance: 0.,
                         health: 20.,
                         food: 20,
+                        air: 300,
+                        eye_water: false,
                         pose: PlayerPose::Standing,
                         swimming: false,
                         camera_eye_override: None,
@@ -2358,6 +2449,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         fall_distance: 0.,
                         health: 20.,
                         food: 20,
+                        air: 300,
+                        eye_water: false,
                         pose: PlayerPose::Standing,
                         swimming: false,
                         camera_eye_override: None,
@@ -3252,6 +3345,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.air_reference {
+        fs::write(
+            dir.join("original-air-proof.txt"),
+            travel::verify_air(path)?,
         )
         .map_err(|e| e.to_string())?;
     }
