@@ -901,6 +901,8 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 motion_velocity: Some([0., -0.08 * (0.98f32 as f64), 0.]),
                 jump_delay: 0,
                 fall_distance: 0.,
+                health: 20.,
+                food: 20,
                 pose: PlayerPose::Standing,
                 swimming: false,
                 camera_eye_override: None,
@@ -1052,6 +1054,8 @@ pub fn verify_pose_travel(dir: &Path) -> Result<String, String> {
                 swimming: false,
                 jump_delay: 0,
                 fall_distance: 0.,
+                health: 20.,
+                food: 20,
                 ..player
             };
             cases += 1;
@@ -1112,5 +1116,32 @@ pub fn verify_pose_travel(dir: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "source_keyboard_cases={input_cases}\nsource_pose_travel_cases={cases}\nsource_pose_travel_ticks={ticks}\nsource_pose_travel_mismatches={errors}\nmax_error={max_error}\n"
+    ))
+}
+
+// Original 26.4.1 default Player attributes: SAFE_FALL_DISTANCE=3, FALL_DAMAGE_MULTIPLIER=1.
+pub fn fall_damage(distance: f64, multiplier: f32) -> i32 {
+    ((distance + 1e-6 - 3.) * (multiplier as f64)).floor() as i32
+}
+pub fn verify_health(path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut rows, mut mismatches) = (0, 0);
+    for l in text.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| p[i].parse::<f64>().map_err(|e| e.to_string());
+        if p[0] == "H" {
+            if n(1)? != 20. || n(2)? != 3. || n(3)? != 1. {
+                return Err("Unexpected default player attributes".into());
+            }
+        } else if p[0] == "C" {
+            rows += 1;
+            mismatches += (fall_damage(n(1)?, n(2)? as f32) != n(3)? as i32) as usize;
+        }
+    }
+    if rows != 512 || mismatches != 0 {
+        return Err(format!("Fall damage: {rows}, mismatch {mismatches}"));
+    }
+    Ok(format!(
+        "source_fall_damage_cases={rows}\nsource_fall_damage_mismatches={mismatches}\n"
     ))
 }

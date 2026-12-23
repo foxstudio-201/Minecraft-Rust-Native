@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-25",
+  "worldFormat": "Native world readable versions 1-27",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -1152,5 +1152,23 @@
     "sourceFallFluidCases": 341,
     "nativeFallDamage": false,
     "maxError": 0
+  },
+  "sourceHealthHudOracle": {
+    "nativeFoodConsumption": false,
+    "nativeHealthSaveReopen": 14,
+    "defaultHealth": 20,
+    "nativeHealthBlinkEffects": false,
+    "verifiedExeSha256": "BCBF3605DB00B75B93ABB9F05106C56AA64E97AFD8E9BCE23C02C55E84F9A7CC",
+    "testsPassed": 43,
+    "nativeNineBlockFallDamage": 6,
+    "safeFallDistance": 3,
+    "regressionChangedPixels": 8307,
+    "originalHeartFoodSprites": 6,
+    "sourceFallDamageCases": 512,
+    "nativeAirSupply": false,
+    "sourceMismatches": 0,
+    "allChangesInsideNewHud": true,
+    "checkpoint": "6.7-dev",
+    "nativeDeathRespawn": false
   }
 }

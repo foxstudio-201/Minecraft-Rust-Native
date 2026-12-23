@@ -461,6 +461,8 @@ pub(crate) struct HudAssets {
     pub(crate) highlight: Image,
     pub(crate) plant_icons: [Image; 2],
     pub(crate) bucket_icons: [Image; 3],
+    pub(crate) heart_icons: [Image; 3],
+    pub(crate) food_icons: [Image; 3],
 }
 #[derive(Clone, Debug)]
 pub(crate) struct ModelQuad {
@@ -1241,6 +1243,8 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nplains_tint_foliage={foliage:?}\n",images.len(),tile_keys.len(),width,size));
     let hud = HudAssets {
+        heart_icons:[png(r.read("assets/minecraft/textures/gui/sprites/hud/heart/container.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/heart/full.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/heart/half.png")?)?],
+        food_icons:[png(r.read("assets/minecraft/textures/gui/sprites/hud/food_empty.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/food_full.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/food_half.png")?)?],
         hotbar: png(r.read("assets/minecraft/textures/gui/sprites/hud/hotbar.png")?)?,
         selection: png(r.read("assets/minecraft/textures/gui/sprites/hud/hotbar_selection.png")?)?,
         crosshair: png(r.read("assets/minecraft/textures/gui/sprites/hud/crosshair.png")?)?,

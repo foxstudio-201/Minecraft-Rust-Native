@@ -1379,6 +1379,8 @@ pub fn verify_world_scheduler_kind(
         motion_velocity: None,
         jump_delay: 0,
         fall_distance: 0.,
+        health: 20.,
+        food: 20,
         pose: PlayerPose::Standing,
         swimming: false,
         camera_eye_override: None,

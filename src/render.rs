@@ -311,6 +311,8 @@ struct HudTextures {
     highlight: u32,
     plant_icons: [u32; 2],
     bucket_icons: [u32; 3],
+    heart_icons: [u32; 3],
+    food_icons: [u32; 3],
 }
 pub struct FluidVisuals {
     animations: Vec<crate::fluid::Animation>,
@@ -406,6 +408,8 @@ impl Renderer {
                 highlight: upload(&h.highlight),
                 plant_icons: [upload(&h.plant_icons[0]), upload(&h.plant_icons[1])],
                 bucket_icons: h.bucket_icons.each_ref().map(|i| upload(i)),
+                heart_icons: h.heart_icons.each_ref().map(|i| upload(i)),
+                food_icons: h.food_icons.each_ref().map(|i| upload(i)),
             });
             Self {
                 fov: 70.,
@@ -949,6 +953,37 @@ impl Renderer {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glEnable(GL_TEXTURE_2D);
             sprite(h.hotbar, left, y, 182., 22.);
+            // Hud.extractPlayerHealth: y=guiHeight-39; both rows step 8, sprites size 9.
+            let status_y = gh as f32 - 39.;
+            let hp = p.health.ceil() as i32;
+            for i in (0..10).rev() {
+                let x = left + 8. * i as f32;
+                sprite(h.heart_icons[0], x, status_y, 9., 9.);
+                let halves = hp - 2 * i;
+                if halves > 0 {
+                    sprite(
+                        h.heart_icons[if halves == 1 { 2 } else { 1 }],
+                        x,
+                        status_y,
+                        9.,
+                        9.,
+                    );
+                }
+            }
+            for i in 0..10 {
+                let x = cx + 91. - 9. - 8. * i as f32;
+                sprite(h.food_icons[0], x, status_y, 9., 9.);
+                let halves = p.food as i32 - 2 * i;
+                if halves > 0 {
+                    sprite(
+                        h.food_icons[if halves == 1 { 2 } else { 1 }],
+                        x,
+                        status_y,
+                        9.,
+                        9.,
+                    );
+                }
+            }
             sprite(
                 h.selection,
                 left - 1. + 20. * p.selected as f32,
@@ -1199,6 +1234,12 @@ impl Renderer {
                     h.bucket_icons[0],
                     h.bucket_icons[1],
                     h.bucket_icons[2],
+                    h.heart_icons[0],
+                    h.heart_icons[1],
+                    h.heart_icons[2],
+                    h.food_icons[0],
+                    h.food_icons[1],
+                    h.food_icons[2],
                 ] {
                     glDeleteTextures(1, &t);
                 }

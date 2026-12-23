@@ -110,6 +110,7 @@ struct Launch {
     immersion_reference: Option<PathBuf>,
     pose_reference: Option<PathBuf>,
     sneak_reference: Option<PathBuf>,
+    health_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -167,6 +168,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut immersion_reference = None;
     let mut pose_reference = None;
     let mut sneak_reference = None;
+    let mut health_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -214,6 +216,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-health-reference" => {
+                health_reference = Some(PathBuf::from(it.next().ok_or("Missing health oracle")?));
             }
             "--native-sneak-reference" => {
                 sneak_reference = Some(PathBuf::from(it.next().ok_or("Missing sneak oracle")?));
@@ -465,6 +470,7 @@ fn launch_args() -> Result<Launch, String> {
         immersion_reference,
         pose_reference,
         sneak_reference,
+        health_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -895,6 +901,63 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.health_reference.as_ref() {
+                    let report = travel::verify_health(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -5..=5 {
+                        for z in -5..=5 {
+                            scene.set((x, 0, z), STONE);
+                        }
+                    }
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 10.,
+                        z: 0.5,
+                        motion_position: None,
+                        motion_velocity: Some([0., 0., 0.]),
+                        health: 20.,
+                        food: 20,
+                        grounded: false,
+                        fall_distance: 0.,
+                        yaw: 0.,
+                        pitch: 25.,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-health-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    for _ in 0..70 {
+                        scene.travel_tick_controls(&mut actor, 0., 0., false, false, false, true);
+                    }
+                    assert!(
+                        actor.grounded && actor.health == 14.,
+                        "Expected 6 damage: {:?}",
+                        actor
+                    );
+                    let save = dir.join("health.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, restored) = World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(restored.health, 14.);
+                    renderer.sync(&mut scene, &restored);
+                    renderer.draw(&scene, &restored, 1280, 720);
+                    Renderer::capture(&dir.join("native-health-landed.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(
+                        dir.join("native-health-proof.txt"),
+                        report + "actual_9block_fall_damage=6\nhealth_save_reopen=14\nfood=20\n",
+                    )
+                    .map_err(|e| e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.sneak_reference.as_ref() {
                     let report = collision::verify_sneak(path)?
                         + &travel::verify_fall(
@@ -932,6 +995,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         pose: PlayerPose::Standing,
                         grounded: true,
                         fall_distance: 0.,
+                        health: 20.,
+                        food: 20,
                         ..p
                     };
                     renderer.set_showcase(Vec::new());
@@ -982,7 +1047,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     );
                     Renderer::capture(&dir.join("native-sneak-landed.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-sneak-world-proof.txt"),report+&format!("native_sneak_edge_x={edge_x}\nnative_shift_release_fall=true\nnative_fall_distance_save_reopen=true\nnative_landing_resets_fall_distance=true\nfall_damage_not_implemented=true\n")).map_err(|e|e.to_string())?;
+                    fs::write(dir.join("native-sneak-world-proof.txt"),report+&format!("native_sneak_edge_x={edge_x}\nnative_shift_release_fall=true\nnative_fall_distance_save_reopen=true\nnative_landing_resets_fall_distance=true\nfall_damage_base_implemented=true\n")).map_err(|e|e.to_string())?;
                     renderer.sync(&mut w, &p);
                 }
                 if let Some(path) = cfg.pose_reference.as_ref() {
@@ -1024,6 +1089,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         swimming: false,
                         jump_delay: 0,
                         fall_distance: 0.,
+                        health: 20.,
+                        food: 20,
                         ..p
                     };
                     renderer.set_showcase(Vec::new());
@@ -2148,6 +2215,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_velocity: None,
                         jump_delay: 0,
                         fall_distance: 0.,
+                        health: 20.,
+                        food: 20,
                         pose: PlayerPose::Standing,
                         swimming: false,
                         camera_eye_override: None,
@@ -2207,6 +2276,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_velocity: None,
                         jump_delay: 0,
                         fall_distance: 0.,
+                        health: 20.,
+                        food: 20,
                         pose: PlayerPose::Standing,
                         swimming: false,
                         camera_eye_override: None,
@@ -2285,6 +2356,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         motion_velocity: None,
                         jump_delay: 0,
                         fall_distance: 0.,
+                        health: 20.,
+                        food: 20,
                         pose: PlayerPose::Standing,
                         swimming: false,
                         camera_eye_override: None,
@@ -3179,6 +3252,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.health_reference {
+        fs::write(
+            dir.join("original-health-proof.txt"),
+            travel::verify_health(path)?,
         )
         .map_err(|e| e.to_string())?;
     }
