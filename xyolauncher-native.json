@@ -1775,5 +1775,27 @@
       "remaining decoration"
     ],
     "legacyBaselinePixelsChanged": 184
+  },
+  "orderedOre": {
+    "bothNormalEntryPointsShared": true,
+    "normalNewWorldGenerator": "overworld_source_pre_extensions_ore_v4",
+    "sourceMismatches": 0,
+    "nativeTests": 63,
+    "notComplete": [
+      "ice-cave ore rules",
+      "powder snow cold mountain fixture",
+      "surface extensions",
+      "carvers",
+      "other ores and remaining decoration"
+    ],
+    "checkpoint": "11.0-dev",
+    "sourceOreCellsChecked": 3638,
+    "sourceCoalMinedAtY162": true,
+    "oldV1V2V3Preserved": true,
+    "sourceRngTraces": 296,
+    "verifiedExeSha256": "94A139117923EFCAFD29F19B3110B84C9F688E6E0C6574BBFAAA950EE9D46887",
+    "sourceMutableHostPersisted": true,
+    "sourceFixtureOrders": 4,
+    "sourceFullBlockBiomePalette": true
   }
 }

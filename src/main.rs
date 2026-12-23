@@ -1013,8 +1013,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                         World::new(cfg.seed)
                                     } else {
                                         World::new_source(
-                                            open_source_terrain(&cfg, cfg.seed)?
-                                                .enable_iron(true)?,
+                                            open_source_terrain(&cfg, cfg.seed)?.enable_latest()?,
                                         )
                                     };
                                     let player = fresh.spawn();
@@ -1107,11 +1106,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let w = if is_proof || cfg.prototype {
                     World::new(cfg.seed)
                 } else {
-                    World::new_source(
-                        open_source_terrain(&cfg, cfg.seed)?
-                            .enable_iron(true)?
-                            .enable_copper(true)?,
-                    )
+                    World::new_source(open_source_terrain(&cfg, cfg.seed)?.enable_latest()?)
                 };
                 let p = w.spawn();
                 if let Some(e) = w.source_error() {
@@ -2048,6 +2043,100 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             .contains("generator overworld_source_pre_extensions_ore_v3")
                     );
                     fs::write(dir.join("native-live-copper-proof.txt"),format!("{copper_report}native_generated_deep_copper_mine=true\nsave_reopened=true\nold_v1_v2_markers_preserved=true\n")).map_err(|e|e.to_string())?;
+                    let ordered_reference =
+                        path.with_file_name("milestone-110dev-ordered-ore-reference");
+                    let mut warm_terrain = worldgen::SourceTerrain::open(
+                        &jar,
+                        cfg.assets_root.as_deref(),
+                        &table,
+                        2641,
+                    )?
+                    .enable_latest()?;
+                    let warm_report = warm_terrain.verify_ore_area(
+                        &ordered_reference.join("source-full-warm-forward.tsv"),
+                        (64, 176),
+                        false,
+                    )?;
+                    let mut warm = World::new_source(warm_terrain);
+                    warm.load_chunk((64, 176));
+                    assert_eq!(warm.get(1024, 162, 2816), world::COAL_ORE);
+                    let mut warm_camera = copper_camera.clone();
+                    warm_camera.x = 1024.5;
+                    warm_camera.z = 2816.5;
+                    warm_camera.y = (-64..320)
+                        .rev()
+                        .find(|&y| warm.get(1024, y, 2816) != AIR)
+                        .ok_or("Missing mountain surface")?
+                        as f32
+                        + 4.;
+                    warm_camera.yaw = 125.;
+                    warm_camera.pitch = -18.;
+                    warm_camera.motion_position = None;
+                    renderer.sync(&mut warm, &warm_camera);
+                    if let Some(e) = warm.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&warm, &warm_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-warm-mountain.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    // QA only: expose the source-generated coal seam at Y162.
+                    for x in 1022..=1026 {
+                        for y in 160..=165 {
+                            for z in 2817..=2824 {
+                                warm.set((x, y, z), AIR);
+                            }
+                        }
+                    }
+                    warm_camera.y = 161.;
+                    warm_camera.z = 2820.5;
+                    warm_camera.yaw = 0.;
+                    warm_camera.pitch = 0.;
+                    warm_camera.motion_position = None;
+                    warm_camera.selected = 0;
+                    warm_camera
+                        .set_inventory_stack(27, world::ItemStack::new(world::STONE_PICKAXE, 1));
+                    renderer.sync(&mut warm, &warm_camera);
+                    renderer.draw(&warm, &warm_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-live-coal-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert_eq!(
+                        warm.hit(warm_camera.eye(), warm_camera.direction(), 4.5)
+                            .ok_or("Coal vein hit")?
+                            .block,
+                        (1024, 162, 2816)
+                    );
+                    let mut ctl = mining::Controller::default();
+                    for _ in 0..200 {
+                        if ctl.tick(&mut warm, &mut warm_camera, true, loot) {
+                            break;
+                        }
+                    }
+                    assert_eq!(warm.get(1024, 162, 2816), AIR);
+                    assert!(warm.drops.iter().any(|d| d.stack.id == world::COAL));
+                    renderer.sync(&mut warm, &warm_camera);
+                    renderer.draw(&warm, &warm_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-live-coal-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("source-ordered-overworld.xyo");
+                    warm.save(&save, &warm_camera).map_err(|e| e.to_string())?;
+                    let (restored, _) = World::restore_with_source(&save, |seed| {
+                        worldgen::SourceTerrain::open(
+                            &jar,
+                            cfg.assets_root.as_deref(),
+                            &table,
+                            seed,
+                        )
+                    })
+                    .map_err(|e| e.to_string())?;
+                    assert_eq!(restored.get(1024, 162, 2816), AIR);
+                    assert_eq!(restored.get(1024, 161, 2816), world::COAL_ORE);
+                    let saved = fs::read_to_string(&save).map_err(|e| e.to_string())?;
+                    assert!(
+                        saved.contains("generator overworld_source_pre_extensions_ore_v4")
+                            && saved.contains("source_origins ")
+                            && saved.contains("source_ores ")
+                    );
+                    fs::write(dir.join("native-live-ordered-ore-proof.txt"),format!("{warm_report}native_generated_coal_mine=true\nsource_decoration_origin_and_write_state_saved=true\nsource_mined_and_adjacent_ore_restored=true\nold_v1_v2_v3_preserved=true\n")).map_err(|e|e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {

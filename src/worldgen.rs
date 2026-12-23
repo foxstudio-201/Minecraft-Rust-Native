@@ -2709,10 +2709,17 @@ pub struct SourceTerrain {
     surface: SurfaceSystem,
     biomes: NativeBiomeResolver,
     chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<u8>>>,
+    source_biome_masks: std::collections::HashMap<(i32, i32), u16>,
     order: std::collections::VecDeque<(i32, i32)>,
     pub error: Option<String>,
     iron_enabled: bool,
     copper_enabled: bool,
+    ordered_enabled: bool,
+    decorated_origins: std::collections::BTreeSet<(i32, i32)>,
+    decoration_cells: std::collections::BTreeMap<
+        (i32, i32),
+        std::collections::BTreeMap<crate::ore_feature::Pos, u8>,
+    >,
     iron_origins:
         std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>>>,
     iron_order: std::collections::VecDeque<(i32, i32)>,
@@ -2742,10 +2749,14 @@ impl SourceTerrain {
             surface,
             biomes,
             chunks: Default::default(),
+            source_biome_masks: Default::default(),
             order: Default::default(),
             error: None,
             iron_enabled: false,
             copper_enabled: false,
+            ordered_enabled: false,
+            decorated_origins: Default::default(),
+            decoration_cells: Default::default(),
             iron_origins: Default::default(),
             iron_order: Default::default(),
             iron_chunks: Default::default(),
@@ -2793,8 +2804,22 @@ impl SourceTerrain {
         self.copper_enabled = enabled;
         Ok(self)
     }
+    pub fn enable_ordered(mut self, enabled: bool) -> Result<Self> {
+        if enabled && !self.copper_enabled {
+            return Err("Ordered coal stage requires the source ore profiles".into());
+        }
+        self.ordered_enabled = enabled;
+        Ok(self)
+    }
+    pub fn enable_latest(self) -> Result<Self> {
+        self.enable_iron(true)?
+            .enable_copper(true)?
+            .enable_ordered(true)
+    }
     pub fn generator_marker(&self) -> &'static str {
-        if self.copper_enabled {
+        if self.ordered_enabled {
+            "overworld_source_pre_extensions_ore_v4"
+        } else if self.copper_enabled {
             "overworld_source_pre_extensions_ore_v3"
         } else if self.iron_enabled {
             "overworld_source_pre_extensions_iron_v2"
@@ -2830,6 +2855,7 @@ impl SourceTerrain {
             }
         }
         let mut projected = std::collections::HashMap::<String, u8>::new();
+        let mut source_mask = 0u16;
         for x in 0..16usize {
             for z in 0..16usize {
                 let gx = tops[(x + 1).min(15) * 16 + z] - tops[x.saturating_sub(1) * 16 + z];
@@ -2843,6 +2869,10 @@ impl SourceTerrain {
                     let idx = at(x, z, iy);
                     let kind = raw[idx];
                     let biome = self.biomes.get(p);
+                    if self.ordered_enabled {
+                        source_mask |= crate::ore_feature::biome_ore_mask(biome)
+                            .ok_or("Unknown source full-block biome feature mask")?;
+                    }
                     let name = match kind {
                         0 => {
                             above = 0;
@@ -2905,6 +2935,9 @@ impl SourceTerrain {
                 }
             }
         }
+        if self.ordered_enabled {
+            self.source_biome_masks.insert((cx, cz), source_mask);
+        }
         Ok(out)
     }
     fn raw_chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
@@ -2926,6 +2959,7 @@ impl SourceTerrain {
         while self.order.len() > if self.iron_enabled { 256 } else { 96 } {
             if let Some(c) = self.order.pop_front() {
                 self.chunks.remove(&c);
+                self.source_biome_masks.remove(&c);
             }
         }
         Ok(v)
@@ -2940,16 +2974,21 @@ impl SourceTerrain {
     ) -> Result<std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>>> {
         use crate::ore_feature::*;
         use crate::world::*;
+        if self.ordered_enabled && self.decorated_origins.contains(&k) {
+            return Ok(std::sync::Arc::new(Vec::new()));
+        }
         if let Some(v) = self.iron_origins.get(&k) {
             return Ok(v.clone());
         }
         let mut mask = 0u16;
-        for x in (k.0 - 1) * 4..(k.0 + 2) * 4 {
-            for z in (k.1 - 1) * 4..(k.1 + 2) * 4 {
-                for y in -16..80 {
-                    let q = self.biomes.quart([x, y, z]);
-                    mask |= biome_ore_mask(&self.biomes.entries[q].name)
-                        .ok_or("Unknown biome ore profile")?;
+        if !self.ordered_enabled {
+            for x in (k.0 - 1) * 4..(k.0 + 2) * 4 {
+                for z in (k.1 - 1) * 4..(k.1 + 2) * 4 {
+                    for y in -16..80 {
+                        let q = self.biomes.quart([x, y, z]);
+                        mask |= biome_ore_mask(&self.biomes.entries[q].name)
+                            .ok_or("Unknown biome ore profile")?;
+                    }
                 }
             }
         }
@@ -2958,6 +2997,12 @@ impl SourceTerrain {
         for cx in k.0 - 1..=k.0 + 1 {
             for cz in k.1 - 1..=k.1 + 1 {
                 let c = self.raw_chunk((cx, cz))?;
+                if self.ordered_enabled {
+                    mask |= *self
+                        .source_biome_masks
+                        .get(&(cx, cz))
+                        .ok_or("Missing source full-block biome mask")?;
+                }
                 for x in 0..16usize {
                     for z in 0..16usize {
                         let begin = (x * 16 + z) * 384;
@@ -2990,7 +3035,9 @@ impl SourceTerrain {
         let mut result = std::collections::BTreeMap::new();
         let mut r = DecorationRandom::new(0);
         let d = r.decoration_seed(self.seed, k.0 * 16, k.1 * 16);
-        let order: &[usize] = if self.copper_enabled {
+        let order: &[usize] = if self.ordered_enabled {
+            &[0, 1, 2, 3, 4, 6, 5]
+        } else if self.copper_enabled {
             &[0, 2, 3, 4, 6, 5]
         } else {
             &[2, 3, 4]
@@ -3015,7 +3062,19 @@ impl SourceTerrain {
                         (a..=c)
                             .any(|x| (b..=d).any(|z| heights.get(&(x, z)).is_some_and(|&h| h >= y)))
                     },
-                    host,
+                    |p| {
+                        if self.ordered_enabled
+                            && (result.contains_key(&p)
+                                || self
+                                    .decoration_cells
+                                    .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                                    .is_some_and(|c| c.contains_key(&p)))
+                        {
+                            3
+                        } else {
+                            host(p)
+                        }
+                    },
                     |p| {
                         (p.0.div_euclid(16) - k.0).abs() <= 1
                             && (p.2.div_euclid(16) - k.1).abs() <= 1
@@ -3045,6 +3104,16 @@ impl SourceTerrain {
                 })
                 .collect(),
         );
+        if self.ordered_enabled {
+            for &(pos, b) in v.iter() {
+                self.decoration_cells
+                    .entry((pos.0.div_euclid(16), pos.2.div_euclid(16)))
+                    .or_default()
+                    .entry(pos)
+                    .or_insert(b);
+            }
+            self.decorated_origins.insert(k);
+        }
         self.iron_origins.insert(k, v.clone());
         self.iron_order.push_back(k);
         while self.iron_order.len() > 256 {
@@ -3056,6 +3125,15 @@ impl SourceTerrain {
         Ok(v)
     }
     pub fn chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.chunk_inner(k).map_err(|e| {
+            self.error = Some(e.clone());
+            e
+        })
+    }
+    fn chunk_inner(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
         use crate::world::*;
         if !self.iron_enabled {
             return self.raw_chunk(k);
@@ -3064,16 +3142,31 @@ impl SourceTerrain {
             return Ok(c.clone());
         }
         let mut c = (*self.raw_chunk(k)?).clone();
-        for x in k.0 - 1..=k.0 + 1 {
-            for z in k.1 - 1..=k.1 + 1 {
-                for &(p, b) in self.iron_origin((x, z))?.iter() {
-                    if (p.0.div_euclid(16), p.2.div_euclid(16)) == k {
-                        let at = ((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384 + p.1 + 64)
-                            as usize;
-                        // No discard-on-air in these profiles: earliest origin/feature owns
-                        // a shared host. Later attempts consume the same RNG without replacing.
-                        if matches!(c[at], STONE | DEEPSLATE | 27 | 29 | 31) {
-                            c[at] = b;
+        if self.ordered_enabled {
+            for x in k.0 - 1..=k.0 + 1 {
+                for z in k.1 - 1..=k.1 + 1 {
+                    self.iron_origin((x, z))?;
+                }
+            }
+            if let Some(writes) = self.decoration_cells.get(&k) {
+                for (&p, &b) in writes {
+                    c[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384 + p.1 + 64) as usize] =
+                        b;
+                }
+            }
+        } else {
+            for x in k.0 - 1..=k.0 + 1 {
+                for z in k.1 - 1..=k.1 + 1 {
+                    for &(p, b) in self.iron_origin((x, z))?.iter() {
+                        if (p.0.div_euclid(16), p.2.div_euclid(16)) == k {
+                            let at = ((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                                + p.1
+                                + 64) as usize;
+                            // No discard-on-air in these profiles: earliest origin/feature owns
+                            // a shared host. Later attempts consume the same RNG without replacing.
+                            if matches!(c[at], STONE | DEEPSLATE | 27 | 29 | 31) {
+                                c[at] = b;
+                            }
                         }
                     }
                 }
@@ -3089,7 +3182,119 @@ impl SourceTerrain {
         }
         Ok(v)
     }
+    pub fn encode_decoration(&self) -> String {
+        if !self.ordered_enabled {
+            return String::new();
+        }
+        let mut s = format!("source_origins {}\n", self.decorated_origins.len());
+        for &(x, z) in &self.decorated_origins {
+            s += &format!("source_origin {x} {z}\n");
+        }
+        let n: usize = self.decoration_cells.values().map(|c| c.len()).sum();
+        s += &format!("source_ores {n}\n");
+        for c in self.decoration_cells.values() {
+            for (&(x, y, z), &b) in c {
+                s += &format!("source_ore {x} {y} {z} {b}\n");
+            }
+        }
+        s
+    }
+    pub fn decode_decoration(&mut self, it: &mut std::str::Lines<'_>) -> Result<()> {
+        use crate::world::*;
+        if !self.ordered_enabled {
+            return Ok(());
+        }
+        let parse_count = |row: Option<&str>, prefix: &str, max: usize| -> Result<usize> {
+            let n = row
+                .and_then(|r| r.strip_prefix(prefix))
+                .and_then(|n| n.parse::<usize>().ok())
+                .filter(|&n| n <= max)
+                .ok_or("Invalid source decoration count")?;
+            Ok(n)
+        };
+        let n = parse_count(it.next(), "source_origins ", 1_000_000)?;
+        let coord = |s: &str| {
+            s.parse::<i32>()
+                .ok()
+                .filter(|n| n.unsigned_abs() <= 30_000_000)
+        };
+        for _ in 0..n {
+            let v = it
+                .next()
+                .ok_or("Missing source origin")?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if v.len() != 3 || v[0] != "source_origin" {
+                return Err("Invalid source origin".into());
+            }
+            let k = (
+                coord(v[1]).ok_or("Source origin X")?,
+                coord(v[2]).ok_or("Source origin Z")?,
+            );
+            if k.0.unsigned_abs() > 1_875_001
+                || k.1.unsigned_abs() > 1_875_001
+                || !self.decorated_origins.insert(k)
+            {
+                return Err("Invalid or duplicate source origin".into());
+            }
+        }
+        let n = parse_count(it.next(), "source_ores ", 5_000_000)?;
+        for _ in 0..n {
+            let v = it
+                .next()
+                .ok_or("Missing source ore")?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if v.len() != 5 || v[0] != "source_ore" {
+                return Err("Invalid source ore".into());
+            }
+            let pos = (
+                coord(v[1]).ok_or("Source ore X")?,
+                v[2].parse::<i32>()
+                    .ok()
+                    .filter(|y| (-64..320).contains(y))
+                    .ok_or("Source ore Y")?,
+                coord(v[3]).ok_or("Source ore Z")?,
+            );
+            let b = v[4]
+                .parse::<u8>()
+                .ok()
+                .filter(|b| {
+                    matches!(
+                        *b,
+                        IRON_ORE
+                            | DEEPSLATE_IRON_ORE
+                            | COPPER_ORE
+                            | DEEPSLATE_COPPER_ORE
+                            | COAL_ORE
+                            | DEEPSLATE_COAL_ORE
+                    )
+                })
+                .ok_or("Source ore state")?;
+            let k = (pos.0.div_euclid(16), pos.2.div_euclid(16));
+            if !(k.0 - 1..=k.0 + 1)
+                .any(|x| (k.1 - 1..=k.1 + 1).any(|z| self.decorated_origins.contains(&(x, z))))
+                || self
+                    .decoration_cells
+                    .entry(k)
+                    .or_default()
+                    .insert(pos, b)
+                    .is_some()
+            {
+                return Err("Unowned or duplicate generated ore".into());
+            }
+        }
+        Ok(())
+    }
     pub fn verify_iron(&mut self, path: &Path) -> Result<String> {
+        self.verify_ore_area(path, (0, 0), true)
+    }
+    pub fn verify_ore_area(
+        &mut self,
+        path: &Path,
+        origin: (i32, i32),
+        reverse: bool,
+    ) -> Result<String> {
         use crate::world::*;
         let mut expected = std::collections::BTreeMap::new();
         let mut traces = std::collections::BTreeMap::new();
@@ -3127,8 +3332,12 @@ impl SourceTerrain {
             }
         }
         let mut actual = std::collections::BTreeMap::new();
-        for cx in [1, 0] {
-            let c = self.chunk((cx, 0))?;
+        for cx in if reverse {
+            [origin.0 + 1, origin.0]
+        } else {
+            [origin.0, origin.0 + 1]
+        } {
+            let c = self.chunk((cx, origin.1))?;
             for x in 0..16 {
                 for z in 0..16 {
                     for y in -64..320 {
@@ -3143,7 +3352,7 @@ impl SourceTerrain {
                                         | DEEPSLATE_COAL_ORE
                                 )
                         {
-                            actual.insert((cx * 16 + x, y, z), b);
+                            actual.insert((cx * 16 + x, y, origin.1 * 16 + z), b);
                         }
                     }
                 }
@@ -3174,7 +3383,10 @@ impl SourceTerrain {
                 ));
             }
         }
-        if expected.is_empty() || traces.len() != if self.copper_enabled { 60 } else { 36 } {
+        if expected.is_empty()
+            || (!self.ordered_enabled && traces.len() != if self.copper_enabled { 60 } else { 36 })
+            || (self.ordered_enabled && traces.len() < 36)
+        {
             return Err("Incomplete source live iron fixture".into());
         }
         Ok(format!(
@@ -3320,4 +3532,47 @@ fn source_live_copper_if_supplied() {
         .enable_copper(true)
         .unwrap();
     println!("{}", terrain.verify_iron(&path).unwrap());
+}
+
+#[test]
+fn source_ordered_ore_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_ORDERED_ORE_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    for (name, origin) in [("ordered", (0, 0)), ("warm", (64, 176))] {
+        for (ord, reverse) in [("forward", false), ("reverse", true)] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_iron(true)
+                .unwrap()
+                .enable_copper(true)
+                .unwrap()
+                .enable_ordered(true)
+                .unwrap();
+            println!(
+                "{name} {ord}: {}",
+                t.verify_ore_area(
+                    &dir.join(format!("source-full-{name}-{ord}.tsv")),
+                    origin,
+                    reverse
+                )
+                .unwrap()
+            );
+            let saved = t.encode_decoration();
+            let mut restored = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_iron(true)
+                .unwrap()
+                .enable_copper(true)
+                .unwrap()
+                .enable_ordered(true)
+                .unwrap();
+            restored.decode_decoration(&mut saved.lines()).unwrap();
+            assert_eq!(restored.encode_decoration(), saved);
+            assert_eq!(t.chunk(origin).unwrap(), restored.chunk(origin).unwrap());
+        }
+    }
 }
