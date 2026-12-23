@@ -1346,5 +1346,17 @@
     "nativeLootRuntimeJson": true,
     "nativeItemDropEntities": false,
     "sourcePlacementCountCases": 64
+  },
+  "sourceDropOracle": {
+    "sourceTicks": 960,
+    "inventoryAddCases": 512,
+    "maxPositionVelocityError": 0,
+    "wetPhysics": false,
+    "nativeDirtDrawPickupFixture": true,
+    "checkpoint": "7.7-dev",
+    "slotsCompared": 18944,
+    "liveWorldDrops": false,
+    "dryTrajectories": 8,
+    "verifiedExeSha256": "E494ADD480D9E9C11B6C600A4BDA5F32B8AA86B9CE1760A49680A4FB00E50BF4"
   }
 }

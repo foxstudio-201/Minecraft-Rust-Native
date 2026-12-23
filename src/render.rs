@@ -366,6 +366,7 @@ pub struct Renderer {
     models: BTreeMap<String, Vec<ModelQuad>>,
     weights: BTreeMap<String, Vec<u32>>,
     showcase: Vec<(String, Pos)>,
+    drop_fixture: Option<crate::drops::DropBody>,
     proof_lighting: Option<crate::lightblocks::ProofLighting>,
     proof_sky: Option<crate::environment::SkyAttributes>,
     celestial_textures: Option<[u32; 9]>,
@@ -436,6 +437,7 @@ impl Renderer {
                 models: atlas.models,
                 weights: atlas.weights,
                 showcase: Vec::new(),
+                drop_fixture: None,
                 proof_lighting: None,
                 proof_sky: None,
                 celestial_textures: None,
@@ -680,6 +682,9 @@ impl Renderer {
             glEnable(GL_DEPTH_TEST);
         }
     }
+    pub fn set_drop_fixture(&mut self, body: Option<crate::drops::DropBody>) {
+        self.drop_fixture = body;
+    }
     pub unsafe fn draw_without_hud(&self, w: &World, p: &Player, width: i32, height: i32) {
         unsafe {
             let (width, height) = (width.max(1), height.max(1));
@@ -757,6 +762,35 @@ impl Renderer {
             glDisableClientState(GL_VERTEX_ARRAY);
             glDisableClientState(GL_TEXTURE_COORD_ARRAY);
             glDisableClientState(GL_COLOR_ARRAY);
+            // Isolated dirt item QA: source cube model, ground scale .25, minY corrected
+            // by source ItemEntityRenderer to hover .0625 plus sin(age/10 + bob)*.1+.1.
+            if let Some(body) = self.drop_fixture {
+                let age = body.age as f32;
+                let bob = 0f32;
+                let lift = (age / 10. + bob).sin() * 0.1 + 0.1 + 0.0625 + 0.125;
+                glPushMatrix();
+                glTranslatef(
+                    body.pos[0] as f32,
+                    body.pos[1] as f32 + lift,
+                    body.pos[2] as f32,
+                );
+                glRotatef((age / 20. + bob).to_degrees(), 0., 1., 0.);
+                glScalef(0.25, 0.25, 0.25);
+                glTranslatef(-0.5, -0.5, -0.5);
+                glBindTexture(GL_TEXTURE_2D, self.tex);
+                for f in 0..6 {
+                    let shade = [0.65, 0.65, 1., 0.5, 0.82, 0.82][f];
+                    glColor3f(shade, shade, shade);
+                    glBegin(GL_QUADS);
+                    for v in FACES[f] {
+                        let [u, t] = assets::uv(f, v, self.faces[DIRT as usize][f], self.tiles);
+                        glTexCoord2f(u, t);
+                        glVertex3f(v[0], v[1], v[2]);
+                    }
+                    glEnd();
+                }
+                glPopMatrix();
+            }
             glDisable(GL_ALPHA_TEST);
             glDisable(GL_TEXTURE_2D);
             glDisable(GL_FOG);

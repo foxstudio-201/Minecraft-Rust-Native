@@ -4,6 +4,7 @@ mod ao;
 mod assets;
 mod collision;
 mod craft;
+mod drops;
 mod environment;
 mod fluid;
 mod lightblocks;
@@ -122,6 +123,7 @@ struct Launch {
     craft_reference: Option<PathBuf>,
     table_reference: Option<PathBuf>,
     mining_reference: Option<PathBuf>,
+    drop_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -189,6 +191,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut craft_reference = None;
     let mut table_reference = None;
     let mut mining_reference = None;
+    let mut drop_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -236,6 +239,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-drop-reference" => {
+                drop_reference = Some(PathBuf::from(it.next().ok_or("Missing drop oracle")?));
             }
             "--native-mining-reference" => {
                 mining_reference = Some(PathBuf::from(it.next().ok_or("Missing mining oracle")?));
@@ -531,6 +537,7 @@ fn launch_args() -> Result<Launch, String> {
         craft_reference,
         table_reference,
         mining_reference,
+        drop_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -965,6 +972,64 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.drop_reference.as_ref() {
+                    let report = drops::verify(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    actor.yaw = 0.;
+                    actor.pitch = -28.;
+                    let [x, y, z] = actor.physical_position();
+                    let floor = collision::Bounds {
+                        min: [x - 20., y - 1., z - 20.],
+                        max: [x + 20., y, z + 20.],
+                    };
+                    let mut body = drops::DropBody {
+                        pos: [x, y + 0.7, z - 2.6],
+                        velocity: [0., 0., 0.],
+                        grounded: false,
+                        age: 0,
+                        delay: 10,
+                        phase: 0,
+                    };
+                    for _ in 0..12 {
+                        body.dry_tick(&[floor], 0.6);
+                    }
+                    renderer.sync(&mut scene, &actor);
+                    renderer.set_drop_fixture(Some(body));
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-dirt-drop-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let stack = world::ItemStack::new(DIRT, 1);
+                    assert_eq!(drops::try_pickup(body, &mut actor, stack), stack);
+                    actor.z = (z - 1.8) as f32;
+                    actor.motion_position = None;
+                    assert_eq!(
+                        drops::try_pickup(body, &mut actor, stack),
+                        world::ItemStack::EMPTY
+                    );
+                    assert_eq!(actor.inventory_stack(27), stack);
+                    renderer.set_drop_fixture(None);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-dirt-drop-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(
+                        dir.join("native-drop-proof.txt"),
+                        report + "native_dirt_drop_draw_and_pickup_fixture=true\n",
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
                 if let Some(path) = cfg.mining_reference.as_ref() {
                     let loot = loot.as_ref().ok_or("Missing source loot data")?;
                     let report = loot.verify(path)?;
@@ -4415,6 +4480,10 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
             worldgen::verify_climate(&mut reference, path, 3)?,
         )
         .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.drop_reference {
+        fs::write(dir.join("original-drop-proof.txt"), drops::verify(path)?)
+            .map_err(|e| e.to_string())?;
     }
     if let Some(path) = &cfg.mining_reference {
         let loot = mining::Loot::load(&mut reference);
