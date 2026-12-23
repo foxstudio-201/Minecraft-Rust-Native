@@ -1,0 +1,1287 @@
+use serde_json::Value;
+use sha1::{Digest, Sha1};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::{Cursor, Read},
+    path::{Path, PathBuf},
+};
+use zip::ZipArchive;
+const REF_SHA: &str = "c51ee711a01fe08367403248f57ab6be85b372ac";
+const INDEX_SHA: &str = "0ce67b61b37acccf33b9851b92095c2b8343f9a9";
+const BLOCKS: [&str; 8] = [
+    "grass_block",
+    "dirt",
+    "stone",
+    "oak_log",
+    "oak_leaves",
+    "sand",
+    "oak_planks",
+    "bedrock",
+];
+const FACES: [&str; 6] = ["east", "west", "up", "down", "south", "north"];
+type Result<T> = std::result::Result<T, String>;
+
+pub(crate) fn default_reference() -> Option<PathBuf> {
+    let relative = Path::new("XyoLauncher/shared/versions/26.4.1/26.4.1.jar");
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|p| p.join(relative));
+    let user = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .map(|p| p.join("AppData/Local").join(relative));
+    local.into_iter().chain(user).find(|p| p.is_file())
+}
+fn safe(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .split('/')
+            .all(|x| !x.is_empty() && x != "." && x != ".." && !x.contains(['\\', ':', '\0']))
+}
+fn digest(path: &Path) -> Result<String> {
+    let mut f = File::open(path).map_err(|e| e.to_string())?;
+    let mut h = Sha1::new();
+    let mut b = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut b).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        h.update(&b[..n]);
+    }
+    Ok(format!("{:x}", h.finalize()))
+}
+enum Source {
+    Archive(ZipArchive<File>),
+    Directory(PathBuf),
+}
+impl Source {
+    fn open(path: &Path) -> Result<Self> {
+        if path.is_dir() {
+            Ok(Self::Directory(
+                path.canonicalize().map_err(|e| e.to_string())?,
+            ))
+        } else {
+            Ok(Self::Archive(
+                ZipArchive::new(File::open(path).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?,
+            ))
+        }
+    }
+    fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
+        if !safe(name) {
+            return Err(format!("Invalid asset path: {name}"));
+        }
+        match self {
+            Self::Archive(z) => {
+                let mut f = match z.by_name(name) {
+                    Ok(f) => f,
+                    Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+                    Err(e) => return Err(e.to_string()),
+                };
+                if f.size() > 64 * 1024 * 1024 {
+                    return Err("Asset exceeds 64 MiB limit".into());
+                }
+                let mut b = Vec::with_capacity(f.size() as usize);
+                f.read_to_end(&mut b).map_err(|e| e.to_string())?;
+                Ok(Some(b))
+            }
+            Self::Directory(root) => {
+                let file = root.join(name);
+                if !file.is_file() {
+                    return Ok(None);
+                }
+                let canonical = file.canonicalize().map_err(|e| e.to_string())?;
+                if !canonical.starts_with(root.as_path()) {
+                    return Err("Resource pack path escapes its root".into());
+                }
+                if fs::metadata(&canonical).map_err(|e| e.to_string())?.len() > 64 * 1024 * 1024 {
+                    return Err("Asset exceeds 64 MiB limit".into());
+                }
+                Ok(Some(fs::read(canonical).map_err(|e| e.to_string())?))
+            }
+        }
+    }
+    fn names(&self) -> BTreeSet<String> {
+        match self {
+            Self::Archive(z) => z
+                .file_names()
+                .filter(|n| !n.ends_with('/'))
+                .map(str::to_owned)
+                .collect(),
+            Self::Directory(root) => {
+                fn visit(root: &Path, dir: &Path, out: &mut BTreeSet<String>) {
+                    if let Ok(entries) = fs::read_dir(dir) {
+                        for item in entries.flatten() {
+                            if let Ok(t) = item.file_type() {
+                                if t.is_dir() {
+                                    visit(root, &item.path(), out);
+                                } else if t.is_file() {
+                                    if let Ok(rel) = item.path().strip_prefix(root) {
+                                        out.insert(rel.to_string_lossy().replace('\\', "/"));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let mut names = BTreeSet::new();
+                visit(root, root, &mut names);
+                names
+            }
+        }
+    }
+}
+#[derive(Clone)]
+struct PackInfo {
+    names: BTreeSet<String>,
+    overlays: Vec<String>,
+}
+pub(crate) struct Reference {
+    base: Source,
+    names: BTreeSet<String>,
+    packs: Vec<(Source, PackInfo)>,
+    index: BTreeMap<String, (String, u64)>,
+    objects: PathBuf,
+    version: Value,
+}
+fn json(b: &[u8]) -> Result<Value> {
+    serde_json::from_slice(b).map_err(|e| e.to_string())
+}
+fn num_format(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_array()?.first()?.as_u64())
+}
+fn overlay_compatible(e: &Value) -> bool {
+    let current = 104;
+    if let (Some(a), Some(b)) = (
+        e.get("min_format").and_then(num_format),
+        e.get("max_format").and_then(num_format),
+    ) {
+        return (a..=b).contains(&current);
+    }
+    if let Some(v) = e.get("formats") {
+        if let Some(n) = v.as_u64() {
+            return n == current;
+        }
+        if let Some(a) = v.as_array() {
+            if a.len() == 2 {
+                return (a[0].as_u64().unwrap_or(105)..=a[1].as_u64().unwrap_or(0))
+                    .contains(&current);
+            }
+        }
+        if let (Some(a), Some(b)) = (
+            v.get("min_inclusive").and_then(num_format),
+            v.get("max_inclusive").and_then(num_format),
+        ) {
+            return (a..=b).contains(&current);
+        }
+    }
+    false
+}
+impl Reference {
+    pub(crate) fn open(jar: &Path, assets: Option<&Path>, packs: &[PathBuf]) -> Result<Self> {
+        if fs::metadata(jar).map_err(|e| e.to_string())?.len() != 42_629_497
+            || digest(jar)? != REF_SHA
+        {
+            return Err(
+                "Reference JAR is not the verified official Minecraft 26.4.1 client".into(),
+            );
+        }
+        let mut base = Source::open(jar)?;
+        let names = base.names();
+        let version = json(&base.read("version.json")?.ok_or("version.json missing")?)?;
+        if version["id"] != "26.4.1"
+            || version["world_version"] != 5141
+            || version["protocol_version"] != 779
+        {
+            return Err("Reference version metadata mismatch".into());
+        }
+        let assets = assets
+            .map(Path::to_path_buf)
+            .or_else(|| Some(jar.parent()?.parent()?.parent()?.join("assets")))
+            .ok_or("No Xyo assets root")?;
+        let index_path = assets.join("indexes/36.json");
+        if digest(&index_path)? != INDEX_SHA {
+            return Err("Minecraft 26.4.1 asset index 36 failed SHA-1 verification".into());
+        }
+        let idx = json(&fs::read(index_path).map_err(|e| e.to_string())?)?;
+        let mut index = BTreeMap::new();
+        for (k, v) in idx["objects"]
+            .as_object()
+            .ok_or("Missing indexed object map")?
+        {
+            let h = v["hash"].as_str().ok_or("Missing object hash")?.to_owned();
+            if h.len() != 40 || !h.bytes().all(|c| c.is_ascii_hexdigit()) || !safe(k) {
+                return Err("Invalid asset index entry".into());
+            }
+            index.insert(
+                k.clone(),
+                (h, v["size"].as_u64().ok_or("Missing resource size")?),
+            );
+        }
+        let mut sources = Vec::new();
+        for p in packs {
+            let mut src = Source::open(p)?;
+            let pack = json(
+                &src.read("pack.mcmeta")?
+                    .ok_or("Resource pack missing pack.mcmeta")?,
+            )?;
+            if !pack["pack"].is_object() {
+                return Err("Invalid resource pack metadata".into());
+            }
+            let mut overlays = Vec::new();
+            if let Some(list) = pack["overlays"]["entries"].as_array() {
+                for e in list {
+                    if overlay_compatible(e) {
+                        let dir = e["directory"]
+                            .as_str()
+                            .ok_or("Missing resource pack overlay directory")?;
+                        if !safe(dir) {
+                            return Err("Unsafe resource pack overlay directory".into());
+                        }
+                        overlays.push(dir.to_owned());
+                    }
+                }
+            }
+            let names = src.names();
+            sources.push((src, PackInfo { names, overlays }));
+        }
+        Ok(Self {
+            base,
+            names,
+            packs: sources,
+            index,
+            objects: assets.join("objects"),
+            version,
+        })
+    }
+    pub(crate) fn read(&mut self, name: &str) -> Result<Vec<u8>> {
+        if !name.starts_with("assets/") && !name.starts_with("data/") {
+            return Err("Reference resource path must use assets/ or data/".into());
+        }
+        if !safe(name) {
+            return Err("Unsafe reference resource".into());
+        }
+        for (src, p) in self.packs.iter_mut().rev() {
+            for d in p.overlays.iter().rev() {
+                let key = format!("{d}/{name}");
+                if p.names.contains(&key) {
+                    if let Some(b) = src.read(&key)? {
+                        return Ok(b);
+                    }
+                }
+            }
+            if p.names.contains(name) {
+                if let Some(b) = src.read(name)? {
+                    return Ok(b);
+                }
+            }
+        }
+        // The indexed external assets layer in 26.4.1 supersedes in-JAR placeholders
+        // such as the 1x1 title panoramas. Resource-pack override above remains first.
+        if let Some(key) = name.strip_prefix("assets/") {
+            if let Some((h, len)) = self.index.get(key) {
+                let path = self.objects.join(&h[..2]).join(h);
+                if fs::metadata(&path)
+                    .map_err(|e| format!("Asset {key}: {e}"))?
+                    .len()
+                    != *len
+                    || *len > 64 * 1024 * 1024
+                {
+                    return Err(format!("Asset size mismatch: {key}"));
+                }
+                if digest(&path)? != *h {
+                    return Err(format!("Asset hash mismatch: {key}"));
+                }
+                return fs::read(path).map_err(|e| e.to_string());
+            }
+        }
+        if let Some(b) = self.base.read(name)? {
+            return Ok(b);
+        }
+        Err(format!("Missing resource: {name}"))
+    }
+    fn json(&mut self, name: &str) -> Result<Value> {
+        json(&self.read(name)?)
+    }
+    pub(crate) fn base_blockstate_paths(&self) -> Vec<String> {
+        self.names
+            .iter()
+            .filter(|n| n.starts_with("assets/minecraft/blockstates/") && n.ends_with(".json"))
+            .cloned()
+            .collect()
+    }
+    pub(crate) fn base_json(&mut self, path: &str) -> Result<Value> {
+        json(
+            &self
+                .base
+                .read(path)?
+                .ok_or_else(|| format!("Missing base asset {path}"))?,
+        )
+    }
+    pub(crate) fn inventory(&mut self) -> Result<String> {
+        let count = |prefix: &str, suffix: &str| {
+            self.names
+                .iter()
+                .filter(|n| n.starts_with(prefix) && n.ends_with(suffix))
+                .count()
+        };
+        let (states, models, blocks, gui, entity, items, item_models) = (
+            count("assets/minecraft/blockstates/", ".json"),
+            count("assets/minecraft/models/block/", ".json"),
+            count("assets/minecraft/textures/block/", ".png"),
+            count("assets/minecraft/textures/gui/", ".png"),
+            count("assets/minecraft/textures/entity/", ".png"),
+            count("assets/minecraft/items/", ".json"),
+            count("assets/minecraft/models/item/", ".json"),
+        );
+        let objects = self.index.len();
+        let ogg = self
+            .index
+            .keys()
+            .filter(|n| n.starts_with("minecraft/sounds/") && n.ends_with(".ogg"))
+            .count();
+        let events = self.json("assets/minecraft/sounds.json")?;
+        let event_count = events
+            .as_object()
+            .ok_or("Invalid sounds definitions")?
+            .len();
+        let first = self
+            .index
+            .keys()
+            .find(|n| n.ends_with(".ogg") && n.starts_with("minecraft/sounds/"))
+            .ok_or("No sound objects")?
+            .clone();
+        let audio = self.read(&format!("assets/{first}"))?;
+        if !audio.starts_with(b"OggS") {
+            return Err("Indexed OGG lookup failed".into());
+        }
+        let sample = self.read("assets/minecraft/textures/gui/book.png")?;
+        if !sample.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err("GUI path lookup failed".into());
+        }
+        let packs = self.packs.len();
+        Ok(format!(
+            "reference_version=26.4.1\nworld_version={}\nprotocol_version={}\nresource_pack_format=104.0\nbase_blockstate_json={states}\nbase_block_model_json={models}\nbase_block_texture_png={blocks}\nbase_gui_texture_png={gui}\nbase_entity_texture_png={entity}\nbase_item_definition_json={items}\nbase_item_model_json={item_models}\nasset_index_objects={objects}\nsound_ogg_indexed={ogg}\nsound_event_definitions={event_count}\nverified_gui_png_lookup=PASS\nverified_sound_ogg_lookup=PASS ({first}, {} bytes)\nresource_pack_layers={packs}\n",
+            self.version["world_version"],
+            self.version["protocol_version"],
+            audio.len()
+        ))
+    }
+}
+fn path(id: &str, kind: &str, suffix: &str) -> Result<String> {
+    let (namespace, id) = id.split_once(':').unwrap_or(("minecraft", id));
+    if !safe(namespace) || namespace.contains('/') || !safe(id) {
+        return Err(format!("Invalid model/texture identifier {id}"));
+    }
+    Ok(format!("assets/{namespace}/{kind}/{id}.{suffix}"))
+}
+#[derive(Clone, Default)]
+struct Definition {
+    textures: BTreeMap<String, String>,
+    elements: Vec<Value>,
+}
+fn model(r: &mut Reference, id: &str, depth: usize) -> Result<Definition> {
+    if depth > 24 {
+        return Err("Model parent chain too deep".into());
+    }
+    let v = r.json(&path(id, "models", "json")?)?;
+    let mut result = match v["parent"].as_str() {
+        Some(p) => model(r, p, depth + 1)?,
+        None => Definition::default(),
+    };
+    if let Some(m) = v["textures"].as_object() {
+        for (k, v) in m {
+            result.textures.insert(
+                k.clone(),
+                v.as_str().ok_or("Invalid texture variable")?.to_owned(),
+            );
+        }
+    }
+    if let Some(e) = v["elements"].as_array() {
+        result.elements = e.to_vec();
+    }
+    Ok(result)
+}
+fn texture_ref(id: &str, vars: &BTreeMap<String, String>) -> Result<String> {
+    let mut value = id.to_owned();
+    for _ in 0..32 {
+        if let Some(k) = value.strip_prefix('#') {
+            value = vars
+                .get(k)
+                .ok_or_else(|| format!("Missing texture variable #{k}"))?
+                .clone();
+        } else {
+            return path(&value, "textures", "png");
+        }
+    }
+    Err("Texture variable cycle".into())
+}
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Layer {
+    path: String,
+    tint: [u8; 3],
+}
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Face {
+    pub(crate) tile: usize,
+    pub(crate) uv: [f32; 4],
+    pub(crate) rotation: u16,
+}
+impl Default for Face {
+    fn default() -> Self {
+        Self {
+            tile: 0,
+            uv: [0., 0., 16., 16.],
+            rotation: 0,
+        }
+    }
+}
+pub(crate) struct Atlas {
+    pub(crate) image: Vec<u8>,
+    pub(crate) width: i32,
+    pub(crate) height: i32,
+    pub(crate) faces: [[Face; 6]; 9],
+    pub(crate) summary: String,
+    pub(crate) hud: Option<HudAssets>,
+    pub(crate) models: BTreeMap<String, Vec<ModelQuad>>,
+}
+pub(crate) struct Image {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) rgba: Vec<u8>,
+}
+pub(crate) struct HudAssets {
+    pub(crate) hotbar: Image,
+    pub(crate) selection: Image,
+    pub(crate) crosshair: Image,
+    pub(crate) creative: Image,
+    pub(crate) scroller: Image,
+    pub(crate) highlight: Image,
+    pub(crate) plant_icons: [Image; 2],
+}
+#[derive(Clone, Debug)]
+pub(crate) struct ModelQuad {
+    pub(crate) pos: [[f32; 3]; 4],
+    pub(crate) uv: [[f32; 2]; 4],
+    pub(crate) tile: usize,
+    pub(crate) shade: f32,
+    pub(crate) cull_face: Option<usize>,
+}
+
+pub(crate) fn png(data: Vec<u8>) -> Result<Image> {
+    let mut d = png::Decoder::new(Cursor::new(data));
+    d.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut r = d.read_info().map_err(|e| e.to_string())?;
+    let info = r.info();
+    if info.width == 0 || info.height == 0 || info.width > 4096 || info.height > 4096 {
+        return Err("Unsupported texture dimensions".into());
+    }
+    let mut out = vec![0; r.output_buffer_size()];
+    let info = r.next_frame(&mut out).map_err(|e| e.to_string())?;
+    let data = &out[..info.buffer_size()];
+    let mut rgba = Vec::with_capacity(info.width as usize * info.height as usize * 4);
+    match info.color_type {
+        png::ColorType::Rgba => rgba.extend_from_slice(data),
+        png::ColorType::Rgb => {
+            for p in data.chunks_exact(3) {
+                rgba.extend_from_slice(&[p[0], p[1], p[2], 255]);
+            }
+        }
+        png::ColorType::Grayscale => {
+            for c in data {
+                rgba.extend_from_slice(&[*c, *c, *c, 255]);
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for p in data.chunks_exact(2) {
+                rgba.extend_from_slice(&[p[0], p[0], p[0], p[1]]);
+            }
+        }
+        _ => return Err("Unsupported PNG color type".into()),
+    }
+    Ok(Image {
+        width: info.width as usize,
+        height: info.height as usize,
+        rgba,
+    })
+}
+fn sample(image: &Image, x: usize, y: usize, n: usize) -> [u8; 4] {
+    let x = x * image.width / n;
+    let y = y * image.height / n;
+    let i = (y * image.width + x) * 4;
+    image.rgba[i..i + 4].try_into().unwrap()
+}
+fn tint_map(r: &mut Reference, path: &str, t: f64, h: f64) -> Result<[u8; 3]> {
+    let i = png(r.read(path)?)?;
+    let x = ((1.0 - t.clamp(0., 1.)) * (i.width - 1) as f64) as usize;
+    let y = ((1.0 - (h.clamp(0., 1.) * t.clamp(0., 1.))) * (i.height - 1) as f64) as usize;
+    let k = (y * i.width + x) * 4;
+    Ok(i.rgba[k..k + 3].try_into().unwrap())
+}
+fn face_uv(v: &Value) -> Result<[f32; 4]> {
+    if let Some(a) = v["uv"].as_array() {
+        if a.len() != 4 {
+            return Err("Invalid UV rectangle".into());
+        }
+        let mut u = [0.; 4];
+        for (i, n) in a.iter().enumerate() {
+            u[i] = n.as_f64().ok_or("Invalid UV coordinate")? as f32;
+            if !(0.0..=16.0).contains(&u[i]) {
+                return Err("UV outside supported cube".into());
+            }
+        }
+        Ok(u)
+    } else {
+        Ok([0., 0., 16., 16.])
+    }
+}
+fn full_cube(v: &Value) -> bool {
+    v["from"] == serde_json::json!([0, 0, 0])
+        && v["to"] == serde_json::json!([16, 16, 16])
+        && v.get("rotation").is_none()
+}
+const CUBE_CORNERS: [[[f32; 3]; 4]; 6] = [
+    [[1., 0., 0.], [1., 0., 1.], [1., 1., 1.], [1., 1., 0.]],
+    [[0., 0., 1.], [0., 0., 0.], [0., 1., 0.], [0., 1., 1.]],
+    [[0., 1., 0.], [1., 1., 0.], [1., 1., 1.], [0., 1., 1.]],
+    [[0., 0., 1.], [1., 0., 1.], [1., 0., 0.], [0., 0., 0.]],
+    [[1., 0., 1.], [0., 0., 1.], [0., 1., 1.], [1., 1., 1.]],
+    [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
+];
+const DIRS: [[f32; 3]; 6] = [
+    [1., 0., 0.],
+    [-1., 0., 0.],
+    [0., 1., 0.],
+    [0., -1., 0.],
+    [0., 0., 1.],
+    [0., 0., -1.],
+];
+fn face_xy(face: usize, p: [f32; 3]) -> [f32; 2] {
+    let [x, y, z] = p;
+    match face {
+        0 => [1. - z, 1. - y],
+        1 => [z, 1. - y],
+        2 => [x, z],
+        3 => [x, 1. - z],
+        4 => [x, 1. - y],
+        _ => [1. - x, 1. - y],
+    }
+}
+fn v3(v: &Value) -> Result<[f32; 3]> {
+    let a = v.as_array().ok_or("Model vector missing")?;
+    if a.len() != 3 {
+        return Err("Model vector must have three components".into());
+    }
+    let mut out = [0.; 3];
+    for (i, v) in a.iter().enumerate() {
+        out[i] = v.as_f64().ok_or("Invalid model vector")? as f32;
+        if !out[i].is_finite() {
+            return Err("Non-finite model vector".into());
+        }
+    }
+    Ok(out)
+}
+fn rot(p: [f32; 3], axis: usize, angle: f32) -> [f32; 3] {
+    let (s, c) = angle.to_radians().sin_cos();
+    let [x, y, z] = p;
+    match axis {
+        0 => [x, y * c - z * s, y * s + z * c],
+        1 => [x * c + z * s, y, -x * s + z * c],
+        _ => [x * c - y * s, x * s + y * c, z],
+    }
+}
+fn around(p: [f32; 3], origin: [f32; 3], axis: usize, angle: f32, rescale: bool) -> [f32; 3] {
+    let mut r = rot(
+        [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]],
+        axis,
+        angle,
+    );
+    if rescale {
+        let f = 1.0 / angle.to_radians().cos().abs().max(0.01);
+        for (a, v) in r.iter_mut().enumerate() {
+            if a != axis {
+                *v *= f;
+            }
+        }
+    }
+    [r[0] + origin[0], r[1] + origin[1], r[2] + origin[2]]
+}
+fn state_dir(d: usize, x: f32, y: f32) -> usize {
+    let v = rot(rot(DIRS[d], 0, -x), 1, -y);
+    DIRS.iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| {
+            let dot = |d: &[f32; 3]| d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
+            dot(a).total_cmp(&dot(b))
+        })
+        .unwrap()
+        .0
+}
+fn select_model<'a>(v: &'a Value) -> Result<&'a Value> {
+    if let Some(a) = v.as_array() {
+        a.first().ok_or("Empty model alternatives".into())
+    } else {
+        Ok(v)
+    }
+}
+fn selector_matches(selector: &str, props: &BTreeMap<String, String>) -> bool {
+    selector.split(',').filter(|s| !s.is_empty()).all(|s| {
+        let Some((k, v)) = s.split_once('=') else {
+            return false;
+        };
+        props.get(k).is_some_and(|a| a == v)
+    })
+}
+fn condition_matches(v: &Value, props: &BTreeMap<String, String>) -> bool {
+    if let Some(map) = v.as_object() {
+        return map.iter().all(|(name, s)| {
+            if name == "OR" {
+                return s
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|x| condition_matches(x, props)));
+            }
+            if name == "AND" {
+                return s
+                    .as_array()
+                    .is_some_and(|a| a.iter().all(|x| condition_matches(x, props)));
+            }
+            let Some(value) = props.get(name) else {
+                return false;
+            };
+            s.as_str().is_some_and(|q| {
+                q.split('|').any(|k| {
+                    if let Some(k) = k.strip_prefix('!') {
+                        value != k
+                    } else {
+                        value == k
+                    }
+                })
+            })
+        });
+    }
+    false
+}
+fn variants<'a>(state: &'a Value, props: &BTreeMap<String, String>) -> Result<Vec<&'a Value>> {
+    let mut out = Vec::new();
+    if let Some(m) = state["variants"].as_object() {
+        let mut found = m
+            .iter()
+            .filter(|(selector, _)| selector_matches(selector, props));
+        let (_, v) = found.next().ok_or("No matching model variant")?;
+        if found.next().is_some() {
+            return Err("Multiple matching model variants".into());
+        }
+        out.push(select_model(v)?);
+    }
+    if let Some(parts) = state["multipart"].as_array() {
+        for v in parts {
+            if v.get("when").is_none_or(|w| condition_matches(w, props)) {
+                out.push(select_model(&v["apply"])?);
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err("No matching model parts".into());
+    }
+    Ok(out)
+}
+fn tile_for(layer: Layer, keys: &mut Vec<Vec<Layer>>) -> usize {
+    let layers = vec![layer];
+    if let Some(i) = keys.iter().position(|l| l == &layers) {
+        i
+    } else {
+        keys.push(layers);
+        keys.len() - 1
+    }
+}
+fn bake_variant(
+    r: &mut Reference,
+    v: &Value,
+    tile_keys: &mut Vec<Vec<Layer>>,
+    grass: [u8; 3],
+) -> Result<Vec<ModelQuad>> {
+    let id = v["model"].as_str().ok_or("Missing model variant")?;
+    let x = v["x"].as_i64().unwrap_or(0) as f32;
+    let y = v["y"].as_i64().unwrap_or(0) as f32;
+    if x % 90. != 0. || y % 90. != 0. {
+        return Err("Unsupported model state rotation".into());
+    }
+    let lock = v["uvlock"].as_bool().unwrap_or(false);
+    let m = model(r, id, 0)?;
+    let mut out = Vec::new();
+    for element in &m.elements {
+        let from = v3(&element["from"])?.map(|v| v / 16.0);
+        let to = v3(&element["to"])?.map(|v| v / 16.0);
+        if (0..3).any(|i| from[i] > to[i]) {
+            return Err("Reversed model bounds".into());
+        }
+        let element_rotation = if let Some(rot) = element.get("rotation") {
+            let origin = v3(&rot["origin"])?.map(|x| x / 16.);
+            let axis = match rot["axis"].as_str() {
+                Some("x") => 0,
+                Some("y") => 1,
+                Some("z") => 2,
+                _ => return Err("Unsupported element axis".into()),
+            };
+            let angle = rot["angle"]
+                .as_f64()
+                .ok_or("Missing element rotation angle")? as f32;
+            Some((
+                origin,
+                axis,
+                angle,
+                rot["rescale"].as_bool().unwrap_or(false),
+            ))
+        } else {
+            None
+        };
+        for (f, face) in FACES.iter().enumerate() {
+            let item = &element["faces"][face];
+            if item.is_null() {
+                continue;
+            }
+            let uvrect = face_uv(item)?;
+            let rotation = item["rotation"].as_u64().unwrap_or(0) as usize;
+            if ![0, 90, 180, 270].contains(&rotation) {
+                return Err("Unsupported model face UV rotation".into());
+            }
+            let mut pos = [[0.; 3]; 4];
+            let mut original_xy = [[0.; 2]; 4];
+            for (i, c) in CUBE_CORNERS[f].iter().enumerate() {
+                let mut p = [
+                    from[0] + (to[0] - from[0]) * c[0],
+                    from[1] + (to[1] - from[1]) * c[1],
+                    from[2] + (to[2] - from[2]) * c[2],
+                ];
+                original_xy[i] = face_xy(f, *c);
+                if let Some((origin, axis, angle, rescale)) = element_rotation {
+                    p = around(p, origin, axis, angle, rescale);
+                }
+                p = around(p, [0.5; 3], 0, -x, false);
+                p = around(p, [0.5; 3], 1, -y, false);
+                pos[i] = p;
+            }
+            let dest_face = state_dir(f, x, y);
+            let xy = if lock {
+                let mut dest = pos.map(|v| face_xy(dest_face, v));
+                let min = [
+                    dest.iter().map(|v| v[0]).fold(f32::INFINITY, f32::min),
+                    dest.iter().map(|v| v[1]).fold(f32::INFINITY, f32::min),
+                ];
+                let max = [
+                    dest.iter().map(|v| v[0]).fold(f32::NEG_INFINITY, f32::max),
+                    dest.iter().map(|v| v[1]).fold(f32::NEG_INFINITY, f32::max),
+                ];
+                for a in &mut dest {
+                    for j in 0..2 {
+                        a[j] = if max[j] - min[j] > 1e-6 {
+                            (a[j] - min[j]) / (max[j] - min[j])
+                        } else {
+                            0.
+                        };
+                    }
+                }
+                dest
+            } else {
+                original_xy
+            };
+            let mut us = [[0.; 2]; 4];
+            for (i, [mut u, mut v]) in xy.into_iter().enumerate() {
+                for _ in 0..rotation / 90 {
+                    (u, v) = (1. - v, u);
+                }
+                us[i] = [
+                    (uvrect[0] + u * (uvrect[2] - uvrect[0])) / 16.,
+                    (uvrect[1] + v * (uvrect[3] - uvrect[1])) / 16.,
+                ];
+            }
+            let path = texture_ref(
+                item["texture"].as_str().ok_or("Face missing texture")?,
+                &m.textures,
+            )?;
+            let tint = if item.get("tintindex").is_some() {
+                grass
+            } else {
+                [255; 3]
+            };
+            let tile = tile_for(Layer { path, tint }, tile_keys);
+            let shade_dir = element["shade_direction_override"]
+                .as_str()
+                .and_then(|n| FACES.iter().position(|f| *f == n))
+                .map(|f| state_dir(f, x, y))
+                .unwrap_or(dest_face);
+            let shade = if element["shade"].as_bool() == Some(false) {
+                1.0
+            } else {
+                crate::lightdata::flat_factor(shade_dir)
+            };
+            let cull_face = item["cullface"]
+                .as_str()
+                .and_then(|n| FACES.iter().position(|d| *d == n))
+                .map(|d| state_dir(d, x, y));
+            out.push(ModelQuad {
+                pos,
+                uv: us,
+                tile,
+                shade,
+                cull_face,
+            });
+        }
+    }
+    Ok(out)
+}
+fn props(p: &[(&str, &str)]) -> BTreeMap<String, String> {
+    p.iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+fn build_model_examples(
+    r: &mut Reference,
+    tile_keys: &mut Vec<Vec<Layer>>,
+    grass: [u8; 3],
+    report: &mut String,
+) -> Result<BTreeMap<String, Vec<ModelQuad>>> {
+    let mut cases: Vec<(String, &str, BTreeMap<String, String>)> = Vec::new();
+    for kind in ["bottom", "top", "double"] {
+        cases.push((
+            format!("oak_slab/{kind}"),
+            "oak_slab",
+            props(&[("type", kind)]),
+        ));
+    }
+    for facing in ["north", "east", "south", "west"] {
+        for half in ["bottom", "top"] {
+            for shape in [
+                "straight",
+                "inner_left",
+                "inner_right",
+                "outer_left",
+                "outer_right",
+            ] {
+                cases.push((
+                    format!("oak_stairs/{facing}/{half}/{shape}"),
+                    "oak_stairs",
+                    props(&[("facing", facing), ("half", half), ("shape", shape)]),
+                ));
+            }
+        }
+    }
+    cases.push(("short_grass".into(), "short_grass", BTreeMap::new()));
+    cases.push(("dandelion".into(), "dandelion", BTreeMap::new()));
+    for m in 0_u8..16 {
+        let p = ["north", "east", "south", "west"]
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                (
+                    d.to_string(),
+                    if m & (1 << i) != 0 { "true" } else { "false" }.into(),
+                )
+            })
+            .collect();
+        cases.push((format!("oak_fence/{m}"), "oak_fence", p));
+    }
+    let mut models = BTreeMap::new();
+    for (key, name, p) in cases {
+        let state = r.json(&format!("assets/minecraft/blockstates/{name}.json"))?;
+        let mut mesh = Vec::new();
+        for v in variants(&state, &p)? {
+            mesh.extend(bake_variant(r, v, tile_keys, grass)?);
+        }
+        if mesh.is_empty() {
+            return Err(format!("No faces in source model {key}"));
+        }
+        let min = mesh
+            .iter()
+            .flat_map(|q| q.pos.iter())
+            .map(|p| p[1])
+            .fold(f32::INFINITY, f32::min);
+        let max = mesh
+            .iter()
+            .flat_map(|q| q.pos.iter())
+            .map(|p| p[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+        report.push_str(&format!(
+            "shape_model={key} quads={} y_min={min:.4} y_max={max:.4} cullface_quads={}\n",
+            mesh.len(),
+            mesh.iter().filter(|q| q.cull_face.is_some()).count()
+        ));
+        models.insert(key, mesh);
+    }
+    for (f, facing) in crate::world::FACING.iter().enumerate() {
+        for top in [false, true] {
+            for (shape, name) in crate::world::SHAPES.iter().enumerate() {
+                let key = format!(
+                    "oak_stairs/{facing}/{}/{name}",
+                    if top { "top" } else { "bottom" }
+                );
+                let mesh = &models[&key];
+                let mut mask = 0u8;
+                for x in 0..2 {
+                    for z in 0..2 {
+                        let cx = x as f32 * 0.5 + 0.25;
+                        let cz = z as f32 * 0.5 + 0.25;
+                        let mut lo = 1.0f32;
+                        let mut hi = 0.0f32;
+                        for q in mesh {
+                            let y = q.pos[0][1];
+                            if q.pos.iter().any(|p| (p[1] - y).abs() > 1e-4) {
+                                continue;
+                            }
+                            let a = q
+                                .pos
+                                .iter()
+                                .fold([1.0f32, 1.0], |a, p| [a[0].min(p[0]), a[1].min(p[2])]);
+                            let b = q
+                                .pos
+                                .iter()
+                                .fold([0.0f32, 0.0], |a, p| [a[0].max(p[0]), a[1].max(p[2])]);
+                            if cx > a[0] && cx < b[0] && cz > a[1] && cz < b[1] {
+                                lo = lo.min(y);
+                                hi = hi.max(y);
+                            }
+                        }
+                        for y in 0..2 {
+                            let cy = y as f32 * 0.5 + 0.25;
+                            if cy > lo && cy < hi {
+                                mask |= 1 << (x + 2 * z + 4 * y);
+                            }
+                        }
+                    }
+                }
+                let expected = crate::world::stair_mask(f, top, shape);
+                if mask != expected {
+                    return Err(format!(
+                        "Source stairs shape mismatch {key}: {mask:08b} != {expected:08b}"
+                    ));
+                }
+            }
+        }
+    }
+    report.push_str("stair_source_model_occupancy_40=PASS\n");
+    let slab = &models["oak_slab/bottom"];
+    if (slab
+        .iter()
+        .flat_map(|q| q.pos.iter())
+        .map(|p| p[1])
+        .fold(f32::NEG_INFINITY, f32::max)
+        - 0.5)
+        .abs()
+        > 1e-4
+    {
+        return Err("Default bottom slab height mismatch".into());
+    }
+    let top = &models["oak_slab/top"];
+    if (top
+        .iter()
+        .flat_map(|q| q.pos.iter())
+        .map(|p| p[1])
+        .fold(f32::INFINITY, f32::min)
+        - 0.5)
+        .abs()
+        > 1e-4
+    {
+        return Err("Default top slab lower bound mismatch".into());
+    }
+    if models["oak_fence/15"].len() <= models["oak_fence/0"].len() {
+        return Err("Fence multipart condition did not add supported bars".into());
+    }
+    report.push_str(&format!(
+        "representative_shape_models={} native_gameplay=full_cubes_oak_slabs_oak_stairs_fence_plants\n",
+        models.len()
+    ));
+    Ok(models)
+}
+
+fn validated_cube(mesh: &[ModelQuad]) -> Result<()> {
+    if mesh.len() != 6 {
+        return Err("Expected six full cube faces".into());
+    }
+    let mut mask = 0;
+    for q in mesh {
+        let f = q.cull_face.ok_or("Full cube face lacks cullface")?;
+        if mask & (1 << f) != 0 {
+            return Err("Duplicate cube face".into());
+        }
+        mask |= 1 << f;
+        let axis = [0, 0, 1, 1, 2, 2][f];
+        let plane = if f % 2 == 0 { 1. } else { 0. };
+        if q.pos.iter().any(|p| (p[axis] - plane).abs() > 1e-4) {
+            return Err("Invalid cube face boundary".into());
+        }
+        for i in 0..3 {
+            if i != axis {
+                let lo = q.pos.iter().map(|p| p[i]).fold(f32::INFINITY, f32::min);
+                let hi = q.pos.iter().map(|p| p[i]).fold(f32::NEG_INFINITY, f32::max);
+                if lo.abs() > 1e-4 || (hi - 1.).abs() > 1e-4 {
+                    return Err("Partial cube is not implemented by this block family".into());
+                }
+            }
+        }
+    }
+    if mask != 63 {
+        return Err("Cube face mask incomplete".into());
+    }
+    Ok(())
+}
+fn source_cube(
+    r: &mut Reference,
+    b: u8,
+    tiles: &mut Vec<Vec<Layer>>,
+    grass: [u8; 3],
+) -> Result<Vec<ModelQuad>> {
+    let state = crate::palette::game_state(b);
+    let name = state
+        .name
+        .strip_prefix("minecraft:")
+        .ok_or("Unexpected cube namespace")?;
+    let data = r.json(&format!("assets/minecraft/blockstates/{name}.json"))?;
+    let selectors = variants(&data, &state.properties)?;
+    if selectors.len() != 1 {
+        return Err(format!("Unsupported multi-model cube {name}"));
+    }
+    if data["variants"]
+        .as_object()
+        .is_some_and(|v| v.values().any(Value::is_array))
+    {
+        return Err(format!(
+            "Weighted model alternatives not yet supported for {name}"
+        ));
+    }
+    let mesh = bake_variant(r, selectors[0], tiles, grass)?;
+    validated_cube(&mesh).map_err(|e| format!("{name}: {e}"))?;
+    Ok(mesh)
+}
+pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Result<Atlas> {
+    let biome = r.json("data/minecraft/worldgen/biome/plains.json")?;
+    let t = biome["temperature"].as_f64().unwrap_or(0.8);
+    let h = biome["downfall"].as_f64().unwrap_or(0.4);
+    let grass = tint_map(r, "assets/minecraft/textures/colormap/grass.png", t, h)?;
+    let foliage = tint_map(r, "assets/minecraft/textures/colormap/foliage.png", t, h)?;
+    let mut faces = [[Face::default(); 6]; 9];
+    let mut tile_keys: Vec<Vec<Layer>> = Vec::new();
+    let mut report = String::new();
+    for (i, block) in BLOCKS.iter().enumerate() {
+        let state = r.json(&format!("assets/minecraft/blockstates/{block}.json"))?;
+        let selector = match *block {
+            "grass_block" => "snowy=false",
+            "oak_log" => "axis=y",
+            _ => "",
+        };
+        let v = &state["variants"][selector];
+        let variant = if let Some(a) = v.as_array() {
+            a.first().ok_or("Empty blockstate variants")?
+        } else {
+            v
+        };
+        let id = variant["model"]
+            .as_str()
+            .ok_or_else(|| format!("Unsupported default blockstate {block}"))?;
+        if variant["x"].as_i64().unwrap_or(0) != 0 || variant["y"].as_i64().unwrap_or(0) != 0 {
+            return Err("Default model rotation not yet supported".into());
+        }
+        let m = model(r, id, 0)?;
+        if m.elements.is_empty() || !m.elements.iter().all(full_cube) {
+            return Err(format!("Model {id} is not a supported full cube"));
+        }
+        for (f, face) in FACES.iter().enumerate() {
+            let mut layers = Vec::new();
+            let mut base_uv = None;
+            let mut rot = 0_u16;
+            for elem in &m.elements {
+                let v = &elem["faces"][face];
+                if v.is_null() {
+                    continue;
+                }
+                let uv = face_uv(v)?;
+                let rotation = v["rotation"].as_u64().unwrap_or(0) as u16;
+                if ![0, 90, 180, 270].contains(&rotation) {
+                    return Err("Unsupported face rotation".into());
+                }
+                if let Some(prev) = base_uv {
+                    if prev != uv || rot != rotation {
+                        return Err(
+                            "Overlay UV differs from base; more complete geometry required".into(),
+                        );
+                    }
+                } else {
+                    base_uv = Some(uv);
+                    rot = rotation;
+                }
+                let tex = texture_ref(
+                    v["texture"].as_str().ok_or("Missing face texture")?,
+                    &m.textures,
+                )?;
+                let tint = if v.get("tintindex").is_some() {
+                    if *block == "oak_leaves" {
+                        foliage
+                    } else {
+                        grass
+                    }
+                } else {
+                    [255; 3]
+                };
+                layers.push(Layer { path: tex, tint });
+            }
+            if layers.is_empty() {
+                return Err(format!("Model {id} lacks face {face}"));
+            }
+            let tile = match tile_keys.iter().position(|l| l == &layers) {
+                Some(x) => x,
+                None => {
+                    tile_keys.push(layers.clone());
+                    tile_keys.len() - 1
+                }
+            };
+            faces[i + 1][f] = Face {
+                tile,
+                uv: base_uv.unwrap(),
+                rotation: rot,
+            };
+            report.push_str(&format!("block={block} state={selector:?} model={id} face={face} uv={:?} rotation={rot} layers={}\n",faces[i+1][f].uv,layers.iter().map(|l|format!("{} tint={:?}",l.path,l.tint)).collect::<Vec<_>>().join(" + ")));
+        }
+    }
+    let mut models = build_model_examples(r, &mut tile_keys, grass, &mut report)?;
+    for b in crate::world::LOG_X..=crate::world::MAX_BLOCK {
+        let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
+        let mesh = source_cube(r, b, &mut tile_keys, grass)?;
+        report.push_str(&format!(
+            "generic_cube={key} full_geometry_faces={} model_source=blockstate_json\n",
+            mesh.len()
+        ));
+        models.insert(key, mesh);
+    }
+    report.push_str(&format!(
+        "generic_cube_validated_states={}\n",
+        crate::world::MAX_BLOCK - crate::world::LOG_X + 1
+    ));
+    let fence_item = r.json("assets/minecraft/items/oak_fence.json")?;
+    models.insert(
+        "item/fence".into(),
+        bake_variant(r, &fence_item["model"], &mut tile_keys, grass)?,
+    );
+    let _ = include_shape_proof;
+    let mut images = BTreeMap::new();
+    let mut size = 16;
+    for layers in &tile_keys {
+        for l in layers {
+            if !images.contains_key(&l.path) {
+                let p = png(r.read(&l.path)?)?;
+                if p.width != p.height || p.width > 256 {
+                    return Err(format!(
+                        "Animated or >256px texture unsupported in this cube milestone: {}",
+                        l.path
+                    ));
+                }
+                size = size.max(p.width);
+                images.insert(l.path.clone(), p);
+            }
+        }
+    }
+    let width = tile_keys.len() * size;
+    let mut rgba = vec![0; width * size * 4];
+    for (tile, layers) in tile_keys.iter().enumerate() {
+        for y in 0..size {
+            for x in 0..size {
+                let i = (y * width + tile * size + x) * 4;
+                let mut dest = [0.0_f32; 4];
+                for l in layers {
+                    let src = sample(&images[&l.path], x, y, size);
+                    let a = src[3] as f32 / 255.0;
+                    let mut c = [0.0_f32; 3];
+                    for k in 0..3 {
+                        c[k] = (src[k] as f32 * l.tint[k] as f32 / 255.0) / 255.0;
+                    }
+                    let alpha = a + dest[3] * (1.0 - a);
+                    if alpha > 0.0 {
+                        for k in 0..3 {
+                            dest[k] = (c[k] * a + dest[k] * dest[3] * (1.0 - a)) / alpha;
+                        }
+                    }
+                    dest[3] = alpha;
+                }
+                for k in 0..4 {
+                    rgba[i + k] = (dest[k] * 255.0).round() as u8;
+                }
+            }
+        }
+    }
+    report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nplains_tint_foliage={foliage:?}\n",images.len(),tile_keys.len(),width,size));
+    let hud = HudAssets {
+        hotbar: png(r.read("assets/minecraft/textures/gui/sprites/hud/hotbar.png")?)?,
+        selection: png(r.read("assets/minecraft/textures/gui/sprites/hud/hotbar_selection.png")?)?,
+        crosshair: png(r.read("assets/minecraft/textures/gui/sprites/hud/crosshair.png")?)?,
+        creative:png(r.read("assets/minecraft/textures/gui/container/creative_inventory/tab_items.png")?)?,
+        scroller:png(r.read("assets/minecraft/textures/gui/sprites/container/creative_inventory/scroller_disabled.png")?)?,
+        highlight:png(r.read("assets/minecraft/textures/gui/sprites/container/slot_highlight_back.png")?)?,
+        plant_icons:{let mut a=png(r.read("assets/minecraft/textures/block/short_grass.png")?)?;let tint=tint_map(r,"assets/minecraft/textures/colormap/grass.png",0.5,1.0)?;for px in a.rgba.chunks_exact_mut(4){for i in 0..3{px[i]=(px[i] as u16*tint[i] as u16/255) as u8;}}[a,png(r.read("assets/minecraft/textures/block/dandelion.png")?)?]},
+    };
+    report.push_str(&format!("hud_hotbar_source=assets/minecraft/textures/gui/sprites/hud/hotbar.png {}x{}\nhud_selection_source=assets/minecraft/textures/gui/sprites/hud/hotbar_selection.png {}x{}\nhud_crosshair_source=assets/minecraft/textures/gui/sprites/hud/crosshair.png {}x{}\nhotbar_slots=9\n",hud.hotbar.width,hud.hotbar.height,hud.selection.width,hud.selection.height,hud.crosshair.width,hud.crosshair.height));
+    Ok(Atlas {
+        image: rgba,
+        width: width as i32,
+        height: size as i32,
+        faces,
+        summary: report,
+        hud: Some(hud),
+        models,
+    })
+}
+pub(crate) fn uv(face: usize, position: [f32; 3], f: Face, tiles: usize) -> [f32; 2] {
+    let [x, y, z] = position;
+    let (mut u, mut v) = match face {
+        0 => (1.0 - z, 1.0 - y),
+        1 => (z, 1.0 - y),
+        2 => (x, z),
+        3 => (x, 1.0 - z),
+        4 => (x, 1.0 - y),
+        _ => (1.0 - x, 1.0 - y),
+    };
+    for _ in 0..f.rotation / 90 {
+        (u, v) = (1.0 - v, u);
+    }
+    let u = (f.uv[0] + u * (f.uv[2] - f.uv[0])) / 16.0;
+    let v = (f.uv[1] + v * (f.uv[3] - f.uv[1])) / 16.0;
+    [
+        ((f.tile as f32) + u.clamp(0.001, 0.999)) / tiles as f32,
+        v.clamp(0.001, 0.999),
+    ]
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn model_rotation_and_multipart() {
+        assert_eq!(state_dir(5, 0., 90.), 0);
+        assert_eq!(state_dir(2, 180., 0.), 3);
+        let state = serde_json::json!({"multipart":[{"apply":{"model":"post"}},{"when":{"north":"true"},"apply":{"model":"side"}},{"when":{"OR":[{"east":"true"},{"west":"true"}]},"apply":{"model":"other"}}]});
+        let p = props(&[("north", "true"), ("east", "false"), ("west", "true")]);
+        assert_eq!(variants(&state, &p).unwrap().len(), 3);
+        let p = props(&[("north", "false"), ("east", "false"), ("west", "false")]);
+        assert_eq!(variants(&state, &p).unwrap().len(), 1);
+        let v = around([0.5, 0.0, 0.0], [0.5; 3], 1, -90., false);
+        assert!((v[0] - 1.).abs() < 1e-5);
+    }
+
+    #[test]
+    fn uv_axes() {
+        let face = Face::default();
+        assert!(uv(0, [1., 1., 0.], face, 1)[0] > uv(0, [1., 1., 1.], face, 1)[0]);
+        assert!(uv(4, [0., 1., 1.], face, 1)[1] < uv(4, [0., 0., 1.], face, 1)[1]);
+        assert!(uv(2, [0., 1., 0.], face, 1)[1] < uv(2, [0., 1., 1.], face, 1)[1]);
+    }
+    #[test]
+    fn resolver_rules() {
+        let vars = BTreeMap::from([
+            ("a".into(), "#b".into()),
+            ("b".into(), "minecraft:block/stone".into()),
+        ]);
+        assert_eq!(
+            texture_ref("#a", &vars).unwrap(),
+            "assets/minecraft/textures/block/stone.png"
+        );
+        assert!(texture_ref("#missing", &vars).is_err());
+        assert!(path("minecraft:../x", "models", "json").is_err());
+    }
+}

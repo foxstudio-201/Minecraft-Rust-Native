@@ -1,0 +1,1652 @@
+//! Native startup and first title navigation using installed vanilla resources.
+use crate::{
+    assets::{self, Image, Reference},
+    render,
+};
+use serde_json::Value;
+use std::{collections::BTreeMap, path::Path};
+use windows_sys::Win32::Graphics::OpenGL::*;
+type Result<T> = std::result::Result<T, String>;
+const BASE: &str = "assets/minecraft/";
+const CUBEMAP: u32 = 0x8513;
+const CX: u32 = 0x8515;
+const CLAMP_EDGE: u32 = 0x812f;
+const WRAP_R: u32 = 0x8072;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Title,
+    Worlds,
+    Create,
+    Options,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    None,
+    Worlds,
+    Back,
+    Play,
+    Quit,
+    Create,
+    Options,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Rect {
+    i: i32,
+    j: i32,
+    w: i32,
+    h: i32,
+}
+impl Rect {
+    fn contains(self, x: i32, y: i32) -> bool {
+        x >= self.i && y >= self.j && x < self.i + self.w && y < self.j + self.h
+    }
+}
+fn title_rows(w: i32, h: i32) -> [Rect; 5] {
+    let y = h / 4 + 48;
+    [
+        Rect {
+            i: w / 2 - 100,
+            j: y,
+            w: 200,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 - 100,
+            j: y + 24,
+            w: 200,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 - 100,
+            j: y + 48,
+            w: 200,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 - 100,
+            j: y + 96,
+            w: 98,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 + 2,
+            j: y + 96,
+            w: 98,
+            h: 20,
+        },
+    ]
+}
+fn world_rows(w: i32, h: i32) -> [Rect; 6] {
+    let x = w / 2 - 154;
+    let y = h - 52;
+    [
+        Rect {
+            i: x,
+            j: y,
+            w: 150,
+            h: 20,
+        },
+        Rect {
+            i: x + 158,
+            j: y,
+            w: 150,
+            h: 20,
+        },
+        Rect {
+            i: x,
+            j: y + 24,
+            w: 71,
+            h: 20,
+        },
+        Rect {
+            i: x + 79,
+            j: y + 24,
+            w: 71,
+            h: 20,
+        },
+        Rect {
+            i: x + 158,
+            j: y + 24,
+            w: 71,
+            h: 20,
+        },
+        Rect {
+            i: x + 237,
+            j: y + 24,
+            w: 71,
+            h: 20,
+        },
+    ]
+}
+pub fn action(page: Page, width: i32, height: i32, x: i32, y: i32, exists: bool) -> Action {
+    let (w, h) = render::gui_dimensions(width, height);
+    let x = x * w / width.max(1);
+    let y = y * h / height.max(1);
+    match page {
+        Page::Title => {
+            let r = title_rows(w, h);
+            if r[0].contains(x, y) {
+                Action::Worlds
+            } else if r[3].contains(x, y) {
+                Action::Options
+            } else if r[4].contains(x, y) {
+                Action::Quit
+            } else {
+                Action::None
+            }
+        }
+        Page::Worlds => {
+            let r = world_rows(w, h);
+            if r[5].contains(x, y) {
+                Action::Back
+            } else if !exists && r[1].contains(x, y) {
+                Action::Create
+            } else if exists && r[0].contains(x, y) {
+                Action::Play
+            } else {
+                Action::None
+            }
+        }
+        Page::Create | Page::Options => Action::None,
+    }
+}
+pub fn parse_seed(text: &str) -> Option<u64> {
+    let text = text.trim_matches(|c: char| c <= '\u{20}');
+    if text.is_empty() {
+        return None;
+    }
+    if let Ok(n) = text.parse::<i64>() {
+        return Some(n as u64);
+    }
+    let hash = text
+        .encode_utf16()
+        .fold(0i32, |h, v| h.wrapping_mul(31).wrapping_add(v as i32));
+    Some(hash as i64 as u64)
+}
+fn metadata_path(world: &Path) -> std::path::PathBuf {
+    world.with_extension("xyo-name.json")
+}
+pub fn world_name(world: &Path) -> String {
+    std::fs::read(metadata_path(world))
+        .ok()
+        .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
+        .and_then(|v| v["name"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| {
+            world
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Native world")
+                .into()
+        })
+}
+pub fn save_name(world: &Path, name: &str) -> Result<()> {
+    let p = metadata_path(world);
+    let data = serde_json::to_vec(&serde_json::json!({"name":name})).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(p)
+        .and_then(|mut f| f.write_all(&data))
+        .map_err(|e| e.to_string())
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CreateClick {
+    None,
+    Back,
+    Confirm,
+}
+#[derive(Clone, Debug)]
+pub struct CreateForm {
+    pub name: String,
+    pub seed: String,
+    tab: usize,
+    focus: Option<usize>,
+}
+impl CreateForm {
+    pub fn new(name: String, seed: String) -> Self {
+        Self {
+            name,
+            seed,
+            tab: 0,
+            focus: Some(0),
+        }
+    }
+    pub fn valid(&self) -> bool {
+        !self.name.trim().is_empty()
+    }
+    pub fn input(&mut self, c: char) {
+        if let Some(f) = self.focus {
+            let text = if f == 0 {
+                &mut self.name
+            } else {
+                &mut self.seed
+            };
+            if c == '\u{8}' {
+                text.pop();
+            } else if !c.is_control() && c.is_ascii() && text.len() < 48 {
+                text.push(c);
+            }
+        }
+    }
+    pub fn click(&mut self, width: i32, height: i32, x: i32, y: i32) -> CreateClick {
+        let (w, h) = render::gui_dimensions(width, height);
+        let (x, y) = (x * w / width.max(1), y * h / height.max(1));
+        for (i, t) in create_tabs(w).into_iter().enumerate() {
+            if t.contains(x, y) {
+                self.tab = i;
+                self.focus = None;
+                return CreateClick::None;
+            }
+        }
+        let f = create_footer(w, h);
+        if f[1].contains(x, y) {
+            return CreateClick::Back;
+        }
+        if f[0].contains(x, y) && self.valid() {
+            return CreateClick::Confirm;
+        }
+        self.focus = if self.tab == 0 && create_name(w).contains(x, y) {
+            Some(0)
+        } else if self.tab == 1 && create_seed(w).contains(x, y) {
+            Some(1)
+        } else {
+            None
+        };
+        CreateClick::None
+    }
+}
+fn create_tabs(w: i32) -> [Rect; 3] {
+    let width = 130.min(w / 3);
+    std::array::from_fn(|i| Rect {
+        i: w / 2 - width * 3 / 2 + i as i32 * width,
+        j: 0,
+        w: width,
+        h: 24,
+    })
+}
+fn create_footer(w: i32, h: i32) -> [Rect; 2] {
+    [
+        Rect {
+            i: w / 2 - 154,
+            j: h - 28,
+            w: 150,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 + 4,
+            j: h - 28,
+            w: 150,
+            h: 20,
+        },
+    ]
+}
+fn create_name(w: i32) -> Rect {
+    Rect {
+        i: w / 2 - 104,
+        j: 48,
+        w: 208,
+        h: 20,
+    }
+}
+fn create_seed(w: i32) -> Rect {
+    Rect {
+        i: w / 2 - 154,
+        j: 88,
+        w: 308,
+        h: 20,
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PauseAction {
+    None,
+    Resume,
+    SaveTitle,
+    Options,
+}
+fn pause_rows(w: i32, h: i32) -> [Rect; 6] {
+    // PauseScreen grid: source layout 50 px first top padding; 24 px subsequent rows,
+    // whole grid vertical alignment .25 and original 98/204 button widths.
+    let y = ((h - 166).max(0) as f32 * 0.25) as i32 + 50;
+    [
+        Rect {
+            i: w / 2 - 102,
+            j: y,
+            w: 204,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 - 102,
+            j: y + 24,
+            w: 98,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 + 4,
+            j: y + 24,
+            w: 98,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 - 102,
+            j: y + 72,
+            w: 98,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 + 4,
+            j: y + 72,
+            w: 98,
+            h: 20,
+        },
+        Rect {
+            i: w / 2 - 102,
+            j: y + 96,
+            w: 204,
+            h: 20,
+        },
+    ]
+}
+pub fn pause_action(width: i32, height: i32, x: i32, y: i32) -> PauseAction {
+    let (w, h) = render::gui_dimensions(width, height);
+    let (x, y) = (x * w / width.max(1), y * h / height.max(1));
+    let r = pause_rows(w, h);
+    if r[0].contains(x, y) {
+        PauseAction::Resume
+    } else if r[3].contains(x, y) {
+        PauseAction::Options
+    } else if r[5].contains(x, y) {
+        PauseAction::SaveTitle
+    } else {
+        PauseAction::None
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeOptions {
+    pub fov: i32,
+}
+impl Default for NativeOptions {
+    fn default() -> Self {
+        Self { fov: 70 }
+    }
+}
+impl NativeOptions {
+    pub fn load(world: &Path) -> Self {
+        let p = world.with_extension("xyo-options.json");
+        std::fs::read(p)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .and_then(|v| v["fov"].as_i64())
+            .filter(|v| (30..=110).contains(v))
+            .map(|v| Self { fov: v as i32 })
+            .unwrap_or_default()
+    }
+    pub fn save(&self, world: &Path) -> Result<()> {
+        let p = world.with_extension("xyo-options.json");
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(
+            p,
+            serde_json::to_vec(&serde_json::json!({"fov":self.fov})).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())
+    }
+}
+fn option_slider(w: i32) -> Rect {
+    Rect {
+        i: w / 2 - 154,
+        j: 33,
+        w: 150,
+        h: 20,
+    }
+}
+fn option_done(w: i32, h: i32) -> Rect {
+    Rect {
+        i: w / 2 - 100,
+        j: h - 27,
+        w: 200,
+        h: 20,
+    }
+}
+pub fn option_input(
+    opt: &mut NativeOptions,
+    width: i32,
+    height: i32,
+    x: i32,
+    y: i32,
+    drag: bool,
+) -> bool {
+    let (w, h) = render::gui_dimensions(width, height);
+    let (x, y) = (x * w / width.max(1), y * h / height.max(1));
+    let r = option_slider(w);
+    if drag && r.contains(x, y) {
+        opt.fov = 30
+            + ((x - r.i - 4) as f32 / (r.w - 8) as f32)
+                .clamp(0., 1.)
+                .mul_add(80., 0.)
+                .round() as i32;
+    }
+    option_done(w, h).contains(x, y)
+}
+#[derive(Clone, Copy)]
+struct Tex {
+    id: u32,
+    w: i32,
+    h: i32,
+}
+unsafe fn texture(image: &Image, linear: bool) -> Tex {
+    unsafe {
+        let mut id = 0;
+        glGenTextures(1, &mut id);
+        glBindTexture(GL_TEXTURE_2D, id);
+        let filter = if linear { GL_LINEAR } else { GL_NEAREST };
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter as i32);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter as i32);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, CLAMP_EDGE as i32);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, CLAMP_EDGE as i32);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_RGBA as i32,
+            image.width as i32,
+            image.height as i32,
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            image.rgba.as_ptr().cast(),
+        );
+        Tex {
+            id,
+            w: image.width as i32,
+            h: image.height as i32,
+        }
+    }
+}
+fn image(r: &mut Reference, path: &str) -> Result<Image> {
+    assets::png(r.read(&format!("{BASE}{path}"))?)
+}
+#[derive(Clone, Copy)]
+struct Glyph {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    advance: i32,
+}
+struct Font {
+    tex: Tex,
+    glyphs: BTreeMap<char, Glyph>,
+}
+impl Font {
+    unsafe fn load(r: &mut Reference) -> Result<Self> {
+        let spec: Value =
+            serde_json::from_slice(&r.read(&format!("{BASE}font/include/default.json"))?)
+                .map_err(|e| e.to_string())?;
+        let provider = spec["providers"]
+            .as_array()
+            .ok_or("No font providers")?
+            .iter()
+            .find(|v| v["file"] == "minecraft:font/ascii.png")
+            .ok_or("Original ASCII font provider missing")?;
+        let rows = provider["chars"].as_array().ok_or("Font rows missing")?;
+        let img = image(r, "textures/font/ascii.png")?;
+        let cols = rows
+            .first()
+            .and_then(Value::as_str)
+            .ok_or("Missing font row")?
+            .chars()
+            .count();
+        let cw = img.width / cols;
+        let ch = img.height / rows.len();
+        if cw == 0 || ch == 0 || provider["ascent"].as_i64() != Some(7) || cw != 8 || ch != 8 {
+            return Err("Unexpected source ASCII font geometry".into());
+        }
+        let mut glyphs = BTreeMap::new();
+        for (y, row) in rows.iter().enumerate() {
+            for (x, c) in row.as_str().ok_or("Invalid font row")?.chars().enumerate() {
+                if c == '\0' {
+                    continue;
+                }
+                let mut width = 0;
+                for gx in 0..cw {
+                    for gy in 0..ch {
+                        if img.rgba[((y * ch + gy) * img.width + x * cw + gx) * 4 + 3] != 0 {
+                            width = width.max(gx + 1);
+                        }
+                    }
+                }
+                glyphs.insert(
+                    c,
+                    Glyph {
+                        x: (x * cw) as i32,
+                        y: (y * ch) as i32,
+                        w: width as i32,
+                        h: ch as i32,
+                        advance: width as i32 + 1,
+                    },
+                );
+            }
+        }
+        glyphs.insert(
+            ' ',
+            Glyph {
+                x: 0,
+                y: 0,
+                w: 0,
+                h: 0,
+                advance: 4,
+            },
+        );
+        Ok(Self {
+            tex: unsafe { texture(&img, false) },
+            glyphs,
+        })
+    }
+    fn width(&self, text: &str) -> i32 {
+        text.chars()
+            .map(|c| {
+                self.glyphs
+                    .get(&c)
+                    .or_else(|| self.glyphs.get(&'?'))
+                    .map_or(0, |g| g.advance)
+            })
+            .sum()
+    }
+    unsafe fn draw(&self, text: &str, x: f32, y: f32, color: [f32; 4], shadow: bool) {
+        unsafe {
+            if shadow {
+                self.draw(
+                    text,
+                    x + 1.,
+                    y + 1.,
+                    [color[0] * 0.25, color[1] * 0.25, color[2] * 0.25, color[3]],
+                    false,
+                );
+            }
+            let mut at = x;
+            for c in text.chars() {
+                if let Some(g) = self.glyphs.get(&c).or_else(|| self.glyphs.get(&'?')) {
+                    if g.w > 0 {
+                        blit(
+                            self.tex,
+                            [at, y, g.w as f32, g.h as f32],
+                            [g.x as f32, g.y as f32, g.w as f32, g.h as f32],
+                            color,
+                        );
+                    }
+                    at += g.advance as f32;
+                }
+            }
+        }
+    }
+    unsafe fn centered(&self, text: &str, x: i32, y: i32, color: [f32; 4]) {
+        unsafe {
+            self.draw(
+                text,
+                (x - self.width(text) / 2) as f32,
+                y as f32,
+                color,
+                true,
+            )
+        }
+    }
+}
+unsafe fn blit(tex: Tex, d: [f32; 4], s: [f32; 4], color: [f32; 4]) {
+    unsafe {
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, tex.id);
+        glColor4f(color[0], color[1], color[2], color[3]);
+        let [u, v, uw, vh] = s;
+        let (u0, v0, u1, v1) = (
+            u / tex.w as f32,
+            v / tex.h as f32,
+            (u + uw) / tex.w as f32,
+            (v + vh) / tex.h as f32,
+        );
+        let [x, y, w, h] = d;
+        glBegin(GL_QUADS);
+        for (px, py, s, t) in [
+            (x, y, u0, v0),
+            (x + w, y, u1, v0),
+            (x + w, y + h, u1, v1),
+            (x, y + h, u0, v1),
+        ] {
+            glTexCoord2f(s, t);
+            glVertex2f(px, py);
+        }
+        glEnd();
+    }
+}
+const WHITE: [f32; 4] = [1., 1., 1., 1.];
+unsafe fn logical_blit(tex: Tex, d: [f32; 4], s: [f32; 4], logical: [f32; 2]) {
+    unsafe {
+        let sx = tex.w as f32 / logical[0];
+        let sy = tex.h as f32 / logical[1];
+        blit(tex, d, [s[0] * sx, s[1] * sy, s[2] * sx, s[3] * sy], WHITE);
+    }
+}
+unsafe fn menu_tile(tex: Tex, r: Rect) {
+    unsafe {
+        glBindTexture(GL_TEXTURE_2D, tex.id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT as i32);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT as i32);
+        blit(
+            tex,
+            [r.i as f32, r.j as f32, r.w as f32, r.h as f32],
+            [
+                0.,
+                0.,
+                r.w as f32 * tex.w as f32 / 32.,
+                r.h as f32 * tex.h as f32 / 32.,
+            ],
+            WHITE,
+        );
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, CLAMP_EDGE as i32);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, CLAMP_EDGE as i32);
+    }
+}
+unsafe fn whole(tex: Tex, x: f32, y: f32, w: f32, h: f32) {
+    unsafe {
+        blit(
+            tex,
+            [x, y, w, h],
+            [0., 0., tex.w as f32, tex.h as f32],
+            WHITE,
+        )
+    }
+}
+unsafe fn fill(r: Rect, col: [f32; 4]) {
+    unsafe {
+        glDisable(GL_TEXTURE_2D);
+        glColor4f(col[0], col[1], col[2], col[3]);
+        glBegin(GL_QUADS);
+        for (x, y) in [
+            (r.i, r.j),
+            (r.i + r.w, r.j),
+            (r.i + r.w, r.j + r.h),
+            (r.i, r.j + r.h),
+        ] {
+            glVertex2f(x as f32, y as f32);
+        }
+        glEnd();
+    }
+}
+unsafe fn slice(tex: Tex, r: Rect, b: i32) {
+    unsafe {
+        let xs = [0, b, r.w - b, r.w];
+        let ys = [0, b, r.h - b, r.h];
+        let us = [0, b, tex.w - b, tex.w];
+        let vs = [0, b, tex.h - b, tex.h];
+        for y in 0..3 {
+            for x in 0..3 {
+                blit(
+                    tex,
+                    [
+                        (r.i + xs[x]) as f32,
+                        (r.j + ys[y]) as f32,
+                        (xs[x + 1] - xs[x]) as f32,
+                        (ys[y + 1] - ys[y]) as f32,
+                    ],
+                    [
+                        us[x] as f32,
+                        vs[y] as f32,
+                        (us[x + 1] - us[x]) as f32,
+                        (vs[y + 1] - vs[y]) as f32,
+                    ],
+                    WHITE,
+                );
+            }
+        }
+    }
+}
+unsafe fn ortho(w: i32, h: i32) {
+    unsafe {
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_ALPHA_TEST);
+        glDisable(GL_FOG);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        glOrtho(0., w as f64, h as f64, 0., -1., 1.);
+        glMatrixMode(GL_MODELVIEW);
+        glLoadIdentity();
+    }
+}
+pub struct StartupUi {
+    cube: u32,
+    overlay: Tex,
+    logo: Tex,
+    edition: Tex,
+    mojang: Tex,
+    btn: [Tex; 3],
+    icons: [Tex; 3],
+    background: Tex,
+    list: Tex,
+    header: Tex,
+    footer: Tex,
+    field: Tex,
+    world_icon: Tex,
+    tabs: [Tex; 4],
+    field_active: Tex,
+    pause_icons: [Tex; 3],
+    sliders: [Tex; 4],
+    font: Font,
+    lang: Value,
+    splash: String,
+}
+impl StartupUi {
+    pub unsafe fn load(r: &mut Reference, seed: u64) -> Result<Self> {
+        let cube_images = [1, 3, 5, 4, 0, 2]
+            .into_iter()
+            .map(|i| {
+                image(
+                    r,
+                    &format!("textures/gui/title/background/panorama_{i}.png"),
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut cube = 0;
+        unsafe {
+            glGenTextures(1, &mut cube);
+            glBindTexture(CUBEMAP, cube);
+            for (face, img) in cube_images.iter().enumerate() {
+                if img.width != img.height || img.width <= 1 {
+                    return Err("Original panorama face is not square".into());
+                }
+                let stride = img.width * 4;
+                let flipped = img
+                    .rgba
+                    .chunks_exact(stride)
+                    .rev()
+                    .flat_map(|r| r.iter().copied())
+                    .collect::<Vec<_>>();
+                glTexImage2D(
+                    CX + face as u32,
+                    0,
+                    GL_RGBA as i32,
+                    img.width as i32,
+                    img.height as i32,
+                    0,
+                    GL_RGBA,
+                    GL_UNSIGNED_BYTE,
+                    flipped.as_ptr().cast(),
+                );
+            }
+            for par in [GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, WRAP_R] {
+                glTexParameteri(CUBEMAP, par, CLAMP_EDGE as i32);
+            }
+            glTexParameteri(CUBEMAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR as i32);
+            glTexParameteri(CUBEMAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR as i32);
+        }
+        let mut get =
+            |p: &str, lin: bool| -> Result<Tex> { Ok(unsafe { texture(&image(r, p)?, lin) }) };
+        let overlay = get("textures/gui/title/background/panorama_overlay.png", true)?;
+        let logo = get("textures/gui/title/minecraft.png", false)?;
+        let edition = get("textures/gui/title/edition.png", false)?;
+        let mojang = get("textures/gui/title/mojangstudios.png", false)?;
+        let btn = [
+            get("textures/gui/sprites/widget/button.png", false)?,
+            get("textures/gui/sprites/widget/button_highlighted.png", false)?,
+            get("textures/gui/sprites/widget/button_disabled.png", false)?,
+        ];
+        let icons = [
+            get("textures/gui/sprites/friends/friends.png", false)?,
+            get("textures/gui/sprites/icon/language.png", false)?,
+            get("textures/gui/sprites/icon/accessibility.png", false)?,
+        ];
+        let background = get("textures/gui/menu_background.png", false)?;
+        let list = get("textures/gui/menu_list_background.png", false)?;
+        let header = get("textures/gui/header_separator.png", false)?;
+        let footer = get("textures/gui/footer_separator.png", false)?;
+        let field = get("textures/gui/sprites/widget/text_field.png", false)?;
+        let tabs = [
+            get("textures/gui/sprites/widget/tab.png", false)?,
+            get("textures/gui/sprites/widget/tab_highlighted.png", false)?,
+            get("textures/gui/sprites/widget/tab_selected.png", false)?,
+            get(
+                "textures/gui/sprites/widget/tab_selected_highlighted.png",
+                false,
+            )?,
+        ];
+        let sliders = [
+            get("textures/gui/sprites/widget/slider.png", false)?,
+            get("textures/gui/sprites/widget/slider_highlighted.png", false)?,
+            get("textures/gui/sprites/widget/slider_handle.png", false)?,
+            get(
+                "textures/gui/sprites/widget/slider_handle_highlighted.png",
+                false,
+            )?,
+        ];
+        let pause_icons = [
+            get("textures/gui/sprites/pause_menu/other_players.png", false)?,
+            get("textures/gui/sprites/pause_menu/bug.png", false)?,
+            get("textures/gui/sprites/pause_menu/feedback.png", false)?,
+        ];
+        let field_active = get(
+            "textures/gui/sprites/widget/text_field_highlighted.png",
+            false,
+        )?;
+        let world_icon = get("textures/misc/unknown_server.png", false)?;
+        let font = unsafe { Font::load(r)? };
+        let lang = serde_json::from_slice(&r.read(&format!("{BASE}lang/en_us.json"))?)
+            .map_err(|e| e.to_string())?;
+        let splashes = String::from_utf8(r.read(&format!("{BASE}texts/splashes.txt"))?)
+            .map_err(|e| e.to_string())?;
+        let choices = splashes
+            .lines()
+            .filter(|s| {
+                !s.is_empty() && s.len() < 50 && s.chars().all(|c| c.is_ascii_graphic() || c == ' ')
+            })
+            .collect::<Vec<_>>();
+        let splash = choices
+            .get(seed as usize % choices.len().max(1))
+            .copied()
+            .ok_or("No source splash text")?
+            .to_owned();
+        Ok(Self {
+            cube,
+            overlay,
+            logo,
+            edition,
+            mojang,
+            btn,
+            icons,
+            background,
+            list,
+            header,
+            footer,
+            field,
+            world_icon,
+            tabs,
+            field_active,
+            pause_icons,
+            sliders,
+            font,
+            lang,
+            splash,
+        })
+    }
+    fn tr(&self, k: &str) -> &str {
+        self.lang
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("Missing localization")
+    }
+    unsafe fn button(&self, r: Rect, label: &str, active: bool, hover: bool) {
+        unsafe {
+            slice(
+                self.btn[if !active {
+                    2
+                } else if hover {
+                    1
+                } else {
+                    0
+                }],
+                r,
+                3,
+            );
+            self.font.centered(
+                label,
+                r.i + r.w / 2,
+                r.j + (r.h - 8) / 2,
+                if active {
+                    WHITE
+                } else {
+                    [0.63, 0.63, 0.63, 1.]
+                },
+            );
+        }
+    }
+    pub unsafe fn loading(&self, width: i32, height: i32, progress: f32) {
+        unsafe {
+            let (w, h) = render::gui_dimensions(width, height);
+            glViewport(0, 0, width, height);
+            glClearColor(239. / 255., 50. / 255., 61. / 255., 1.);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            ortho(w, h);
+            let q = ((w as f64 * 0.75).min(h as f64) * 0.25) as f32;
+            let half = q * 2.;
+            let x = w / 2;
+            let y = h / 2;
+            logical_blit(
+                self.mojang,
+                [x as f32 - half, y as f32 - q * 0.5, half, q],
+                [-0.0625, 0., 120., 60.],
+                [120., 120.],
+            );
+            logical_blit(
+                self.mojang,
+                [x as f32, y as f32 - q * 0.5, half, q],
+                [0.0625, 60., 120., 60.],
+                [120., 120.],
+            );
+            let left = (x as f32 - half) as i32;
+            let right = (x as f32 + half) as i32;
+            let cy = (h as f64 * 0.8325) as i32;
+            let top = cy - 5;
+            let bot = cy + 5;
+            fill(
+                Rect {
+                    i: left + 1,
+                    j: top,
+                    w: right - left - 2,
+                    h: 1,
+                },
+                WHITE,
+            );
+            fill(
+                Rect {
+                    i: left + 1,
+                    j: bot - 1,
+                    w: right - left - 2,
+                    h: 1,
+                },
+                WHITE,
+            );
+            fill(
+                Rect {
+                    i: left,
+                    j: top,
+                    w: 1,
+                    h: 10,
+                },
+                WHITE,
+            );
+            fill(
+                Rect {
+                    i: right - 1,
+                    j: top,
+                    w: 1,
+                    h: 10,
+                },
+                WHITE,
+            );
+            let p = ((right - left - 2) as f32 * progress.clamp(0., 1.)).ceil() as i32;
+            if p > 2 {
+                fill(
+                    Rect {
+                        i: left + 2,
+                        j: top + 2,
+                        w: p - 2,
+                        h: 6,
+                    },
+                    WHITE,
+                );
+            }
+            glFinish();
+        }
+    }
+    unsafe fn panorama(&self, width: i32, height: i32, spin: f32) {
+        unsafe {
+            glViewport(0, 0, width, height);
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_BLEND);
+            glDisable(GL_FOG);
+            glDisable(GL_ALPHA_TEST);
+            glDisable(GL_TEXTURE_2D);
+            glClearColor(0., 0., 0., 1.);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glMatrixMode(GL_PROJECTION);
+            glLoadIdentity();
+            let near = 0.05;
+            let top = near * (85f64.to_radians() / 2.).tan();
+            let right = top * width as f64 / height as f64;
+            glFrustum(-right, right, -top, top, near, 10.);
+            glMatrixMode(GL_MODELVIEW);
+            glLoadIdentity();
+            glRotatef(190., 1., 0., 0.);
+            glRotatef(-spin, 0., 1., 0.);
+            glEnable(CUBEMAP);
+            glBindTexture(CUBEMAP, self.cube);
+            glColor4f(1., 1., 1., 1.);
+            glBegin(GL_QUADS);
+            for axis in 0..3 {
+                for side in [-1., 1.] {
+                    for (a, b) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
+                        let mut v = [0.; 3];
+                        v[axis] = side;
+                        v[(axis + 1) % 3] = a;
+                        v[(axis + 2) % 3] = b;
+                        glTexCoord3f(v[0], v[1], v[2]);
+                        glVertex3f(v[0], v[1], v[2]);
+                    }
+                }
+            }
+            glEnd();
+            glDisable(CUBEMAP);
+            let (w, h) = render::gui_dimensions(width, height);
+            ortho(w, h);
+            whole(self.overlay, 0., 0., w as f32, h as f32);
+        }
+    }
+    pub unsafe fn draw(
+        &self,
+        page: Page,
+        width: i32,
+        height: i32,
+        mouse: (i32, i32),
+        spin: f32,
+        world: &Path,
+        exists: bool,
+    ) {
+        unsafe {
+            let (w, h) = render::gui_dimensions(width, height);
+            let mx = mouse.0 * w / width.max(1);
+            let my = mouse.1 * h / height.max(1);
+            match page {
+                Page::Title => {
+                    self.panorama(width, height, spin);
+                    logical_blit(
+                        self.logo,
+                        [(w / 2 - 128) as f32, 30., 256., 44.],
+                        [0., 0., 256., 44.],
+                        [256., 64.],
+                    );
+                    logical_blit(
+                        self.edition,
+                        [(w / 2 - 64) as f32, 67., 128., 14.],
+                        [0., 0., 128., 14.],
+                        [128., 16.],
+                    );
+                    glPushMatrix();
+                    glTranslatef(w as f32 / 2. + 123., 69., 0.);
+                    glRotatef(-20., 0., 0., 1.);
+                    let scale = (1.8 - (spin * 3.14159265).sin().abs() * 0.1) * 100.
+                        / (self.font.width(&self.splash) + 32) as f32;
+                    glScalef(scale, scale, 1.);
+                    self.font.centered(&self.splash, 0, -8, [1., 1., 0., 1.]);
+                    glPopMatrix();
+                    let r = title_rows(w, h);
+                    for (i, k) in [
+                        "menu.singleplayer",
+                        "menu.multiplayer",
+                        "menu.online",
+                        "menu.options",
+                        "menu.quit",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        let enabled = i == 0 || i == 3 || i == 4;
+                        self.button(r[i], self.tr(k), enabled, r[i].contains(mx, my));
+                    }
+                    for i in 0..3 {
+                        let rect = Rect {
+                            i: w / 2 - 34 + i as i32 * 24,
+                            j: r[0].j + 72,
+                            w: 20,
+                            h: 20,
+                        };
+                        self.button(rect, "", false, false);
+                        let ico = self.icons[i];
+                        whole(ico, (rect.i + 2) as f32, (rect.j + 2) as f32, 16., 16.);
+                    }
+                    self.font.draw(
+                        "Minecraft 26.4.1 / Rust Native dev",
+                        2.,
+                        (h - 10) as f32,
+                        WHITE,
+                        true,
+                    );
+                    let c = self.tr("title.credits");
+                    self.font.draw(
+                        c,
+                        (w - self.font.width(c) - 2) as f32,
+                        (h - 10) as f32,
+                        WHITE,
+                        true,
+                    );
+                }
+                Page::Create | Page::Options => unreachable!("Use dedicated form renderer"),
+                Page::Worlds => {
+                    self.panorama(width, height, spin);
+                    menu_tile(self.background, Rect { i: 0, j: 0, w, h });
+                    // Original SelectWorldScreen HeaderAndFooterLayout: header 49, footer 60, row width 270, 8/4 gap footer.
+                    self.font
+                        .centered(self.tr("selectWorld.title"), w / 2, 8, WHITE);
+                    let search = Rect {
+                        i: w / 2 - 100,
+                        j: 21,
+                        w: 200,
+                        h: 20,
+                    };
+                    slice(self.field, search, 3);
+                    self.font.draw(
+                        self.tr("gui.selectWorld.search"),
+                        (search.i + 4) as f32,
+                        (search.j + 6) as f32,
+                        [0.55, 0.55, 0.55, 1.],
+                        false,
+                    );
+                    menu_tile(
+                        self.list,
+                        Rect {
+                            i: 0,
+                            j: 49,
+                            w,
+                            h: (h - 109).max(0),
+                        },
+                    );
+                    whole(self.header, 0., 47., w as f32, 2.);
+                    whole(self.footer, 0., (h - 60) as f32, w as f32, 2.);
+                    if exists {
+                        let row = Rect {
+                            i: w / 2 - 135,
+                            j: 53,
+                            w: 270,
+                            h: 36,
+                        };
+                        fill(row, [1., 1., 1., 1.]);
+                        fill(
+                            Rect {
+                                i: row.i + 1,
+                                j: row.j + 1,
+                                w: 268,
+                                h: 34,
+                            },
+                            [0., 0., 0., 1.],
+                        );
+                        whole(
+                            self.world_icon,
+                            (row.i + 2) as f32,
+                            (row.j + 2) as f32,
+                            32.,
+                            32.,
+                        );
+                        let n = world_name(world);
+                        self.font
+                            .draw(&n, (row.i + 38) as f32, (row.j + 2) as f32, WHITE, true);
+                        self.font.draw(
+                            "26.4.1 Rust Native dev",
+                            (row.i + 38) as f32,
+                            (row.j + 14) as f32,
+                            [0.63, 0.63, 0.63, 1.],
+                            true,
+                        );
+                        self.font.draw(
+                            "Native world (provisional terrain)",
+                            (row.i + 38) as f32,
+                            (row.j + 24) as f32,
+                            [0.63, 0.63, 0.63, 1.],
+                            true,
+                        );
+                    } else {
+                        self.font.centered(
+                            "No native world in this launcher instance",
+                            w / 2,
+                            75,
+                            WHITE,
+                        );
+                    }
+                    let r = world_rows(w, h);
+                    for (i, k) in [
+                        "selectWorld.select",
+                        "selectWorld.create",
+                        "selectWorld.edit",
+                        "selectWorld.delete",
+                        "selectWorld.recreate",
+                        "gui.back",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        let enabled = i == 5 || i == 0 && exists || i == 1 && !exists;
+                        self.button(r[i], self.tr(k), enabled, r[i].contains(mx, my));
+                    }
+                }
+            }
+            glFinish();
+        }
+    }
+    pub unsafe fn draw_create(
+        &self,
+        form: &CreateForm,
+        width: i32,
+        height: i32,
+        mouse: (i32, i32),
+        spin: f32,
+    ) {
+        unsafe {
+            let (w, h) = render::gui_dimensions(width, height);
+            let (mx, my) = (mouse.0 * w / width.max(1), mouse.1 * h / height.max(1));
+            self.panorama(width, height, spin);
+            menu_tile(self.background, Rect { i: 0, j: 0, w, h });
+            menu_tile(
+                self.list,
+                Rect {
+                    i: 0,
+                    j: 24,
+                    w,
+                    h: (h - 60).max(0),
+                },
+            );
+            whole(self.header, 0., 22., w as f32, 2.);
+            whole(self.footer, 0., (h - 36) as f32, w as f32, 2.);
+            for (i, r) in create_tabs(w).into_iter().enumerate() {
+                let selected = i == form.tab;
+                let tex =
+                    self.tabs[(if selected { 2 } else { 0 }) + usize::from(r.contains(mx, my))];
+                whole(tex, r.i as f32, r.j as f32, r.w as f32, r.h as f32);
+                self.font.centered(
+                    self.tr([
+                        "createWorld.tab.game.title",
+                        "createWorld.tab.world.title",
+                        "createWorld.tab.more.title",
+                    ][i]),
+                    r.i + r.w / 2,
+                    8,
+                    WHITE,
+                );
+            }
+            let field = |r: Rect, label: &str, value: &str, active: bool| {
+                self.font
+                    .draw(label, r.i as f32, (r.j - 12) as f32, WHITE, true);
+                slice(
+                    if active {
+                        self.field_active
+                    } else {
+                        self.field
+                    },
+                    r,
+                    3,
+                );
+                let t = if value.len() > 36 {
+                    &value[value.len() - 36..]
+                } else {
+                    value
+                };
+                self.font
+                    .draw(t, (r.i + 4) as f32, (r.j + 6) as f32, WHITE, false);
+            };
+            let gray = [0.63, 0.63, 0.63, 1.];
+            match form.tab {
+                0 => {
+                    field(
+                        create_name(w),
+                        self.tr("selectWorld.enterName"),
+                        &form.name,
+                        form.focus == Some(0),
+                    );
+                    self.font
+                        .centered("Native development world", w / 2, 72, gray);
+                    for (i, k) in [
+                        "selectWorld.gameMode",
+                        "options.difficulty",
+                        "selectWorld.allowCommands",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        self.button(
+                            Rect {
+                                i: w / 2 - 105,
+                                j: 88 + i as i32 * 36,
+                                w: 210,
+                                h: 20,
+                            },
+                            self.tr(k),
+                            false,
+                            false,
+                        );
+                    }
+                    self.font
+                        .centered("Game modes not implemented", w / 2, 188, gray);
+                }
+                1 => {
+                    self.button(
+                        Rect {
+                            i: w / 2 - 155,
+                            j: 42,
+                            w: 150,
+                            h: 20,
+                        },
+                        self.tr("selectWorld.mapType"),
+                        false,
+                        false,
+                    );
+                    self.button(
+                        Rect {
+                            i: w / 2 + 5,
+                            j: 42,
+                            w: 150,
+                            h: 20,
+                        },
+                        self.tr("selectWorld.customizeType"),
+                        false,
+                        false,
+                    );
+                    field(
+                        create_seed(w),
+                        self.tr("selectWorld.enterSeed"),
+                        &form.seed,
+                        form.focus == Some(1),
+                    );
+                    self.font
+                        .centered(self.tr("selectWorld.seedInfo"), w / 2, 113, gray);
+                    self.button(
+                        Rect {
+                            i: w / 2 - 155,
+                            j: 130,
+                            w: 310,
+                            h: 20,
+                        },
+                        self.tr("selectWorld.mapFeatures"),
+                        false,
+                        false,
+                    );
+                    self.button(
+                        Rect {
+                            i: w / 2 - 155,
+                            j: 158,
+                            w: 310,
+                            h: 20,
+                        },
+                        self.tr("selectWorld.bonusItems"),
+                        false,
+                        false,
+                    );
+                    self.font.centered(
+                        "Provisional terrain; vanilla generation pending",
+                        w / 2,
+                        184,
+                        gray,
+                    );
+                }
+                _ => {
+                    for (i, k) in [
+                        "selectWorld.gameRules",
+                        "selectWorld.dataPacks",
+                        "selectWorld.experiments",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        self.button(
+                            Rect {
+                                i: w / 2 - 105,
+                                j: 55 + i as i32 * 28,
+                                w: 210,
+                                h: 20,
+                            },
+                            self.tr(k),
+                            false,
+                            false,
+                        );
+                    }
+                    self.font.centered(
+                        "Not implemented in this development build",
+                        w / 2,
+                        148,
+                        gray,
+                    );
+                }
+            }
+            for (i, r) in create_footer(w, h).into_iter().enumerate() {
+                self.button(
+                    r,
+                    self.tr(if i == 0 {
+                        "selectWorld.create"
+                    } else {
+                        "gui.cancel"
+                    }),
+                    i == 1 || form.valid(),
+                    r.contains(mx, my),
+                );
+            }
+            glFinish();
+        }
+    }
+    pub unsafe fn draw_pause(&self, width: i32, height: i32, mouse: (i32, i32)) {
+        unsafe {
+            let (w, h) = render::gui_dimensions(width, height);
+            ortho(w, h);
+            fill(Rect { i: 0, j: 0, w, h }, [0., 0., 0., 0.65]);
+            self.font.centered(self.tr("menu.game"), w / 2, 40, WHITE);
+            let (mx, my) = (mouse.0 * w / width.max(1), mouse.1 * h / height.max(1));
+            let r = pause_rows(w, h);
+            for (i, key) in [
+                "menu.returnToGame",
+                "gui.advancements",
+                "gui.stats",
+                "menu.options",
+                "options.worldOptions.button",
+                "menu.returnToMenu",
+            ]
+            .iter()
+            .enumerate()
+            {
+                self.button(
+                    r[i],
+                    self.tr(key),
+                    i == 0 || i == 3 || i == 5,
+                    r[i].contains(mx, my),
+                );
+            }
+            for i in 0..4 {
+                let b = Rect {
+                    i: w / 2 - 46 + i as i32 * 24,
+                    j: r[0].j + 48,
+                    w: 20,
+                    h: 20,
+                };
+                self.button(b, "", false, false);
+                let tex = if i == 0 {
+                    self.icons[0]
+                } else {
+                    self.pause_icons[i - 1]
+                };
+                let n = [16., 16., 13., 20.][i];
+                whole(
+                    tex,
+                    (b.i + 10) as f32 - n / 2.,
+                    (b.j + 10) as f32 - n / 2.,
+                    n,
+                    n,
+                );
+            }
+            glFinish();
+        }
+    }
+    pub unsafe fn draw_options(
+        &self,
+        opt: NativeOptions,
+        width: i32,
+        height: i32,
+        mouse: (i32, i32),
+        spin: f32,
+        in_game: bool,
+    ) {
+        unsafe {
+            let (w, h) = render::gui_dimensions(width, height);
+            let (mx, my) = (mouse.0 * w / width.max(1), mouse.1 * h / height.max(1));
+            if !in_game {
+                self.panorama(width, height, spin);
+            } else {
+                ortho(w, h);
+                fill(Rect { i: 0, j: 0, w, h }, [0., 0., 0., 0.65]);
+            }
+            menu_tile(self.background, Rect { i: 0, j: 0, w, h });
+            self.font
+                .centered(self.tr("options.title"), w / 2, 16, WHITE);
+            whole(self.header, 0., 59., w as f32, 2.);
+            whole(self.footer, 0., (h - 33) as f32, w as f32, 2.);
+            let r = option_slider(w);
+            let hover = r.contains(mx, my);
+            slice(self.sliders[usize::from(hover)], r, 3);
+            let n = (opt.fov - 30) as f32 / 80.;
+            let x = r.i + ((r.w - 8) as f32 * n).round() as i32;
+            slice(
+                self.sliders[2 + usize::from(hover)],
+                Rect {
+                    i: x,
+                    j: r.j,
+                    w: 8,
+                    h: 20,
+                },
+                2,
+            );
+            let fmt = if opt.fov == 70 {
+                self.tr("options.fov.min").to_owned()
+            } else if opt.fov == 110 {
+                self.tr("options.fov.max").to_owned()
+            } else {
+                opt.fov.to_string()
+            };
+            self.font.centered(
+                &format!(
+                    "{}: {}",
+                    self.tr("options.fov"),
+                    if opt.fov == 70 { "Normal" } else { &fmt }
+                ),
+                r.i + r.w / 2,
+                r.j + 6,
+                WHITE,
+            );
+            self.button(
+                Rect {
+                    i: w / 2 + 4,
+                    j: r.j,
+                    w: 150,
+                    h: 20,
+                },
+                self.tr("options.online"),
+                false,
+                false,
+            );
+            for (i, k) in [
+                "options.skinCustomisation",
+                "options.sounds",
+                "options.video",
+                "options.controls",
+                "options.language",
+                "options.chat",
+                "options.resourcepack",
+                "options.accessibility",
+                "options.telemetry",
+                "options.credits_and_attribution",
+            ]
+            .iter()
+            .enumerate()
+            {
+                let b = Rect {
+                    i: w / 2 - 154 + (i as i32 % 2) * 158,
+                    j: 66 + (i as i32 / 2) * 24,
+                    w: 150,
+                    h: 20,
+                };
+                self.button(b, self.tr(k), false, false);
+            }
+            let done = option_done(w, h);
+            self.button(done, self.tr("gui.done"), true, done.contains(mx, my));
+            glFinish();
+        }
+    }
+    pub unsafe fn dispose(&self) {
+        unsafe {
+            let tex = [
+                self.cube,
+                self.overlay.id,
+                self.logo.id,
+                self.edition.id,
+                self.mojang.id,
+                self.btn[0].id,
+                self.btn[1].id,
+                self.btn[2].id,
+                self.icons[0].id,
+                self.icons[1].id,
+                self.icons[2].id,
+                self.background.id,
+                self.list.id,
+                self.header.id,
+                self.footer.id,
+                self.field.id,
+                self.world_icon.id,
+                self.tabs[0].id,
+                self.tabs[1].id,
+                self.tabs[2].id,
+                self.tabs[3].id,
+                self.field_active.id,
+                self.pause_icons[0].id,
+                self.pause_icons[1].id,
+                self.pause_icons[2].id,
+                self.sliders[0].id,
+                self.sliders[1].id,
+                self.sliders[2].id,
+                self.sliders[3].id,
+                self.font.tex.id,
+            ];
+            glDeleteTextures(tex.len() as i32, tex.as_ptr());
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pause_actions_source_rows() {
+        let r = pause_rows(427, 240);
+        assert_eq!(r[0].w, 204);
+        assert_eq!(r[5].j - r[0].j, 96);
+        assert_eq!(
+            pause_action(1280, 720, 640, (r[0].j + 10) * 3),
+            PauseAction::Resume
+        );
+        assert_eq!(
+            pause_action(1280, 720, 640, (r[5].j + 10) * 3),
+            PauseAction::SaveTitle
+        );
+    }
+    #[test]
+    fn creation_seed_and_form() {
+        assert_eq!(parse_seed("   "), None);
+        assert_eq!(parse_seed("-1"), Some(u64::MAX));
+        assert_eq!(
+            parse_seed("Minecraft"),
+            Some((-1595926131i32) as i64 as u64)
+        );
+        let mut f = CreateForm::new("World".into(), "42".into());
+        f.input('s');
+        assert_eq!(f.name, "Worlds");
+        f.input('\u{8}');
+        assert_eq!(f.name, "World");
+        assert_eq!(
+            action(Page::Worlds, 1280, 720, 800, 592, false),
+            Action::Create
+        );
+    }
+    #[test]
+    fn original_title_layout_and_navigation() {
+        let r = title_rows(427, 240);
+        assert_eq!(
+            r[0],
+            Rect {
+                i: 113,
+                j: 108,
+                w: 200,
+                h: 20
+            }
+        );
+        assert_eq!(r[4].j, 204);
+        assert_eq!(
+            action(Page::Title, 1280, 720, 640, 350, true),
+            Action::Worlds
+        );
+        assert_eq!(action(Page::Title, 1280, 720, 640, 420, true), Action::None);
+        let footer = world_rows(427, 240);
+        let click = (footer[0].i + 10, footer[0].j + 10);
+        assert_eq!(
+            action(
+                Page::Worlds,
+                1280,
+                720,
+                (click.0 * 1280 + 426) / 427,
+                click.1 * 3,
+                true
+            ),
+            Action::Play
+        );
+    }
+}

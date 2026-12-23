@@ -1,0 +1,1036 @@
+use crate::assets::{self, Atlas, Face, Image, ModelQuad};
+use crate::world::*;
+use std::collections::BTreeMap;
+use std::{collections::HashMap, ffi::CStr, fs, io, path::Path};
+use windows_sys::Win32::Graphics::OpenGL::*;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Vertex {
+    pos: [f32; 3],
+    uv: [f32; 2],
+    light: [f32; 3],
+}
+const NORMALS: [[i32; 3]; 6] = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+];
+const FACES: [[[f32; 3]; 4]; 6] = [
+    [[1., 0., 0.], [1., 0., 1.], [1., 1., 1.], [1., 1., 0.]],
+    [[0., 0., 1.], [0., 0., 0.], [0., 1., 0.], [0., 1., 1.]],
+    [[0., 1., 0.], [1., 1., 0.], [1., 1., 1.], [0., 1., 1.]],
+    [[0., 0., 1.], [1., 0., 1.], [1., 0., 0.], [0., 0., 0.]],
+    [[1., 0., 1.], [0., 0., 1.], [0., 1., 1.], [1., 1., 1.]],
+    [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
+];
+const COLORS: [[u8; 3]; 10] = [
+    [108, 170, 72],
+    [113, 77, 45],
+    [119, 123, 125],
+    [121, 88, 51],
+    [67, 125, 53],
+    [217, 198, 141],
+    [166, 120, 68],
+    [47, 50, 55],
+    [84, 146, 56],
+    [155, 116, 68],
+];
+fn tile(b: u8, face: usize) -> usize {
+    match b {
+        GRASS => {
+            if face == 2 {
+                0
+            } else if face == 3 {
+                1
+            } else {
+                8
+            }
+        }
+        DIRT => 1,
+        STONE => 2,
+        LOG => {
+            if face == 2 || face == 3 {
+                9
+            } else {
+                3
+            }
+        }
+        LEAVES => 4,
+        SAND => 5,
+        PLANK => 6,
+        _ => 7,
+    }
+}
+fn hash(x: usize, y: usize, t: usize) -> i32 {
+    let n = (x as u32)
+        .wrapping_mul(374761393)
+        .wrapping_add((y as u32).wrapping_mul(668265263))
+        .wrapping_add((t as u32).wrapping_mul(1274126177));
+    ((n ^ (n >> 13)).wrapping_mul(1274126177) >> 24) as i32
+}
+fn prototype_pixels() -> Vec<u8> {
+    let mut data = vec![0; 160 * 16 * 3];
+    for t in 0..10 {
+        for y in 0..16 {
+            for x in 0..16 {
+                let color = if t == 8 && y < 11 {
+                    COLORS[1]
+                } else {
+                    COLORS[t]
+                };
+                let mut d = (hash(x, y, t) % 25) - 12;
+                if t == 3 {
+                    d += (x % 3) as i32 * 10 - 9;
+                }
+                if t == 6 {
+                    d += if y % 5 == 0 { -24 } else { 4 };
+                }
+                if t == 9 {
+                    let r = (x as i32 - 7).abs().max((y as i32 - 7).abs());
+                    d += if r % 3 == 0 { -25 } else { 12 };
+                }
+                let i = (y * 160 + t * 16 + x) * 3;
+                for k in 0..3 {
+                    data[i + k] = (color[k] as i32 + d).clamp(0, 255) as u8;
+                }
+            }
+        }
+    }
+    data
+}
+pub(crate) fn prototype_atlas() -> Atlas {
+    let input = prototype_pixels();
+    let mut image = Vec::with_capacity(160 * 16 * 4);
+    for y in (0..16).rev() {
+        for x in 0..160 {
+            let i = (y * 160 + x) * 3;
+            image.extend_from_slice(&[input[i], input[i + 1], input[i + 2], 255]);
+        }
+    }
+    let mut faces = [[Face::default(); 6]; 9];
+    for b in 1..=8 {
+        for f in 0..6 {
+            faces[b][f].tile = tile(b as u8, f);
+        }
+    }
+    Atlas {
+        image,
+        width: 160,
+        height: 16,
+        faces,
+        summary: "prototype_textures=true\n".into(),
+        hud: None,
+        models: BTreeMap::new(),
+    }
+}
+fn mesh(
+    w: &World,
+    k: Key,
+    face_data: &[[Face; 6]; 9],
+    tiles: usize,
+    models: &BTreeMap<String, Vec<ModelQuad>>,
+    lights: Option<&crate::lightblocks::ProofLighting>,
+) -> Vec<Vertex> {
+    let mut out = Vec::new();
+    for y in 1..HEIGHT {
+        for lz in 0..CHUNK {
+            for lx in 0..CHUNK {
+                let x = k.0 * CHUNK + lx;
+                let z = k.1 * CHUNK + lz;
+                let b = w.get(x, y, z);
+                if b == AIR {
+                    continue;
+                }
+                if let Some(model) = w.model_key((x, y, z), b).and_then(|key| models.get(&key)) {
+                    for q in model {
+                        if let Some(f) = q.cull_face {
+                            let n = NORMALS[f];
+                            let neighbor = w.get(x + n[0], y + n[1], z + n[2]);
+                            let range = q
+                                .pos
+                                .iter()
+                                .map(|p| p[1])
+                                .fold((1.0f32, 0.0f32), |(a, b), v| (a.min(v), b.max(v)));
+                            if occludes(neighbor, f ^ 1, range) {
+                                continue;
+                            }
+                        }
+                        for i in [0, 1, 2, 0, 2, 3] {
+                            let v = q.pos[i];
+                            let uv = q.uv[i];
+                            out.push(Vertex {
+                                pos: [x as f32 + v[0], y as f32 + v[1], z as f32 + v[2]],
+                                uv: [
+                                    (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / tiles as f32,
+                                    uv[1].clamp(0.001, 0.999),
+                                ],
+                                light: lights
+                                    .map(|l| {
+                                        let n =
+                                            q.cull_face.map(|f| NORMALS[f]).unwrap_or([0, 0, 0]);
+                                        if b == STONE
+                                            && q.cull_face.is_some()
+                                            && q.pos
+                                                .iter()
+                                                .all(|v| v.iter().all(|&x| x == 0. || x == 1.))
+                                        {
+                                            if let Some(color) = l.smooth_cube(
+                                                (x, y, z),
+                                                q.cull_face.unwrap(),
+                                                v,
+                                                q.shade,
+                                            ) {
+                                                return color;
+                                            }
+                                        }
+                                        l.flat((x, y, z), (x + n[0], y + n[1], z + n[2]), q.shade)
+                                    })
+                                    .unwrap_or([q.shade; 3]),
+                            });
+                        }
+                    }
+                    continue;
+                }
+                for f in 0..6 {
+                    let n = NORMALS[f];
+                    let neighbor = w.get(x + n[0], y + n[1], z + n[2]);
+                    if occludes(neighbor, f ^ 1, (0., 1.)) {
+                        continue;
+                    }
+                    let shade = crate::lightdata::flat_factor(f);
+                    for i in [0, 1, 2, 0, 2, 3] {
+                        let v = FACES[f][i];
+                        out.push(Vertex {
+                            pos: [x as f32 + v[0], y as f32 + v[1], z as f32 + v[2]],
+                            uv: assets::uv(
+                                f,
+                                v,
+                                face_data[if b >= SLAB_BOTTOM {
+                                    PLANK as usize
+                                } else {
+                                    b as usize
+                                }][f],
+                                tiles,
+                            ),
+                            light: lights
+                                .map(|l| {
+                                    if b == STONE {
+                                        if let Some(color) = l.smooth_cube((x, y, z), f, v, shade) {
+                                            return color;
+                                        }
+                                    }
+                                    l.flat((x, y, z), (x + n[0], y + n[1], z + n[2]), shade)
+                                })
+                                .unwrap_or([shade; 3]),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+struct HudTextures {
+    hotbar: u32,
+    selection: u32,
+    crosshair: u32,
+    creative: u32,
+    scroller: u32,
+    highlight: u32,
+    plant_icons: [u32; 2],
+}
+pub struct Renderer {
+    pub fov: f64,
+    tex: u32,
+    hud: Option<HudTextures>,
+    models: BTreeMap<String, Vec<ModelQuad>>,
+    showcase: Vec<(String, Pos)>,
+    proof_lighting: Option<crate::lightblocks::ProofLighting>,
+    proof_sky: Option<crate::environment::SkyAttributes>,
+    celestial_textures: Option<[u32; 9]>,
+    proof_moon: usize,
+    proof_rain: f32,
+    proof_stars: Vec<[f32; 3]>,
+    mesh: HashMap<Key, Vec<Vertex>>,
+    last: Option<Key>,
+    faces: [[Face; 6]; 9],
+    tiles: usize,
+}
+impl Renderer {
+    pub unsafe fn new(atlas: Atlas) -> Self {
+        unsafe {
+            let mut tex = 0;
+            glGenTextures(1, &mut tex);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST as i32);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST as i32);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP as i32);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP as i32);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                GL_RGBA as i32,
+                atlas.width,
+                atlas.height,
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                atlas.image.as_ptr().cast(),
+            );
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_LEQUAL);
+            glClearColor(0.51, 0.73, 0.94, 1.0);
+            let fog = [0.51, 0.73, 0.94, 1.0];
+            glFogfv(GL_FOG_COLOR, fog.as_ptr());
+            glFogi(GL_FOG_MODE, GL_LINEAR as i32);
+            glFogf(GL_FOG_START, 27.0);
+            glFogf(GL_FOG_END, 48.0);
+            let hud = atlas.hud.as_ref().map(|h| HudTextures {
+                hotbar: upload(&h.hotbar),
+                selection: upload(&h.selection),
+                crosshair: upload(&h.crosshair),
+                creative: upload(&h.creative),
+                scroller: upload(&h.scroller),
+                highlight: upload(&h.highlight),
+                plant_icons: [upload(&h.plant_icons[0]), upload(&h.plant_icons[1])],
+            });
+            Self {
+                fov: 70.,
+                tex,
+                hud,
+                models: atlas.models,
+                showcase: Vec::new(),
+                proof_lighting: None,
+                proof_sky: None,
+                celestial_textures: None,
+                proof_moon: 0,
+                proof_rain: 0.,
+                proof_stars: Vec::new(),
+                mesh: HashMap::new(),
+                last: None,
+                faces: atlas.faces,
+                tiles: (atlas.width / atlas.height) as usize,
+            }
+        }
+    }
+    pub unsafe fn load_proof_celestials(&mut self, images: &[Image; 9]) {
+        unsafe {
+            self.celestial_textures = Some(images.each_ref().map(|i| upload(i)));
+        }
+    }
+    pub fn enable_proof_stars(&mut self) {
+        self.proof_stars = crate::stars::geometry();
+    }
+    pub fn set_proof_sky(
+        &mut self,
+        sky: Option<crate::environment::SkyAttributes>,
+        moon: usize,
+        rain: f32,
+    ) {
+        self.proof_sky = sky;
+        self.proof_moon = moon.min(7);
+        self.proof_rain = rain;
+    }
+    unsafe fn draw_celestials(&self, sky: crate::environment::SkyAttributes) {
+        if let Some(textures) = self.celestial_textures {
+            unsafe {
+                glDisable(GL_FOG);
+                glDisable(GL_DEPTH_TEST);
+                glDepthMask(0);
+                glDisable(GL_ALPHA_TEST);
+                glEnable(GL_TEXTURE_2D);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+                if sky.sunset[3] > 0.001 && !self.proof_stars.is_empty() {
+                    glDisable(GL_TEXTURE_2D);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    glPushMatrix();
+                    glRotatef(90., 1., 0., 0.);
+                    glRotatef(
+                        if sky.angles[0].to_radians().sin() < 0. {
+                            270.
+                        } else {
+                            90.
+                        },
+                        0.,
+                        0.,
+                        1.,
+                    );
+                    glScalef(0.4, 0.4, 0.4 * sky.sunset[3]);
+                    glBegin(GL_TRIANGLE_FAN);
+                    for (i, v) in crate::stars::sunrise_fan().iter().enumerate() {
+                        glColor4f(
+                            sky.sunset[0],
+                            sky.sunset[1],
+                            sky.sunset[2],
+                            if i == 0 { sky.sunset[3] } else { 0. },
+                        );
+                        glVertex3f(v[0], v[1], v[2]);
+                    }
+                    glEnd();
+                    glPopMatrix();
+                    glEnable(GL_TEXTURE_2D);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+                }
+                glPushMatrix();
+                glRotatef(-90., 0., 1., 0.);
+                // Original SkyRenderer transform: translate y=100 then scale 30 sun / 20 moon.
+                // Uniform 0.4 scaling retains angles while fitting this native camera's 64-unit far plane.
+                for (tex, angle, size) in [
+                    (textures[0], sky.angles[0], 12.),
+                    (textures[1 + self.proof_moon], sky.angles[1], 8.),
+                ] {
+                    glPushMatrix();
+                    glRotatef(angle, 1., 0., 0.);
+                    glTranslatef(0., 40., 0.);
+                    glScalef(size, size, size);
+                    glBindTexture(GL_TEXTURE_2D, tex);
+                    glColor4f(1., 1., 1., 1. - self.proof_rain);
+                    glBegin(GL_QUADS);
+                    for (x, z, u, v) in [
+                        (-1., -1., 0., 0.),
+                        (1., -1., 1., 0.),
+                        (1., 1., 1., 1.),
+                        (-1., 1., 0., 1.),
+                    ] {
+                        glTexCoord2f(u, v);
+                        glVertex3f(x, 0., z);
+                    }
+                    glEnd();
+                    glPopMatrix();
+                }
+                if sky.star_brightness > 0. && !self.proof_stars.is_empty() {
+                    glDisable(GL_TEXTURE_2D);
+                    glPushMatrix();
+                    glRotatef(sky.angles[2], 1., 0., 0.);
+                    glScalef(0.4, 0.4, 0.4);
+                    let b = sky.star_brightness;
+                    glColor4f(b, b, b, b);
+                    glBegin(GL_QUADS);
+                    for v in &self.proof_stars {
+                        glVertex3f(v[0], v[1], v[2]);
+                    }
+                    glEnd();
+                    glPopMatrix();
+                }
+                glPopMatrix();
+                glDisable(GL_BLEND);
+                glDepthMask(1);
+                glEnable(GL_DEPTH_TEST);
+            }
+        }
+    }
+    pub fn set_proof_lighting(&mut self, lights: Option<crate::lightblocks::ProofLighting>) {
+        self.proof_lighting = lights;
+        self.mesh.clear();
+        self.last = None;
+    }
+    pub fn update_proof_lighting(
+        &mut self,
+        w: &World,
+        verify: bool,
+    ) -> Result<(usize, usize, usize), String> {
+        let lights = self
+            .proof_lighting
+            .as_mut()
+            .ok_or("No source lighting volume")?;
+        let (affected, blocks, sky) = lights.update(w, verify)?;
+        let count = affected.len();
+        for key in affected {
+            self.mesh.remove(&key);
+        }
+        Ok((count, blocks, sky))
+    }
+    pub fn proof_levels(&self, p: Pos) -> Option<(u8, u8)> {
+        self.proof_lighting.as_ref().map(|l| l.levels(p))
+    }
+    pub fn set_proof_table(&mut self, table: [[u8; 3]; 256]) {
+        if let Some(l) = self.proof_lighting.as_mut() {
+            l.table = table;
+        }
+        self.mesh.clear();
+    }
+    pub fn set_showcase(&mut self, items: Vec<(String, Pos)>) {
+        self.showcase = items;
+        self.mesh.clear();
+        self.last = None;
+    }
+    pub fn sync(&mut self, w: &mut World, p: &Player) {
+        let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
+        if self.last != Some(key) {
+            w.stream(p.x, p.z, 3);
+            self.last = Some(key);
+        }
+        let radius = 2;
+        self.mesh
+            .retain(|&(x, z), _| (x - key.0).abs() <= radius && (z - key.1).abs() <= radius);
+        for x in key.0 - radius..=key.0 + radius {
+            for z in key.1 - radius..=key.1 + radius {
+                let k = (x, z);
+                if !self.mesh.contains_key(&k) || w.dirty.remove(&k) {
+                    self.mesh.insert(
+                        k,
+                        mesh(
+                            w,
+                            k,
+                            &self.faces,
+                            self.tiles,
+                            &self.models,
+                            self.proof_lighting.as_ref(),
+                        ),
+                    );
+                    w.dirty.remove(&k);
+                }
+            }
+        }
+    }
+    pub fn stats(&self) -> (usize, usize) {
+        (self.mesh.len(), self.mesh.values().map(|m| m.len()).sum())
+    }
+    pub unsafe fn driver() -> String {
+        unsafe {
+            let name = glGetString(GL_RENDERER);
+            if name.is_null() {
+                "Unknown".into()
+            } else {
+                CStr::from_ptr(name.cast()).to_string_lossy().into_owned()
+            }
+        }
+    }
+    pub unsafe fn draw(&self, w: &World, p: &Player, width: i32, height: i32) {
+        unsafe {
+            self.draw_without_hud(w, p, width, height);
+            self.draw_hud(p, width, height);
+            glEnable(GL_DEPTH_TEST);
+        }
+    }
+    pub unsafe fn draw_without_hud(&self, w: &World, p: &Player, width: i32, height: i32) {
+        unsafe {
+            let (width, height) = (width.max(1), height.max(1));
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_LEQUAL);
+            glDepthMask(1);
+            glDisable(GL_BLEND);
+            glViewport(0, 0, width, height);
+            let bg = self.proof_sky.map(|s| s.sky).unwrap_or([0.51, 0.73, 0.94]);
+            glClearColor(bg[0], bg[1], bg[2], 1.);
+            let fog = self
+                .proof_sky
+                .map(|s| [s.fog[0], s.fog[1], s.fog[2], 1.])
+                .unwrap_or([0.51, 0.73, 0.94, 1.]);
+            glFogfv(GL_FOG_COLOR, fog.as_ptr());
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glMatrixMode(GL_PROJECTION);
+            glLoadIdentity();
+            let top = 0.1 * (self.fov.to_radians() / 2.0).tan();
+            let right = top * width as f64 / height as f64;
+            glFrustum(-right, right, -top, top, 0.1, 64.0);
+            glMatrixMode(GL_MODELVIEW);
+            glLoadIdentity();
+            glRotatef(-p.pitch, 1.0, 0.0, 0.0);
+            glRotatef(p.yaw, 0.0, 1.0, 0.0);
+            if let Some(sky) = self.proof_sky {
+                self.draw_celestials(sky);
+            }
+            let eye = p.eye();
+            glTranslatef(-eye[0], -eye[1], -eye[2]);
+            glEnable(GL_FOG);
+            glEnable(GL_ALPHA_TEST);
+            glAlphaFunc(GL_GREATER, 0.5);
+            glEnable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, self.tex);
+            glEnableClientState(GL_VERTEX_ARRAY);
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+            glEnableClientState(GL_COLOR_ARRAY);
+            let stride = std::mem::size_of::<Vertex>() as i32;
+            for m in self.mesh.values() {
+                if m.is_empty() {
+                    continue;
+                }
+                let first = m.as_ptr();
+                glVertexPointer(3, GL_FLOAT, stride, (&(*first).pos).as_ptr().cast());
+                glTexCoordPointer(2, GL_FLOAT, stride, (&(*first).uv).as_ptr().cast());
+                glColorPointer(3, GL_FLOAT, stride, (&(*first).light).as_ptr().cast());
+                glDrawArrays(GL_TRIANGLES, 0, m.len() as i32);
+            }
+            for (key, at) in &self.showcase {
+                if let Some(model) = self.models.get(key) {
+                    for q in model {
+                        if let Some(f) = q.cull_face {
+                            let n = NORMALS[f];
+                            let b = w.get(at.0 + n[0], at.1 + n[1], at.2 + n[2]);
+                            if b != AIR && b != LEAVES {
+                                continue;
+                            }
+                        }
+                        glColor3f(q.shade, q.shade, q.shade);
+                        glBegin(GL_QUADS);
+                        for i in 0..4 {
+                            let v = q.pos[i];
+                            let uv = q.uv[i];
+                            glTexCoord2f(
+                                (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / self.tiles as f32,
+                                uv[1].clamp(0.001, 0.999),
+                            );
+                            glVertex3f(at.0 as f32 + v[0], at.1 as f32 + v[1], at.2 as f32 + v[2]);
+                        }
+                        glEnd();
+                    }
+                }
+            }
+            glDisableClientState(GL_VERTEX_ARRAY);
+            glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+            glDisableClientState(GL_COLOR_ARRAY);
+            glDisable(GL_ALPHA_TEST);
+            glDisable(GL_TEXTURE_2D);
+            glDisable(GL_FOG);
+            if let Some((pos, _)) = w.ray(eye, p.direction(), 5.0) {
+                let (x, y, z) = (pos.0 as f32, pos.1 as f32, pos.2 as f32);
+                glColor3f(0.08, 0.08, 0.10);
+                glLineWidth(2.0);
+                glBegin(GL_LINES);
+                let block = w.get(pos.0, pos.1, pos.2);
+                if block == FENCE || plant(block) {
+                    for (lo, hi) in w.boxes(pos).into_iter().flatten() {
+                        for axis in 0..3 {
+                            let a = (axis + 1) % 3;
+                            let b = (axis + 2) % 3;
+                            for i in [0, 1] {
+                                for j in [0, 1] {
+                                    let mut p = lo;
+                                    p[a] = if i == 0 { lo[a] } else { hi[a] };
+                                    p[b] = if j == 0 { lo[b] } else { hi[b] };
+                                    glVertex3f(x + p[0], y + p[1], z + p[2]);
+                                    p[axis] = hi[axis];
+                                    glVertex3f(x + p[0], y + p[1], z + p[2]);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    let mask = w.occupied_mask(pos);
+                    let filled = |c: [i32; 3]| -> bool {
+                        c.iter().all(|n| (0..2).contains(n))
+                            && mask & (1 << (c[0] + 2 * c[2] + 4 * c[1])) != 0
+                    };
+                    for axis in 0..3 {
+                        let a = (axis + 1) % 3;
+                        let b = (axis + 2) % 3;
+                        for t in 0..2 {
+                            for i in 0..=2 {
+                                for j in 0..=2 {
+                                    let mut occ = [false; 4];
+                                    for k in 0..4 {
+                                        let mut c = [0; 3];
+                                        c[axis] = t;
+                                        c[a] = i - 1 + k % 2;
+                                        c[b] = j - 1 + k / 2;
+                                        occ[k as usize] = filled(c);
+                                    }
+                                    let n = occ.iter().filter(|&&q| q).count();
+                                    if n == 1
+                                        || n == 3
+                                        || n == 2 && (occ[0] && occ[3] || occ[1] && occ[2])
+                                    {
+                                        let mut p = [0.; 3];
+                                        p[axis] = t as f32 / 2.;
+                                        p[a] = i as f32 / 2.;
+                                        p[b] = j as f32 / 2.;
+                                        glVertex3f(x + p[0], y + p[1], z + p[2]);
+                                        p[axis] += 0.5;
+                                        glVertex3f(x + p[0], y + p[1], z + p[2]);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                glEnd();
+            }
+            glEnable(GL_DEPTH_TEST);
+        }
+    }
+    pub unsafe fn draw_hud(&self, p: &Player, width: i32, height: i32) {
+        unsafe {
+            let Some(h) = &self.hud else {
+                return;
+            };
+            let (gw, gh) = gui_dimensions(width, height);
+            let cx = (gw / 2) as f32;
+            let left = cx - 91.;
+            let y = gh as f32 - 22.;
+            glDisable(GL_DEPTH_TEST);
+            glMatrixMode(GL_PROJECTION);
+            glLoadIdentity();
+            glOrtho(0., gw as f64, gh as f64, 0., -1., 1.);
+            glMatrixMode(GL_MODELVIEW);
+            glLoadIdentity();
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glEnable(GL_TEXTURE_2D);
+            sprite(h.hotbar, left, y, 182., 22.);
+            sprite(
+                h.selection,
+                left - 1. + 20. * p.selected as f32,
+                y - 1.,
+                24.,
+                23.,
+            );
+            glBindTexture(GL_TEXTURE_2D, self.tex);
+            for (i, &b) in p.hotbar.iter().enumerate() {
+                self.icon(b, [left + 11. + 20. * i as f32, gh as f32 - 11.]);
+            }
+            glColor4f(1., 1., 1., 1.);
+            glEnable(GL_ALPHA_TEST);
+            glAlphaFunc(GL_GREATER, 0.1);
+            glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR);
+            sprite(
+                h.crosshair,
+                ((gw - 15) / 2) as f32,
+                ((gh - 15) / 2) as f32,
+                15.,
+                15.,
+            );
+            glDisable(GL_ALPHA_TEST);
+            glDisable(GL_BLEND);
+            glDisable(GL_TEXTURE_2D);
+        }
+    }
+    unsafe fn icon(&self, b: u8, anchor: [f32; 2]) {
+        unsafe {
+            if b == AIR {
+                return;
+            }
+            if plant(b) {
+                if let Some(h) = &self.hud {
+                    sprite(
+                        h.plant_icons[if b == SHORT_GRASS { 0 } else { 1 }],
+                        anchor[0] - 8.,
+                        anchor[1] - 8.,
+                        16.,
+                        16.,
+                    );
+                }
+                return;
+            }
+            glBindTexture(GL_TEXTURE_2D, self.tex);
+            if b == STAIR_START || b == FENCE || generic_cube_key(b).is_some() {
+                let model_key = if b == FENCE {
+                    "item/fence".into()
+                } else if b == STAIR_START {
+                    "oak_stairs/north/bottom/straight".into()
+                } else {
+                    generic_cube_key(b).unwrap()
+                };
+                if let Some(model) = self.models.get(&model_key) {
+                    for q in model {
+                        let v = q.pos;
+                        let a = [v[1][0] - v[0][0], v[1][1] - v[0][1], v[1][2] - v[0][2]];
+                        let b = [v[2][0] - v[0][0], v[2][1] - v[0][1], v[2][2] - v[0][2]];
+                        let n = [
+                            a[1] * b[2] - a[2] * b[1],
+                            a[2] * b[0] - a[0] * b[2],
+                            a[0] * b[1] - a[1] * b[0],
+                        ];
+                        let facing = n[0] + n[1] + n[2];
+                        if facing >= 0.0 {
+                            continue;
+                        }
+                        glColor3f(q.shade, q.shade, q.shade);
+                        glBegin(GL_QUADS);
+                        for i in 0..4 {
+                            let [x, y, z] = q.pos[i];
+                            let uv = q.uv[i];
+                            glTexCoord2f(
+                                (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / self.tiles as f32,
+                                uv[1],
+                            );
+                            glVertex2f(
+                                anchor[0] + (x - z) * 7.,
+                                anchor[1] + (x + z - 1.) * 3.3 - (y - 0.5) * 9.4,
+                            );
+                        }
+                        glEnd();
+                    }
+                    return;
+                }
+            }
+            for (f, shade) in [(4, 0.82), (0, 0.65), (2, 1.0)] {
+                glColor3f(shade, shade, shade);
+                glBegin(GL_QUADS);
+                for v in FACES[f] {
+                    let [u, t] = assets::uv(
+                        f,
+                        v,
+                        self.faces[if b >= SLAB_BOTTOM {
+                            PLANK as usize
+                        } else {
+                            b as usize
+                        }][f],
+                        self.tiles,
+                    );
+                    let [x, mut y, z] = v;
+                    if b == SLAB_BOTTOM {
+                        y *= 0.5;
+                    }
+                    glTexCoord2f(u, t);
+                    glVertex2f(
+                        anchor[0] + (x - z) * 7.0,
+                        anchor[1] + (x + z - 1.) * 3.3 - (y - 0.5) * 9.4,
+                    );
+                }
+                glEnd();
+            }
+        }
+    }
+    pub unsafe fn draw_inventory(&self, p: &Player, width: i32, height: i32) {
+        unsafe {
+            let Some(h) = &self.hud else {
+                return;
+            };
+            let (gw, gh) = gui_dimensions(width, height);
+            let (left, top) = inventory_origin(gw, gh);
+            let (left, top) = (left as f32, top as f32);
+            glDisable(GL_DEPTH_TEST);
+            glMatrixMode(GL_PROJECTION);
+            glLoadIdentity();
+            glOrtho(0., gw as f64, gh as f64, 0., -1., 1.);
+            glMatrixMode(GL_MODELVIEW);
+            glLoadIdentity();
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_TEXTURE_2D);
+            glColor4f(0., 0., 0., 0.55);
+            glBegin(GL_QUADS);
+            for (x, y) in [
+                (0., 0.),
+                (gw as f32, 0.),
+                (gw as f32, gh as f32),
+                (0., gh as f32),
+            ] {
+                glVertex2f(x, y);
+            }
+            glEnd();
+            glEnable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, h.creative);
+            glColor4f(1., 1., 1., 1.);
+            glBegin(GL_QUADS);
+            for (x, y) in [(0., 0.), (195., 0.), (195., 136.), (0., 136.)] {
+                glTexCoord2f(x / 256., y / 256.);
+                glVertex2f(left + x, top + y);
+            }
+            glEnd();
+            sprite(h.scroller, left + 175., top + 18., 12., 15.);
+            sprite(
+                h.highlight,
+                left + 9. + 18. * p.selected as f32 - 4.,
+                top + 112. - 4.,
+                24.,
+                24.,
+            );
+            for (i, &b) in CATALOG.iter().enumerate() {
+                self.icon(
+                    b,
+                    [
+                        left + 17. + 18. * (i % 9) as f32,
+                        top + 26. + 18. * (i / 9) as f32,
+                    ],
+                );
+            }
+            for (i, &b) in p.hotbar.iter().enumerate() {
+                self.icon(b, [left + 17. + 18. * i as f32, top + 120.]);
+            }
+            glDisable(GL_BLEND);
+            glDisable(GL_TEXTURE_2D);
+            glEnable(GL_DEPTH_TEST);
+        }
+    }
+    pub unsafe fn capture(path: &Path, width: i32, height: i32) -> io::Result<()> {
+        unsafe {
+            let row = (width as usize * 3 + 3) & !3;
+            let mut data = vec![0_u8; row * height as usize];
+            glPixelStorei(GL_PACK_ALIGNMENT, 4);
+            glReadPixels(
+                0,
+                0,
+                width,
+                height,
+                GL_RGB,
+                GL_UNSIGNED_BYTE,
+                data.as_mut_ptr().cast(),
+            );
+            for y in 0..height as usize {
+                for x in 0..width as usize {
+                    let i = y * row + x * 3;
+                    data.swap(i, i + 2);
+                }
+            }
+            let mut bmp = Vec::with_capacity(54 + data.len());
+            bmp.extend_from_slice(b"BM");
+            bmp.extend_from_slice(&((54 + data.len()) as u32).to_le_bytes());
+            bmp.extend_from_slice(&[0; 4]);
+            bmp.extend_from_slice(&54_u32.to_le_bytes());
+            bmp.extend_from_slice(&40_u32.to_le_bytes());
+            bmp.extend_from_slice(&width.to_le_bytes());
+            bmp.extend_from_slice(&height.to_le_bytes());
+            bmp.extend_from_slice(&1_u16.to_le_bytes());
+            bmp.extend_from_slice(&24_u16.to_le_bytes());
+            bmp.extend_from_slice(&0_u32.to_le_bytes());
+            bmp.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            bmp.extend_from_slice(&[0; 16]);
+            bmp.extend_from_slice(&data);
+            fs::write(path, bmp)
+        }
+    }
+    pub unsafe fn dispose(&self) {
+        unsafe {
+            glDeleteTextures(1, &self.tex);
+            if let Some(h) = &self.hud {
+                for t in [
+                    h.hotbar,
+                    h.selection,
+                    h.crosshair,
+                    h.creative,
+                    h.scroller,
+                    h.highlight,
+                    h.plant_icons[0],
+                    h.plant_icons[1],
+                ] {
+                    glDeleteTextures(1, &t);
+                }
+            }
+        }
+    }
+}
+pub fn inventory_origin(gw: i32, gh: i32) -> (i32, i32) {
+    ((gw - 195) / 2, (gh - 136) / 2)
+}
+pub fn inventory_click(
+    p: &mut Player,
+    width: i32,
+    height: i32,
+    x: i32,
+    y: i32,
+    right: bool,
+) -> bool {
+    if width <= 0 || height <= 0 {
+        return false;
+    }
+    let (gw, gh) = gui_dimensions(width, height);
+    let (left, top) = inventory_origin(gw, gh);
+    let (x, y) = (x * gw / width - left, y * gh / height - top);
+    let col = (x - 9).div_euclid(18);
+    if !(0..9).contains(&col) || x < 9 || (x - 9) % 18 >= 16 {
+        return false;
+    }
+    if (112..128).contains(&y) {
+        p.selected = col as usize;
+        if right {
+            p.hotbar[p.selected] = AIR;
+        }
+        return true;
+    }
+    if y >= 18 && (y - 18) % 18 < 16 {
+        let row = (y - 18) / 18;
+        let id = (row * 9 + col) as usize;
+        if let Some(&b) = CATALOG.get(id) {
+            if !right {
+                p.hotbar[p.selected] = b;
+                return true;
+            }
+        }
+    }
+    false
+}
+pub fn gui_dimensions(width: i32, height: i32) -> (i32, i32) {
+    let mut scale = 1;
+    while width / (scale + 1) >= 320 && height / (scale + 1) >= 240 {
+        scale += 1;
+    }
+    ((width + scale - 1) / scale, (height + scale - 1) / scale)
+}
+unsafe fn upload(img: &Image) -> u32 {
+    unsafe {
+        let mut tex = 0;
+        glGenTextures(1, &mut tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST as i32);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST as i32);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP as i32);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP as i32);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_RGBA as i32,
+            img.width as i32,
+            img.height as i32,
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            img.rgba.as_ptr().cast(),
+        );
+        tex
+    }
+}
+unsafe fn sprite(tex: u32, x: f32, y: f32, w: f32, h: f32) {
+    unsafe {
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glColor4f(1., 1., 1., 1.);
+        glBegin(GL_QUADS);
+        for (x, y, u, v) in [
+            (x, y, 0., 0.),
+            (x + w, y, 1., 0.),
+            (x + w, y + h, 1., 1.),
+            (x, y + h, 0., 1.),
+        ] {
+            glTexCoord2f(u, v);
+            glVertex2f(x, y);
+        }
+        glEnd();
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn inventory_mouse_selection_keeps_nine_slots() {
+        let w = World::new(2641);
+        let mut p = w.spawn();
+        let (gw, gh) = gui_dimensions(1280, 720);
+        let (left, top) = inventory_origin(gw, gh);
+        let click = |p: &mut Player, x: i32, y: i32, right| {
+            inventory_click(
+                p,
+                1280,
+                720,
+                ((left + x) * 1280 + gw - 1) / gw,
+                ((top + y) * 720 + gh - 1) / gh,
+                right,
+            )
+        };
+        assert!(click(&mut p, 17 + 18 * 7, 120, false));
+        assert_eq!(p.selected, 7);
+        assert!(click(&mut p, 17 + 18, 44, false));
+        assert_eq!(p.hotbar[7], FENCE);
+        assert!(click(&mut p, 17 + 18 * 8, 120, false));
+        assert!(click(&mut p, 17 + 18 * 2, 44, false));
+        assert_eq!(p.hotbar[8], SHORT_GRASS);
+        assert!(click(&mut p, 17 + 18 * 8, 120, true));
+        assert_eq!(p.hotbar[8], AIR);
+        assert!(!click(&mut p, 161, 98, false));
+        assert_eq!(p.hotbar.len(), 9);
+    }
+    #[test]
+    fn hud_scale_and_slots() {
+        assert_eq!(gui_dimensions(1280, 720), (427, 240));
+        assert_eq!(gui_dimensions(854, 480), (427, 240));
+        assert_eq!(HOTBAR.len(), 9);
+        assert_eq!(HOTBAR[8], STAIR_START);
+    }
+}

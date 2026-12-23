@@ -1,0 +1,1323 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::io;
+use std::path::Path;
+
+pub const CHUNK: i32 = 16;
+pub const HEIGHT: i32 = 64;
+pub const AIR: u8 = 0;
+pub const GRASS: u8 = 1;
+pub const DIRT: u8 = 2;
+pub const STONE: u8 = 3;
+pub const LOG: u8 = 4;
+pub const LEAVES: u8 = 5;
+pub const SAND: u8 = 6;
+pub const PLANK: u8 = 7;
+pub const BEDROCK: u8 = 8;
+pub const SLAB_BOTTOM: u8 = 9;
+pub const SLAB_TOP: u8 = 10;
+pub const SLAB_DOUBLE: u8 = 11;
+pub const STAIR_START: u8 = 12;
+pub const STAIR_END: u8 = 19;
+pub const FENCE: u8 = 20;
+pub const SHORT_GRASS: u8 = 21;
+pub const DANDELION: u8 = 22;
+pub const LOG_X: u8 = 23;
+pub const LOG_Z: u8 = 24;
+pub const EXTRA_CUBE_START: u8 = 25;
+pub const EXTRA_CUBES: [&str; 28] = [
+    "cobblestone",
+    "mossy_cobblestone",
+    "granite",
+    "polished_granite",
+    "diorite",
+    "polished_diorite",
+    "andesite",
+    "polished_andesite",
+    "sandstone",
+    "red_sandstone",
+    "bricks",
+    "stone_bricks",
+    "mossy_stone_bricks",
+    "cracked_stone_bricks",
+    "chiseled_stone_bricks",
+    "spruce_planks",
+    "birch_planks",
+    "jungle_planks",
+    "acacia_planks",
+    "dark_oak_planks",
+    "mangrove_planks",
+    "cherry_planks",
+    "bamboo_planks",
+    "pale_oak_planks",
+    "obsidian",
+    "coal_block",
+    "iron_block",
+    "glowstone",
+];
+pub const MAX_BLOCK: u8 = EXTRA_CUBE_START + EXTRA_CUBES.len() as u8 - 1;
+pub fn extra_cube(b: u8) -> Option<&'static str> {
+    if (EXTRA_CUBE_START..=MAX_BLOCK).contains(&b) {
+        Some(EXTRA_CUBES[(b - EXTRA_CUBE_START) as usize])
+    } else {
+        None
+    }
+}
+pub fn generic_cube_key(b: u8) -> Option<String> {
+    match b {
+        LOG_X => Some("cube/oak_log/axis=x".into()),
+        LOG_Z => Some("cube/oak_log/axis=z".into()),
+        _ => extra_cube(b).map(|n| format!("cube/{n}")),
+    }
+}
+pub const CATALOG: [u8; 41] = [
+    GRASS,
+    DIRT,
+    STONE,
+    LOG,
+    LEAVES,
+    SAND,
+    PLANK,
+    BEDROCK,
+    SLAB_BOTTOM,
+    STAIR_START,
+    FENCE,
+    SHORT_GRASS,
+    DANDELION,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+];
+pub fn plant(b: u8) -> bool {
+    b == SHORT_GRASS || b == DANDELION
+}
+pub fn item_valid(b: u8) -> bool {
+    b == AIR || CATALOG.contains(&b)
+}
+pub const DIRECTIONS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+pub const FACING: [&str; 4] = ["north", "east", "south", "west"];
+pub const SHAPES: [&str; 5] = [
+    "straight",
+    "inner_left",
+    "inner_right",
+    "outer_left",
+    "outer_right",
+];
+pub fn stair_state(b: u8) -> Option<(usize, bool)> {
+    if (STAIR_START..=STAIR_END).contains(&b) {
+        let n = (b - STAIR_START) as usize;
+        Some((n % 4, n >= 4))
+    } else {
+        None
+    }
+}
+pub fn stair_id(facing: usize, top: bool) -> u8 {
+    STAIR_START + facing as u8 + if top { 4 } else { 0 }
+}
+pub fn stair_mask(f: usize, top: bool, shape: usize) -> u8 {
+    let mut mask = 0;
+    let left = (f + 3) % 4;
+    let right = (f + 1) % 4;
+    for x in 0..2 {
+        for z in 0..2 {
+            let high = |d| match d {
+                0 => z == 0,
+                1 => x == 1,
+                2 => z == 1,
+                _ => x == 0,
+            };
+            let raised = match shape {
+                1 => high(f) || high(left),
+                2 => high(f) || high(right),
+                3 => high(f) && high(left),
+                4 => high(f) && high(right),
+                _ => high(f),
+            };
+            for y in 0..2 {
+                if y == top as usize || raised {
+                    mask |= 1 << (x + 2 * z + 4 * y);
+                }
+            }
+        }
+    }
+    mask
+}
+pub type Box3 = ([f32; 3], [f32; 3]);
+pub const HOTBAR: [u8; 9] = [
+    GRASS,
+    DIRT,
+    STONE,
+    LOG,
+    LEAVES,
+    SAND,
+    PLANK,
+    SLAB_BOTTOM,
+    STAIR_START,
+];
+pub fn slab_model(b: u8) -> Option<&'static str> {
+    match b {
+        SLAB_BOTTOM => Some("oak_slab/bottom"),
+        SLAB_TOP => Some("oak_slab/top"),
+        SLAB_DOUBLE => Some("oak_slab/double"),
+        _ => None,
+    }
+}
+pub fn bounds(b: u8) -> Option<([f32; 3], [f32; 3])> {
+    match b {
+        AIR => None,
+        SLAB_BOTTOM => Some(([0.; 3], [1., 0.5, 1.])),
+        SLAB_TOP => Some(([0., 0.5, 0.], [1.; 3])),
+        _ => Some(([0.; 3], [1.; 3])),
+    }
+}
+pub fn occludes(b: u8, face: usize, range: (f32, f32)) -> bool {
+    if b == AIR || b == LEAVES || b == FENCE || plant(b) || stair_state(b).is_some() {
+        return false;
+    }
+    match b {
+        SLAB_BOTTOM => match face {
+            2 => false,
+            3 => true,
+            _ => range.1 <= 0.5,
+        },
+        SLAB_TOP => match face {
+            2 => true,
+            3 => false,
+            _ => range.0 >= 0.5,
+        },
+        _ => true,
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Hit {
+    pub block: Pos,
+    pub face: Pos,
+    pub local_y: f32,
+}
+
+pub type Key = (i32, i32);
+pub type Pos = (i32, i32, i32);
+#[derive(Clone)]
+pub struct Chunk {
+    sections: Vec<crate::palette::Section>,
+}
+impl Chunk {
+    fn new() -> Self {
+        Self {
+            sections: (0..HEIGHT / 16)
+                .map(|_| crate::palette::Section::new(crate::palette::game_state(AIR)))
+                .collect(),
+        }
+    }
+    fn index(x: i32, y: i32, z: i32) -> usize {
+        ((y.rem_euclid(16) * CHUNK + z) * CHUNK + x) as usize
+    }
+    fn get(&self, x: i32, y: i32, z: i32) -> u8 {
+        self.sections[(y / 16) as usize]
+            .projected(Self::index(x, y, z))
+            .expect("Playable state projection invariant")
+    }
+    fn set(&mut self, x: i32, y: i32, z: i32, b: u8) {
+        self.sections[(y / 16) as usize]
+            .set(Self::index(x, y, z), crate::palette::game_state(b))
+            .expect("Known state palette invariant");
+    }
+    pub fn palette_stats(&self) -> (usize, usize) {
+        (
+            self.sections.iter().map(|s| s.palette.len()).sum(),
+            self.sections.iter().map(|s| s.packed_bytes()).sum(),
+        )
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Player {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub vy: f32,
+    pub grounded: bool,
+    pub selected: usize,
+    pub hotbar: [u8; 9],
+}
+impl Player {
+    pub fn eye(&self) -> [f32; 3] {
+        [self.x, self.y + 1.62, self.z]
+    }
+    pub fn direction(&self) -> [f32; 3] {
+        let (s, c) = self.yaw.to_radians().sin_cos();
+        let (v, h) = self.pitch.to_radians().sin_cos();
+        [s * h, v, -c * h]
+    }
+}
+pub struct World {
+    pub seed: u64,
+    pub chunks: HashMap<Key, Chunk>,
+    pub dirty: HashSet<Key>,
+    pub edits: BTreeMap<Pos, u8>,
+}
+fn hash(seed: u64, x: i32, z: i32) -> u64 {
+    let mut v = seed
+        ^ (x as i64 as u64).wrapping_mul(0x94d049bb133111eb)
+        ^ (z as i64 as u64).wrapping_mul(0x9e3779b97f4a7c15);
+    v ^= v >> 30;
+    v = v.wrapping_mul(0xbf58476d1ce4e5b9);
+    v ^= v >> 27;
+    v = v.wrapping_mul(0x94d049bb133111eb);
+    v ^ (v >> 31)
+}
+fn smooth(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+fn noise(seed: u64, x: i32, z: i32, scale: i32) -> f32 {
+    let (a, b) = (x.div_euclid(scale), z.div_euclid(scale));
+    let (u, v) = (
+        smooth(x.rem_euclid(scale) as f32 / scale as f32),
+        smooth(z.rem_euclid(scale) as f32 / scale as f32),
+    );
+    let h = |x, z| ((hash(seed, x, z) >> 40) as f32) / 16_777_215.0;
+    let p = h(a, b) * (1.0 - u) + h(a + 1, b) * u;
+    let q = h(a, b + 1) * (1.0 - u) + h(a + 1, b + 1) * u;
+    p * (1.0 - v) + q * v
+}
+pub fn altitude(seed: u64, x: i32, z: i32) -> i32 {
+    (15.0
+        + 14.0 * noise(seed, x, z, 38)
+        + 6.0 * noise(seed ^ 91, x, z, 13)
+        + 3.0 * noise(seed ^ 189, x, z, 5))
+    .round() as i32
+}
+fn tree(seed: u64, x: i32, z: i32) -> Option<(i32, i32, i32, i32)> {
+    let h = hash(seed ^ 0x773335, x, z);
+    if h % 4 != 0 {
+        return None;
+    }
+    let px = x * 8 + 2 + ((h >> 8) % 4) as i32;
+    let pz = z * 8 + 2 + ((h >> 12) % 4) as i32;
+    let py = altitude(seed, px, pz);
+    if py < 20 {
+        return None;
+    }
+    Some((px, py, pz, 4 + ((h >> 17) % 3) as i32))
+}
+pub fn generated(seed: u64, x: i32, y: i32, z: i32) -> u8 {
+    if y < 0 {
+        return BEDROCK;
+    }
+    if y >= HEIGHT {
+        return AIR;
+    }
+    let h = altitude(seed, x, z);
+    if y == 0 {
+        return BEDROCK;
+    }
+    if y <= h {
+        if h < 20 && y >= h - 2 {
+            return SAND;
+        }
+        return if y == h {
+            GRASS
+        } else if y >= h - 3 {
+            DIRT
+        } else {
+            STONE
+        };
+    }
+    if y > h + 12 {
+        return AIR;
+    }
+    let cellx = x.div_euclid(8);
+    let cellz = z.div_euclid(8);
+    for gx in cellx - 1..=cellx + 1 {
+        for gz in cellz - 1..=cellz + 1 {
+            if let Some((tx, ty, tz, th)) = tree(seed, gx, gz) {
+                let dx = (x - tx).abs();
+                let dz = (z - tz).abs();
+                let ly = y - (ty + th);
+                if dx == 0 && dz == 0 && y > ty && y <= ty + th {
+                    return LOG;
+                }
+                if (-2..=1).contains(&ly)
+                    && dx <= 2
+                    && dz <= 2
+                    && (ly < 1 || dx + dz <= 2)
+                    && !(dx == 2 && dz == 2 && ly == 1)
+                {
+                    return LEAVES;
+                }
+            }
+        }
+    }
+    AIR
+}
+impl World {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            seed,
+            chunks: HashMap::new(),
+            dirty: HashSet::new(),
+            edits: BTreeMap::new(),
+        }
+    }
+    pub fn key(x: i32, z: i32) -> Key {
+        (x.div_euclid(CHUNK), z.div_euclid(CHUNK))
+    }
+    pub fn load_chunk(&mut self, k: Key) {
+        if self.chunks.contains_key(&k) {
+            return;
+        }
+        let mut c = Chunk::new();
+        for z in 0..CHUNK {
+            for x in 0..CHUNK {
+                for y in 0..HEIGHT {
+                    let (px, pz) = (k.0 * CHUNK + x, k.1 * CHUNK + z);
+                    let b = self
+                        .edits
+                        .get(&(px, y, pz))
+                        .copied()
+                        .unwrap_or_else(|| generated(self.seed, px, y, pz));
+                    c.set(x, y, z, b);
+                }
+            }
+        }
+        self.chunks.insert(k, c);
+        self.dirty.insert(k);
+    }
+    pub fn stream(&mut self, x: f32, z: f32, radius: i32) {
+        let k = Self::key(x.floor() as i32, z.floor() as i32);
+        for a in k.0 - radius..=k.0 + radius {
+            for b in k.1 - radius..=k.1 + radius {
+                self.load_chunk((a, b));
+            }
+        }
+        self.chunks
+            .retain(|&(a, b), _| (a - k.0).abs() <= radius + 1 && (b - k.1).abs() <= radius + 1);
+        self.dirty.retain(|k| self.chunks.contains_key(k));
+    }
+    pub fn get(&self, x: i32, y: i32, z: i32) -> u8 {
+        if y < 0 {
+            return BEDROCK;
+        }
+        if y >= HEIGHT {
+            return AIR;
+        }
+        if let Some(c) = self.chunks.get(&Self::key(x, z)) {
+            return c.get(x.rem_euclid(CHUNK), y, z.rem_euclid(CHUNK));
+        }
+        self.edits
+            .get(&(x, y, z))
+            .copied()
+            .unwrap_or_else(|| generated(self.seed, x, y, z))
+    }
+    pub fn set(&mut self, p: Pos, b: u8) -> bool {
+        let (x, y, z) = p;
+        if !(1..HEIGHT).contains(&y) || b > MAX_BLOCK || self.get(x, y, z) == b {
+            return false;
+        }
+        if b == generated(self.seed, x, y, z) {
+            self.edits.remove(&p);
+        } else {
+            self.edits.insert(p, b);
+        }
+        let k = Self::key(x, z);
+        if let Some(c) = self.chunks.get_mut(&k) {
+            c.set(x.rem_euclid(CHUNK), y, z.rem_euclid(CHUNK), b);
+        }
+        self.dirty.insert(k);
+        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            self.dirty.insert(Self::key(x + dx, z + dz));
+        }
+        if plant(self.get(x, y + 1, z)) && b != GRASS && b != DIRT {
+            self.set((x, y + 1, z), AIR);
+        }
+        true
+    }
+    pub fn spawn(&self) -> Player {
+        for r in 0..24 {
+            for x in -r..=r {
+                for z in -r..=r {
+                    let h = altitude(self.seed, x, z);
+                    if self.get(x, h + 1, z) == AIR && self.get(x, h + 2, z) == AIR {
+                        return Player {
+                            x: x as f32 + 0.5,
+                            y: h as f32 + 1.001,
+                            z: z as f32 + 0.5,
+                            yaw: 25.0,
+                            pitch: -10.0,
+                            vy: 0.0,
+                            grounded: true,
+                            selected: 0,
+                            hotbar: HOTBAR,
+                        };
+                    }
+                }
+            }
+        }
+        Player {
+            x: 0.5,
+            y: 45.0,
+            z: 0.5,
+            yaw: 25.0,
+            pitch: -10.0,
+            vy: 0.0,
+            grounded: false,
+            selected: 0,
+            hotbar: HOTBAR,
+        }
+    }
+    pub fn stair_shape(&self, p: Pos, f: usize, top: bool) -> usize {
+        let adjacent = |d: usize| {
+            let (x, z) = DIRECTIONS[d];
+            stair_state(self.get(p.0 + x, p.1, p.2 + z))
+        };
+        let clear = |d: usize| adjacent(d) != Some((f, top));
+        if let Some((other, half)) = adjacent(f) {
+            if half == top && other % 2 != f % 2 && clear((other + 2) % 4) {
+                return if other == (f + 3) % 4 { 3 } else { 4 };
+            }
+        }
+        if let Some((other, half)) = adjacent((f + 2) % 4) {
+            if half == top && other % 2 != f % 2 && clear(other) {
+                return if other == (f + 3) % 4 { 1 } else { 2 };
+            }
+        }
+        0
+    }
+    pub fn fence_mask(&self, p: Pos) -> u8 {
+        let mut mask = 0;
+        for (i, (dx, dz)) in DIRECTIONS.iter().enumerate() {
+            let q = (p.0 + dx, p.1, p.2 + dz);
+            let b = self.get(q.0, q.1, q.2);
+            let connect = b == FENCE
+                || (b != AIR
+                    && b != LEAVES
+                    && !plant(b)
+                    && b != SLAB_BOTTOM
+                    && b != SLAB_TOP
+                    && (stair_state(b).is_none() || {
+                        let m = self.occupied_mask(q);
+                        let side = [0xcc, 0x55, 0x33, 0xaa][i];
+                        m & side == side
+                    }));
+            if connect {
+                mask |= 1 << i;
+            }
+        }
+        mask
+    }
+    pub fn model_key(&self, p: Pos, b: u8) -> Option<String> {
+        if let Some(k) = generic_cube_key(b) {
+            return Some(k);
+        }
+        match b {
+            FENCE => return Some(format!("oak_fence/{}", self.fence_mask(p))),
+            SHORT_GRASS => return Some("short_grass".into()),
+            DANDELION => return Some("dandelion".into()),
+            _ => {}
+        }
+        if let Some((f, top)) = stair_state(b) {
+            Some(format!(
+                "oak_stairs/{}/{}/{}",
+                FACING[f],
+                if top { "top" } else { "bottom" },
+                SHAPES[self.stair_shape(p, f, top)]
+            ))
+        } else {
+            slab_model(b).map(str::to_owned)
+        }
+    }
+    pub fn occupied_mask(&self, p: Pos) -> u8 {
+        let b = self.get(p.0, p.1, p.2);
+        if let Some((f, top)) = stair_state(b) {
+            stair_mask(f, top, self.stair_shape(p, f, top))
+        } else {
+            match b {
+                AIR => 0,
+                SLAB_BOTTOM => 0x0f,
+                SLAB_TOP => 0xf0,
+                _ => 0xff,
+            }
+        }
+    }
+    pub fn boxes(&self, p: Pos) -> [Option<Box3>; 8] {
+        let b = self.get(p.0, p.1, p.2);
+        let mut out = [None; 8];
+        if b == FENCE {
+            let m = self.fence_mask(p);
+            out[0] = Some(([0.375, 0., 0.375], [0.625, 1., 0.625]));
+            for (i, (a, b)) in [
+                ([0.375, 0., 0.], [0.625, 1., 0.375]),
+                ([0.625, 0., 0.375], [1., 1., 0.625]),
+                ([0.375, 0., 0.625], [0.625, 1., 1.]),
+                ([0., 0., 0.375], [0.375, 1., 0.625]),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if m & (1 << i) != 0 {
+                    out[i + 1] = Some((a, b));
+                }
+            }
+            return out;
+        }
+        if plant(b) {
+            out[0] = Some(if b == SHORT_GRASS {
+                ([0.125, 0., 0.125], [0.875, 0.8125, 0.875])
+            } else {
+                ([0.3125, 0., 0.3125], [0.6875, 0.625, 0.6875])
+            });
+            return out;
+        }
+        if stair_state(b).is_none() {
+            out[0] = bounds(b);
+            return out;
+        }
+        let mask = self.occupied_mask(p);
+        for i in 0..8 {
+            if mask & (1 << i) != 0 {
+                let x = (i % 2) as f32 * 0.5;
+                let z = ((i / 2) % 2) as f32 * 0.5;
+                let y = (i / 4) as f32 * 0.5;
+                out[i] = Some(([x, y, z], [x + 0.5, y + 0.5, z + 0.5]));
+            }
+        }
+        out
+    }
+    pub fn solid_body(&self, x: f32, y: f32, z: f32) -> bool {
+        for bx in ((x - 0.3).floor() as i32)..=((x + 0.3).floor() as i32) {
+            for by in ((y - 0.5).floor() as i32)..=((y + 1.8 - 0.001).floor() as i32) {
+                for bz in ((z - 0.3).floor() as i32)..=((z + 0.3).floor() as i32) {
+                    let block = self.get(bx, by, bz);
+                    if plant(block) {
+                        continue;
+                    }
+                    for (a, mut b) in self.boxes((bx, by, bz)).into_iter().flatten() {
+                        if block == FENCE {
+                            b[1] = 1.5;
+                        }
+                        if x + 0.3 > bx as f32 + a[0]
+                            && x - 0.3 < bx as f32 + b[0]
+                            && y + 1.8 - 0.001 > by as f32 + a[1]
+                            && y < by as f32 + b[1]
+                            && z + 0.3 > bz as f32 + a[2]
+                            && z - 0.3 < bz as f32 + b[2]
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+    pub fn step(&self, p: &mut Player, forward: f32, side: f32, jump: bool, sprint: bool, dt: f32) {
+        let (s, c) = p.yaw.to_radians().sin_cos();
+        let norm = (forward * forward + side * side).sqrt().max(1.0);
+        let speed = if sprint { 5.6 } else { 4.2 };
+        let dx = (forward * s + side * c) * speed * dt / norm;
+        let dz = (-forward * c + side * s) * speed * dt / norm;
+        for (dx, dz) in [(dx, 0.), (0., dz)] {
+            if !self.solid_body(p.x + dx, p.y, p.z + dz) {
+                p.x += dx;
+                p.z += dz;
+            } else if p.grounded
+                && !self.solid_body(p.x, p.y + 0.6, p.z)
+                && !self.solid_body(p.x + dx, p.y + 0.6, p.z + dz)
+            {
+                p.y += 0.6;
+                p.x += dx;
+                p.z += dz;
+            }
+        }
+        if jump && p.grounded {
+            p.vy = 8.1;
+            p.grounded = false;
+        }
+        p.vy = (p.vy - 22.0 * dt).max(-30.0);
+        let dy = p.vy * dt;
+        let count = (dy.abs() / 0.07).ceil().max(1.0) as usize;
+        p.grounded = false;
+        for _ in 0..count {
+            let next = p.y + dy / count as f32;
+            if self.solid_body(p.x, next, p.z) {
+                p.grounded = p.vy < 0.0;
+                p.vy = 0.0;
+                break;
+            }
+            p.y = next;
+        }
+        if p.y < -5.0 {
+            *p = self.spawn();
+        }
+    }
+    pub fn ray(&self, origin: [f32; 3], dir: [f32; 3], distance: f32) -> Option<(Pos, Pos)> {
+        self.hit(origin, dir, distance).map(|h| {
+            (
+                h.block,
+                (
+                    h.block.0 + h.face.0,
+                    h.block.1 + h.face.1,
+                    h.block.2 + h.face.2,
+                ),
+            )
+        })
+    }
+    pub fn hit(&self, origin: [f32; 3], dir: [f32; 3], distance: f32) -> Option<Hit> {
+        let mut pos = (
+            origin[0].floor() as i32,
+            origin[1].floor() as i32,
+            origin[2].floor() as i32,
+        );
+        let origin = origin;
+        let d = dir;
+        let mut tmax = [0.0; 3];
+        let mut delta = [0.0; 3];
+        let mut step = [0; 3];
+        for a in 0..3 {
+            if d[a] > 0.0 {
+                step[a] = 1;
+                delta[a] = 1.0 / d[a];
+                tmax[a] = (origin[a].floor() + 1.0 - origin[a]) * delta[a];
+            } else if d[a] < 0.0 {
+                step[a] = -1;
+                delta[a] = -1.0 / d[a];
+                tmax[a] = (origin[a] - origin[a].floor()) * delta[a];
+            } else {
+                delta[a] = f32::INFINITY;
+                tmax[a] = f32::INFINITY;
+            }
+        }
+        loop {
+            let mut best: Option<(f32, Hit)> = None;
+            for (a, b) in self.boxes(pos).into_iter().flatten() {
+                let p = [pos.0 as f32, pos.1 as f32, pos.2 as f32];
+                let mut near = -f32::INFINITY;
+                let mut far = f32::INFINITY;
+                let mut normal = [0; 3];
+                for i in 0..3 {
+                    let lo = p[i] + a[i];
+                    let hi = p[i] + b[i];
+                    if d[i].abs() < 1e-7 {
+                        if origin[i] < lo || origin[i] > hi {
+                            far = -f32::INFINITY;
+                            break;
+                        }
+                        continue;
+                    }
+                    let n = (lo - origin[i]) / d[i];
+                    let f = (hi - origin[i]) / d[i];
+                    if n.min(f) > near {
+                        near = n.min(f);
+                        normal = [0; 3];
+                        normal[i] = if d[i] > 0. { -1 } else { 1 };
+                    }
+                    far = far.min(n.max(f));
+                }
+                if near >= 0. && near <= far && near <= distance {
+                    if best.is_none_or(|(t, _)| near < t) {
+                        best = Some((
+                            near,
+                            Hit {
+                                block: pos,
+                                face: (normal[0], normal[1], normal[2]),
+                                local_y: origin[1] + d[1] * near - p[1],
+                            },
+                        ));
+                    }
+                }
+            }
+            if let Some((_, hit)) = best {
+                return Some(hit);
+            }
+            let axis = if tmax[0] < tmax[1] && tmax[0] < tmax[2] {
+                0
+            } else if tmax[1] < tmax[2] {
+                1
+            } else {
+                2
+            };
+            if tmax[axis] > distance {
+                return None;
+            }
+            match axis {
+                0 => pos.0 += step[0],
+                1 => pos.1 += step[1],
+                _ => pos.2 += step[2],
+            }
+            tmax[axis] += delta[axis];
+        }
+    }
+    pub fn interact(&mut self, p: &Player, place: bool) -> bool {
+        let Some(h) = self.hit(p.eye(), p.direction(), 5.) else {
+            return false;
+        };
+        if !place {
+            return self.set(h.block, AIR);
+        }
+        let held = p.hotbar[p.selected];
+        if held == AIR {
+            return false;
+        }
+        let current = self.get(h.block.0, h.block.1, h.block.2);
+        let mut neighbor = (
+            h.block.0 + h.face.0,
+            h.block.1 + h.face.1,
+            h.block.2 + h.face.2,
+        );
+        let mut target = held;
+        if held == SLAB_BOTTOM {
+            let side = h.face.1 == 0;
+            let merge = (current == SLAB_BOTTOM && (h.face.1 == 1 || side && h.local_y > 0.5))
+                || (current == SLAB_TOP && (h.face.1 == -1 || side && h.local_y <= 0.5));
+            if merge {
+                neighbor = h.block;
+                target = SLAB_DOUBLE;
+            } else {
+                let existing = self.get(neighbor.0, neighbor.1, neighbor.2);
+                if existing == SLAB_BOTTOM || existing == SLAB_TOP {
+                    target = SLAB_DOUBLE;
+                } else if h.face.1 == -1 || side && h.local_y > 0.5 {
+                    target = SLAB_TOP;
+                }
+            }
+        }
+        if held == LOG {
+            target = if h.face.0 != 0 {
+                LOG_X
+            } else if h.face.2 != 0 {
+                LOG_Z
+            } else {
+                LOG
+            };
+        }
+        if held == STAIR_START {
+            let facing = ((p.yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4;
+            target = stair_id(facing, h.face.1 == -1 || h.face.1 == 0 && h.local_y > 0.5);
+        }
+        if plant(target)
+            && ![GRASS, DIRT].contains(&self.get(neighbor.0, neighbor.1 - 1, neighbor.2))
+        {
+            return false;
+        }
+        let before = self.get(neighbor.0, neighbor.1, neighbor.2);
+        if before != AIR
+            && !(target == SLAB_DOUBLE && (before == SLAB_BOTTOM || before == SLAB_TOP))
+        {
+            return false;
+        }
+        if !self.set(neighbor, target) {
+            return false;
+        }
+        if self.solid_body(p.x, p.y, p.z) {
+            self.set(neighbor, before);
+            return false;
+        }
+        true
+    }
+    pub fn save(&self, path: &Path, p: &Player) -> io::Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut s = format!(
+            "XYO_VOXEL_WORLD 6\nseed {}\nplayer {} {} {} {} {} {}\n",
+            self.seed, p.x, p.y, p.z, p.yaw, p.pitch, p.selected
+        );
+        s.push_str(&format!(
+            "hotbar {}\n",
+            p.hotbar
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
+        let mut palette = BTreeMap::new();
+        let mut cells = Vec::new();
+        for (&p, &b) in &self.edits {
+            let state = crate::palette::effective_state(self, p, b);
+            let next = palette.len();
+            let id = palette
+                .entry(crate::registry::key(&state.name, &state.properties))
+                .or_insert((state, next))
+                .1;
+            cells.push((p, id));
+        }
+        let mut ordered = palette.values().collect::<Vec<_>>();
+        ordered.sort_by_key(|(_, i)| *i);
+        for (state, i) in ordered {
+            s.push_str(&format!("state {i} {}\n", state.json()));
+        }
+        for ((x, y, z), i) in cells {
+            s.push_str(&format!("block {x} {y} {z} {i}\n"));
+        }
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, s)?;
+        fs::rename(tmp, path)?;
+        Ok(())
+    }
+    pub fn restore(path: &Path) -> io::Result<(Self, Player)> {
+        let data = fs::read_to_string(path)?;
+        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
+        let mut it = data.lines();
+        let header = it.next();
+        let named = matches!(
+            header,
+            Some("XYO_VOXEL_WORLD 5") | Some("XYO_VOXEL_WORLD 6")
+        );
+        let max_id = match header {
+            Some("XYO_VOXEL_WORLD 1") => BEDROCK,
+            Some("XYO_VOXEL_WORLD 2") => SLAB_DOUBLE,
+            Some("XYO_VOXEL_WORLD 3") => STAIR_END,
+            Some("XYO_VOXEL_WORLD 4") | Some("XYO_VOXEL_WORLD 5") => DANDELION,
+            Some("XYO_VOXEL_WORLD 6") => MAX_BLOCK,
+            _ => return Err(invalid()),
+        };
+        let seed = it
+            .next()
+            .ok_or_else(invalid)?
+            .strip_prefix("seed ")
+            .ok_or_else(invalid)?
+            .parse::<u64>()
+            .map_err(|_| invalid())?;
+        let mut line = it.next().ok_or_else(invalid)?.split_whitespace();
+        if line.next() != Some("player") {
+            return Err(invalid());
+        }
+        let mut vals = [0.0_f32; 5];
+        for v in &mut vals {
+            *v = line
+                .next()
+                .ok_or_else(invalid)?
+                .parse::<f32>()
+                .map_err(|_| invalid())?;
+            if !v.is_finite() {
+                return Err(invalid());
+            }
+        }
+        let selected = line
+            .next()
+            .ok_or_else(invalid)?
+            .parse::<usize>()
+            .map_err(|_| invalid())?;
+        if selected >= HOTBAR.len()
+            || vals[0].abs() > 30_000_000.0
+            || vals[2].abs() > 30_000_000.0
+            || vals[1] < -5.0
+            || vals[1] > HEIGHT as f32 + 64.0
+            || vals[4].abs() > 89.0
+        {
+            return Err(invalid());
+        }
+        let mut hotbar = HOTBAR;
+        if max_id >= DANDELION {
+            let line = it.next().ok_or_else(invalid)?;
+            let slots = line
+                .strip_prefix("hotbar ")
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .map(|x| x.parse::<u8>().map_err(|_| invalid()))
+                .collect::<io::Result<Vec<_>>>()?;
+            if slots.len() != 9 || !slots.iter().all(|b| item_valid(*b) && *b <= max_id) {
+                return Err(invalid());
+            }
+            hotbar.copy_from_slice(&slots);
+        }
+        let mut w = Self::new(seed);
+        let mut palette = Vec::new();
+        let mut expected = BTreeMap::new();
+        let mut seen_block = false;
+        for l in it {
+            if named {
+                if let Some(line) = l.strip_prefix("state ") {
+                    if seen_block {
+                        return Err(invalid());
+                    }
+                    let (id, data) = line.split_once(' ').ok_or_else(invalid)?;
+                    if id.parse::<usize>().ok() != Some(palette.len()) {
+                        return Err(invalid());
+                    }
+                    let state = crate::palette::State::parse(
+                        &serde_json::from_str(data).map_err(|_| invalid())?,
+                    )
+                    .map_err(|_| invalid())?;
+                    let projection =
+                        crate::palette::native_projection(&state).ok_or_else(|| {
+                            io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                format!(
+                                    "Unimplemented playable block state {}",
+                                    crate::registry::key(&state.name, &state.properties)
+                                ),
+                            )
+                        })?;
+                    if projection > max_id || palette.iter().any(|(_, s)| s == &state) {
+                        return Err(invalid());
+                    }
+                    palette.push((projection, state));
+                    continue;
+                }
+            }
+            seen_block = true;
+            let v = l.split_whitespace().collect::<Vec<_>>();
+            if v.len() != 5 || v[0] != "block" {
+                return Err(invalid());
+            }
+            let x = v[1].parse::<i32>().map_err(|_| invalid())?;
+            let y = v[2].parse::<i32>().map_err(|_| invalid())?;
+            let z = v[3].parse::<i32>().map_err(|_| invalid())?;
+            let b = if named {
+                let (projection, state) = palette
+                    .get(v[4].parse::<usize>().map_err(|_| invalid())?)
+                    .ok_or_else(invalid)?;
+                expected.insert((x, y, z), state.clone());
+                *projection
+            } else {
+                v[4].parse::<u8>().map_err(|_| invalid())?
+            };
+            if !(1..HEIGHT).contains(&y)
+                || b > max_id
+                || x.unsigned_abs() > 30_000_000
+                || z.unsigned_abs() > 30_000_000
+            {
+                return Err(invalid());
+            }
+            w.edits.insert((x, y, z), b);
+        }
+        for (p, state) in expected {
+            if crate::palette::effective_state(&w, p, w.get(p.0, p.1, p.2)) != state {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Saved derived state disagrees with native world neighbors",
+                ));
+            }
+        }
+        Ok((
+            w,
+            Player {
+                x: vals[0],
+                y: vals[1],
+                z: vals[2],
+                yaw: vals[3],
+                pitch: vals[4],
+                vy: 0.0,
+                grounded: false,
+                selected,
+                hotbar,
+            },
+        ))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn negative_chunk_and_determinism() {
+        assert_eq!(World::key(-1, -16), (-1, -1));
+        let mut w = World::new(263);
+        let p = (-1, 20, -17);
+        let b = w.get(p.0, p.1, p.2);
+        w.load_chunk(World::key(p.0, p.2));
+        assert_eq!(w.get(p.0, p.1, p.2), b);
+    }
+    #[test]
+    fn edit_persist_and_raycast() {
+        let mut w = World::new(263);
+        let p = (15, 60, 0);
+        assert!(w.set(p, STONE));
+        assert!(w.dirty.contains(&(1, 0)));
+        let hit = w.ray([15.5, 60.5, 3.5], [0.0, 0.0, -1.0], 5.0).unwrap();
+        assert_eq!(hit, (p, (15, 60, 1)));
+        let path = std::env::temp_dir().join(format!("xyocraft2641-{}.world", std::process::id()));
+        let mut player = w.spawn();
+        player.x = 41.5;
+        w.save(&path, &player).unwrap();
+        let (restored, loaded) = World::restore(&path).unwrap();
+        assert_eq!(restored.get(p.0, p.1, p.2), STONE);
+        assert_eq!(loaded.x, 41.5);
+        assert!(w.set(p, AIR));
+        assert!(!w.edits.contains_key(&p));
+        w.save(&path, &player).unwrap();
+        assert_eq!(World::restore(&path).unwrap().0.get(p.0, p.1, p.2), AIR);
+        let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn slab_state_placement_selection_and_collision() {
+        let mut w = World::new(2641);
+        for x in 0..=2 {
+            w.set((x, 46, 0), STONE);
+        }
+        let mut p = Player {
+            x: 0.5,
+            y: 46.25 - 1.62,
+            z: 4.5,
+            yaw: 0.,
+            pitch: 0.,
+            vy: 0.,
+            grounded: false,
+            selected: 7,
+            hotbar: HOTBAR,
+        };
+        assert!(w.interact(&p, true));
+        assert_eq!(w.get(0, 46, 1), SLAB_BOTTOM);
+        p.x = 1.5;
+        p.y = 46.75 - 1.62;
+        assert!(w.interact(&p, true));
+        assert_eq!(w.get(1, 46, 1), SLAB_TOP);
+        p.x = 2.5;
+        p.y = 46.25 - 1.62;
+        assert!(w.interact(&p, true));
+        p.z = 1.5;
+        p.y = 48.0;
+        p.pitch = -89.;
+        assert!(w.interact(&p, true));
+        assert_eq!(w.get(2, 46, 1), SLAB_DOUBLE);
+        assert_eq!(
+            w.ray([0.5, 46.75, 4.5], [0., 0., -1.], 5.).unwrap().0,
+            (0, 46, 0)
+        );
+        assert_eq!(
+            w.ray([0.5, 46.25, 4.5], [0., 0., -1.], 5.).unwrap().0,
+            (0, 46, 1)
+        );
+        assert_eq!(
+            w.ray([1.5, 46.25, 4.5], [0., 0., -1.], 5.).unwrap().0,
+            (1, 46, 0)
+        );
+        assert!(!w.solid_body(0.5, 46.501, 1.5));
+        assert!(w.solid_body(0.5, 46.499, 1.5));
+        assert!(w.solid_body(1.5, 46.501, 1.5));
+        assert!(!w.solid_body(1.5, 47.001, 1.5));
+        let path =
+            std::env::temp_dir().join(format!("xyocraft2641-slab-{}.world", std::process::id()));
+        w.save(&path, &p).unwrap();
+        let (mut restored, _) = World::restore(&path).unwrap();
+        assert_eq!(w.edits, restored.edits);
+        p.x = 2.5;
+        p.z = 4.5;
+        p.y = 46.75 - 1.62;
+        p.pitch = 0.;
+        assert!(restored.interact(&p, false));
+        assert_eq!(restored.get(2, 46, 1), AIR);
+        fs::write(
+            &path,
+            "XYO_VOXEL_WORLD 1\nseed 2641\nplayer 0 46 0 0 0 0\nblock 0 46 1 7\n",
+        )
+        .unwrap();
+        assert_eq!(World::restore(&path).unwrap().0.get(0, 46, 1), PLANK);
+        let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn stairs_all_facing_halves_and_neighbors() {
+        for f in 0..4 {
+            for top in [false, true] {
+                let mut w = World::new(2641);
+                let p = (15, 55, 0);
+                let (dx, dz) = DIRECTIONS[f];
+                let anchor = (p.0 + dx, p.1, p.2 + dz);
+                w.set(anchor, STONE);
+                let actor = Player {
+                    x: p.0 as f32 + 0.5 - 3. * dx as f32,
+                    y: p.1 as f32 + if top { 0.75 } else { 0.25 } - 1.62,
+                    z: p.2 as f32 + 0.5 - 3. * dz as f32,
+                    yaw: f as f32 * 90.,
+                    pitch: 0.,
+                    vy: 0.,
+                    grounded: false,
+                    selected: 8,
+                    hotbar: HOTBAR,
+                };
+                assert!(w.interact(&actor, true));
+                assert_eq!(w.get(p.0, p.1, p.2), stair_id(f, top));
+                assert_eq!(w.occupied_mask(p), stair_mask(f, top, 0));
+                assert!(w.set(anchor, stair_id((f + 3) % 4, top)));
+                assert_eq!(w.stair_shape(p, f, top), 3);
+                assert_eq!(w.occupied_mask(p).count_ones(), 5);
+                w.set(anchor, stair_id((f + 1) % 4, top));
+                assert_eq!(w.stair_shape(p, f, top), 4);
+                w.set(anchor, AIR);
+                let rear = (p.0 - dx, p.1, p.2 - dz);
+                w.set(rear, stair_id((f + 3) % 4, top));
+                assert_eq!(w.stair_shape(p, f, top), 1);
+                assert_eq!(w.occupied_mask(p).count_ones(), 7);
+                w.set(rear, stair_id((f + 1) % 4, top));
+                assert_eq!(w.stair_shape(p, f, top), 2);
+                w.set(rear, stair_id((f + 1) % 4, !top));
+                assert_eq!(w.stair_shape(p, f, top), 0);
+                assert!(w.dirty.contains(&World::key(p.0, p.2)));
+            }
+        }
+        let mut w = World::new(2641);
+        w.set((0, 55, 0), stair_id(0, false));
+        assert!(w.ray([0.5, 55.75, 1.5], [0., 0., -1.], 0.9).is_none());
+        assert_eq!(
+            w.ray([0.5, 55.75, 1.5], [0., 0., -1.], 2.).unwrap().0,
+            (0, 55, 0)
+        );
+        assert!(!w.solid_body(0.5, 55.501, 0.9));
+        assert!(w.solid_body(0.5, 55.501, 0.1));
+        let path =
+            std::env::temp_dir().join(format!("xyocraft2641-stairs-{}.world", std::process::id()));
+        w.set((0, 55, -1), stair_id(3, false));
+        w.save(&path, &w.spawn()).unwrap();
+        let (r, _) = World::restore(&path).unwrap();
+        assert_eq!(r.edits, w.edits);
+        assert_eq!(r.stair_shape((0, 55, 0), 0, false), 3);
+        let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn fence_and_plant_gameplay_inventory_persistence() {
+        let mut w = World::new(2641);
+        let mut p = w.spawn();
+        p.hotbar[0] = FENCE;
+        p.hotbar[1] = SHORT_GRASS;
+        p.hotbar[2] = DANDELION;
+        p.selected = 0;
+        w.set((15, 55, 0), STONE);
+        p.x = 15.5;
+        p.y = 55.5 - 1.62;
+        p.z = 4.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        assert!(w.interact(&p, true));
+        assert_eq!(w.get(15, 55, 1), FENCE);
+        assert_eq!(w.fence_mask((15, 55, 1)), 1);
+        w.set((16, 55, 1), FENCE);
+        assert_eq!(w.fence_mask((15, 55, 1)), 3);
+        assert_eq!(w.fence_mask((16, 55, 1)), 8);
+        assert!(w.dirty.contains(&(1, 0)));
+        assert!(w.solid_body(15.5, 56.25, 1.5));
+        assert!(!w.solid_body(15.5, 56.501, 1.5));
+        assert!(w.ray([15.1, 55.5, 3.], [0., 0., -1.], 1.9).is_none());
+        w.set((16, 55, 1), AIR);
+        assert_eq!(w.fence_mask((15, 55, 1)), 1);
+        w.set((17, 54, 1), DIRT);
+        p.selected = 1;
+        p.x = 17.5;
+        p.z = 1.5;
+        p.y = 57.;
+        p.pitch = -89.;
+        assert!(w.interact(&p, true));
+        assert_eq!(w.get(17, 55, 1), SHORT_GRASS);
+        assert!(!w.solid_body(17.5, 55.01, 1.5));
+        let path = std::env::temp_dir().join(format!(
+            "xyocraft2641-inventory-{}.world",
+            std::process::id()
+        ));
+        w.save(&path, &p).unwrap();
+        let (mut r, player) = World::restore(&path).unwrap();
+        assert_eq!(p.hotbar, player.hotbar);
+        assert_eq!(p.selected, player.selected);
+        assert_eq!(w.edits, r.edits);
+        r.set((17, 54, 1), AIR);
+        assert_eq!(r.get(17, 55, 1), AIR);
+        let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn named_save_rejects_unsupported_state_without_rewriting() {
+        let state = crate::palette::State::new(
+            "minecraft:oak_slab",
+            [
+                ("type".into(), "bottom".into()),
+                ("waterlogged".into(), "true".into()),
+            ]
+            .into(),
+        )
+        .unwrap();
+        let path =
+            std::env::temp_dir().join(format!("xyocraft2641-unknown-{}.world", std::process::id()));
+        let data = format!(
+            "XYO_VOXEL_WORLD 5\nseed 2641\nplayer 0 46 0 0 0 0\nhotbar 1 2 3 4 5 6 7 9 12\nstate 0 {}\nblock 0 46 0 0\n",
+            state.json()
+        );
+        fs::write(&path, &data).unwrap();
+        let result = World::restore(&path);
+        assert!(result.is_err());
+        assert!(
+            result
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("Unimplemented playable block state")
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), data);
+        let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn source_cube_catalog_and_log_axis_placement() {
+        let mut w = World::new(2641);
+        let mut p = w.spawn();
+        p.y = 55.5 - 1.62;
+        p.x = 3.5;
+        p.z = 0.5;
+        p.yaw = 270.;
+        p.pitch = 0.;
+        p.hotbar[0] = LOG;
+        p.selected = 0;
+        w.set((0, 55, 0), STONE);
+        assert!(w.interact(&p, true));
+        assert_eq!(w.get(1, 55, 0), LOG_X);
+        p.x = 0.5;
+        p.z = 3.5;
+        p.yaw = 0.;
+        assert!(w.interact(&p, true));
+        assert_eq!(w.get(0, 55, 1), LOG_Z);
+        p.z = 0.5;
+        p.y = 58.;
+        p.pitch = -89.;
+        assert!(w.interact(&p, true));
+        assert_eq!(w.get(0, 56, 0), LOG);
+        for (i, b) in (EXTRA_CUBE_START..=MAX_BLOCK).enumerate() {
+            assert!(item_valid(b));
+            assert_eq!(
+                crate::palette::gameplay(crate::palette::game_state(b)),
+                Some(b)
+            );
+            w.set((i as i32, 55, 4), b);
+        }
+        let path =
+            std::env::temp_dir().join(format!("xyocraft2641-cubes-{}.world", std::process::id()));
+        p.hotbar[1] = MAX_BLOCK;
+        w.save(&path, &p).unwrap();
+        let (r, player) = World::restore(&path).unwrap();
+        assert_eq!(w.edits, r.edits);
+        assert_eq!(p.hotbar, player.hotbar);
+        let _ = fs::remove_file(path);
+    }
+    #[test]
+    fn gravity_and_collision() {
+        let w = World::new(263);
+        let mut p = w.spawn();
+        let base = p.y;
+        p.y += 3.0;
+        for _ in 0..180 {
+            w.step(&mut p, 0.0, 0.0, false, false, 1.0 / 60.0);
+        }
+        assert!(p.grounded);
+        assert!(p.y >= base - 0.07 && p.y <= base + 0.08);
+    }
+}

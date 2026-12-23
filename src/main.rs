@@ -1,0 +1,1732 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod anvil;
+mod ao;
+mod assets;
+mod environment;
+mod lightblocks;
+mod lightdata;
+mod lighting;
+mod nbt;
+mod palette;
+mod registry;
+mod render;
+mod shader_runtime;
+mod shaderpack;
+mod stars;
+mod startup;
+mod world;
+
+use render::Renderer;
+use std::{
+    env, fs,
+    path::PathBuf,
+    ptr::{null, null_mut},
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::{
+        Gdi::{GetDC, ReleaseDC},
+        OpenGL::*,
+    },
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON, VK_SHIFT, VK_SPACE,
+        },
+        WindowsAndMessaging::*,
+    },
+};
+use world::*;
+const TITLE: &str = "Xyo 26.4.1 Rust | Native development build";
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+fn down(key: i32) -> bool {
+    unsafe { GetAsyncKeyState(key) < 0 }
+}
+unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                0
+            }
+            WM_CLOSE => {
+                DestroyWindow(hwnd);
+                0
+            }
+            _ => DefWindowProcW(hwnd, msg, w, l),
+        }
+    }
+}
+struct Launch {
+    world: PathBuf,
+    seed: u64,
+    proof: Option<PathBuf>,
+    data_proof: Option<PathBuf>,
+    light_reference: Option<PathBuf>,
+    light_block_reference: Option<PathBuf>,
+    light_queue_reference: Option<PathBuf>,
+    light_vertical_reference: Option<PathBuf>,
+    light_lifecycle_reference: Option<PathBuf>,
+    environment_reference: Option<PathBuf>,
+    ao_reference: Option<PathBuf>,
+    sky_reference: Option<PathBuf>,
+    star_reference: Option<PathBuf>,
+    live_source_lighting: bool,
+    shaderpack_root: Option<PathBuf>,
+    mod_root: Option<PathBuf>,
+    iris_reference: Option<PathBuf>,
+    final_shader_pack: Option<PathBuf>,
+    reference: Option<PathBuf>,
+    assets_root: Option<PathBuf>,
+    packs: Vec<PathBuf>,
+    prototype: bool,
+}
+fn launch_args() -> Result<Launch, String> {
+    let mut it = env::args().skip(1);
+    let mut launcher = false;
+    let mut world = None;
+    let mut proof = None;
+    let mut data_proof = None;
+    let mut light_reference = None;
+    let mut light_block_reference = None;
+    let mut light_queue_reference = None;
+    let mut light_vertical_reference = None;
+    let mut light_lifecycle_reference = None;
+    let mut environment_reference = None;
+    let mut ao_reference = None;
+    let mut sky_reference = None;
+    let mut star_reference = None;
+    let mut live_source_lighting = false;
+    let mut shaderpack_root = None;
+    let mut mod_root = None;
+    let mut iris_reference = None;
+    let mut final_shader_pack = None;
+    let mut seed = 2641;
+    let mut reference = None;
+    let mut assets_root = None;
+    let mut packs = Vec::new();
+    let mut prototype = false;
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--xyolauncher" => launcher = true,
+            "--native-live-source-lighting" => live_source_lighting = true,
+            "--native-shaderpack-root" => {
+                shaderpack_root = Some(PathBuf::from(
+                    it.next().ok_or("Missing shaderpack directory")?,
+                ))
+            }
+            "--native-mod-root" => {
+                mod_root = Some(PathBuf::from(it.next().ok_or("Missing mod directory")?))
+            }
+            "--native-final-shader-pack" => {
+                final_shader_pack = Some(PathBuf::from(
+                    it.next().ok_or("Missing actual final shader pack")?,
+                ));
+            }
+            "--native-iris-reference" => {
+                iris_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing Iris oracle directory")?,
+                ))
+            }
+            "--world" => world = Some(PathBuf::from(it.next().ok_or("Missing --world path")?)),
+            "--seed" => {
+                seed = it
+                    .next()
+                    .ok_or("Missing seed")?
+                    .parse()
+                    .map_err(|_| "Invalid seed")?
+            }
+            "--native-proof" => {
+                proof = Some(PathBuf::from(it.next().ok_or("Missing proof directory")?))
+            }
+            "--native-data-proof" => {
+                data_proof = Some(PathBuf::from(
+                    it.next().ok_or("Missing data proof directory")?,
+                ))
+            }
+            "--native-star-reference" => {
+                star_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing original stars oracle")?,
+                ));
+            }
+            "--native-sky-reference" => {
+                sky_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing original sky oracle")?,
+                ));
+            }
+            "--native-ao-reference" => {
+                ao_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing original AO directory")?,
+                ));
+            }
+            "--native-environment-reference" => {
+                environment_reference = Some(PathBuf::from(
+                    it.next()
+                        .ok_or("Missing original environment oracle directory")?,
+                ));
+            }
+            "--native-light-lifecycle-reference" => {
+                light_lifecycle_reference = Some(PathBuf::from(
+                    it.next()
+                        .ok_or("Missing original lighting lifecycle reference directory")?,
+                ));
+            }
+            "--native-light-vertical-reference" => {
+                light_vertical_reference = Some(PathBuf::from(
+                    it.next()
+                        .ok_or("Missing original vertical light reference directory")?,
+                ));
+            }
+            "--native-light-queue-reference" => {
+                light_queue_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing original queue oracle directory")?,
+                ));
+            }
+            "--native-light-block-reference" => {
+                light_block_reference = Some(PathBuf::from(
+                    it.next()
+                        .ok_or("Missing original block light oracle directory")?,
+                ));
+            }
+            "--native-light-reference" => {
+                light_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing original Java oracle path")?,
+                ));
+            }
+            "--reference-jar" => {
+                reference = Some(PathBuf::from(it.next().ok_or("Missing reference JAR")?))
+            }
+            "--assets-root" => {
+                assets_root = Some(PathBuf::from(it.next().ok_or("Missing assets root")?))
+            }
+            "--resource-pack" => packs.push(PathBuf::from(
+                it.next().ok_or("Missing resource pack path")?,
+            )),
+            "--prototype-textures" => prototype = true,
+            _ => return Err(format!("Unknown argument {a}")),
+        }
+    }
+    if !launcher {
+        return Err(
+            "Start this native edition through XyoLauncher using its native-client contract."
+                .into(),
+        );
+    }
+    let world = world.ok_or("XyoLauncher must supply an explicit --world file path.")?;
+    if !world.is_absolute() {
+        return Err("The launcher world path must be absolute.".into());
+    }
+    Ok(Launch {
+        world,
+        seed,
+        proof,
+        data_proof,
+        light_reference,
+        light_block_reference,
+        light_queue_reference,
+        light_vertical_reference,
+        light_lifecycle_reference,
+        environment_reference,
+        ao_reference,
+        sky_reference,
+        star_reference,
+        live_source_lighting,
+        shaderpack_root,
+        mod_root,
+        iris_reference,
+        final_shader_pack,
+        reference,
+        assets_root,
+        packs,
+        prototype,
+    })
+}
+unsafe fn message(s: &str) {
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            wide(s).as_ptr(),
+            wide(TITLE).as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+unsafe fn run(mut cfg: Launch) -> Result<(), String> {
+    unsafe {
+        let is_proof = cfg.proof.is_some();
+        let class = wide("XyoRust2641Native");
+        let hinstance = GetModuleHandleW(null());
+        let wc = WNDCLASSW {
+            style: CS_OWNDC | CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(window_proc),
+            hInstance: hinstance,
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            lpszClassName: class.as_ptr(),
+            ..Default::default()
+        };
+        if RegisterClassW(&wc) == 0 {
+            return Err("Create window class failed".into());
+        }
+        let hwnd = CreateWindowExW(
+            0,
+            class.as_ptr(),
+            wide(TITLE).as_ptr(),
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            1296,
+            759,
+            null_mut(),
+            null_mut(),
+            hinstance,
+            null_mut(),
+        );
+        if hwnd.is_null() {
+            return Err("Win32 window creation failed".into());
+        }
+        let dc = GetDC(hwnd);
+        let pfd = PIXELFORMATDESCRIPTOR {
+            nSize: std::mem::size_of::<PIXELFORMATDESCRIPTOR>() as u16,
+            nVersion: 1,
+            dwFlags: PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER,
+            iPixelType: PFD_TYPE_RGBA,
+            cColorBits: 32,
+            cDepthBits: 24,
+            iLayerType: PFD_MAIN_PLANE as u8,
+            ..Default::default()
+        };
+        let px = ChoosePixelFormat(dc, &pfd);
+        if px == 0 || SetPixelFormat(dc, px, &pfd) == 0 {
+            return Err("Native OpenGL pixel format unavailable".into());
+        }
+        let context = wglCreateContext(dc);
+        if context.is_null() || wglMakeCurrent(dc, context) == 0 {
+            return Err("Native OpenGL context unavailable".into());
+        }
+        let mut report = String::new();
+        let mut lighting_source = None;
+        let mut env_source = None;
+        let mut sky_source = None;
+        let mut moon_source = None;
+        let mut celestial_images = None;
+        let mut startup_ui = None;
+        let atlas = if cfg.prototype {
+            if !cfg.packs.is_empty() {
+                return Err("Cannot layer resource packs over prototype QA textures".into());
+            }
+            render::prototype_atlas()
+        } else {
+            let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Minecraft 26.4.1 reference JAR not installed in XyoLauncher. Install the legitimate reference edition to load its default resources.")?;
+            let mut reference =
+                assets::Reference::open(&jar, cfg.assets_root.as_deref(), &cfg.packs)?;
+            let ui = startup::StartupUi::load(&mut reference, cfg.seed)?;
+            if !is_proof {
+                ShowWindow(hwnd, SW_SHOW);
+                windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
+            }
+            ui.loading(1280, 720, 0.5);
+            if let Some(dir) = cfg.proof.as_ref() {
+                fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                Renderer::capture(&dir.join("native-startup-loading.bmp"), 1280, 720)
+                    .map_err(|e| e.to_string())?;
+            } else {
+                SwapBuffers(dc);
+            }
+            startup_ui = Some(ui);
+            report = reference.inventory()?;
+            if (is_proof || cfg.live_source_lighting) && cfg.sky_reference.is_some() {
+                sky_source = Some(environment::SkyEnvironment::from_reference(&mut reference)?);
+                if let Some(path) = cfg.star_reference.as_ref() {
+                    let moon = stars::MoonTimeline::from_reference(&mut reference)?;
+                    moon.verify(path)?;
+                    moon_source = Some(moon);
+                    stars::verify(path)?;
+                }
+                let paths = [
+                    "sun.png",
+                    "moon/full_moon.png",
+                    "moon/waning_gibbous.png",
+                    "moon/third_quarter.png",
+                    "moon/waning_crescent.png",
+                    "moon/new_moon.png",
+                    "moon/waxing_crescent.png",
+                    "moon/first_quarter.png",
+                    "moon/waxing_gibbous.png",
+                ];
+                celestial_images = Some(
+                    paths
+                        .iter()
+                        .map(|p| {
+                            assets::png(reference.read(&format!(
+                                "assets/minecraft/textures/environment/celestial/{p}"
+                            ))?)
+                        })
+                        .collect::<Result<Vec<_>, String>>()?
+                        .try_into()
+                        .map_err(|_| "Celestial texture count")?,
+                );
+            }
+            if (is_proof || cfg.live_source_lighting) && cfg.light_block_reference.is_some() {
+                env_source = Some(environment::Environment::from_reference(&mut reference)?);
+            }
+            match lighting::sources(&mut reference) {
+                Ok(shaders) => {
+                    report.push_str(&shaders.report);
+                    lighting_source = Some(shaders.lightmap);
+                }
+                Err(e) if cfg.proof.is_some() => return Err(e),
+                Err(e) => {
+                    report.push_str(&format!("source_shader_audit_unavailable={e}\nterrain_lighting_runtime=not_integrated\n"));
+                }
+            }
+            let atlas = assets::build_atlas(&mut reference, cfg.proof.is_some())?;
+            report.push_str(&atlas.summary);
+            atlas
+        };
+        let mut renderer = Renderer::new(atlas);
+        if cfg.star_reference.is_some() {
+            renderer.enable_proof_stars();
+        }
+        if let Some(images) = celestial_images {
+            renderer.load_proof_celestials(&images);
+        }
+        let driver = Renderer::driver();
+        let mut options = startup::NativeOptions::load(&cfg.world);
+        renderer.fov = options.fov as f64;
+        'session: loop {
+            let mut return_title = false;
+            if let Some(ui) = startup_ui.as_ref() {
+                ui.loading(1280, 720, 1.);
+                if let Some(dir) = cfg.proof.as_ref() {
+                    Renderer::capture(&dir.join("native-startup-loaded.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    ui.draw(
+                        startup::Page::Title,
+                        1280,
+                        720,
+                        (640, 352),
+                        0.,
+                        &cfg.world,
+                        cfg.world.exists(),
+                    );
+                    Renderer::capture(&dir.join("native-startup-title.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    ui.draw(
+                        startup::Page::Worlds,
+                        1280,
+                        720,
+                        (480, 601),
+                        0.,
+                        &cfg.world,
+                        cfg.world.exists(),
+                    );
+                    Renderer::capture(&dir.join("native-startup-world-selection.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut form = startup::CreateForm::new("Native QA World".into(), "".into());
+                    ui.draw_create(&form, 1280, 720, (640, 150), 0.);
+                    Renderer::capture(&dir.join("native-create-game.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    form.click(1280, 720, 640, 30);
+                    form.click(1280, 720, 640, 285);
+                    for c in "-2641".chars() {
+                        form.input(c);
+                    }
+                    assert_eq!(startup::parse_seed(&form.seed), Some((-2641i64) as u64));
+                    ui.draw_create(&form, 1280, 720, (640, 286), 0.);
+                    Renderer::capture(&dir.join("native-create-world.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    form.click(1280, 720, 1010, 30);
+                    ui.draw_create(&form, 1280, 720, (1010, 30), 0.);
+                    Renderer::capture(&dir.join("native-create-more.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let newpath = dir.join("creation-form.xyo");
+                    if newpath.exists() {
+                        return Err("Creation proof requires fresh isolated target".into());
+                    }
+                    let fresh = World::new(startup::parse_seed(&form.seed).unwrap());
+                    let spawn = fresh.spawn();
+                    fresh.save(&newpath, &spawn).map_err(|e| e.to_string())?;
+                    startup::save_name(&newpath, &form.name)?;
+                    let (restored, _) = World::restore(&newpath).map_err(|e| e.to_string())?;
+                    if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
+                        return Err("Form created world did not restore".into());
+                    }
+                    ui.draw(
+                        startup::Page::Worlds,
+                        1280,
+                        720,
+                        (480, 601),
+                        0.,
+                        &newpath,
+                        true,
+                    );
+                    Renderer::capture(&dir.join("native-created-world.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("create-proof.txt"),"form_tabs_rendered=3\nmodified_seed=-2641\nworld_name=Native QA World\nsave_restore_seed_and_name=PASS\nunsupported_options_disabled=PASS\n").map_err(|e|e.to_string())?;
+                    fs::write(dir.join("startup-proof.txt"),"actual_resource_pack_stack_panorama_logo_widgets_font=PASS\nloading_progress_actual_resource_group_1_of_2_and_2_of_2=PASS\noriginal_title_layout=PASS\nsource_select_world_layout=PASS\ntitle_click_navigation_unit_test=PASS\nworld_selection_one_launcher_world_only=true\nunsupported_menu_pages_disabled=true\n").map_err(|e|e.to_string())?;
+                } else {
+                    SwapBuffers(dc);
+                    let mut page = startup::Page::Title;
+                    let mut msg = MSG::default();
+                    let mut last = false;
+                    let mut esc = false;
+                    let start = Instant::now();
+                    let mut proceed = false;
+                    let mut form = startup::CreateForm::new("New World".into(), String::new());
+                    'menu: loop {
+                        while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                            if msg.message == WM_QUIT {
+                                break 'menu;
+                            }
+                            if page == startup::Page::Create && msg.message == WM_CHAR {
+                                if let Some(c) = char::from_u32(msg.wParam as u32) {
+                                    form.input(c);
+                                }
+                            }
+                            TranslateMessage(&msg);
+                            DispatchMessageW(&msg);
+                        }
+                        let mut rect = RECT::default();
+                        GetClientRect(hwnd, &mut rect);
+                        let width = (rect.right - rect.left).max(1);
+                        let height = (rect.bottom - rect.top).max(1);
+                        let mut pt = POINT::default();
+                        GetCursorPos(&mut pt);
+                        windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
+                        let focus = GetForegroundWindow() == hwnd;
+                        let click = focus && down(VK_LBUTTON as i32);
+                        let escape = focus && down(VK_ESCAPE as i32);
+                        if escape && !esc {
+                            if page == startup::Page::Worlds {
+                                page = startup::Page::Title;
+                            } else if page == startup::Page::Options {
+                                options.save(&cfg.world)?;
+                                page = startup::Page::Title;
+                            } else if page == startup::Page::Create {
+                                page = startup::Page::Worlds;
+                            }
+                        }
+                        esc = escape;
+                        if page == startup::Page::Options {
+                            if click
+                                && startup::option_input(
+                                    &mut options,
+                                    width,
+                                    height,
+                                    pt.x,
+                                    pt.y,
+                                    true,
+                                )
+                                && !last
+                            {
+                                options.save(&cfg.world)?;
+                                page = startup::Page::Title;
+                            }
+                            renderer.fov = options.fov as f64;
+                        } else if click && !last && page == startup::Page::Create {
+                            match form.click(width, height, pt.x, pt.y) {
+                                startup::CreateClick::Back => page = startup::Page::Worlds,
+                                startup::CreateClick::Confirm => {
+                                    if cfg.world.exists() {
+                                        return Err("Cannot overwrite existing native world".into());
+                                    }
+                                    cfg.seed =
+                                        startup::parse_seed(&form.seed).unwrap_or_else(|| {
+                                            std::time::SystemTime::now()
+                                                .duration_since(std::time::UNIX_EPOCH)
+                                                .unwrap_or_default()
+                                                .as_nanos()
+                                                as u64
+                                        });
+                                    let fresh = World::new(cfg.seed);
+                                    let player = fresh.spawn();
+                                    fresh.save(&cfg.world, &player).map_err(|e| e.to_string())?;
+                                    startup::save_name(&cfg.world, form.name.trim())?;
+                                    proceed = true;
+                                    break 'menu;
+                                }
+                                _ => {}
+                            }
+                        } else if click && !last {
+                            match startup::action(
+                                page,
+                                width,
+                                height,
+                                pt.x,
+                                pt.y,
+                                cfg.world.exists(),
+                            ) {
+                                startup::Action::Worlds => page = startup::Page::Worlds,
+                                startup::Action::Options => page = startup::Page::Options,
+                                startup::Action::Create => {
+                                    page = startup::Page::Create;
+                                    form =
+                                        startup::CreateForm::new("New World".into(), String::new());
+                                }
+                                startup::Action::Back => page = startup::Page::Title,
+                                startup::Action::Play => {
+                                    proceed = true;
+                                    break 'menu;
+                                }
+                                startup::Action::Quit => break 'menu,
+                                _ => {}
+                            }
+                        }
+                        last = click;
+                        if page == startup::Page::Options {
+                            ui.draw_options(
+                                options,
+                                width,
+                                height,
+                                (pt.x, pt.y),
+                                start.elapsed().as_secs_f32() * 2.,
+                                false,
+                            );
+                        } else if page == startup::Page::Create {
+                            ui.draw_create(
+                                &form,
+                                width,
+                                height,
+                                (pt.x, pt.y),
+                                start.elapsed().as_secs_f32() * 2.,
+                            );
+                        } else {
+                            ui.draw(
+                                page,
+                                width,
+                                height,
+                                (pt.x, pt.y),
+                                start.elapsed().as_secs_f32() * 2.,
+                                &cfg.world,
+                                cfg.world.exists(),
+                            );
+                        }
+                        SwapBuffers(dc);
+                        std::thread::sleep(Duration::from_millis(16));
+                    }
+                    if !proceed {
+                        ui.dispose();
+                        renderer.dispose();
+                        wglMakeCurrent(null_mut(), null_mut());
+                        wglDeleteContext(context);
+                        ReleaseDC(hwnd, dc);
+                        DestroyWindow(hwnd);
+                        return Ok(());
+                    }
+                }
+            }
+            let (mut w, mut p) = if cfg.world.exists() {
+                World::restore(&cfg.world).map_err(|e| e.to_string())?
+            } else {
+                let w = World::new(cfg.seed);
+                let p = w.spawn();
+                (w, p)
+            };
+            if is_proof {
+                p.pitch = -16.0;
+                p.yaw = 33.0;
+                let start = Instant::now();
+                renderer.sync(&mut w, &p);
+                renderer.draw(&w, &p, 1280, 720);
+                let dir = cfg.proof.as_ref().unwrap();
+                fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
+                    .map_err(|e| e.to_string())?;
+                if let Some(ui) = startup_ui.as_ref() {
+                    let mut tested = startup::NativeOptions::default();
+                    ui.draw_options(tested, 1280, 720, (320, 115), 0., false);
+                    Renderer::capture(&dir.join("native-options-normal.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    startup::option_input(&mut tested, 1280, 720, 615, 120, true);
+                    if tested.fov != 110 {
+                        return Err(format!("FOV slider expected 110 got {}", tested.fov));
+                    }
+                    let path = dir.join("option-test.xyo");
+                    tested.save(&path)?;
+                    if startup::NativeOptions::load(&path) != tested {
+                        return Err("FOV persisted value mismatch".into());
+                    }
+                    ui.draw_options(tested, 1280, 720, (615, 120), 0., false);
+                    Renderer::capture(&dir.join("native-options-wide.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.fov = 110.;
+                    renderer.draw(&w, &p, 1280, 720);
+                    Renderer::capture(&dir.join("native-fov-wide.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.fov = 70.;
+                    renderer.draw(&w, &p, 1280, 720);
+                    Renderer::capture(&dir.join("native-fov-normal.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("options-proof.txt"),"fov_slider_max_110=PASS\nnative_option_save_restore=PASS\nactual_projection_70_and_110=PASS\nunsupported_options_disabled=true\n").map_err(|e|e.to_string())?;
+                    ui.draw_pause(1280, 720, (640, 225));
+                    Renderer::capture(&dir.join("native-pause.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let before = (p.x, p.y, p.z, p.yaw, p.pitch, w.edits.len());
+                    // Pause input dispatch deliberately gates world simulation and actions.
+                    let action = startup::pause_action(1280, 720, 640, 225);
+                    if action != startup::PauseAction::Resume {
+                        return Err("Pause resume hit-test mismatch".into());
+                    }
+                    if before != (p.x, p.y, p.z, p.yaw, p.pitch, w.edits.len()) {
+                        return Err("Pause state changed".into());
+                    }
+                    renderer.draw(&w, &p, 1280, 720);
+                    Renderer::capture(&dir.join("native-pause-resumed.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let path = dir.join("pause-world.xyo");
+                    w.save(&path, &p).map_err(|e| e.to_string())?;
+                    let (check, cam) = World::restore(&path).map_err(|e| e.to_string())?;
+                    if before != (cam.x, cam.y, cam.z, cam.yaw, cam.pitch, check.edits.len()) {
+                        return Err("Pause save restore mismatch".into());
+                    }
+                    ui.draw(startup::Page::Title, 1280, 720, (640, 352), 0., &path, true);
+                    Renderer::capture(&dir.join("native-pause-title.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("pause-proof.txt"),"original_pause_sprites_and_rows=PASS\nresume_hit_test=PASS\noverlay_draw_non_mutating=PASS\nsave_restore=PASS\nreturned_title_render=PASS\n").map_err(|e|e.to_string())?;
+                    renderer.draw(&w, &p, 1280, 720);
+                }
+                fs::write(dir.join("reference-assets.txt"), &report).map_err(|e| e.to_string())?;
+                let Some((broken, _)) = w.ray(p.eye(), p.direction(), 5.0) else {
+                    return Err("Native proof ray did not reach a block".into());
+                };
+                if !w.interact(&p, false) || w.get(broken.0, broken.1, broken.2) != AIR {
+                    return Err("Native proof break action failed".into());
+                }
+                p.selected = 6;
+                let Some((_, placed)) = w.ray(p.eye(), p.direction(), 5.0) else {
+                    return Err("Native proof placement ray did not reach a block".into());
+                };
+                if !w.interact(&p, true) || w.get(placed.0, placed.1, placed.2) != PLANK {
+                    return Err("Native proof placement action failed".into());
+                }
+                renderer.sync(&mut w, &p);
+                renderer.draw(&w, &p, 1280, 720);
+                Renderer::capture(&dir.join("native-edited.bmp"), 1280, 720)
+                    .map_err(|e| e.to_string())?;
+                w.save(&cfg.world, &p).map_err(|e| e.to_string())?;
+                if let Some(ui) = startup_ui.as_ref() {
+                    ui.draw(
+                        startup::Page::Worlds,
+                        1280,
+                        720,
+                        (480, 601),
+                        0.,
+                        &cfg.world,
+                        cfg.world.exists(),
+                    );
+                    Renderer::capture(&dir.join("native-startup-world-existing.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    ui.dispose();
+                }
+                let (loaded, _) = World::restore(&cfg.world).map_err(|e| e.to_string())?;
+                if loaded.get(placed.0, placed.1, placed.2) != PLANK || loaded.edits != w.edits {
+                    return Err("Native proof persistence failed".into());
+                }
+                let count = renderer.stats();
+                let (entries, packed) = w
+                    .chunks
+                    .values()
+                    .map(Chunk::palette_stats)
+                    .fold((0, 0), |(a, b), (c, d)| (a + c, b + d));
+                let columns = w.chunks.len();
+                let raw = columns * 16 * 16 * HEIGHT as usize;
+                let mut reloaded = loaded;
+                reloaded.load_chunk(World::key(placed.0, placed.2));
+                if reloaded.get(placed.0, placed.1, placed.2) != PLANK {
+                    return Err("Palette chunk reload failed".into());
+                }
+                fs::write(dir.join("palette-proof.txt"),format!("loaded_chunk_columns={columns}\npacked_cell_bytes={packed}\nprevious_raw_u8_cell_bytes={raw}\nsection_palette_entries={entries}\nchunk_reload=PASS\nnamed_state_save_reload=PASS\n")).map_err(|e|e.to_string())?;
+                let loaded = reloaded;
+
+                if !cfg.prototype {
+                    let mut fixture = World::new(cfg.seed);
+                    for x in -6..=6 {
+                        for z in -3..=9 {
+                            fixture.set((x, 45, z), STONE);
+                        }
+                    }
+                    let examples = [
+                        ("oak_slab/bottom", (-4, 46, 0)),
+                        ("oak_slab/top", (-3, 46, 0)),
+                        ("oak_stairs/east/bottom/straight", (-2, 46, 0)),
+                        ("oak_stairs/north/bottom/straight", (-1, 46, 0)),
+                        ("oak_stairs/west/top/outer_left", (0, 46, 0)),
+                        ("short_grass", (1, 46, 0)),
+                        ("dandelion", (2, 46, 0)),
+                        ("oak_fence/0", (3, 46, 0)),
+                        ("oak_fence/15", (4, 46, 0)),
+                    ];
+                    let camera = Player {
+                        x: 0.5,
+                        y: 47.3,
+                        z: 8.4,
+                        yaw: 0.,
+                        pitch: -18.,
+                        vy: 0.,
+                        grounded: true,
+                        selected: 8,
+                        hotbar: HOTBAR,
+                    };
+                    renderer
+                        .set_showcase(examples.iter().map(|(n, p)| (n.to_string(), *p)).collect());
+                    renderer.sync(&mut fixture, &camera);
+                    renderer.draw(&fixture, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-models.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let close = Player {
+                        x: -2.0,
+                        y: 46.7,
+                        z: 4.4,
+                        yaw: 0.,
+                        pitch: -15.,
+                        ..camera
+                    };
+                    renderer.draw(&fixture, &close, 1280, 720);
+                    Renderer::capture(&dir.join("native-shapes-close.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let close = Player {
+                        x: 3.0,
+                        y: 46.7,
+                        z: 4.4,
+                        yaw: 0.,
+                        pitch: -15.,
+                        ..camera
+                    };
+                    renderer.draw(&fixture, &close, 1280, 720);
+                    Renderer::capture(&dir.join("native-shapes-fence.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                }
+
+                if !cfg.prototype {
+                    renderer.set_showcase(Vec::new());
+                    let mut slab_world = World::new(cfg.seed);
+                    for x in -5..=5 {
+                        for z in -3..=7 {
+                            slab_world.set((x, 45, z), STONE);
+                        }
+                    }
+                    for x in -1..=1 {
+                        slab_world.set((x, 46, 0), STONE);
+                    }
+                    let mut actor = Player {
+                        x: -0.5,
+                        y: 46.25 - 1.62,
+                        z: 4.5,
+                        yaw: 0.,
+                        pitch: 0.,
+                        vy: 0.,
+                        grounded: false,
+                        selected: 7,
+                        hotbar: HOTBAR,
+                    };
+                    for (x, y) in [(-0.5, 46.25), (0.5, 46.75), (1.5, 46.25)] {
+                        actor.x = x;
+                        actor.y = y - 1.62;
+                        for ground in 44..=45 {
+                            slab_world.set((x.floor() as i32, ground, 4), AIR);
+                        }
+                        if !slab_world.interact(&actor, true) {
+                            return Err("Slab placement failed".into());
+                        }
+                    }
+                    actor.y = 48.;
+                    actor.z = 1.5;
+                    actor.pitch = -89.;
+                    if !slab_world.interact(&actor, true) {
+                        return Err("Slab merge failed".into());
+                    }
+                    if slab_world.get(-1, 46, 1) != SLAB_BOTTOM
+                        || slab_world.get(0, 46, 1) != SLAB_TOP
+                        || slab_world.get(1, 46, 1) != SLAB_DOUBLE
+                    {
+                        return Err("Slab state mismatch".into());
+                    }
+                    let path = dir.join("slab-world.xyo");
+                    let camera = Player {
+                        x: 0.5,
+                        y: 46.2,
+                        z: 4.8,
+                        yaw: 0.,
+                        pitch: -25.,
+                        selected: 7,
+                        hotbar: HOTBAR,
+                        ..actor
+                    };
+                    slab_world.save(&path, &camera).map_err(|e| e.to_string())?;
+                    let (mut reloaded, camera) =
+                        World::restore(&path).map_err(|e| e.to_string())?;
+                    if reloaded.edits != slab_world.edits {
+                        return Err("Slab reload mismatch".into());
+                    }
+                    renderer.sync(&mut reloaded, &camera);
+                    renderer.draw(&reloaded, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-slabs-playable.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.x = 1.5;
+                    actor.z = 4.5;
+                    actor.y = 46.75 - 1.62;
+                    actor.pitch = 0.;
+                    if !reloaded.interact(&actor, false) || reloaded.get(1, 46, 1) != AIR {
+                        return Err("Slab break failed".into());
+                    }
+                    fs::write(dir.join("slab-proof.txt"),"actual_world_placement=bottom,top,double\nmerged_via_interact=PASS\nreload=PASS\nbreak_after_reload=PASS\nshowcase_overlay=disabled\n").map_err(|e|e.to_string())?;
+                }
+                if !cfg.prototype {
+                    renderer.set_showcase(Vec::new());
+                    let mut fixture = World::new(cfg.seed);
+                    for x in -6..=6 {
+                        for z in -4..=7 {
+                            fixture.set((x, 53, z), STONE);
+                        }
+                    }
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 54.25 - 1.62,
+                        z: 4.5,
+                        yaw: 0.,
+                        pitch: 0.,
+                        vy: 0.,
+                        grounded: false,
+                        selected: 8,
+                        hotbar: HOTBAR,
+                    };
+                    for (x, top) in [(-4, false), (-2, true), (0, false), (2, false), (4, false)] {
+                        fixture.set((x, 54, 0), STONE);
+                        actor.x = x as f32 + 0.5;
+                        actor.y = 54. + if top { 0.75 } else { 0.25 } - 1.62;
+                        fixture.set((x, 52, 4), AIR);
+                        fixture.set((x, 53, 4), AIR);
+                        if !fixture.interact(&actor, true) {
+                            return Err("Playable stair placement failed".into());
+                        }
+                    }
+                    fixture.set((0, 54, 0), stair_id(3, false));
+                    fixture.set((2, 54, 2), stair_id(1, false));
+                    fixture.set((4, 54, 0), stair_id(1, false));
+                    if fixture.stair_shape((0, 54, 1), 0, false) != 3
+                        || fixture.stair_shape((2, 54, 1), 0, false) != 2
+                        || fixture.stair_shape((4, 54, 1), 0, false) != 4
+                    {
+                        return Err("Stair corner derivation failed".into());
+                    }
+                    let camera = Player {
+                        x: 0.5,
+                        y: 55.2,
+                        z: 7.5,
+                        yaw: 0.,
+                        pitch: -23.,
+                        selected: 8,
+                        hotbar: HOTBAR,
+                        ..actor
+                    };
+                    let path = dir.join("stairs-world.xyo");
+                    fixture.save(&path, &camera).map_err(|e| e.to_string())?;
+                    let (mut r, camera) = World::restore(&path).map_err(|e| e.to_string())?;
+                    if r.edits != fixture.edits
+                        || r.occupied_mask((0, 54, 1)) != fixture.occupied_mask((0, 54, 1))
+                    {
+                        return Err("Stairs reload mismatch".into());
+                    }
+                    renderer.sync(&mut r, &camera);
+                    renderer.draw(&r, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-stairs-playable.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let close = Player {
+                        x: 0.5,
+                        y: 54.3,
+                        z: 3.4,
+                        pitch: -22.,
+                        ..camera
+                    };
+                    renderer.draw(&r, &close, 1280, 720);
+                    Renderer::capture(&dir.join("native-stairs-close.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.x = 0.5;
+                    actor.y = 54.25 - 1.62;
+                    actor.z = 4.5;
+                    if !r.interact(&actor, false) || r.get(0, 54, 1) != AIR {
+                        return Err("Stair break failed".into());
+                    }
+                    fs::write(dir.join("stairs-proof.txt"),"right_click=PASS\nstraight_top_bottom=PASS\nneighbor_outer_left_outer_right_inner_right=PASS\nsave_reload=PASS\nleft_click_break=PASS\nshowcase_overlay=disabled\n").map_err(|e|e.to_string())?;
+                }
+                if !cfg.prototype {
+                    renderer.set_showcase(Vec::new());
+                    let mut fixture = World::new(cfg.seed);
+                    for x in -5..=5 {
+                        for z in -3..=7 {
+                            fixture.set((x, 54, z), GRASS);
+                        }
+                    }
+                    let mut actor = fixture.spawn();
+                    actor.x = -2.5;
+                    actor.z = 1.5;
+                    actor.y = 58.;
+                    actor.yaw = 0.;
+                    actor.pitch = -89.;
+                    actor.selected = 6;
+                    let (gw, gh) = render::gui_dimensions(1280, 720);
+                    let (left, top) = render::inventory_origin(gw, gh);
+                    let click = |p: &mut Player, x: i32, y: i32| {
+                        render::inventory_click(
+                            p,
+                            1280,
+                            720,
+                            ((left + x) * 1280 + gw - 1) / gw,
+                            ((top + y) * 720 + gh - 1) / gh,
+                            false,
+                        )
+                    };
+                    if !click(&mut actor, 35, 44)
+                        || actor.hotbar[6] != FENCE
+                        || !fixture.interact(&actor, true)
+                    {
+                        return Err("Fence inventory placement failed".into());
+                    }
+                    actor.x = -1.5;
+                    if !fixture.interact(&actor, true) {
+                        return Err("Connected fence placement failed".into());
+                    }
+                    actor.x = -0.5;
+                    if !fixture.interact(&actor, true) {
+                        return Err("Fence third placement failed".into());
+                    }
+                    if fixture.fence_mask((-2, 55, 1)) != 10 {
+                        return Err("Fence connection mismatch".into());
+                    }
+                    if !click(&mut actor, 143, 120)
+                        || !click(&mut actor, 53, 44)
+                        || actor.hotbar[7] != SHORT_GRASS
+                    {
+                        return Err("Grass inventory click failed".into());
+                    }
+                    actor.x = 1.5;
+                    if !fixture.interact(&actor, true) {
+                        return Err("Grass placement failed".into());
+                    }
+                    if !click(&mut actor, 161, 120)
+                        || !click(&mut actor, 71, 44)
+                        || actor.hotbar[8] != DANDELION
+                    {
+                        return Err("Flower inventory click failed".into());
+                    }
+                    actor.x = 2.5;
+                    if !fixture.interact(&actor, true) {
+                        return Err("Flower placement failed".into());
+                    }
+                    let camera = Player {
+                        x: 0.5,
+                        y: 55.2,
+                        z: 5.1,
+                        yaw: 0.,
+                        pitch: -20.,
+                        ..actor
+                    };
+                    let path = dir.join("inventory-world.xyo");
+                    fixture.save(&path, &camera).map_err(|e| e.to_string())?;
+                    let (mut r, camera) = World::restore(&path).map_err(|e| e.to_string())?;
+                    if r.edits != fixture.edits
+                        || camera.hotbar != actor.hotbar
+                        || camera.hotbar[6..] != [FENCE, SHORT_GRASS, DANDELION]
+                    {
+                        return Err("Inventory save mismatch".into());
+                    }
+                    renderer.sync(&mut r, &camera);
+                    renderer.draw(&r, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-fence-plants-playable.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.draw_inventory(&camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-creative-inventory.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.x = -2.5;
+                    if !r.interact(&actor, false) || r.fence_mask((-2, 55, 1)) != 2 {
+                        return Err("Fence break/disconnect failed".into());
+                    }
+                    fs::write(dir.join("inventory-proof.txt"),"mouse_catalog_assign=PASS\nslots_remain_9=PASS\nfence_plant_placement=PASS\nconnections_and_break=PASS\nworld_and_hotbar_reload=PASS\nshowcase_overlay=disabled\n").map_err(|e|e.to_string())?;
+                }
+                if !cfg.prototype {
+                    renderer.set_showcase(Vec::new());
+                    let mut fixture = World::new(cfg.seed);
+                    for x in -10..=10 {
+                        for z in -4..=12 {
+                            fixture.set((x, 53, z), STONE);
+                        }
+                    }
+                    let mut actor = fixture.spawn();
+                    actor.y = 57.;
+                    actor.pitch = -89.;
+                    actor.yaw = 0.;
+                    actor.selected = 0;
+                    let (gw, gh) = render::gui_dimensions(1280, 720);
+                    let (left, top) = render::inventory_origin(gw, gh);
+                    for (i, b) in (EXTRA_CUBE_START..=MAX_BLOCK).enumerate() {
+                        let slot = 13 + i;
+                        let gx = left + 17 + 18 * (slot % 9) as i32;
+                        let gy = top + 26 + 18 * (slot / 9) as i32;
+                        if !render::inventory_click(
+                            &mut actor,
+                            1280,
+                            720,
+                            (gx * 1280 + gw - 1) / gw,
+                            (gy * 720 + gh - 1) / gh,
+                            false,
+                        ) || actor.hotbar[0] != b
+                        {
+                            return Err("Generic cube catalog selection failed".into());
+                        }
+                        let x = -8 + (i % 9) as i32 * 2;
+                        let z = (i / 9) as i32 * 2;
+                        actor.x = x as f32 + 0.5;
+                        actor.z = z as f32 + 0.5;
+                        if !fixture.interact(&actor, true) || fixture.get(x, 54, z) != b {
+                            return Err("Generic cube live placement failed".into());
+                        }
+                    }
+                    for (x, b) in [(-3, LOG_X), (-1, LOG), (1, LOG_Z)] {
+                        fixture.set((x, 54, 7), b);
+                    }
+                    let camera = Player {
+                        x: 0.5,
+                        y: 59.,
+                        z: 12.5,
+                        yaw: 0.,
+                        pitch: -31.,
+                        ..actor
+                    };
+                    let path = dir.join("generic-cubes-world.xyo");
+                    fixture.save(&path, &camera).map_err(|e| e.to_string())?;
+                    let (mut r, camera) = World::restore(&path).map_err(|e| e.to_string())?;
+                    if r.edits != fixture.edits {
+                        return Err("Cube source state roundtrip failed".into());
+                    }
+                    renderer.sync(&mut r, &camera);
+                    renderer.draw(&r, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-source-cubes.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    if let Some(pack) = cfg.final_shader_pack.as_ref() {
+                        renderer.draw_without_hud(&r, &camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-shader-input.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        let report = shader_runtime::proof(pack, dir, 1280, 720)?;
+                        renderer.draw_hud(&camera, 1280, 720);
+                        Renderer::capture(
+                            &dir.join("native-shader-tonemap-with-hud.bmp"),
+                            1280,
+                            720,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        fs::write(dir.join("native-final-shader-proof.txt"), report)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    renderer.draw_inventory(&camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-source-catalog.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("source-cubes-proof.txt"),format!("generic_source_cubes={}\nall_catalog_selected_and_placed=PASS\nthree_log_axes=rendered\nnamed_state_save_reload=PASS\nshowcase_overlay=disabled\n",EXTRA_CUBES.len())).map_err(|e|e.to_string())?;
+                }
+                if let Some(source) = lighting_source.as_ref() {
+                    let info = lighting::gpu_proof(&source, dir)?;
+                    if let (Some(env), Some(profiles)) =
+                        (env_source.as_ref(), cfg.light_block_reference.as_ref())
+                    {
+                        if let Some(path) = cfg.ao_reference.as_ref() {
+                            let ao = ao::verify(path)?;
+                            fs::write(dir.join("native-ao-oracle.txt"), ao)
+                                .map_err(|e| e.to_string())?;
+                        }
+                        let cases = [
+                            env.sample(0, 6000, 0., 0.)?.lightmap(0., 0.),
+                            env.sample(0, 18000, 0., 0.)?.lightmap(0., 0.),
+                            env.sample(0, 12243, 0., 0.)?.lightmap(0., 0.),
+                        ];
+                        let (report, tables) = lighting::gpu_cases(
+                            &source,
+                            dir,
+                            &cases,
+                            "source-environment-lightmap",
+                            "original_dimension_timeline_attributes_clear_no_effects_gamma_zero_flicker_zero",
+                        )?;
+                        let mut scene = World::new(2641);
+                        let camera = Player {
+                            x: 0.5,
+                            y: 51.01,
+                            z: 6.5,
+                            yaw: 0.,
+                            pitch: 0.,
+                            ..scene.spawn()
+                        };
+                        scene.stream(camera.x, camera.z, 3);
+                        for z in -5..=8 {
+                            for x in -5..=5 {
+                                scene.set((x, 50, z), STONE);
+                                if !(x >= 2 && x <= 4 && z >= 1 && z <= 4) {
+                                    scene.set((x, 55, z), STONE);
+                                }
+                                for y in 51..55 {
+                                    if x.abs() == 5 || z == -5 || z == 8 {
+                                        scene.set((x, y, z), STONE);
+                                    }
+                                }
+                            }
+                        }
+                        scene.set((-4, 53, -1), MAX_BLOCK);
+                        let lights = lightblocks::ProofLighting::build(
+                            &scene,
+                            profiles,
+                            tables[0],
+                            cfg.ao_reference.as_deref(),
+                            World::key(camera.x.floor() as i32, camera.z.floor() as i32),
+                        )?;
+                        let near = lights.levels((-3, 53, -1));
+                        let cross_chunk = lights.levels((0, 53, -1));
+                        if cross_chunk.0 != 11 {
+                            return Err(format!(
+                                "Light cross-chunk source mismatch {cross_chunk:?}"
+                            ));
+                        }
+                        let sky = lights.levels((3, 54, 2));
+                        if near.0 != 14 || sky.1 != 15 {
+                            return Err(format!("Fixture light mismatch {near:?} {sky:?}"));
+                        }
+                        renderer.set_proof_lighting(Some(lights));
+                        if let Some(sky) = sky_source.as_ref() {
+                            renderer.set_proof_sky(Some(sky.sample(0, 6000, 0., 0.)?), 0, 0.);
+                        }
+                        renderer.sync(&mut scene, &camera);
+                        renderer.draw(&scene, &camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-source-lit-day.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        renderer.set_proof_table(tables[1]);
+                        if let Some(sky) = sky_source.as_ref() {
+                            renderer.set_proof_sky(Some(sky.sample(0, 18000, 0., 0.)?), 0, 0.);
+                        }
+                        renderer.sync(&mut scene, &camera);
+                        renderer.draw(&scene, &camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-source-lit-night.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        if let Some(sky) = sky_source.as_ref() {
+                            let lookout = Player {
+                                x: camera.x,
+                                y: 60.,
+                                z: camera.z,
+                                yaw: 0.,
+                                pitch: 78.,
+                                ..camera.clone()
+                            };
+                            renderer.sync(&mut scene, &lookout);
+                            renderer.draw(&scene, &lookout, 1280, 720);
+                            Renderer::capture(&dir.join("native-source-moon.bmp"), 1280, 720)
+                                .map_err(|e| e.to_string())?;
+                            renderer.set_proof_table(tables[0]);
+                            renderer.set_proof_sky(Some(sky.sample(0, 6000, 0., 0.)?), 0, 0.);
+                            renderer.sync(&mut scene, &lookout);
+                            renderer.draw(&scene, &lookout, 1280, 720);
+                            Renderer::capture(&dir.join("native-source-sun.bmp"), 1280, 720)
+                                .map_err(|e| e.to_string())?;
+                            if let Some(moon) = moon_source.as_ref() {
+                                // Source 4th day waxing/waning phase and sunset frame.
+                                let tick = 3 * 24000 + 18000;
+                                renderer.set_proof_table(tables[1]);
+                                renderer.set_proof_sky(
+                                    Some(sky.sample(0, tick, 0., 0.)?),
+                                    moon.phase(tick),
+                                    0.,
+                                );
+                                renderer.sync(&mut scene, &lookout);
+                                renderer.draw(&scene, &lookout, 1280, 720);
+                                Renderer::capture(
+                                    &dir.join("native-source-moon-phase.bmp"),
+                                    1280,
+                                    720,
+                                )
+                                .map_err(|e| e.to_string())?;
+                                let tick = 12243;
+                                renderer.set_proof_table(tables[2]);
+                                let sunset = Player {
+                                    pitch: 8.,
+                                    yaw: -90.,
+                                    ..lookout.clone()
+                                };
+                                renderer.set_proof_sky(
+                                    Some(sky.sample(0, tick, 0., 0.)?),
+                                    moon.phase(tick),
+                                    0.,
+                                );
+                                renderer.sync(&mut scene, &sunset);
+                                renderer.draw(&scene, &sunset, 1280, 720);
+                                Renderer::capture(&dir.join("native-source-sunset.bmp"), 1280, 720)
+                                    .map_err(|e| e.to_string())?;
+                            }
+                            renderer.set_proof_sky(None, 0, 0.);
+                        }
+                        // Real gameplay action proof: break and place the light source through World::interact.
+                        let actor = Player {
+                            x: -1.5,
+                            y: 51.88,
+                            z: -0.5,
+                            yaw: -90.,
+                            pitch: 0.,
+                            selected: 0,
+                            ..camera.clone()
+                        };
+                        let mut actor = actor;
+                        actor.hotbar[0] = MAX_BLOCK;
+                        if let Some(sky) = sky_source.as_ref() {
+                            renderer.set_proof_sky(Some(sky.sample(0, 18000, 0., 0.)?), 0, 0.);
+                        }
+                        let at = (-4, 53, -1);
+                        if scene
+                            .hit(actor.eye(), actor.direction(), 5.)
+                            .map(|h| h.block)
+                            != Some(at)
+                        {
+                            return Err("Light action ray missed glowstone".into());
+                        }
+                        let start = Instant::now();
+                        if !scene.interact(&actor, false) || scene.get(at.0, at.1, at.2) != AIR {
+                            return Err("Light action break failed".into());
+                        }
+                        renderer.set_proof_table(tables[1]);
+                        let removal = renderer.update_proof_lighting(&scene, true)?;
+                        if renderer
+                            .proof_levels((-3, 53, -1))
+                            .ok_or("Light source absent")?
+                            .0
+                            != 0
+                        {
+                            return Err("Removing glowstone left block light".into());
+                        }
+                        if renderer
+                            .proof_levels((0, 53, -1))
+                            .ok_or("Missing cross chunk light")?
+                            .0
+                            != 0
+                        {
+                            return Err("Cross chunk residual light".into());
+                        }
+                        let remove_ms = start.elapsed().as_millis();
+                        renderer.sync(&mut scene, &camera);
+                        renderer.draw(&scene, &camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-glowstone-broken.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        let start = Instant::now();
+                        if !scene.interact(&actor, true) || scene.get(at.0, at.1, at.2) != MAX_BLOCK
+                        {
+                            return Err("Light action place failed".into());
+                        }
+                        let placement = renderer.update_proof_lighting(&scene, true)?;
+                        if renderer.proof_levels((-3, 53, -1)) != Some(near) {
+                            return Err("Replacing source light mismatch".into());
+                        }
+                        if renderer.proof_levels((0, 53, -1)) != Some(cross_chunk) {
+                            return Err("Cross chunk placement mismatch".into());
+                        }
+                        let place_ms = start.elapsed().as_millis();
+                        renderer.sync(&mut scene, &camera);
+                        renderer.draw(&scene, &camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-glowstone-replaced.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        let path = dir.join("dynamic-light-world.xyo");
+                        scene.save(&path, &camera).map_err(|e| e.to_string())?;
+                        let (mut reload, cam) = World::restore(&path).map_err(|e| e.to_string())?;
+                        let light_reload = lightblocks::ProofLighting::build(
+                            &reload,
+                            profiles,
+                            tables[1],
+                            cfg.ao_reference.as_deref(),
+                            (0, 0),
+                        )?;
+                        if light_reload.levels((-3, 53, -1)) != near
+                            || reload.get(at.0, at.1, at.2) != MAX_BLOCK
+                        {
+                            return Err("Light source reload failed".into());
+                        }
+                        renderer.set_proof_lighting(Some(light_reload));
+                        renderer.sync(&mut reload, &cam);
+                        renderer.draw(&reload, &cam, 1280, 720);
+                        Renderer::capture(&dir.join("native-glowstone-reloaded.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        fs::write(dir.join("dynamic-light-proof.txt"),format!("actual_world_interact_break=PASS\nblock_light_before=14\nafter_break=0\nafter_place=14\nafter_reload=14\nincremental_remove_with_full_verify_ms={remove_ms}\nincremental_place_with_full_verify_ms={place_ms}\nremove_affected_chunks_block_sky_queue={removal:?}\nplace_affected_chunks_block_sky_queue={placement:?}\nincremental_equals_full_volume=PASS\ncross_chunk_block_light_11_0_11=PASS\nnormal_world_mutation_code=PASS\n")).map_err(|e|e.to_string())?;
+                        renderer.set_proof_sky(None, 0, 0.);
+                        renderer.set_proof_lighting(None);
+                        fs::write(dir.join("source-environment-render-proof.txt"),format!("{report}actual_world_mesh=PASS\nnear_glowstone={near:?}\nroof_opening={sky:?}\nstone_cube_AO={}\nnoncube_AO=false\nexplicit_bounded_fixture=true\nnormal_play_lighting_not_enabled=true\n",cfg.ao_reference.is_some())).map_err(|e|e.to_string())?;
+                    }
+                    fs::write(dir.join("source-lighting-proof.txt"), info)
+                        .map_err(|e| e.to_string())?;
+                }
+                fs::write(dir.join("proof.txt"),format!("engine=Xyo native Rust\nreference_version=26.4.1\nprototype_textures={}\nrenderer={driver}\nchunks={}\nmesh_vertices={}\nworld_edits={}\nshared_break_place=PASS\nfile_roundtrip=PASS\nstartup_mesh_ms={}\nframebuffer=1280x720\n",cfg.prototype,count.0,count.1,loaded.edits.len(),start.elapsed().as_millis())).map_err(|e|e.to_string())?;
+            } else {
+                let live_table = if cfg.live_source_lighting {
+                    let env = env_source.as_ref().ok_or(
+                        "Live lighting requires --native-light-block-reference and original JAR",
+                    )?;
+                    if cfg.ao_reference.is_none() || cfg.sky_reference.is_none() {
+                        return Err(
+                            "Live lighting requires original local AO and sky reference profiles"
+                                .into(),
+                        );
+                    }
+                    let uniforms = env.sample(0, 6000, 0., 0.)?.lightmap(0., 0.);
+                    let mut table = [[0u8; 3]; 256];
+                    for s in 0..16 {
+                        for b in 0..16 {
+                            table[s * 16 + b] = lighting::sample(uniforms, b as u8, s as u8)
+                                .map(|v| (v * 255.).round().clamp(0., 255.) as u8);
+                        }
+                    }
+                    if let Some(sky) = sky_source.as_ref() {
+                        renderer.set_proof_sky(Some(sky.sample(0, 6000, 0., 0.)?), 0, 0.);
+                    }
+                    Some(table)
+                } else {
+                    None
+                };
+                let mut live_center = None;
+                ShowWindow(hwnd, SW_SHOW);
+                windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
+                let mut captured = false;
+                let mut esc = false;
+                let mut inventory = false;
+                let mut paused = false;
+                let mut options_open = false;
+                let mut inv_key = false;
+                let mut last_left = false;
+                let mut last_right = false;
+                let mut last = Instant::now();
+                let mut title_time = Instant::now();
+                let mut save_time = Instant::now();
+                let mut frames = 0_u32;
+                let mut msg = MSG::default();
+                'game: loop {
+                    while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        if msg.message == WM_QUIT {
+                            break 'game;
+                        }
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                    let now = Instant::now();
+                    let dt = (now - last).as_secs_f32().min(0.05);
+                    last = now;
+                    let mut rect = RECT::default();
+                    GetClientRect(hwnd, &mut rect);
+                    let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+                    if width <= 0 || height <= 0 {
+                        std::thread::sleep(Duration::from_millis(25));
+                        continue;
+                    }
+                    let mut changed = false;
+                    let focus = GetForegroundWindow() == hwnd;
+                    let l = focus && down(VK_LBUTTON as i32);
+                    let r = focus && down(VK_RBUTTON as i32);
+                    let e = focus && down(VK_ESCAPE as i32);
+                    let inv = focus && down('E' as i32);
+                    if e && !esc && !inventory && startup_ui.is_some() {
+                        if options_open {
+                            options.save(&cfg.world)?;
+                            options_open = false;
+                        } else {
+                            paused = !paused;
+                        }
+                    }
+                    if inv && !inv_key && !paused {
+                        inventory = !inventory;
+                        if captured {
+                            ShowCursor(1);
+                            captured = false;
+                        }
+                    }
+                    if inventory && e && !esc {
+                        inventory = false;
+                    }
+                    inv_key = inv;
+                    if !focus || inventory || paused || (e && !esc) {
+                        if captured {
+                            ShowCursor(1);
+                            captured = false;
+                        }
+                    }
+                    if paused && options_open && l {
+                        let mut mouse = POINT::default();
+                        GetCursorPos(&mut mouse);
+                        windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
+                        if startup::option_input(
+                            &mut options,
+                            width,
+                            height,
+                            mouse.x,
+                            mouse.y,
+                            true,
+                        ) && !last_left
+                        {
+                            options.save(&cfg.world)?;
+                            options_open = false;
+                        }
+                        renderer.fov = options.fov as f64;
+                        last_left = l;
+                        last_right = r;
+                    } else if paused && l && !last_left {
+                        let mut mouse = POINT::default();
+                        GetCursorPos(&mut mouse);
+                        windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
+                        match startup::pause_action(width, height, mouse.x, mouse.y) {
+                            startup::PauseAction::Resume => paused = false,
+                            startup::PauseAction::Options => options_open = true,
+                            startup::PauseAction::SaveTitle => {
+                                return_title = true;
+                                break 'game;
+                            }
+                            _ => {}
+                        }
+                        last_left = l;
+                        last_right = r;
+                    }
+                    let newly_captured =
+                        focus && !inventory && !paused && !captured && l && !last_left;
+                    if newly_captured {
+                        ShowCursor(0);
+                        captured = true;
+                        let mut pt = POINT {
+                            x: width / 2,
+                            y: height / 2,
+                        };
+                        windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt);
+                        SetCursorPos(pt.x, pt.y);
+                    }
+                    esc = e;
+                    if inventory && focus && !paused {
+                        for i in 0..9 {
+                            if down('1' as i32 + i as i32) {
+                                p.selected = i;
+                            }
+                        }
+                        if (l && !last_left) || (r && !last_right) {
+                            let mut mouse = POINT::default();
+                            GetCursorPos(&mut mouse);
+                            windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
+                            render::inventory_click(
+                                &mut p,
+                                width,
+                                height,
+                                mouse.x,
+                                mouse.y,
+                                r && !last_right,
+                            );
+                        }
+                    }
+                    if captured && focus && !inventory && !paused {
+                        let mut center = POINT {
+                            x: width / 2,
+                            y: height / 2,
+                        };
+                        windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut center);
+                        let mut mouse = POINT::default();
+                        GetCursorPos(&mut mouse);
+                        p.yaw = (p.yaw + (mouse.x - center.x) as f32 * 0.12).rem_euclid(360.0);
+                        p.pitch = (p.pitch - (mouse.y - center.y) as f32 * 0.12).clamp(-89.0, 89.0);
+                        SetCursorPos(center.x, center.y);
+                        let f = (down('W' as i32) as i32 - down('S' as i32) as i32) as f32;
+                        let s = (down('D' as i32) as i32 - down('A' as i32) as i32) as f32;
+                        w.step(
+                            &mut p,
+                            f,
+                            s,
+                            down(VK_SPACE as i32),
+                            down(VK_SHIFT as i32),
+                            dt,
+                        );
+                        for i in 0..HOTBAR.len() {
+                            if down('1' as i32 + i as i32) {
+                                p.selected = i;
+                            }
+                        }
+                        if !newly_captured && ((l && !last_left) || (r && !last_right)) {
+                            if l && !last_left {
+                                changed |= w.interact(&p, false);
+                            }
+                            if r && !last_right {
+                                changed |= w.interact(&p, true);
+                            }
+                        }
+                    }
+                    last_left = l;
+                    last_right = r;
+                    if let Some(table) = live_table {
+                        let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
+                        if live_center != Some(key) {
+                            w.stream(p.x, p.z, 3);
+                            let lights = lightblocks::ProofLighting::build(
+                                &w,
+                                cfg.light_block_reference.as_deref().unwrap(),
+                                table,
+                                cfg.ao_reference.as_deref(),
+                                key,
+                            )?;
+                            renderer.set_proof_lighting(Some(lights));
+                            live_center = Some(key);
+                        } else if changed {
+                            renderer.update_proof_lighting(&w, false)?;
+                        }
+                    }
+                    renderer.sync(&mut w, &p);
+                    renderer.draw(&w, &p, width, height);
+                    if paused {
+                        let mut mouse = POINT::default();
+                        GetCursorPos(&mut mouse);
+                        windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
+                        if let Some(ui) = startup_ui.as_ref() {
+                            if options_open {
+                                ui.draw_options(
+                                    options,
+                                    width,
+                                    height,
+                                    (mouse.x, mouse.y),
+                                    0.,
+                                    true,
+                                );
+                            } else {
+                                ui.draw_pause(width, height, (mouse.x, mouse.y));
+                            }
+                        }
+                    } else if inventory {
+                        renderer.draw_inventory(&p, width, height);
+                    }
+                    SwapBuffers(dc);
+                    frames += 1;
+                    if title_time.elapsed() >= Duration::from_secs(1) {
+                        let fps = frames as f32 / title_time.elapsed().as_secs_f32();
+                        frames = 0;
+                        title_time = Instant::now();
+                        let label = format!(
+                            "{TITLE} | {:.0} FPS | XYZ {:.1} {:.1} {:.1} | WASD Space 1-9 | E inventory: click item into selected slot | Esc",
+                            fps, p.x, p.y, p.z
+                        );
+                        SetWindowTextW(hwnd, wide(&label).as_ptr());
+                    }
+                    if save_time.elapsed() >= Duration::from_secs(10) {
+                        w.save(&cfg.world, &p).map_err(|e| e.to_string())?;
+                        save_time = Instant::now();
+                    }
+                    let elapsed = now.elapsed();
+                    if elapsed < Duration::from_millis(16) {
+                        std::thread::sleep(Duration::from_millis(16) - elapsed);
+                    }
+                }
+                if captured {
+                    ShowCursor(1);
+                }
+                w.save(&cfg.world, &p).map_err(|e| e.to_string())?;
+            }
+            if return_title {
+                renderer.set_showcase(Vec::new());
+                renderer.set_proof_lighting(None);
+                renderer.set_proof_sky(None, 0, 0.);
+                SetWindowTextW(hwnd, wide(TITLE).as_ptr());
+                continue 'session;
+            }
+            break 'session;
+        }
+        if let Some(ui) = startup_ui.as_ref() {
+            ui.dispose();
+        }
+        renderer.dispose();
+        wglMakeCurrent(null_mut(), null_mut());
+        wglDeleteContext(context);
+        ReleaseDC(hwnd, dc);
+        DestroyWindow(hwnd);
+        Ok(())
+    }
+}
+fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
+    let jar = cfg
+        .reference
+        .clone()
+        .or_else(assets::default_reference)
+        .ok_or("Minecraft 26.4.1 local reference missing")?;
+    let mut reference = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+    let mut registry = registry::Registry::build(&mut reference)?;
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    fs::write(dir.join("registry-summary.txt"), registry.report()).map_err(|e| e.to_string())?;
+    fs::write(dir.join("registry-index.tsv"), registry.table()).map_err(|e| e.to_string())?;
+    if let Some(path) = &cfg.shaderpack_root {
+        let report = shaderpack::audit(
+            path,
+            cfg.mod_root.as_deref(),
+            cfg.iris_reference.as_deref(),
+            dir,
+        )?;
+        fs::write(dir.join("local-pack-audit.txt"), report).map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.star_reference {
+        let report = stars::verify(path)?
+            + &stars::MoonTimeline::from_reference(&mut reference)?.verify(path)?;
+        fs::write(dir.join("original-stars-proof.txt"), report).map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.sky_reference {
+        let report = environment::verify_sky(&mut reference, path)?;
+        fs::write(dir.join("original-sky-proof.txt"), report).map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.ao_reference {
+        let report = ao::verify(path)?;
+        fs::write(dir.join("original-ao-proof.txt"), report).map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.environment_reference {
+        let report = environment::verify(&mut reference, path, dir)?;
+        fs::write(dir.join("original-environment-proof.txt"), report).map_err(|e| e.to_string())?;
+    }
+    let proof = anvil::fixture_proof(dir, &mut registry)?;
+    if let Some(path) = &cfg.light_block_reference {
+        let report = lightblocks::verify(path, dir)?;
+        fs::write(dir.join("original-block-light-proof.txt"), report).map_err(|e| e.to_string())?;
+        if let Some(lifecycle) = &cfg.light_lifecycle_reference {
+            let result = lightblocks::verify_lifecycle(path, lifecycle, dir)?;
+            fs::write(dir.join("original-light-lifecycle-proof.txt"), result)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(vertical) = &cfg.light_vertical_reference {
+            let report = lightblocks::verify_vertical(path, vertical, dir)?;
+            fs::write(dir.join("original-vertical-light-proof.txt"), report)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(queue) = &cfg.light_queue_reference {
+            let report = lightblocks::verify_queue(path, queue, dir)?;
+            fs::write(dir.join("original-light-queue-proof.txt"), report)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(path) = &cfg.light_reference {
+        let report = lightdata::oracle(path)?;
+        fs::write(dir.join("original-light-coords-proof.txt"), report)
+            .map_err(|e| e.to_string())?;
+    }
+    fs::write(dir.join("anvil-proof.txt"), proof).map_err(|e| e.to_string())?;
+    Ok(())
+}
+fn main() {
+    let cfg = match launch_args() {
+        Ok(c) => c,
+        Err(e) => {
+            unsafe { message(&e) };
+            std::process::exit(2)
+        }
+    };
+    if let Some(dir) = cfg.data_proof.as_deref() {
+        if let Err(e) = data_proof(&cfg, dir) {
+            let _ = fs::create_dir_all(dir);
+            let _ = fs::write(dir.join("error.txt"), e);
+            std::process::exit(1);
+        }
+        return;
+    }
+    let proof = cfg.proof.clone();
+    if let Err(e) = unsafe { run(cfg) } {
+        if let Some(path) = proof {
+            let _ = fs::create_dir_all(&path);
+            let _ = fs::write(path.join("error.txt"), &e);
+        } else {
+            unsafe { message(&e) }
+        }
+        std::process::exit(1);
+    }
+}

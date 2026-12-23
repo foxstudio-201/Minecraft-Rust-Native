@@ -1,0 +1,348 @@
+{
+  "id": "26.4.1-rust-dev",
+  "referenceVersion": "26.4.1",
+  "displayName": "26.4.1 Rust (Development)",
+  "runtime": "native-windows-x86_64",
+  "javaRequired": false,
+  "executable": "target/release/xyocraft2641.exe",
+  "arguments": [
+    "--xyolauncher",
+    "--world",
+    "${worldFile}",
+    "--seed",
+    "${seed}",
+    "--reference-jar",
+    "${referenceJar}",
+    "--assets-root",
+    "${assetsRoot}"
+  ],
+  "worldFormat": "XYO_VOXEL_WORLD 6 (reads 1\u20135)",
+  "launcherIntegration": "contract-only",
+  "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
+  "instanceWorldPath": "native-worlds/world.xyo",
+  "reference": {
+    "metadataSha1": "2e78ccd27d8b41f8450ba452a9d47689ee544578",
+    "clientSha1": "C51EE711A01FE08367403248F57AB6BE85B372AC",
+    "clientBytes": 42629497,
+    "assetPolicy": "Read verified local official JAR, index and local resource packs at runtime; no bundled proprietary assets",
+    "officialRelease": "https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4-1",
+    "defaultRoot": "LocalAppData/XyoLauncher/shared",
+    "assetIndexId": "36",
+    "assetIndexSha1": "0ce67b61b37acccf33b9851b92095c2b8343f9a9",
+    "worldVersion": 5141,
+    "protocolVersion": 779,
+    "resourcePackFormat": [
+      104,
+      0
+    ]
+  },
+  "optionalRepeatedArguments": {
+    "--resource-pack": "resourcePacks (absolute ZIP or folder paths; in precedence order)"
+  },
+  "packaging": {
+    "futureDistribution": "XyoLauncher Rust includes Minecraft Rust Native as separate version option alongside Java Edition",
+    "bundledNativeExecutable": true,
+    "bundleMojangResources": false,
+    "nativeJavaRequired": false,
+    "requiresLocalReference": true,
+    "nativeSaveIsolation": true,
+    "launcherIntegrationStatus": "contract-only; UI/installer not modified"
+  },
+  "dataFoundation": {
+    "indexedBlockstateAssets": 1313,
+    "renderedDefaultBlocks": 41,
+    "anvil": "read-only synthetic snapshots preserve exact state names/properties and optional sky/block light nibble arrays, including light-only sections; not playable import",
+    "runtimeRegistryParity": false,
+    "protocolStateIdParity": false,
+    "nativePaletteStorage": "live 16x16x16 sections; padded variable-width u64 words; canonical named state IDs",
+    "fidelityTarget": "No feature loss, no silently approximated gameplay, visuals or content versus exact Minecraft 26.4.1; current prototype is incomplete",
+    "creativeCatalogItems": 41,
+    "genericValidatedCubeStates": 30,
+    "environmentOracle": {
+      "originalRows": 120002,
+      "floatComponents": 1560026,
+      "maxAbsoluteError": 0,
+      "originalFlickerTicks": 1024,
+      "sourceUniformGpuTexels": 512,
+      "maxChannelError8bit": 1
+    },
+    "boundedFlatLightingFixture": {
+      "actualWorldMesh": true,
+      "originalLightmapShader": true,
+      "glowstonePlayable": true,
+      "normalGameplayLightingEnabled": false,
+      "ambientOcclusion": "source-verified for stone cube fixture only",
+      "skyRendererUpdated": false
+    },
+    "sourceAOOracle": {
+      "actualOriginalMethod": "BlockModelLighter.prepareQuadAmbientOcclusion",
+      "fixtureCases": 128,
+      "vertices": 3072,
+      "exactLightCoords": true,
+      "exactBrightness": true,
+      "stateProfiles": 205,
+      "stoneCubeBoundedNativeMesh": true,
+      "noncubeAO": false,
+      "normalGameplayAO": false
+    },
+    "originalSkyOracle": {
+      "originalRows": 120002,
+      "floatComponents": 1680028,
+      "maxAbsoluteColorError": 0,
+      "maxAbsoluteAngleErrorDegrees": 0,
+      "actualLocalSunMoonImages": true,
+      "allMoonTexturesLoaded": 8,
+      "fixtureMoonPhase": "full_moon",
+      "normalSkyRendererIntegrated": false
+    },
+    "starGeometryOracle": {
+      "sourceCandidates": 1500,
+      "sourceStarQuads": 780,
+      "comparedVertices": 3120,
+      "maxCoordinateError": 2.289e-05,
+      "nativeFixtureIntegrated": true
+    },
+    "moonTimelineOracle": {
+      "period": 192000,
+      "comparedTicks": 192000,
+      "all8PhasesExact": true,
+      "nativeFixtureIntegrated": true
+    },
+    "nativeDynamicLightFixture": {
+      "actualWorldInteract": true,
+      "levelsBeforeAfterBreakPlaceReload": [
+        14,
+        0,
+        14,
+        14
+      ],
+      "reloadPixelsIdentical": true,
+      "finiteRecomputeMsRemove": 35,
+      "finiteRecomputeMsPlace": 34,
+      "runtimeExperimentalFlag": "--native-live-source-lighting",
+      "normalGameplayDefault": false,
+      "fixedNoonOptIn": true,
+      "requiresLocalQAProfiles": true
+    },
+    "nativeIncrementalLightFixture": {
+      "sourceProfileQueue": true,
+      "fullFiniteVolumeEquality": true,
+      "crossChunkLevels": [
+        11,
+        0,
+        11
+      ],
+      "affectedMeshChunks": 4,
+      "removeBlockQueueVisits": 3068,
+      "placeBlockQueueVisits": 1291,
+      "skyQueueVisitsPerEdit": 7,
+      "priorFullRecomputePixelsIdentical": true,
+      "experimentalRuntimeUsesIncremental": true,
+      "streamCenterMoveRebuilds": true
+    },
+    "shaderPackDiscovery": {
+      "localPacks": 12,
+      "localStageSources": 2445,
+      "expandedStages": 2445,
+      "irisFileNodeOracleMatches": 800,
+      "sourceReference": "Iris 1.11.7 mc26.3 installed locally, include syntax only",
+      "shaderGpuRuntime": false,
+      "propertiesSemantics": false,
+      "modManifestDiscovery": 109,
+      "fabricArchives": 109,
+      "strictJson": 105,
+      "auditOnlyControlNormalization": 4,
+      "javaModExecution": false
+    },
+    "actualShaderFinalPass": {
+      "pack": "Sildur Enhanced Default v1.171 Fast local ZIP",
+      "originalVertexFragmentCompiled": true,
+      "activeSampler": "colortex3",
+      "defaultPixelIdentity": true,
+      "option": "Tonemap",
+      "maxCpuGpuU8Error": 1,
+      "changedNativePixels": 920335,
+      "runtimeFullShaderPack": false,
+      "localPackUnmodified": true
+    },
+    "startupGui": {
+      "actualOriginalTextures": true,
+      "indexedPanoramaAssetLookup": true,
+      "startupResourceGroupProgress": true,
+      "sourceTitleLayout": true,
+      "singleplayerNavigation": true,
+      "existingNativeWorldSelection": true,
+      "fullCreationScreen": false,
+      "completeGuiParity": false,
+      "normalLaunchUsesTitle": true,
+      "shaderDevelopmentDeferred": true,
+      "nativeCreateWorld": {
+        "tabs": 3,
+        "actualOriginalTabAndFieldSprites": true,
+        "nameAndSeedInput": true,
+        "sourceSignedLongAndAsciiSeedHash": true,
+        "nativeSaveRestore": true,
+        "multipleWorlds": false,
+        "fullCreationSettings": false
+      },
+      "pause": {
+        "originalSpritesAndSourceLayout": true,
+        "escapePauseState": true,
+        "resume": true,
+        "saveAndReturnTitle": true,
+        "hiddenProofRendererAndSave": true,
+        "foregroundMouseSessionVerified": false,
+        "fullOptions": false,
+        "blurParity": false
+      },
+      "optionsMenu": {
+        "originalSliderSprites": true,
+        "fovDegrees": [
+          30,
+          110
+        ],
+        "defaultFov": 70,
+        "actualProjection": true,
+        "nativeOptionPersistence": true,
+        "titleAndPauseAccess": true,
+        "completeSettings": false
+      }
+    }
+  },
+  "renderingFoundation": {
+    "hudSprites": [
+      "hud/hotbar.png",
+      "hud/hotbar_selection.png",
+      "hud/crosshair.png"
+    ],
+    "hotbarSlots": 9,
+    "gameplayDefaultCubeBlocks": 35,
+    "proofOnlyRepresentativeModelConfigurations": 0,
+    "shapeGameplay": {
+      "oak_slab": [
+        "type=bottom",
+        "type=top",
+        "type=double"
+      ],
+      "waterlogged": false,
+      "nativeSaveIds": [
+        9,
+        10,
+        11
+      ],
+      "oak_stairs": {
+        "facing": [
+          "north",
+          "east",
+          "south",
+          "west"
+        ],
+        "half": [
+          "bottom",
+          "top"
+        ],
+        "derivedShape": [
+          "straight",
+          "inner_left",
+          "inner_right",
+          "outer_left",
+          "outer_right"
+        ],
+        "waterlogged": false,
+        "nativeSaveIds": [
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19
+        ]
+      },
+      "oak_fence": {
+        "derivedConnections": 16,
+        "nativeSaveId": 20,
+        "waterlogged": false
+      },
+      "plants": {
+        "short_grass": 21,
+        "dandelion": 22
+      }
+    },
+    "fullInventoryGui": false,
+    "creativeCatalogItems": 40,
+    "persistentHotbar": true,
+    "genericValidatedCubeStates": 29,
+    "oakLogAxes": [
+      "x",
+      "y",
+      "z"
+    ],
+    "graphicsParity": false,
+    "lightmapProof": {
+      "originalShader": true,
+      "syntheticFixtureCases": 3,
+      "comparedTexels": 768,
+      "maxChannelError8bit": 1,
+      "runtimeTerrainLightingIntegrated": false
+    },
+    "resolvedShaderDependencies": 16,
+    "sourceCardinalFlatFactors": {
+      "east": 0.6,
+      "west": 0.6,
+      "up": 1,
+      "down": 0.5,
+      "south": 0.8,
+      "north": 0.8,
+      "quantization": "floor(value*255)/255"
+    },
+    "lightCoordinateOracleRows": 10499,
+    "worldLightPropagation": false,
+    "blockLightOracle": {
+      "sourceStates": 205,
+      "referenceNames": 45,
+      "playableNamesPlusAir": 41,
+      "directionalPairs": 252150,
+      "finiteFixtureCells": 1152,
+      "gameplayIntegrated": false
+    },
+    "lightQueueOracle": {
+      "actualOriginalEngine": "LevelLightEngine",
+      "stages": 7,
+      "loadedChunkColumns": 12,
+      "centralChunkColumns": 2,
+      "comparedLightValues": 114688,
+      "comparedRawNibbleBytes": 57344,
+      "nativeIncrementalResultMatches": true,
+      "liveWorldIntegrated": false
+    },
+    "verticalLightOracle": {
+      "actualOriginalEngine": "LevelLightEngine",
+      "stages": 7,
+      "centralChunkColumns": 2,
+      "centralSections": 4,
+      "loadedChunkColumns": 12,
+      "comparedLightValues": 229376,
+      "comparedRawNibbleBytes": 114688,
+      "emptyNonemptySectionTransitions": true,
+      "liveWorldIntegrated": false
+    },
+    "chunkLifecycleLightOracle": {
+      "actualOriginalEngine": "LevelLightEngine",
+      "stages": 7,
+      "comparedLightValues": 114688,
+      "comparedRawNibbleBytes": 57344,
+      "unloadRetentionAndDirectSkyRecheck": true,
+      "generalRuntimeLifecycleIntegrated": false
+    }
+  },
+  "compatibilityRoadmap": {
+    "resourcePack": "local base/overlay already partial; full assets/render/content fidelity required",
+    "dataPack": "original registry/tag/recipe/loot/function/worldgen semantics pending",
+    "shaderPack": "Iris-compatible passes, options, uniform expressions, texture/sampler and render-state semantics pending; do not claim full support from file parsing",
+    "nativeMods": "versioned native API with explicit capabilities and isolation pending",
+    "javaMods": "Fabric/Forge/NeoForge/Quilt bytecode/API compatibility or optional approved bridge is separate; no JVM in native core, no automatic JAR execution, no claim of conversion",
+    "install": "Xyo native instance directories and version/dependency checks pending; never silently run untrusted code or overwrite original Java instance"
+  }
+}
