@@ -128,10 +128,12 @@ pub fn supported_item(id: u8) -> bool {
     // Source ground cube model only in this checkpoint. Other item model types must
     // not be silently replaced with a cube.
     item_valid(id)
-        && (matches!(
-            id,
-            GRASS | DIRT | STONE | LOG | LEAVES | SAND | PLANK | BEDROCK
-        ) || generic_cube_key(id).is_some())
+        && (crate::flat::is_flat(id)
+            || matches!(
+                id,
+                GRASS | DIRT | STONE | LOG | LEAVES | SAND | PLANK | BEDROCK
+            )
+            || generic_cube_key(id).is_some())
 }
 pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> DropEntity {
     // Block.popResource position and ItemEntity constructor velocity distributions.
@@ -207,7 +209,7 @@ impl DropEntity {
     }
     pub fn encode(self) -> String {
         let b = self.body;
-        format!(
+        let base = format!(
             "drop {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
             self.stack.id,
             self.stack.count,
@@ -225,11 +227,16 @@ impl DropEntity {
             self.health,
             self.fire_ticks,
             self.tick_count
-        )
+        );
+        if self.stack.damage > 0 {
+            format!("{base} {}", self.stack.damage)
+        } else {
+            base
+        }
     }
     pub fn decode(line: &str) -> Option<Self> {
         let v: Vec<_> = line.split_whitespace().collect();
-        if !matches!(v.len(), 14 | 16 | 17) || v[0] != "drop" {
+        if !matches!(v.len(), 14 | 16 | 17 | 18) || v[0] != "drop" {
             return None;
         }
         let id = v[1].parse::<u8>().ok()?;
@@ -255,18 +262,26 @@ impl DropEntity {
         } else {
             0
         };
-        let tick_count = if v.len() == 17 {
+        let tick_count = if v.len() >= 17 {
             v[16].parse::<u32>().ok()?
         } else {
             age as u32
         };
+        let damage = if v.len() == 18 {
+            v[17].parse::<u16>().ok()?
+        } else {
+            0
+        };
+        if damage > 0 && (!tool_item(id) || damage >= max_damage(id)) {
+            return None;
+        }
         if !(1..=5).contains(&health) || fire_ticks > 300 {
             return None;
         }
         if pos.iter().any(|x| x.abs() > 30_000_000.)
             || velocity.iter().any(|x| x.abs() > 1000.)
             || age >= 6000
-            || delay > 10
+            || delay > 40
             || phase > 3
             || !bob.is_finite()
         {
@@ -281,7 +296,7 @@ impl DropEntity {
                 delay,
                 phase,
             },
-            stack: ItemStack::new(id, count),
+            stack: ItemStack::new(id, count).with_damage(damage),
             bob,
             health,
             fire_ticks,
@@ -722,7 +737,7 @@ pub fn merge_pair(a: &mut DropEntity, b: &mut DropEntity, owner_equal: bool) {
     if !can(a)
         || !can(b)
         || !owner_equal
-        || a.stack.id != b.stack.id
+        || !a.stack.same_item(b.stack)
         || a.stack.count as u16 + b.stack.count as u16 > max_stack(a.stack.id) as u16
     {
         return;

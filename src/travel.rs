@@ -11,7 +11,7 @@ pub struct Travel {
     pub swimming: bool,
     pub fall_distance: f64,
 }
-fn trig(yaw: f32) -> (f64, f64) {
+pub(crate) fn trig(yaw: f32) -> (f64, f64) {
     let a = (yaw * 0.017453292f32) as f64;
     let t = a.abs() * 10430.378350470453;
     let sin = |i: u32| -> f64 {

@@ -371,6 +371,7 @@ pub struct Renderer {
     drop_fixture: Option<crate::drops::DropBody>,
     cracks: Option<[u32; 10]>,
     crack_stage: Option<(Pos, u8)>,
+    flat_models: BTreeMap<u8, (u32, Vec<crate::flat::Quad>, [f32; 3])>,
     proof_lighting: Option<crate::lightblocks::ProofLighting>,
     proof_sky: Option<crate::environment::SkyAttributes>,
     celestial_textures: Option<[u32; 9]>,
@@ -446,6 +447,7 @@ impl Renderer {
                 drop_fixture: None,
                 cracks: None,
                 crack_stage: None,
+                flat_models: BTreeMap::new(),
                 proof_lighting: None,
                 proof_sky: None,
                 celestial_textures: None,
@@ -690,6 +692,14 @@ impl Renderer {
             glEnable(GL_DEPTH_TEST);
         }
     }
+    pub unsafe fn load_flat(&mut self, assets: &[crate::flat::FlatAsset]) {
+        unsafe {
+            for a in assets {
+                self.flat_models
+                    .insert(a.id, (upload(&a.image), a.quads.clone(), a.ground_scale));
+            }
+        }
+    }
     pub unsafe fn load_cracks(&mut self, images: &[Image; 10]) {
         unsafe {
             self.cracks = Some(images.each_ref().map(|img| {
@@ -839,6 +849,40 @@ impl Renderer {
                 let body = drop.body;
                 let age = body.age as f32;
                 let bob = drop.bob;
+                if let Some((tex, quads, scale)) = self.flat_models.get(&drop.stack.id) {
+                    let lift = (age / 10. + bob).sin() * 0.1 + 0.1 + 0.0625 + scale[1] * 0.5;
+                    glPushMatrix();
+                    glTranslatef(
+                        body.pos[0] as f32,
+                        body.pos[1] as f32 + lift,
+                        body.pos[2] as f32,
+                    );
+                    glRotatef((age / 20. + bob).to_degrees(), 0., 1., 0.);
+                    glBindTexture(GL_TEXTURE_2D, *tex);
+                    glEnable(GL_ALPHA_TEST);
+                    glAlphaFunc(GL_GEQUAL, 0.1);
+                    glColor4f(1., 1., 1., 1.);
+                    for offset in crate::flat::offsets(drop.stack, scale[2] / 16.) {
+                        glPushMatrix();
+                        glTranslatef(offset[0], offset[1], offset[2]);
+                        glScalef(scale[0], scale[1], scale[2]);
+                        glTranslatef(-0.5, -0.5, -0.5);
+                        for q in quads {
+                            glBegin(GL_QUADS);
+                            for v in q.v {
+                                glTexCoord2f(v[3], v[4]);
+                                glVertex3f(v[0], v[1], v[2]);
+                            }
+                            glEnd();
+                        }
+                        glPopMatrix();
+                    }
+                    glAlphaFunc(GL_GREATER, 0.5);
+                    glBindTexture(GL_TEXTURE_2D, self.tex);
+                    glPopMatrix();
+                    continue;
+                }
+
                 let lift = (age / 10. + bob).sin() * 0.1 + 0.1 + 0.0625 + 0.125;
                 glPushMatrix();
                 glTranslatef(
@@ -1222,6 +1266,12 @@ impl Renderer {
     unsafe fn icon(&self, b: u8, anchor: [f32; 2]) {
         unsafe {
             if b == AIR {
+                return;
+            }
+            if b == RAW_COPPER {
+                if let Some((tex, _, _)) = self.flat_models.get(&b) {
+                    sprite(*tex, anchor[0] - 8., anchor[1] - 8., 16., 16.);
+                }
                 return;
             }
             if tool_item(b) {

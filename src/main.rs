@@ -6,6 +6,7 @@ mod collision;
 mod craft;
 mod drops;
 mod environment;
+mod flat;
 mod fluid;
 mod lightblocks;
 mod lightdata;
@@ -130,6 +131,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    flat_reference: Option<PathBuf>,
     stone_tool_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
@@ -204,6 +206,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut flat_reference = None;
     let mut stone_tool_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
@@ -252,6 +255,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-flat-reference" => {
+                flat_reference = Some(PathBuf::from(it.next().ok_or("Missing flat oracle")?));
             }
             "--native-stone-tool-reference" => {
                 stone_tool_reference =
@@ -578,6 +584,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        flat_reference,
         stone_tool_reference,
         live_source_lighting,
         shaderpack_root,
@@ -661,6 +668,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut startup_ui = None;
         let mut recipes = None;
         let mut loot = None;
+        let mut flat_items = None;
         let mut crack_images: Option<[assets::Image; 10]> = None;
         let mut flat_source = None;
         let mut fluid_visuals = None;
@@ -676,6 +684,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let ui = startup::StartupUi::load(&mut reference, cfg.seed)?;
             recipes = Some(craft::Recipes::load(&mut reference)?);
             loot = Some(mining::Loot::load(&mut reference));
+            flat_items = Some(flat::load(&mut reference)?);
             crack_images = Some(
                 (0..10)
                     .map(|i| {
@@ -755,6 +764,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         };
         let mut renderer = Renderer::new(atlas);
         renderer.set_fluid_visuals(fluid_visuals);
+        if let Some(items) = flat_items.as_ref() {
+            renderer.load_flat(items);
+        }
         if let Some(images) = crack_images.as_ref() {
             renderer.load_cracks(images);
         }
@@ -1029,6 +1041,130 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.flat_reference.as_ref() {
+                    let report =
+                        flat::verify(path, flat_items.as_ref().ok_or("Missing flat models")?)?
+                            + &flat::verify_throw(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = -10.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    actor.set_inventory_stack(27, world::ItemStack::new(world::RAW_COPPER, 4));
+                    assert!(scene.drop_selected(&mut actor, false));
+                    assert_eq!(actor.inventory_stack(27).count, 3);
+                    assert_eq!(scene.drops[0].body.delay, 40);
+                    assert!(scene.drop_selected(&mut actor, true));
+                    assert_eq!(actor.inventory_stack(27), world::ItemStack::EMPTY);
+                    assert_eq!(
+                        scene
+                            .drops
+                            .iter()
+                            .map(|d| d.stack.count as u32)
+                            .sum::<u32>(),
+                        4
+                    );
+                    for _ in 0..12 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    actor.pitch = -25.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-flat-copper.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    for _ in 0..44 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    for _ in 0..10 {
+                        if let Some(d) = scene.drops.first() {
+                            actor.x = d.body.pos[0] as f32;
+                            actor.y = d.body.pos[1] as f32;
+                            actor.z = d.body.pos[2] as f32;
+                            actor.motion_position = None;
+                            scene.tick_drops(&mut actor);
+                        } else {
+                            break;
+                        }
+                    }
+                    assert!(scene.drops.is_empty());
+                    assert_eq!(
+                        (0..36)
+                            .map(|i| actor.inventory_stack(i))
+                            .filter(|s| s.id == world::RAW_COPPER)
+                            .map(|s| s.count as u32)
+                            .sum::<u32>(),
+                        4
+                    );
+                    scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = -10.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    actor.set_inventory_stack(
+                        27,
+                        world::ItemStack::new(world::WOODEN_PICKAXE, 1).with_damage(27),
+                    );
+                    assert!(scene.drop_selected(&mut actor, false));
+                    assert_eq!(scene.drops[0].stack.damage, 27);
+                    let save = dir.join("flat-drop.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(scene.drops[0].stack.damage, 27);
+                    assert_eq!(scene.drops[0].body.delay, 40);
+                    for _ in 0..12 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    actor.pitch = -25.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-flat-worn-pick.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    for _ in 0..44 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    let d = &scene.drops[0];
+                    actor.x = d.body.pos[0] as f32;
+                    actor.y = d.body.pos[1] as f32;
+                    actor.z = d.body.pos[2] as f32;
+                    actor.motion_position = None;
+                    scene.tick_drops(&mut actor);
+                    assert!(scene.drops.is_empty());
+                    assert!(
+                        (0..36)
+                            .map(|i| actor.inventory_stack(i))
+                            .any(|s| s.id == world::WOODEN_PICKAXE && s.damage == 27)
+                    );
+                    fs::write(dir.join("native-flat-proof.txt"),format!("{report}single_and_all_drop=true\nsource_pickup_delay=40\nraw_copper_pickup_count=4\nworn_pickaxe_save_reopen_and_pickup=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.stone_tool_reference.as_ref() {
                     let loot = loot.as_ref().ok_or("Missing source loot")?;
                     let recipes = recipes.as_ref().ok_or("Missing source recipe")?;
@@ -4498,6 +4634,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut camera_eye_old = camera_eye;
                 let mut options_open = false;
                 let mut inv_key = false;
+                let mut drop_key = false;
                 let mut last_left = false;
                 let mut last_right = false;
                 let mut last = Instant::now();
@@ -4821,6 +4958,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             p.selected = wheel_state.event(options, x, y, p.selected);
                         }
                     }
+                    let q_down = focus && down('Q' as i32);
+                    if captured
+                        && focus
+                        && !inventory
+                        && !paused
+                        && q_down
+                        && !drop_key
+                        && !cfg.prototype
+                    {
+                        w.drop_selected(&mut p, down(VK_CONTROL as i32));
+                    }
+                    drop_key = q_down;
                     if captured && focus && !inventory && !paused {
                         let mut center = POINT {
                             x: width / 2,
@@ -5119,6 +5268,14 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.flat_reference {
+        let items = flat::load(&mut reference)?;
+        fs::write(
+            dir.join("original-flat-proof.txt"),
+            flat::verify(path, &items)? + &flat::verify_throw(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

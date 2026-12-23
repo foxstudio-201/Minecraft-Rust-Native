@@ -1436,5 +1436,17 @@
     "sourceStoneBar": 131,
     "newCobbledDeepslate": true,
     "baselineMeanAbsoluteChannel": 0.0021053964
+  },
+  "flatItemDrops": {
+    "wornItemSave": true,
+    "verifiedExeSha256": "81CE5975501B50DEF372F29B2CF429C8D119D10B08206B4A58CDD9921CEE482E",
+    "sourceFlatItems": 10,
+    "sourceEdges": 368,
+    "sourceQuads": 388,
+    "sourceOffsets": 40,
+    "checkpoint": "8.5-dev",
+    "liveDropPickup": true,
+    "sourceThrows": 128,
+    "sourceMismatches": 0
   }
 }

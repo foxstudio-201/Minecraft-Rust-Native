@@ -144,6 +144,7 @@ pub const COOKED_BEEF: u8 = 205;
 pub const STICK: u8 = 206;
 pub const WOODEN_PICKAXE: u8 = 207;
 pub const STONE_PICKAXE: u8 = 208;
+pub const RAW_COPPER: u8 = 209;
 pub fn tool_item(id: u8) -> bool {
     matches!(id, WOODEN_PICKAXE | STONE_PICKAXE)
 }
@@ -160,7 +161,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 59] = [
+pub const CATALOG: [u8; 60] = [
     GRASS,
     DIRT,
     STONE,
@@ -220,6 +221,7 @@ pub const CATALOG: [u8; 59] = [
     WOODEN_PICKAXE,
     COBBLED_DEEPSLATE,
     STONE_PICKAXE,
+    RAW_COPPER,
 ];
 pub fn plant(b: u8) -> bool {
     b == SHORT_GRASS || b == DANDELION
@@ -1890,6 +1892,30 @@ impl World {
             self.seed,
         ));
     }
+    pub fn drop_selected(&mut self, p: &mut Player, all: bool) -> bool {
+        let slot = 27 + p.selected;
+        let selected = p.inventory_stack(slot);
+        if p.health <= 0. || selected.id == AIR || !crate::drops::supported_item(selected.id) {
+            return false;
+        }
+        let count = if all { selected.count } else { 1 };
+        let stack = selected.with_count(count);
+        self.drop_sequence = self.drop_sequence.wrapping_add(1);
+        let [x, y, z] = p.physical_position();
+        let mut drop = crate::drops::spawn_block(
+            (x.floor() as i32, y.floor() as i32, z.floor() as i32),
+            stack,
+            self.drop_sequence,
+            self.seed,
+        );
+        drop.body.pos = [x, y + p.pose.eye() as f64 - 0.30000001192092896, z];
+        drop.body.velocity =
+            crate::flat::throw_velocity(p.yaw, p.pitch, self.seed.wrapping_add(self.drop_sequence));
+        drop.body.delay = 40;
+        self.drops.push(drop);
+        p.set_inventory_stack(slot, selected.with_count(selected.count - count));
+        true
+    }
     pub fn tick_drops(&mut self, p: &mut Player) {
         let mut entities = std::mem::take(&mut self.drops);
         crate::drops::tick_entities(self, &mut entities);
@@ -1910,9 +1936,15 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_tools = (0..51)
+        let has_extended = (0..51)
             .filter(|&i| i != 41)
-            .any(|i| tool_item(p.inventory_stack(i).id))
+            .any(|i| p.inventory_stack(i).id == RAW_COPPER)
+            || p.carried.id == RAW_COPPER
+            || self.drops.iter().any(|d| crate::flat::is_flat(d.stack.id));
+        let has_tools = has_extended
+            || (0..51)
+                .filter(|&i| i != 41)
+                .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
         let has_motion = has_tools
             || !self.drops.is_empty()
@@ -1935,7 +1967,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if has_tools {
+            if has_extended {
+                if self.flat.is_some() { 51 } else { 50 }
+            } else if has_tools {
                 if self.flat.is_some() { 49 } else { 48 }
             } else if self.drop_sequence != 0 || !self.drops.is_empty() {
                 if self.flat.is_some() { 47 } else { 46 }
@@ -2113,7 +2147,10 @@ impl World {
         let raw_header = it.next();
         let with_tools = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 48") | Some("XYO_VOXEL_WORLD 49")
+            Some("XYO_VOXEL_WORLD 48")
+                | Some("XYO_VOXEL_WORLD 49")
+                | Some("XYO_VOXEL_WORLD 50")
+                | Some("XYO_VOXEL_WORLD 51")
         );
         let with_drops = with_tools
             || matches!(
@@ -2129,11 +2166,13 @@ impl World {
             Some("XYO_VOXEL_WORLD 42")
             | Some("XYO_VOXEL_WORLD 44")
             | Some("XYO_VOXEL_WORLD 46")
-            | Some("XYO_VOXEL_WORLD 48") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 48")
+            | Some("XYO_VOXEL_WORLD 50") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
-            | Some("XYO_VOXEL_WORLD 49") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 49")
+            | Some("XYO_VOXEL_WORLD 51") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -2553,7 +2592,11 @@ impl World {
                 || !slots.iter().all(|b| {
                     item_valid(*b)
                         && (*b <= max_id
-                            || ((food_item(*b) || *b == STICK || tool_item(*b)) && stack_version)
+                            || ((food_item(*b)
+                                || *b == STICK
+                                || tool_item(*b)
+                                || *b == RAW_COPPER)
+                                && stack_version)
                             || bucket_item(*b)
                                 && matches!(
                                     header,
