@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "XYO_VOXEL_WORLD 6 (legacy) / 7 (flat source profile); reads 1\u20137",
+  "worldFormat": "XYO_VOXEL_WORLD 6 (legacy) / 7 (flat source profile); reads 1–7",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -467,5 +467,28 @@
     "nativeMods": "versioned native API with explicit capabilities and isolation pending",
     "javaMods": "Fabric/Forge/NeoForge/Quilt bytecode/API compatibility or optional approved bridge is separate; no JVM in native core, no automatic JAR execution, no claim of conversion",
     "install": "Xyo native instance directories and version/dependency checks pending; never silently run untrusted code or overwrite original Java instance"
+  },
+  "sourceDensityVolumeOracle": {
+    "checkpoint": "3.8-dev",
+    "seed": 2641,
+    "shape": [
+      32,
+      384,
+      32
+    ],
+    "origin": [
+      -16,
+      -64,
+      -16
+    ],
+    "samples": 393216,
+    "positiveCells": 104690,
+    "signMismatches": 0,
+    "bitMismatches": 37944,
+    "maximumAbsoluteError": 5.960464477539063e-08,
+    "diagnosticOnly": true,
+    "defaultTerrainIntegrated": false,
+    "materialAquiferAndBiomesIntegrated": false,
+    "verifiedExeSha256": "F83B3CE76A0E984F731C5D42F19F2ACB8A4AC748C7B4F06E0AD527A0D1C31302"
   }
 }

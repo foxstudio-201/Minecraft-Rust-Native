@@ -83,6 +83,7 @@ struct Launch {
     caves_reference: Option<PathBuf>,
     blended_reference: Option<PathBuf>,
     final_density_reference: Option<PathBuf>,
+    density_volume_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -116,6 +117,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut caves_reference = None;
     let mut blended_reference = None;
     let mut final_density_reference = None;
+    let mut density_volume_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -163,6 +165,11 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-density-volume-reference" => {
+                density_volume_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing density volume oracle")?,
+                ));
             }
             "--native-final-density-reference" => {
                 final_density_reference = Some(PathBuf::from(
@@ -289,6 +296,7 @@ fn launch_args() -> Result<Launch, String> {
         caves_reference,
         blended_reference,
         final_density_reference,
+        density_volume_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -716,6 +724,56 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = &cfg.density_volume_reference {
+                    let jar = cfg
+                        .reference
+                        .clone()
+                        .or_else(assets::default_reference)
+                        .ok_or("Missing source jar")?;
+                    let mut src = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+                    let (solid, report) = worldgen::verify_volume(&mut src, path, cfg.seed)?;
+                    fs::write(dir.join("original-density-volume-proof.txt"), report)
+                        .map_err(|e| e.to_string())?;
+                    // Only the sign mask. Stone is a diagnostic material; no claim of generated vanilla block types.
+                    let mut mask = World::new_flat(
+                        cfg.seed,
+                        FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for [x, y, z] in solid {
+                        mask.edits.insert((x, y, z), STONE);
+                    }
+                    let camera = Player {
+                        x: -26.,
+                        y: 59.,
+                        z: 21.,
+                        yaw: 55.,
+                        pitch: -26.,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut mask, &camera);
+                    renderer.draw(&mask, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-density-mask.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let camera = Player {
+                        x: -27.,
+                        y: 4.,
+                        z: 24.,
+                        yaw: 49.,
+                        pitch: 6.,
+                        ..p
+                    };
+                    renderer.sync(&mut mask, &camera);
+                    renderer.draw(&mask, &camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-density-cutaway.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(ui) = startup_ui.as_ref() {
                     let mut scroll = startup::WheelState::default();
                     let mut scroll_opts = startup::NativeOptions::default();
@@ -1976,6 +2034,11 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
             worldgen::verify_climate(&mut reference, path, 3)?,
         )
         .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.density_volume_reference {
+        let (_, report) = worldgen::verify_volume(&mut reference, path, cfg.seed)?;
+        fs::write(dir.join("original-density-volume-proof.txt"), report)
+            .map_err(|e| e.to_string())?;
     }
     if let Some(path) = &cfg.final_density_reference {
         fs::write(

@@ -331,6 +331,7 @@ enum Density {
     Upscale {
         input: Box<Density>,
         cell: [i32; 3],
+        corners: std::cell::RefCell<std::collections::HashMap<(i32, i32, i32), f32>>,
     },
     Binary {
         kind: u8,
@@ -397,11 +398,25 @@ impl Density {
         match self {
             Self::Constant(v) => *v,
             Self::Blended(v) => v.sample(x, y, z),
-            Self::Upscale { input, cell } => {
+            Self::Upscale {
+                input,
+                cell,
+                corners,
+            } => {
+                let corner = |x, y, z| {
+                    let key = (x, y, z);
+                    let hit = { corners.borrow().get(&key).copied() };
+                    if let Some(v) = hit {
+                        return v;
+                    }
+                    let v = input.sample(n, x, y, z);
+                    corners.borrow_mut().insert(key, v);
+                    v
+                };
                 let p = [x, y, z];
                 let rem = std::array::from_fn::<_, 3, _>(|i| p[i].rem_euclid(cell[i]));
                 if rem == [0, 0, 0] {
-                    return input.sample(n, x, y, z);
+                    return corner(x, y, z);
                 }
                 let a = std::array::from_fn::<_, 3, _>(|i| p[i] - rem[i]);
                 let t = std::array::from_fn::<_, 3, _>(|i| rem[i] as f32 / cell[i] as f32);
@@ -410,11 +425,7 @@ impl Density {
                 for j in 0..2 {
                     for k in 0..2 {
                         let (yy, zz) = (a[1] + j as i32 * cell[1], a[2] + k as i32 * cell[2]);
-                        zy[j][k] = w(
-                            0,
-                            input.sample(n, a[0], yy, zz),
-                            input.sample(n, a[0] + cell[0], yy, zz),
-                        );
+                        zy[j][k] = w(0, corner(a[0], yy, zz), corner(a[0] + cell[0], yy, zz));
                     }
                 }
                 w(1, w(2, zy[0][0], zy[0][1]), w(2, zy[1][0], zy[1][1]))
@@ -654,6 +665,7 @@ impl DensityCompiler<'_> {
                 }
                 Ok(Density::Upscale {
                     cell,
+                    corners: Default::default(),
                     input: Box::new(self.compile(&v["input"])?),
                 })
             }
@@ -945,6 +957,52 @@ pub fn verify_climate(r: &mut crate::assets::Reference, path: &Path, mode: u8) -
     Ok(format!(
         "original_climate_fields=5\nsource_router_graph_loaded=true\nsamples={count}\nbit_mismatches={mismatches}\nmax_error={max_error}\nno_default_worldgen_integration=true\n"
     ))
+}
+/// A fresh unblended source final-density volume, not material or aquifer generation.
+pub fn verify_volume(
+    r: &mut crate::assets::Reference,
+    path: &Path,
+    seed: u64,
+) -> Result<(Vec<[i32; 3]>, String)> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    if data.len() != 24 + 32 * 384 * 32 * 4 {
+        return Err("Invalid density volume length".into());
+    }
+    let word = |i: usize| u32::from_be_bytes(data[4 * i..4 * i + 4].try_into().unwrap());
+    let header = std::array::from_fn::<i32, 6, _>(|i| word(i) as i32);
+    if header != [-16, -64, -16, 32, 384, 32] {
+        return Err(format!("Unexpected source density volume {header:?}"));
+    }
+    let router = ClimateRouter::final_density(r, seed)?;
+    let (mut bits, mut signs, mut maxerr, mut index) = (0usize, 0usize, 0f32, 6usize);
+    let mut solid = Vec::new();
+    for x in -16..16 {
+        for z in -16..16 {
+            for y in -64..320 {
+                let expected = f32::from_bits(word(index));
+                index += 1;
+                let actual = router.sample(1, x, y, z);
+                if expected.to_bits() != actual.to_bits() {
+                    bits += 1;
+                }
+                if (expected > 0.) != (actual > 0.) {
+                    signs += 1;
+                }
+                maxerr = maxerr.max((actual - expected).abs());
+                if actual > 0. {
+                    solid.push([x, y, z]);
+                }
+            }
+        }
+    }
+    let report = format!(
+        "seed={seed}\nsource_volume=[-16,-64,-16,32,384,32]\nsamples=393216\nbit_mismatches={bits}\nsign_mismatches={signs}\nmax_error={maxerr}\npositive_cells={}\nmaterial_generation=false\n",
+        solid.len()
+    );
+    if signs != 0 {
+        return Err(report);
+    }
+    Ok((solid, report))
 }
 pub fn verify_normal(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
