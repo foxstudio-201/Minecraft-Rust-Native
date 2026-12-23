@@ -16,6 +16,7 @@ mod lightdata;
 mod lighting;
 mod mining;
 mod nbt;
+mod ore_feature;
 mod palette;
 mod registry;
 mod render;
@@ -1114,7 +1115,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let coalore = path.with_file_name("milestone-100dev-coal-ore-reference");
                     let iron = path.with_file_name("milestone-101dev-iron-reference");
                     let irontool = path.with_file_name("milestone-102dev-iron-pickaxe-reference");
+                    let orepath = path
+                        .with_file_name("milestone-103dev-ore-feature-reference")
+                        .join("source-ore-feature.tsv");
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &ore_feature::verify(&orepath)?
                         + &tool::verify_for(
                             &irontool.join("source-iron-tool.tsv"),
                             loot.as_ref().ok_or("Missing loot")?,
@@ -1605,6 +1610,41 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                     }
                     assert_eq!(miner.inventory_stack(27), world::ItemStack::EMPTY);
+                    // Exact source fixture displayed as an explicit cutaway: only source-placed ore cells are shown.
+                    // Decoration scheduling and unfrozen host replacement are not yet attached to normal terrain.
+                    let mut veins = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut viewer = veins.spawn();
+                    viewer.x = 0.5;
+                    viewer.y = 2.;
+                    viewer.z = 9.5;
+                    viewer.yaw = 0.;
+                    viewer.pitch = -8.;
+                    viewer.motion_position = None;
+                    for i in 0..37 {
+                        viewer.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    for (kind, offset, mode, seed) in
+                        [(0, -4, 0, 2641), (1, 0, 1, 2641), (2, 4, 0, 2641)]
+                    {
+                        let (blocks, _) =
+                            ore_feature::fixture_ore(ore_feature::ORES[kind], mode, seed);
+                        for (p, name) in blocks {
+                            let b = craft::item_id(&format!("minecraft:{name}"))
+                                .ok_or("ore model not registered")?;
+                            veins.set((p.0 - 15 + offset, p.1 - 101 + 5, p.2 - 15), b);
+                        }
+                    }
+                    renderer.sync(&mut veins, &viewer);
+                    renderer.draw(&veins, &viewer, 1280, 720);
+                    Renderer::capture(&dir.join("native-ore-feature-cutaway.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
                     fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\niron_ore_tool_gate_and_smelt=true\niron_pickaxe_craft_mine_break=true\n")).map_err(|e|e.to_string())?;
                 }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
@@ -6669,6 +6709,11 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-furnace-proof.txt"),
             furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &ore_feature::verify(
+                    &path
+                        .with_file_name("milestone-103dev-ore-feature-reference")
+                        .join("source-ore-feature.tsv"),
+                )?
                 + &tool::verify_for(
                     &path
                         .with_file_name("milestone-102dev-iron-pickaxe-reference")

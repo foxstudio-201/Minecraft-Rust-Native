@@ -1649,5 +1649,17 @@
     "sourceLoot": 51,
     "liveCraftMineBreak": true,
     "verifiedExeSha256": "56DB1C24E67FD9FE39D540088FC252FC8716BFF8EB224A2BFC4AD6D257506E1D"
+  },
+  "oreFeature": {
+    "nativeCutaway": true,
+    "cavityCases": 72,
+    "checkpoint": "10.3-dev",
+    "sourceFixtures": 108,
+    "sourceMismatches": 0,
+    "sourceFeatures": 6,
+    "sourcePlacedCells": 1466,
+    "crossChunkCases": 39,
+    "verifiedExeSha256": "6DB2DD374EDDB5CBAEDEDBC56F7C695A6495B9B395760302D9F166BF7863413C",
+    "baselinePixelsChanged": 0
   }
 }
