@@ -460,6 +460,7 @@ pub(crate) struct HudAssets {
     pub(crate) scroller: Image,
     pub(crate) highlight: Image,
     pub(crate) plant_icons: [Image; 2],
+    pub(crate) bucket_icons: [Image; 3],
 }
 #[derive(Clone, Debug)]
 pub(crate) struct ModelQuad {
@@ -1246,6 +1247,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         creative:png(r.read("assets/minecraft/textures/gui/container/creative_inventory/tab_items.png")?)?,
         scroller:png(r.read("assets/minecraft/textures/gui/sprites/container/creative_inventory/scroller_disabled.png")?)?,
         highlight:png(r.read("assets/minecraft/textures/gui/sprites/container/slot_highlight_back.png")?)?,
+        bucket_icons:[png(r.read("assets/minecraft/textures/item/bucket.png")?)?,png(r.read("assets/minecraft/textures/item/water_bucket.png")?)?,png(r.read("assets/minecraft/textures/item/lava_bucket.png")?)?],
         plant_icons:{let mut a=png(r.read("assets/minecraft/textures/block/short_grass.png")?)?;let tint=tint_map(r,"assets/minecraft/textures/colormap/grass.png",0.5,1.0)?;for px in a.rgba.chunks_exact_mut(4){for i in 0..3{px[i]=(px[i] as u16*tint[i] as u16/255) as u8;}}[a,png(r.read("assets/minecraft/textures/block/dandelion.png")?)?]},
     };
     report.push_str(&format!("hud_hotbar_source=assets/minecraft/textures/gui/sprites/hud/hotbar.png {}x{}\nhud_selection_source=assets/minecraft/textures/gui/sprites/hud/hotbar_selection.png {}x{}\nhud_crosshair_source=assets/minecraft/textures/gui/sprites/hud/crosshair.png {}x{}\nhotbar_slots=9\n",hud.hotbar.width,hud.hotbar.height,hud.selection.width,hud.selection.height,hud.crosshair.width,hud.crosshair.height));

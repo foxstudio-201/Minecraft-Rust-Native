@@ -105,7 +105,13 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
         _ => extra_cube(b).map(|n| format!("cube/{n}")),
     }
 }
-pub const CATALOG: [u8; 45] = [
+pub const BUCKET: u8 = 200;
+pub const WATER_BUCKET: u8 = 201;
+pub const LAVA_BUCKET: u8 = 202;
+pub fn bucket_item(b: u8) -> bool {
+    matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
+}
+pub const CATALOG: [u8; 48] = [
     GRASS,
     DIRT,
     STONE,
@@ -151,6 +157,9 @@ pub const CATALOG: [u8; 45] = [
     GRAVEL,
     COPPER_ORE,
     RAW_COPPER_BLOCK,
+    BUCKET,
+    WATER_BUCKET,
+    LAVA_BUCKET,
 ];
 pub fn plant(b: u8) -> bool {
     b == SHORT_GRASS || b == DANDELION
@@ -1051,6 +1060,15 @@ impl World {
         })
     }
     pub fn hit(&self, origin: [f32; 3], dir: [f32; 3], distance: f32) -> Option<Hit> {
+        self.hit_with_sources(origin, dir, distance, false)
+    }
+    pub fn hit_with_sources(
+        &self,
+        origin: [f32; 3],
+        dir: [f32; 3],
+        distance: f32,
+        sources: bool,
+    ) -> Option<Hit> {
         let mut pos = (
             origin[0].floor() as i32,
             origin[1].floor() as i32,
@@ -1077,7 +1095,20 @@ impl World {
         }
         loop {
             let mut best: Option<(f32, Hit)> = None;
-            for (a, b) in self.boxes(pos).into_iter().flatten() {
+            let mut shapes = self.boxes(pos);
+            if sources {
+                if let Some((kind, 0)) = fluid_state(self.get(pos.0, pos.1, pos.2)) {
+                    let top = if fluid_state(self.get(pos.0, pos.1 + 1, pos.2))
+                        .is_some_and(|(k, _)| k == kind)
+                    {
+                        1.
+                    } else {
+                        crate::fluid::own_height(0)
+                    };
+                    shapes[0] = Some(([0.; 3], [1., top, 1.]));
+                }
+            }
+            for (a, b) in shapes.into_iter().flatten() {
                 let p = [pos.0 as f32, pos.1 as f32, pos.2 as f32];
                 let mut near = -f32::INFINITY;
                 let mut far = f32::INFINITY;
@@ -1135,6 +1166,45 @@ impl World {
             tmax[axis] += delta[axis];
         }
     }
+    /// Single-item bucket interaction using source-only fluid ray for an empty bucket, solid ray for filled buckets.
+    /// Stack quantities, creative infinite materials, waterlogged containers and sound effects are not yet implemented.
+    pub fn interact_item(&mut self, p: &mut Player, place: bool) -> bool {
+        let item = p.hotbar[p.selected];
+        if !bucket_item(item) || !place {
+            return self.interact(p, place);
+        }
+        let Some(h) = self.hit_with_sources(p.eye(), p.direction(), 4.5, item == BUCKET) else {
+            return false;
+        };
+        if item == BUCKET {
+            let b = self.get(h.block.0, h.block.1, h.block.2);
+            let Some(filled) = crate::fluid::bucket_pickup(b) else {
+                return false;
+            };
+            if self.set(h.block, AIR) {
+                p.hotbar[p.selected] = filled;
+                return true;
+            }
+            return false;
+        }
+        let q = (
+            h.block.0 + h.face.0,
+            h.block.1 + h.face.1,
+            h.block.2 + h.face.2,
+        );
+        let old = self.get(q.0, q.1, q.2);
+        let Some(target) = crate::fluid::bucket_empty(item, old, false) else {
+            return false;
+        };
+        if q.1 < self.min_y() + 1 || q.1 >= self.max_y() {
+            return false;
+        }
+        if target == old || self.set(q, target) {
+            p.hotbar[p.selected] = BUCKET;
+            return true;
+        }
+        false
+    }
     pub fn interact(&mut self, p: &Player, place: bool) -> bool {
         let Some(h) = self.hit(p.eye(), p.direction(), 5.) else {
             return false;
@@ -1143,7 +1213,7 @@ impl World {
             return self.set(h.block, AIR);
         }
         let held = p.hotbar[p.selected];
-        if held == AIR {
+        if held == AIR || bucket_item(held) {
             return false;
         }
         let current = self.get(h.block.0, h.block.1, h.block.2);
@@ -1213,7 +1283,9 @@ impl World {
         }
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if self.water_running {
+            if p.hotbar.iter().any(|&b| bucket_item(b)) {
+                if self.flat.is_some() { 15 } else { 14 }
+            } else if self.water_running {
                 if self.flat.is_some() { 13 } else { 12 }
             } else {
                 match (
@@ -1243,7 +1315,7 @@ impl World {
                 .collect::<Vec<_>>()
                 .join(" ")
         ));
-        if self.water_running {
+        if self.water_running || p.hotbar.iter().any(|&b| bucket_item(b)) {
             s.push_str(&format!(
                 "water_clock {} {} {}\n",
                 self.water_tick,
@@ -1303,6 +1375,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 11")
                 | Some("XYO_VOXEL_WORLD 12")
                 | Some("XYO_VOXEL_WORLD 13")
+                | Some("XYO_VOXEL_WORLD 14")
+                | Some("XYO_VOXEL_WORLD 15")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1315,7 +1389,9 @@ impl World {
             | Some("XYO_VOXEL_WORLD 10")
             | Some("XYO_VOXEL_WORLD 11")
             | Some("XYO_VOXEL_WORLD 12")
-            | Some("XYO_VOXEL_WORLD 13") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 13")
+            | Some("XYO_VOXEL_WORLD 14")
+            | Some("XYO_VOXEL_WORLD 15") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1331,6 +1407,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 9")
                 | Some("XYO_VOXEL_WORLD 11")
                 | Some("XYO_VOXEL_WORLD 13")
+                | Some("XYO_VOXEL_WORLD 15")
         ) {
             let g = it
                 .next()
@@ -1380,7 +1457,17 @@ impl World {
                 .split_whitespace()
                 .map(|x| x.parse::<u8>().map_err(|_| invalid()))
                 .collect::<io::Result<Vec<_>>>()?;
-            if slots.len() != 9 || !slots.iter().all(|b| item_valid(*b) && *b <= max_id) {
+            if slots.len() != 9
+                || !slots.iter().all(|b| {
+                    item_valid(*b)
+                        && (*b <= max_id
+                            || bucket_item(*b)
+                                && matches!(
+                                    header,
+                                    Some("XYO_VOXEL_WORLD 14") | Some("XYO_VOXEL_WORLD 15")
+                                ))
+                })
+            {
                 return Err(invalid());
             }
             hotbar.copy_from_slice(&slots);
@@ -1391,6 +1478,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 11")
                 | Some("XYO_VOXEL_WORLD 12")
                 | Some("XYO_VOXEL_WORLD 13")
+                | Some("XYO_VOXEL_WORLD 14")
+                | Some("XYO_VOXEL_WORLD 15")
         ) {
             let p = it
                 .next()
@@ -1433,7 +1522,10 @@ impl World {
         }
         if matches!(
             header,
-            Some("XYO_VOXEL_WORLD 12") | Some("XYO_VOXEL_WORLD 13")
+            Some("XYO_VOXEL_WORLD 12")
+                | Some("XYO_VOXEL_WORLD 13")
+                | Some("XYO_VOXEL_WORLD 14")
+                | Some("XYO_VOXEL_WORLD 15")
         ) {
             let p = it
                 .next()
@@ -1667,6 +1759,59 @@ mod tests {
         assert_eq!(w.get(-1, 2, 0), STONE);
         assert!(w.interact(&p, false));
         assert_eq!(w.get(-1, 2, 0), AIR);
+        fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn single_bucket_right_click_ray_save_and_restore() {
+        use crate::fluid::FluidKind;
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        let mut p = Player {
+            x: 0.5,
+            y: 5.,
+            z: 0.5,
+            yaw: 0.,
+            pitch: -89.,
+            vy: 0.,
+            grounded: false,
+            selected: 0,
+            hotbar: HOTBAR,
+        };
+        p.hotbar[0] = BUCKET;
+        w.set((0, 2, 0), STONE);
+        w.set((0, 3, 0), fluid_id(FluidKind::Water, 0));
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.hotbar[0], WATER_BUCKET);
+        assert_eq!(w.get(0, 3, 0), AIR);
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.hotbar[0], BUCKET);
+        assert_eq!(w.get(0, 3, 0), WATER_START);
+        w.set((0, 3, 0), WATER_START + 2);
+        assert!(!w.interact_item(&mut p, true));
+        assert_eq!(p.hotbar[0], BUCKET);
+        w.set((0, 3, 0), LAVA_START);
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.hotbar[0], LAVA_BUCKET);
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(w.get(0, 3, 0), LAVA_START);
+        p.hotbar[1] = WATER_BUCKET;
+        p.hotbar[2] = LAVA_BUCKET;
+        let path =
+            std::env::temp_dir().join(format!("xyocraft-buckets-{}.world", std::process::id()));
+        w.save(&path, &p).unwrap();
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("XYO_VOXEL_WORLD 15\n")
+        );
+        let (_, loaded) = World::restore(&path).unwrap();
+        assert_eq!(&loaded.hotbar[..3], &[BUCKET, WATER_BUCKET, LAVA_BUCKET]);
         fs::remove_file(path).unwrap();
     }
     #[test]

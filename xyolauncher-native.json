@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "XYO_VOXEL_WORLD 6/7 nonfluid, 8/9 static-fluid, 10/11 water-clock, 12/13 dual-fluid clocks; reads 1–13",
+  "worldFormat": "Native world readable versions 1-15",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -970,5 +970,27 @@
     "obsidian": 80,
     "sourceDownwardCases": 256,
     "unchanged": 501
+  },
+  "sourceBucketOracle": {
+    "hotbarSlots": 9,
+    "regressionChangedPixels": 0,
+    "sourceEmptyCases": 144,
+    "sourcePickupCases": 64,
+    "mismatches": 0,
+    "inventoryItems": 48,
+    "stackQuantities": false,
+    "nativeNetherWorld": false,
+    "singleItemExchange": true,
+    "nativeWaterlogged": false,
+    "nativeWorldRightClick": true,
+    "bucketSaveVersions": [
+      14,
+      15
+    ],
+    "checkpoint": "5.9-dev",
+    "waterloggedDeferred": 8,
+    "verifiedExeSha256": "CC41D40849D6B46E8E2FC417F8F48865E96BA8E1C075CF4976CE573177CF71D1",
+    "creativeInfiniteMaterials": false,
+    "testsPassed": 41
   }
 }

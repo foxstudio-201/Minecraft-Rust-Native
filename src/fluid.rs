@@ -1289,6 +1289,82 @@ fn reaction_native(c: u8) -> Result<u8> {
         _ => return Err("Invalid reaction fixture".into()),
     })
 }
+pub fn bucket_pickup(block: u8) -> Option<u8> {
+    use crate::world::*;
+    match fluid_state(block) {
+        Some((FluidKind::Water, 0)) => Some(WATER_BUCKET),
+        Some((FluidKind::Lava, 0)) => Some(LAVA_BUCKET),
+        _ => None,
+    }
+}
+pub fn bucket_empty(item: u8, block: u8, water_evaporates: bool) -> Option<u8> {
+    use crate::world::*;
+    if block != AIR && fluid_state(block).is_none() && !plant(block) {
+        return None;
+    }
+    match item {
+        WATER_BUCKET => Some(if water_evaporates {
+            block
+        } else {
+            fluid_id(FluidKind::Water, 0)
+        }),
+        LAVA_BUCKET => Some(fluid_id(FluidKind::Lava, 0)),
+        _ => None,
+    }
+}
+pub fn verify_bucket(path: &Path) -> Result<String> {
+    use crate::world::*;
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut picks, mut empties, mut errors, mut deferred) = (0, 0, 0, 0);
+    for l in content.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        let num = |i: usize| p[i].parse::<u8>().map_err(|e| e.to_string());
+        let decode = |n| {
+            if n == 35 {
+                Ok(SHORT_GRASS)
+            } else {
+                reaction_native(n)
+            }
+        };
+        let code = num(2)?;
+        if code >= 36 {
+            deferred += 1;
+            continue;
+        }
+        let b = decode(code)?;
+        if p[0] == "P" {
+            let actual = bucket_pickup(b);
+            let result = match actual {
+                Some(WATER_BUCKET) => "minecraft:water_bucket",
+                Some(LAVA_BUCKET) => "minecraft:lava_bucket",
+                _ => "empty",
+            };
+            errors += (result != p[3] || if actual.is_some() { AIR } else { b } != decode(num(4)?)?)
+                as usize;
+            picks += 1;
+        } else if p[0] == "E" {
+            let item = if p[3] == "minecraft:water_bucket" {
+                WATER_BUCKET
+            } else {
+                LAVA_BUCKET
+            };
+            let result = bucket_empty(item, b, p[1] == "nether");
+            errors += (result.is_some() != (p[4] == "true")
+                || result.unwrap_or(b) != decode(num(5)?)?) as usize;
+            empties += 1;
+        } else {
+            return Err("Unexpected bucket source row".into());
+        }
+    }
+    if picks != 64 || empties != 144 || errors != 0 || deferred != 8 {
+        return Err(format!(
+            "Bucket pickup={picks} empty={empties} errors={errors} deferred={deferred}"
+        ));
+    }
+    Ok(format!(
+        "source_pickup_cases={picks}\nsource_empty_cases={empties}\nmismatches={errors}\nwaterlogged_cases_deferred={deferred}\n"
+    ))
+}
 pub fn verify_reaction(path: &Path) -> Result<String> {
     use crate::world::*;
     let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;

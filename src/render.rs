@@ -310,6 +310,7 @@ struct HudTextures {
     scroller: u32,
     highlight: u32,
     plant_icons: [u32; 2],
+    bucket_icons: [u32; 3],
 }
 pub struct FluidVisuals {
     animations: Vec<crate::fluid::Animation>,
@@ -404,6 +405,7 @@ impl Renderer {
                 scroller: upload(&h.scroller),
                 highlight: upload(&h.highlight),
                 plant_icons: [upload(&h.plant_icons[0]), upload(&h.plant_icons[1])],
+                bucket_icons: h.bucket_icons.each_ref().map(|i| upload(i)),
             });
             Self {
                 fov: 70.,
@@ -971,6 +973,18 @@ impl Renderer {
             if b == AIR {
                 return;
             }
+            if bucket_item(b) {
+                if let Some(h) = &self.hud {
+                    sprite(
+                        h.bucket_icons[(b - BUCKET) as usize],
+                        anchor[0] - 8.,
+                        anchor[1] - 8.,
+                        16.,
+                        16.,
+                    );
+                }
+                return;
+            }
             if plant(b) {
                 if let Some(h) = &self.hud {
                     sprite(
@@ -1054,6 +1068,9 @@ impl Renderer {
         }
     }
     pub unsafe fn draw_inventory(&self, p: &Player, width: i32, height: i32) {
+        unsafe { self.draw_inventory_page(p, width, height, 0) }
+    }
+    pub unsafe fn draw_inventory_page(&self, p: &Player, width: i32, height: i32, row: usize) {
         unsafe {
             let Some(h) = &self.hud else {
                 return;
@@ -1090,7 +1107,13 @@ impl Renderer {
                 glVertex2f(left + x, top + y);
             }
             glEnd();
-            sprite(h.scroller, left + 175., top + 18., 12., 15.);
+            sprite(
+                h.scroller,
+                left + 175.,
+                top + 18. + 75. * row.min(1) as f32,
+                12.,
+                15.,
+            );
             sprite(
                 h.highlight,
                 left + 9. + 18. * p.selected as f32 - 4.,
@@ -1098,7 +1121,7 @@ impl Renderer {
                 24.,
                 24.,
             );
-            for (i, &b) in CATALOG.iter().enumerate() {
+            for (i, &b) in CATALOG.iter().skip(row.min(1) * 9).take(45).enumerate() {
                 self.icon(
                     b,
                     [
@@ -1165,6 +1188,9 @@ impl Renderer {
                     h.highlight,
                     h.plant_icons[0],
                     h.plant_icons[1],
+                    h.bucket_icons[0],
+                    h.bucket_icons[1],
+                    h.bucket_icons[2],
                 ] {
                     glDeleteTextures(1, &t);
                 }
@@ -1183,6 +1209,17 @@ pub fn inventory_click(
     y: i32,
     right: bool,
 ) -> bool {
+    inventory_click_page(p, width, height, x, y, right, 0)
+}
+pub fn inventory_click_page(
+    p: &mut Player,
+    width: i32,
+    height: i32,
+    x: i32,
+    y: i32,
+    right: bool,
+    page: usize,
+) -> bool {
     if width <= 0 || height <= 0 {
         return false;
     }
@@ -1200,9 +1237,9 @@ pub fn inventory_click(
         }
         return true;
     }
-    if y >= 18 && (y - 18) % 18 < 16 {
+    if (18..108).contains(&y) && (y - 18) % 18 < 16 {
         let row = (y - 18) / 18;
-        let id = (row * 9 + col) as usize;
+        let id = (row * 9 + col) as usize + page.min(1) * 9;
         if let Some(&b) = CATALOG.get(id) {
             if !right {
                 p.hotbar[p.selected] = b;

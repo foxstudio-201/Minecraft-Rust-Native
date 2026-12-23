@@ -100,6 +100,7 @@ struct Launch {
     fluid_scheduler_reference: Option<PathBuf>,
     lava_scheduler_reference: Option<PathBuf>,
     fluid_reaction_reference: Option<PathBuf>,
+    bucket_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -149,6 +150,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut fluid_scheduler_reference = None;
     let mut lava_scheduler_reference = None;
     let mut fluid_reaction_reference = None;
+    let mut bucket_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -196,6 +198,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-bucket-reference" => {
+                bucket_reference = Some(PathBuf::from(it.next().ok_or("Missing bucket oracle")?));
             }
             "--native-fluid-reaction-reference" => {
                 fluid_reaction_reference =
@@ -410,6 +415,7 @@ fn launch_args() -> Result<Launch, String> {
         fluid_scheduler_reference,
         lava_scheduler_reference,
         fluid_reaction_reference,
+        bucket_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -840,6 +846,102 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.bucket_reference.as_ref() {
+                    use crate::fluid::FluidKind;
+                    let report = fluid::verify_bucket(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -4..=4 {
+                        for z in -3..=3 {
+                            scene.set((x, 2, z), STONE);
+                        }
+                    }
+                    scene.set((0, 3, 0), WATER_START);
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 5.,
+                        z: 0.5,
+                        yaw: 0.,
+                        pitch: -89.,
+                        selected: 0,
+                        ..p
+                    };
+                    actor.hotbar[0] = BUCKET;
+                    actor.hotbar[1] = WATER_BUCKET;
+                    actor.hotbar[2] = LAVA_BUCKET;
+                    let (gw, gh) = render::gui_dimensions(1280, 720);
+                    let (left, top) = render::inventory_origin(gw, gh);
+                    assert!(render::inventory_click_page(
+                        &mut actor,
+                        1280,
+                        720,
+                        ((left + 17) * 1280 + gw - 1) / gw,
+                        ((top + 26 + 4 * 18) * 720 + gh - 1) / gh,
+                        false,
+                        1
+                    ));
+                    assert_eq!(actor.hotbar[0], BUCKET);
+                    let cam = Player {
+                        x: 0.5,
+                        y: 6.,
+                        z: 5.,
+                        yaw: 0.,
+                        pitch: -30.,
+                        ..actor
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &cam);
+                    renderer.draw(&scene, &cam, 1280, 720);
+                    renderer.draw_inventory_page(&actor, 1280, 720, 1);
+                    Renderer::capture(&dir.join("native-bucket-inventory.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.draw(&scene, &cam, 1280, 720);
+                    Renderer::capture(&dir.join("native-bucket-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(actor.hotbar[0], WATER_BUCKET);
+                    assert_eq!(scene.get(0, 3, 0), AIR);
+                    let cam = Player {
+                        hotbar: actor.hotbar,
+                        ..cam
+                    };
+                    renderer.sync(&mut scene, &cam);
+                    renderer.draw(&scene, &cam, 1280, 720);
+                    Renderer::capture(&dir.join("native-bucket-picked.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(actor.hotbar[0], BUCKET);
+                    assert_eq!(scene.get(0, 3, 0), WATER_START);
+                    scene.set((0, 3, 0), fluid_id(FluidKind::Water, 2));
+                    assert!(!scene.interact_item(&mut actor, true));
+                    scene.set((0, 3, 0), LAVA_START);
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(actor.hotbar[0], LAVA_BUCKET);
+                    assert!(scene.interact_item(&mut actor, true));
+                    assert_eq!(scene.get(0, 3, 0), LAVA_START);
+                    let cam = Player {
+                        hotbar: actor.hotbar,
+                        ..cam
+                    };
+                    let save = dir.join("native-bucket-save.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, loaded) = World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(&loaded.hotbar[..3], &[BUCKET, WATER_BUCKET, LAVA_BUCKET]);
+                    assert_eq!(scene.get(0, 3, 0), LAVA_START);
+                    renderer.sync(&mut scene, &cam);
+                    renderer.draw(&scene, &cam, 1280, 720);
+                    Renderer::capture(&dir.join("native-bucket-lava-reopened.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-bucket-world-proof.txt"),report+"catalog_bucket_select=true\nwater_pickup_place=true\nflowing_refused=true\nlava_pickup_place=true\nsave_reopen_bucket_slots=true\nsingle_item_scope=true\n").map_err(|e|e.to_string())?;
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.fluid_reaction_reference.as_ref() {
                     use crate::fluid::FluidKind;
                     let report = fluid::verify_reaction(path)?;
@@ -2055,6 +2157,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut captured = false;
                 let mut esc = false;
                 let mut inventory = false;
+                let mut inventory_page = 0usize;
                 let mut paused = false;
                 let mut water_accumulator = 0f64;
                 let mut options_open = false;
@@ -2192,17 +2295,25 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 p.selected = i;
                             }
                         }
+                        for &(_, y) in &wheel_events {
+                            if y < 0. {
+                                inventory_page = 1;
+                            } else if y > 0. {
+                                inventory_page = 0;
+                            }
+                        }
                         if (l && !last_left) || (r && !last_right) {
                             let mut mouse = POINT::default();
                             GetCursorPos(&mut mouse);
                             windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
-                            render::inventory_click(
+                            render::inventory_click_page(
                                 &mut p,
                                 width,
                                 height,
                                 mouse.x,
                                 mouse.y,
                                 r && !last_right,
+                                inventory_page,
                             );
                         }
                     }
@@ -2244,7 +2355,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 changed |= w.interact(&p, false);
                             }
                             if r && !last_right {
-                                changed |= w.interact(&p, true);
+                                changed |= w.interact_item(&mut p, true);
                             }
                         }
                     }
@@ -2298,7 +2409,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             }
                         }
                     } else if inventory {
-                        renderer.draw_inventory(&p, width, height);
+                        renderer.draw_inventory_page(&p, width, height, inventory_page);
                     }
                     SwapBuffers(dc);
                     frames += 1;
@@ -2396,6 +2507,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.bucket_reference {
+        fs::write(
+            dir.join("original-bucket-proof.txt"),
+            fluid::verify_bucket(path)?,
         )
         .map_err(|e| e.to_string())?;
     }
