@@ -309,6 +309,7 @@ struct HudTextures {
     crosshair: u32,
     creative: u32,
     survival: u32,
+    table_gui: u32,
     equip_empty: [u32; 5],
     recipe_button: u32,
     scroller: u32,
@@ -413,6 +414,7 @@ impl Renderer {
                 crosshair: upload(&h.crosshair),
                 creative: upload(&h.creative),
                 survival: upload(&h.survival),
+                table_gui: upload(&h.table_gui),
                 equip_empty: h.equip_empty.each_ref().map(|i| upload(i)),
                 recipe_button: upload(&h.recipe_button),
                 scroller: upload(&h.scroller),
@@ -1167,6 +1169,85 @@ impl Renderer {
     pub unsafe fn draw_inventory(&self, p: &Player, width: i32, height: i32) {
         unsafe { self.draw_inventory_page(p, width, height, 0) }
     }
+    pub unsafe fn draw_table_inventory(
+        &self,
+        p: &Player,
+        width: i32,
+        height: i32,
+        mouse: (i32, i32),
+        result: ItemStack,
+    ) {
+        unsafe {
+            let Some(h) = &self.hud else {
+                return;
+            };
+            let (gw, gh) = gui_dimensions(width, height);
+            let (left, top) = survival_origin(gw, gh);
+            let (mx, my) = (mouse.0 * gw / width.max(1), mouse.1 * gh / height.max(1));
+            glDisable(GL_DEPTH_TEST);
+            glMatrixMode(GL_PROJECTION);
+            glLoadIdentity();
+            glOrtho(0., gw as f64, gh as f64, 0., -1., 1.);
+            glMatrixMode(GL_MODELVIEW);
+            glLoadIdentity();
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_TEXTURE_2D);
+            glColor4f(0., 0., 0., 0.55);
+            glBegin(GL_QUADS);
+            for (x, y) in [
+                (0., 0.),
+                (gw as f32, 0.),
+                (gw as f32, gh as f32),
+                (0., gh as f32),
+            ] {
+                glVertex2f(x, y);
+            }
+            glEnd();
+            glEnable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, h.table_gui);
+            glColor4f(1., 1., 1., 1.);
+            glBegin(GL_QUADS);
+            for (x, y) in [(0., 0.), (176., 0.), (176., 166.), (0., 166.)] {
+                glTexCoord2f(x / 256., y / 256.);
+                glVertex2f(left as f32 + x, top as f32 + y);
+            }
+            glEnd();
+            sprite(
+                h.recipe_button,
+                (left + 5) as f32,
+                (gh / 2 - 49) as f32,
+                20.,
+                18.,
+            );
+            for slot in 0..46 {
+                let (x, y) = crate::craft::table_slot_pos(slot).unwrap();
+                let s = if slot == 0 {
+                    result
+                } else if slot < 10 {
+                    p.table_crafting[slot - 1]
+                } else {
+                    p.inventory_stack(slot - 10)
+                };
+                if mx >= left + x && mx < left + x + 16 && my >= top + y && my < top + y + 16 {
+                    sprite(
+                        h.highlight,
+                        (left + x - 4) as f32,
+                        (top + y - 4) as f32,
+                        24.,
+                        24.,
+                    );
+                }
+                self.icon(s.id, [(left + x + 8) as f32, (top + y + 8) as f32]);
+            }
+            if p.carried.id != AIR {
+                self.icon(p.carried.id, [mx as f32, my as f32]);
+            }
+            glDisable(GL_BLEND);
+            glDisable(GL_TEXTURE_2D);
+            glEnable(GL_DEPTH_TEST);
+        }
+    }
     pub unsafe fn draw_survival_inventory(
         &self,
         p: &Player,
@@ -1377,6 +1458,7 @@ impl Renderer {
                     h.crosshair,
                     h.creative,
                     h.survival,
+                    h.table_gui,
                     h.recipe_button,
                     h.equip_empty[0],
                     h.equip_empty[1],
@@ -1591,4 +1673,26 @@ pub fn survival_click(p: &mut Player, w: i32, h: i32, x: i32, y: i32, right: boo
         }
     }
     false
+}
+
+pub fn table_hover(w: i32, h: i32, x: i32, y: i32) -> Option<usize> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let (gw, gh) = gui_dimensions(w, h);
+    let (l, t) = survival_origin(gw, gh);
+    let (x, y) = (x * gw / w - l, y * gh / h - t);
+    for slot in 0..46 {
+        let (a, b) = crate::craft::table_slot_pos(slot).unwrap();
+        if x >= a && x < a + 16 && y >= b && y < b + 16 {
+            return Some(if slot == 0 {
+                51
+            } else if slot < 10 {
+                42 + slot - 1
+            } else {
+                slot - 10
+            });
+        }
+    }
+    None
 }

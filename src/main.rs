@@ -119,6 +119,7 @@ struct Launch {
     inventory_reference: Option<PathBuf>,
     inventory_actions_reference: Option<PathBuf>,
     craft_reference: Option<PathBuf>,
+    table_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -184,6 +185,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut inventory_reference = None;
     let mut inventory_actions_reference = None;
     let mut craft_reference = None;
+    let mut table_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -231,6 +233,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-table-reference" => {
+                table_reference = Some(PathBuf::from(it.next().ok_or("Missing table oracle")?));
             }
             "--native-craft-reference" => {
                 craft_reference = Some(PathBuf::from(it.next().ok_or("Missing craft oracle")?));
@@ -518,6 +523,7 @@ fn launch_args() -> Result<Launch, String> {
         inventory_reference,
         inventory_actions_reference,
         craft_reference,
+        table_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -950,6 +956,120 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.table_reference.as_ref() {
+                    let recipes = recipes.as_ref().ok_or("Missing table recipes")?;
+                    let report = recipes.verify_table(path)?;
+                    let ui = startup_ui.as_ref().ok_or("Missing UI")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    scene.set((0, 1, 0), CRAFTING_TABLE);
+                    let mut actor = scene.spawn();
+                    actor.x = 0.5;
+                    actor.y = 1.001;
+                    actor.z = 3.5;
+                    actor.yaw = 0.;
+                    actor.pitch = -15.;
+                    let target = scene
+                        .crafting_table_target(&actor)
+                        .ok_or("Expected table target")?;
+                    assert_eq!(target, (0, 1, 0));
+                    assert!(scene.crafting_table_valid(&actor, target));
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-table-target.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.table_crafting = [world::ItemStack::EMPTY; 9];
+                    for i in 0..3 {
+                        actor.table_crafting[i + 3] = world::ItemStack::new(PLANK, 1);
+                    }
+                    renderer.draw_table_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        recipes.result(&actor.table_crafting),
+                    );
+                    ui.draw_table_text(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        recipes.result(&actor.table_crafting),
+                    );
+                    Renderer::capture(&dir.join("native-table-slab.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(recipes.take_grid(&mut actor, true));
+                    assert_eq!(actor.carried, world::ItemStack::new(SLAB_BOTTOM, 6));
+                    actor.return_crafting();
+                    for i in [2, 4, 5, 6, 7, 8] {
+                        actor.table_crafting[i] = world::ItemStack::new(PLANK, 1);
+                    }
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    renderer.draw_table_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        recipes.result(&actor.table_crafting),
+                    );
+                    ui.draw_table_text(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        recipes.result(&actor.table_crafting),
+                    );
+                    Renderer::capture(&dir.join("native-table-stairs.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(recipes.take_grid(&mut actor, true));
+                    assert_eq!(actor.carried, world::ItemStack::new(STAIR_START, 4));
+                    actor.return_crafting();
+                    for i in [0, 2, 3, 5] {
+                        actor.table_crafting[i] = world::ItemStack::new(PLANK, 1);
+                    }
+                    for i in [1, 4] {
+                        actor.table_crafting[i] = world::ItemStack::new(STICK, 1);
+                    }
+                    let save = dir.join("table.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(
+                        recipes.result(&actor.table_crafting),
+                        world::ItemStack::new(FENCE, 3)
+                    );
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    renderer.draw_table_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        recipes.result(&actor.table_crafting),
+                    );
+                    ui.draw_table_text(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        recipes.result(&actor.table_crafting),
+                    );
+                    Renderer::capture(&dir.join("native-table-fence.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(recipes.take_grid(&mut actor, true));
+                    actor.return_crafting();
+                    scene.set(target, AIR);
+                    assert!(!scene.crafting_table_valid(&actor, target));
+                    fs::write(dir.join("native-table-proof.txt"),report+"native_right_click_target=true\nnative_table_crafting_slab_stair_fence=true\nnative_table_grid_save_reopen=true\nnative_removed_table_invalid=true\n").map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.craft_reference.as_ref() {
                     let recipes = recipes.as_ref().ok_or("Missing recipe data")?;
                     let report = recipes.verify(path)?;
@@ -2930,6 +3050,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
                         crafting: [crate::world::ItemStack::EMPTY; 4],
+                        table_crafting: [crate::world::ItemStack::EMPTY; 9],
                     };
                     renderer
                         .set_showcase(examples.iter().map(|(n, p)| (n.to_string(), *p)).collect());
@@ -3001,6 +3122,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
                         crafting: [crate::world::ItemStack::EMPTY; 4],
+                        table_crafting: [crate::world::ItemStack::EMPTY; 9],
                     };
                     for (x, y) in [(-0.5, 46.25), (0.5, 46.75), (1.5, 46.25)] {
                         actor.x = x;
@@ -3038,6 +3160,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
                         crafting: [crate::world::ItemStack::EMPTY; 4],
+                        table_crafting: [crate::world::ItemStack::EMPTY; 9],
                         ..actor
                     };
                     slab_world.save(&path, &camera).map_err(|e| e.to_string())?;
@@ -3096,6 +3219,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
                         crafting: [crate::world::ItemStack::EMPTY; 4],
+                        table_crafting: [crate::world::ItemStack::EMPTY; 9],
                     };
                     for (x, top) in [(-4, false), (-2, true), (0, false), (2, false), (4, false)] {
                         fixture.set((x, 54, 0), STONE);
@@ -3129,6 +3253,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         carried: crate::world::ItemStack::EMPTY,
                         offhand: crate::world::ItemStack::EMPTY,
                         crafting: [crate::world::ItemStack::EMPTY; 4],
+                        table_crafting: [crate::world::ItemStack::EMPTY; 9],
                         ..actor
                     };
                     let path = dir.join("stairs-world.xyo");
@@ -3599,6 +3724,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut inventory = false;
                 let mut inventory_page = 0usize;
                 let mut inventory_dev = false;
+                let mut table_pos: Option<world::Pos> = None;
                 let mut tab_key = false;
                 let mut f_key = false;
                 let mut num_keys = [false; 9];
@@ -3731,11 +3857,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             paused = !paused;
                         }
                     }
+                    if let Some(pos) = table_pos {
+                        if !w.crafting_table_valid(&p, pos) {
+                            p.return_crafting();
+                            inventory = false;
+                            table_pos = None;
+                        }
+                    }
                     if inv && !inv_key && !paused {
                         if inventory {
                             p.return_crafting();
                         }
                         inventory = !inventory;
+                        table_pos = None;
                         inventory_dev = false;
                         if captured {
                             ShowCursor(1);
@@ -3745,11 +3879,12 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if inventory && e && !esc {
                         p.return_crafting();
                         inventory = false;
+                        table_pos = None;
                         inventory_dev = false;
                     }
                     inv_key = inv;
                     let tab = focus && down(0x09);
-                    if inventory && tab && !tab_key {
+                    if inventory && table_pos.is_none() && tab && !tab_key {
                         p.return_crafting();
                         inventory_dev = !inventory_dev;
                     }
@@ -3818,9 +3953,12 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
                     if focus && !paused && f && !f_key {
                         if inventory && !inventory_dev {
-                            if let Some(i) = render::survival_hover(width, height, mouse.x, mouse.y)
-                            {
-                                if i < 41 {
+                            if let Some(i) = if table_pos.is_some() {
+                                render::table_hover(width, height, mouse.x, mouse.y)
+                            } else {
+                                render::survival_hover(width, height, mouse.x, mouse.y)
+                            } {
+                                if i != 41 && i != 51 {
                                     p.inventory_swap(i, 36);
                                 }
                             }
@@ -3835,10 +3973,12 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             if key && !num_keys[i] {
                                 if inventory_dev {
                                     p.selected = i;
-                                } else if let Some(slot) =
+                                } else if let Some(slot) = if table_pos.is_some() {
+                                    render::table_hover(width, height, mouse.x, mouse.y)
+                                } else {
                                     render::survival_hover(width, height, mouse.x, mouse.y)
-                                {
-                                    if slot < 41 {
+                                } {
+                                    if slot != 41 && slot != 51 {
                                         p.inventory_swap(slot, 27 + i);
                                     }
                                 }
@@ -3870,29 +4010,44 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     inventory_page,
                                 );
                             } else {
-                                if render::survival_hover(width, height, mouse.x, mouse.y)
-                                    == Some(41)
+                                if (if table_pos.is_some() {
+                                    render::table_hover(width, height, mouse.x, mouse.y)
+                                } else {
+                                    render::survival_hover(width, height, mouse.x, mouse.y)
+                                }) == Some(if table_pos.is_some() { 51 } else { 41 })
                                 {
                                     if let Some(recipes) = recipes.as_ref() {
-                                        recipes.take(&mut p);
+                                        recipes.take_grid(&mut p, table_pos.is_some());
                                     }
                                 } else if l && !last_left && down(VK_SHIFT as i32) {
-                                    if let Some(i) =
+                                    if let Some(i) = if table_pos.is_some() {
+                                        render::table_hover(width, height, mouse.x, mouse.y)
+                                    } else {
                                         render::survival_hover(width, height, mouse.x, mouse.y)
-                                    {
-                                        if i < 41 {
+                                    } {
+                                        if i != 41 && i != 51 {
                                             p.quick_move(i);
                                         }
                                     }
                                 } else {
-                                    render::survival_click(
-                                        &mut p,
-                                        width,
-                                        height,
-                                        mouse.x,
-                                        mouse.y,
-                                        r && !last_right,
-                                    );
+                                    if table_pos.is_some() {
+                                        if let Some(i) =
+                                            render::table_hover(width, height, mouse.x, mouse.y)
+                                        {
+                                            if i != 51 {
+                                                p.inventory_pickup(i, r && !last_right);
+                                            }
+                                        }
+                                    } else {
+                                        render::survival_click(
+                                            &mut p,
+                                            width,
+                                            height,
+                                            mouse.x,
+                                            mouse.y,
+                                            r && !last_right,
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -3926,7 +4081,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 changed |= w.interact(&p, false);
                             }
                             if r && !last_right {
-                                changed |= w.interact_item(&mut p, true);
+                                if !down(VK_SHIFT as i32) {
+                                    if let Some(pos) = w.crafting_table_target(&p) {
+                                        table_pos = Some(pos);
+                                        inventory = true;
+                                        inventory_dev = false;
+                                        ShowCursor(1);
+                                        captured = false;
+                                    } else {
+                                        changed |= w.interact_item(&mut p, true);
+                                    }
+                                } else {
+                                    changed |= w.interact_item(&mut p, true);
+                                }
                             }
                         }
                     }
@@ -4035,18 +4202,29 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             let mut mouse = POINT::default();
                             GetCursorPos(&mut mouse);
                             windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
-                            renderer.draw_survival_inventory(
-                                &p,
-                                width,
-                                height,
-                                (mouse.x, mouse.y),
-                                recipes
+                            if table_pos.is_some() {
+                                let result = recipes
                                     .as_ref()
-                                    .map(|r| r.result(&p.crafting))
-                                    .unwrap_or(world::ItemStack::EMPTY),
-                            );
-                            if let Some(ui) = startup_ui.as_ref() {
-                                ui.draw_survival_text(
+                                    .map(|r| r.result(&p.table_crafting))
+                                    .unwrap_or(world::ItemStack::EMPTY);
+                                renderer.draw_table_inventory(
+                                    &p,
+                                    width,
+                                    height,
+                                    (mouse.x, mouse.y),
+                                    result,
+                                );
+                                if let Some(ui) = startup_ui.as_ref() {
+                                    ui.draw_table_text(
+                                        &p,
+                                        width,
+                                        height,
+                                        (mouse.x, mouse.y),
+                                        result,
+                                    );
+                                }
+                            } else {
+                                renderer.draw_survival_inventory(
                                     &p,
                                     width,
                                     height,
@@ -4056,6 +4234,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                         .map(|r| r.result(&p.crafting))
                                         .unwrap_or(world::ItemStack::EMPTY),
                                 );
+                                if let Some(ui) = startup_ui.as_ref() {
+                                    ui.draw_survival_text(
+                                        &p,
+                                        width,
+                                        height,
+                                        (mouse.x, mouse.y),
+                                        recipes
+                                            .as_ref()
+                                            .map(|r| r.result(&p.crafting))
+                                            .unwrap_or(world::ItemStack::EMPTY),
+                                    );
+                                }
                             }
                         }
                     }
@@ -4155,6 +4345,14 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.table_reference {
+        let recipes = craft::Recipes::load(&mut reference)?;
+        fs::write(
+            dir.join("original-table-proof.txt"),
+            recipes.verify_table(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

@@ -54,7 +54,14 @@ fn ingredient(r: &mut Reference, v: &Value) -> Result<BTreeSet<u8>> {
 impl Recipes {
     pub fn load(r: &mut Reference) -> Result<Self> {
         let mut recipes = Vec::new();
-        for key in ["oak_planks", "stick", "crafting_table"] {
+        for key in [
+            "oak_planks",
+            "stick",
+            "crafting_table",
+            "oak_slab",
+            "oak_stairs",
+            "oak_fence",
+        ] {
             let data: Value =
                 serde_json::from_slice(&r.read(&format!("data/minecraft/recipe/{key}.json"))?)
                     .map_err(|e| e.to_string())?;
@@ -82,8 +89,8 @@ impl Recipes {
                     let rows = data["pattern"].as_array().ok_or("Missing pattern")?;
                     let height = rows.len();
                     let width = rows[0].as_str().ok_or("Bad pattern")?.chars().count();
-                    if width > 2 || height > 2 {
-                        return Err("Not a 2x2 recipe".into());
+                    if width > 3 || height > 3 {
+                        return Err("Unsupported recipe grid".into());
                     }
                     shape = Some((width, height));
                     for row in rows {
@@ -111,15 +118,19 @@ impl Recipes {
         }
         Ok(Self { recipes })
     }
-    fn matches(recipe: &Recipe, g: &[ItemStack; 4]) -> bool {
+    fn matches(recipe: &Recipe, g: &[ItemStack]) -> bool {
+        let size = if g.len() == 4 { 2 } else { 3 };
         if let Some((w, h)) = recipe.shape {
-            for y in 0..=2 - h {
-                for x in 0..=2 - w {
+            if w > size || h > size {
+                return false;
+            }
+            for y in 0..=size - h {
+                for x in 0..=size - w {
                     for mirror in [false, true] {
                         let mut matched = true;
-                        for j in 0..2 {
-                            for i in 0..2 {
-                                let id = g[j * 2 + i].id;
+                        for j in 0..size {
+                            for i in 0..size {
+                                let id = g[j * size + i].id;
                                 let valid = if i >= x && i < x + w && j >= y && j < y + h {
                                     let k = if mirror { w - 1 - (i - x) } else { i - x };
                                     let set = &recipe.ingredients[(j - y) * w + k];
@@ -147,7 +158,7 @@ impl Recipes {
                 .filter(|s| s.id != AIR)
                 .map(|s| s.id)
                 .collect::<Vec<_>>();
-            fn assign(ids: &[u8], sets: &[BTreeSet<u8>], used: u8) -> bool {
+            fn assign(ids: &[u8], sets: &[BTreeSet<u8>], used: u16) -> bool {
                 if ids.is_empty() {
                     return true;
                 }
@@ -164,7 +175,7 @@ impl Recipes {
             ids.len() == recipe.ingredients.len() && assign(&ids, &recipe.ingredients, 0)
         }
     }
-    pub fn result(&self, g: &[ItemStack; 4]) -> ItemStack {
+    pub fn result(&self, g: &[ItemStack]) -> ItemStack {
         self.recipes
             .iter()
             .find(|r| Self::matches(r, g))
@@ -172,7 +183,14 @@ impl Recipes {
             .unwrap_or(ItemStack::EMPTY)
     }
     pub fn take(&self, p: &mut Player) -> bool {
-        let out = self.result(&p.crafting);
+        self.take_grid(p, false)
+    }
+    pub fn take_grid(&self, p: &mut Player, table: bool) -> bool {
+        let out = if table {
+            self.result(&p.table_crafting)
+        } else {
+            self.result(&p.crafting)
+        };
         if out.id == AIR {
             return false;
         }
@@ -182,7 +200,12 @@ impl Recipes {
             return false;
         }
         p.carried = ItemStack::new(out.id, p.carried.count + out.count);
-        for s in &mut p.crafting {
+        let grid: &mut [ItemStack] = if table {
+            &mut p.table_crafting
+        } else {
+            &mut p.crafting
+        };
+        for s in grid {
             if s.id != AIR {
                 *s = ItemStack::new(s.id, s.count - 1);
             }
@@ -223,4 +246,56 @@ impl Recipes {
             "source_craft_grids={rows}\nsource_supported_recipe_matches={supported}\nsource_unsupported_recipe_matches={unsupported}\nsource_craft_mismatches={errors}\n"
         ))
     }
+
+    pub fn verify_table(&self, path: &Path) -> Result<String> {
+        let txt = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let ids = [AIR, LOG, PLANK, 40, STONE, APPLE, STICK];
+        let (mut layouts, mut rows, mut supported, mut unsupported, mut errors) = (0, 0, 0, 0, 0);
+        for line in txt.lines() {
+            let p = line.split('\t').collect::<Vec<_>>();
+            let n = |i: usize| p[i].parse::<usize>().map_err(|e| e.to_string());
+            if p[0] == "L" {
+                layouts += 1;
+                errors += (table_slot_pos(n(1)?) != Some((n(2)? as i32, n(3)? as i32))) as usize;
+                continue;
+            }
+            let mut g = [ItemStack::EMPTY; 9];
+            for i in 0..9 {
+                g[i] = ItemStack::new(ids[n(i + 1)?], 1);
+            }
+            let actual = self.recipes.iter().find(|r| Self::matches(r, &g));
+            let expect = self.recipes.iter().find(|r| r.key == p[10]);
+            if let Some(want) = expect {
+                supported += 1;
+                errors += (actual.map(|r| r.key.as_str()) != Some(want.key.as_str())
+                    || item_id(p[11]) != Some(want.out.id)
+                    || n(12)? as u8 != want.out.count) as usize;
+            } else {
+                unsupported += (p[10] != "-") as usize;
+                errors += actual.is_some() as usize;
+            }
+            rows += 1;
+        }
+        if layouts != 46 || rows != 1536 || errors != 0 {
+            return Err(format!("Table source {layouts}/{rows}, errors={errors}"));
+        }
+        Ok(format!(
+            "source_table_slot_layouts={layouts}\nsource_table_grids={rows}\nsource_table_supported={supported}\nsource_table_unsupported={unsupported}\nsource_table_mismatches={errors}\n"
+        ))
+    }
+}
+pub fn table_slot_pos(slot: usize) -> Option<(i32, i32)> {
+    Some(match slot {
+        0 => (124, 35),
+        1..=9 => (
+            30 + 18 * ((slot - 1) % 3) as i32,
+            17 + 18 * ((slot - 1) / 3) as i32,
+        ),
+        10..=36 => (
+            8 + 18 * ((slot - 10) % 9) as i32,
+            84 + 18 * ((slot - 10) / 9) as i32,
+        ),
+        37..=45 => (8 + 18 * (slot - 37) as i32, 142),
+        _ => return None,
+    })
 }

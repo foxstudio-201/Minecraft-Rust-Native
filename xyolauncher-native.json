@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-39",
+  "worldFormat": "Native world readable versions 1-41",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -1309,5 +1309,23 @@
     "atlasTilesAfter": 56,
     "sourceMismatches": 0,
     "nativeShiftCraft": false
+  },
+  "sourceCraftingTableOracle": {
+    "sourceMismatches": 0,
+    "nativeRuntimeRecipes": 6,
+    "testsPassed": 43,
+    "sourceSupported": 1152,
+    "nativeShiftCraft": false,
+    "regressionChangedPixels": 0,
+    "sourceTableGrids": 1536,
+    "nativeTableGridSaveReopen": true,
+    "nativeRemovedTableInvalid": true,
+    "nativeTableTarget": true,
+    "sourceTableSlotLayoutCases": 46,
+    "nativeRecipeBook": false,
+    "nativeTable3x3": true,
+    "checkpoint": "7.5-dev",
+    "sourceNoMatch": 384,
+    "verifiedExeSha256": "EC2F6904E6E507FB860B838E56C3A8F1AA5BD3B45AAC42D18D36937871C651C0"
   }
 }

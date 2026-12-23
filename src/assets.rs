@@ -459,6 +459,7 @@ pub(crate) struct HudAssets {
     pub(crate) crosshair: Image,
     pub(crate) creative: Image,
     pub(crate) survival: Image,
+    pub(crate) table_gui: Image,
     pub(crate) equip_empty: [Image; 5],
     pub(crate) recipe_button: Image,
     pub(crate) scroller: Image,
@@ -1251,6 +1252,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nplains_tint_foliage={foliage:?}\n",images.len(),tile_keys.len(),width,size));
     let hud = HudAssets {
+        table_gui:png(r.read("assets/minecraft/textures/gui/container/crafting_table.png")?)?,
         stick_icon:png(r.read("assets/minecraft/textures/item/stick.png")?)?,
         offhand_left:png(r.read("assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_left.png")?)?,
         survival:png(r.read("assets/minecraft/textures/gui/container/inventory.png")?)?,

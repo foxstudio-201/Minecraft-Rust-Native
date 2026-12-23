@@ -472,9 +472,13 @@ pub struct Player {
     pub carried: ItemStack,
     pub offhand: ItemStack,
     pub crafting: [ItemStack; 4],
+    pub table_crafting: [ItemStack; 9],
 }
 impl Player {
     pub fn inventory_stack(&self, index: usize) -> ItemStack {
+        if index >= 42 {
+            return self.table_crafting[index - 42];
+        }
         if index >= 37 {
             return self.crafting[index - 37];
         }
@@ -489,6 +493,10 @@ impl Player {
         }
     }
     pub fn set_inventory_stack(&mut self, index: usize, stack: ItemStack) {
+        if index >= 42 {
+            self.table_crafting[index - 42] = stack;
+            return;
+        }
         if index >= 37 {
             self.crafting[index - 37] = stack;
             return;
@@ -608,6 +616,16 @@ impl Player {
             self.return_carried();
             if self.carried.id != AIR {
                 self.crafting[i] = self.carried;
+                self.carried = ItemStack::EMPTY;
+                return;
+            }
+        }
+        for i in 0..9 {
+            self.carried = self.table_crafting[i];
+            self.table_crafting[i] = ItemStack::EMPTY;
+            self.return_carried();
+            if self.carried.id != AIR {
+                self.table_crafting[i] = self.carried;
                 self.carried = ItemStack::EMPTY;
                 return;
             }
@@ -1175,6 +1193,7 @@ impl World {
                             carried: crate::world::ItemStack::EMPTY,
                             offhand: crate::world::ItemStack::EMPTY,
                             crafting: [crate::world::ItemStack::EMPTY; 4],
+                            table_crafting: [crate::world::ItemStack::EMPTY; 9],
                         };
                     }
                 }
@@ -1209,6 +1228,7 @@ impl World {
             carried: crate::world::ItemStack::EMPTY,
             offhand: crate::world::ItemStack::EMPTY,
             crafting: [crate::world::ItemStack::EMPTY; 4],
+            table_crafting: [crate::world::ItemStack::EMPTY; 9],
         }
     }
     pub fn stair_shape(&self, p: Pos, f: usize, top: bool) -> usize {
@@ -1526,6 +1546,7 @@ impl World {
         let carried = p.carried;
         let offhand = p.offhand;
         let crafting = p.crafting;
+        let table_crafting = p.table_crafting;
         let selected = p.selected;
         *p = self.spawn();
         p.hotbar = items;
@@ -1534,6 +1555,7 @@ impl World {
         p.carried = carried;
         p.offhand = offhand;
         p.crafting = crafting;
+        p.table_crafting = table_crafting;
         p.selected = selected;
     }
     pub fn ray(&self, origin: [f32; 3], dir: [f32; 3], distance: f32) -> Option<(Pos, Pos)> {
@@ -1657,6 +1679,24 @@ impl World {
     }
     /// Single-item bucket interaction using source-only fluid ray for an empty bucket, solid ray for filled buckets.
     /// Stack quantities, creative infinite materials, other waterlogged containers and sound effects are not yet implemented.
+    pub fn crafting_table_target(&self, p: &Player) -> Option<Pos> {
+        let hit = self.hit(p.eye(), p.direction(), 4.5)?;
+        (self.get(hit.block.0, hit.block.1, hit.block.2) == CRAFTING_TABLE).then_some(hit.block)
+    }
+    pub fn crafting_table_valid(&self, p: &Player, pos: Pos) -> bool {
+        if self.get(pos.0, pos.1, pos.2) != CRAFTING_TABLE {
+            return false;
+        }
+        let e = p.eye();
+        let mut d = 0.;
+        for i in 0..3 {
+            let q = [pos.0, pos.1, pos.2][i] as f64;
+            let x = e[i] as f64;
+            let delta = (q - x).max(x - (q + 1.)).max(0.);
+            d += delta * delta;
+        }
+        d < 8.5 * 8.5
+    }
     pub fn interact_item(&mut self, p: &mut Player, place: bool) -> bool {
         let item = p.hotbar[p.selected];
         if !bucket_item(item) || !place {
@@ -1801,6 +1841,7 @@ impl World {
             || p.carried.id != AIR
             || p.offhand.id != AIR
             || p.crafting.iter().any(|s| s.id != AIR)
+            || p.table_crafting.iter().any(|s| s.id != AIR)
             || p.hotbar
                 .iter()
                 .any(|id| matches!(*id, STICK | CRAFTING_TABLE))
@@ -1809,7 +1850,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if has_motion {
-                if self.flat.is_some() { 39 } else { 38 }
+                if self.flat.is_some() { 41 } else { 40 }
             } else if self.edits.values().any(|&b| wet_slab(b)) {
                 if self.flat.is_some() { 19 } else { 18 }
             } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
@@ -1889,6 +1930,14 @@ impl World {
             s.push_str(&format!(
                 "crafting {}\n",
                 p.crafting
+                    .iter()
+                    .map(|s| format!("{}:{}", s.id, s.count))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ));
+            s.push_str(&format!(
+                "table_crafting {}\n",
+                p.table_crafting
                     .iter()
                     .map(|s| format!("{}:{}", s.id, s.count))
                     .collect::<Vec<_>>()
@@ -1985,6 +2034,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 37")
                 | Some("XYO_VOXEL_WORLD 38")
                 | Some("XYO_VOXEL_WORLD 39")
+                | Some("XYO_VOXEL_WORLD 40")
+                | Some("XYO_VOXEL_WORLD 41")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -2023,7 +2074,9 @@ impl World {
             | Some("XYO_VOXEL_WORLD 36")
             | Some("XYO_VOXEL_WORLD 37")
             | Some("XYO_VOXEL_WORLD 38")
-            | Some("XYO_VOXEL_WORLD 39") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 39")
+            | Some("XYO_VOXEL_WORLD 40")
+            | Some("XYO_VOXEL_WORLD 41") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -2052,6 +2105,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 35")
                 | Some("XYO_VOXEL_WORLD 37")
                 | Some("XYO_VOXEL_WORLD 39")
+                | Some("XYO_VOXEL_WORLD 41")
         ) {
             let g = it
                 .next()
@@ -2125,6 +2179,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 37")
                 | Some("XYO_VOXEL_WORLD 38")
                 | Some("XYO_VOXEL_WORLD 39")
+                | Some("XYO_VOXEL_WORLD 40")
+                | Some("XYO_VOXEL_WORLD 41")
         ) {
             let row = it
                 .next()
@@ -2151,6 +2207,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 37")
                     | Some("XYO_VOXEL_WORLD 38")
                     | Some("XYO_VOXEL_WORLD 39")
+                    | Some("XYO_VOXEL_WORLD 40")
+                    | Some("XYO_VOXEL_WORLD 41")
             );
             let fall_version = matches!(
                 header,
@@ -2170,6 +2228,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 37")
                     | Some("XYO_VOXEL_WORLD 38")
                     | Some("XYO_VOXEL_WORLD 39")
+                    | Some("XYO_VOXEL_WORLD 40")
+                    | Some("XYO_VOXEL_WORLD 41")
             );
             let health_version = matches!(
                 header,
@@ -2187,6 +2247,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 37")
                     | Some("XYO_VOXEL_WORLD 38")
                     | Some("XYO_VOXEL_WORLD 39")
+                    | Some("XYO_VOXEL_WORLD 40")
+                    | Some("XYO_VOXEL_WORLD 41")
             );
             let air_version = matches!(
                 header,
@@ -2202,6 +2264,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 37")
                     | Some("XYO_VOXEL_WORLD 38")
                     | Some("XYO_VOXEL_WORLD 39")
+                    | Some("XYO_VOXEL_WORLD 40")
+                    | Some("XYO_VOXEL_WORLD 41")
             );
             let food_version = matches!(
                 header,
@@ -2215,6 +2279,8 @@ impl World {
                     | Some("XYO_VOXEL_WORLD 37")
                     | Some("XYO_VOXEL_WORLD 38")
                     | Some("XYO_VOXEL_WORLD 39")
+                    | Some("XYO_VOXEL_WORLD 40")
+                    | Some("XYO_VOXEL_WORLD 41")
             );
             if row.len()
                 != if food_version {
@@ -2291,9 +2357,17 @@ impl World {
         let mut carried = ItemStack::EMPTY;
         let mut offhand = ItemStack::EMPTY;
         let mut crafting = [ItemStack::EMPTY; 4];
+        let mut table_crafting = [ItemStack::EMPTY; 9];
+        let table_version = matches!(
+            header,
+            Some("XYO_VOXEL_WORLD 40") | Some("XYO_VOXEL_WORLD 41")
+        );
         let craft_version = matches!(
             header,
-            Some("XYO_VOXEL_WORLD 38") | Some("XYO_VOXEL_WORLD 39")
+            Some("XYO_VOXEL_WORLD 38")
+                | Some("XYO_VOXEL_WORLD 39")
+                | Some("XYO_VOXEL_WORLD 40")
+                | Some("XYO_VOXEL_WORLD 41")
         );
         let offhand_version = matches!(
             header,
@@ -2301,6 +2375,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 37")
                 | Some("XYO_VOXEL_WORLD 38")
                 | Some("XYO_VOXEL_WORLD 39")
+                | Some("XYO_VOXEL_WORLD 40")
+                | Some("XYO_VOXEL_WORLD 41")
         );
         let inventory_version = matches!(
             header,
@@ -2310,6 +2386,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 37")
                 | Some("XYO_VOXEL_WORLD 38")
                 | Some("XYO_VOXEL_WORLD 39")
+                | Some("XYO_VOXEL_WORLD 40")
+                | Some("XYO_VOXEL_WORLD 41")
         );
         let stack_version = matches!(
             header,
@@ -2321,6 +2399,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 37")
                 | Some("XYO_VOXEL_WORLD 38")
                 | Some("XYO_VOXEL_WORLD 39")
+                | Some("XYO_VOXEL_WORLD 40")
+                | Some("XYO_VOXEL_WORLD 41")
         );
         if max_id >= DANDELION {
             let line = it.next().ok_or_else(invalid)?;
@@ -2364,6 +2444,8 @@ impl World {
                                         | Some("XYO_VOXEL_WORLD 37")
                                         | Some("XYO_VOXEL_WORLD 38")
                                         | Some("XYO_VOXEL_WORLD 39")
+                                        | Some("XYO_VOXEL_WORLD 40")
+                                        | Some("XYO_VOXEL_WORLD 41")
                                 ))
                 })
             {
@@ -2459,6 +2541,23 @@ impl World {
                             return Err(invalid());
                         }
                         crafting.copy_from_slice(&c);
+                        if table_version {
+                            let c = it
+                                .next()
+                                .ok_or_else(invalid)?
+                                .strip_prefix("table_crafting ")
+                                .ok_or_else(invalid)?
+                                .split_whitespace()
+                                .map(|v| {
+                                    let (a, b) = v.split_once(':').ok_or_else(invalid)?;
+                                    parse(a, b)
+                                })
+                                .collect::<io::Result<Vec<_>>>()?;
+                            if c.len() != 9 {
+                                return Err(invalid());
+                            }
+                            table_crafting.copy_from_slice(&c);
+                        }
                     }
                 }
             }
@@ -2502,6 +2601,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 37")
                 | Some("XYO_VOXEL_WORLD 38")
                 | Some("XYO_VOXEL_WORLD 39")
+                | Some("XYO_VOXEL_WORLD 40")
+                | Some("XYO_VOXEL_WORLD 41")
         ) {
             let p = it
                 .next()
@@ -2572,6 +2673,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 37")
                 | Some("XYO_VOXEL_WORLD 38")
                 | Some("XYO_VOXEL_WORLD 39")
+                | Some("XYO_VOXEL_WORLD 40")
+                | Some("XYO_VOXEL_WORLD 41")
         ) {
             let p = it
                 .next()
@@ -2750,6 +2853,7 @@ impl World {
                 carried,
                 offhand,
                 crafting,
+                table_crafting,
             },
         ))
     }
@@ -2845,6 +2949,7 @@ mod tests {
             carried: crate::world::ItemStack::EMPTY,
             offhand: crate::world::ItemStack::EMPTY,
             crafting: [crate::world::ItemStack::EMPTY; 4],
+            table_crafting: [crate::world::ItemStack::EMPTY; 9],
         };
         let path =
             std::env::temp_dir().join(format!("xyocraft-fluid-{}.world", std::process::id()));
@@ -2907,6 +3012,7 @@ mod tests {
             carried: crate::world::ItemStack::EMPTY,
             offhand: crate::world::ItemStack::EMPTY,
             crafting: [crate::world::ItemStack::EMPTY; 4],
+            table_crafting: [crate::world::ItemStack::EMPTY; 9],
         };
         for (b, wet) in [(SLAB_BOTTOM, SLAB_WET_BOTTOM), (SLAB_TOP, SLAB_WET_TOP)] {
             w.set((0, 3, 0), b);
@@ -2982,6 +3088,7 @@ mod tests {
             carried: crate::world::ItemStack::EMPTY,
             offhand: crate::world::ItemStack::EMPTY,
             crafting: [crate::world::ItemStack::EMPTY; 4],
+            table_crafting: [crate::world::ItemStack::EMPTY; 9],
         };
         p.hotbar[0] = BUCKET;
         w.set((0, 2, 0), STONE);
@@ -3082,6 +3189,7 @@ mod tests {
             carried: crate::world::ItemStack::EMPTY,
             offhand: crate::world::ItemStack::EMPTY,
             crafting: [crate::world::ItemStack::EMPTY; 4],
+            table_crafting: [crate::world::ItemStack::EMPTY; 9],
         };
         assert!(w.interact(&p, true));
         assert_eq!(w.get(0, 46, 1), SLAB_BOTTOM);
@@ -3170,6 +3278,7 @@ mod tests {
                     carried: crate::world::ItemStack::EMPTY,
                     offhand: crate::world::ItemStack::EMPTY,
                     crafting: [crate::world::ItemStack::EMPTY; 4],
+                    table_crafting: [crate::world::ItemStack::EMPTY; 9],
                 };
                 assert!(w.interact(&actor, true));
                 assert_eq!(w.get(p.0, p.1, p.2), stair_id(f, top));
@@ -3375,6 +3484,7 @@ mod tests {
             carried: crate::world::ItemStack::EMPTY,
             offhand: crate::world::ItemStack::EMPTY,
             crafting: [crate::world::ItemStack::EMPTY; 4],
+            table_crafting: [crate::world::ItemStack::EMPTY; 9],
         };
         for _ in 0..50 {
             w.step(&mut p, 1., 0., false, false, 0.016);

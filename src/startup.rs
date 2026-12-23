@@ -1708,6 +1708,66 @@ impl StartupUi {
             }
         }
     }
+    pub unsafe fn draw_table_text(
+        &self,
+        p: &crate::world::Player,
+        width: i32,
+        height: i32,
+        mouse: (i32, i32),
+        result: crate::world::ItemStack,
+    ) {
+        unsafe {
+            let (gw, gh) = render::gui_dimensions(width, height);
+            ortho(gw, gh);
+            let (left, top) = render::survival_origin(gw, gh);
+            let color = [64. / 255., 64. / 255., 64. / 255., 1.];
+            self.font.draw(
+                self.tr("container.crafting"),
+                (left + 29) as f32,
+                (top + 6) as f32,
+                color,
+                false,
+            );
+            self.font.draw(
+                self.tr("container.inventory"),
+                (left + 8) as f32,
+                (top + 72) as f32,
+                color,
+                false,
+            );
+            for slot in 0..46 {
+                let (x, y) = crate::craft::table_slot_pos(slot).unwrap();
+                let s = if slot == 0 {
+                    result
+                } else if slot < 10 {
+                    p.table_crafting[slot - 1]
+                } else {
+                    p.inventory_stack(slot - 10)
+                };
+                if s.count > 1 {
+                    let n = s.count.to_string();
+                    self.font.draw(
+                        &n,
+                        (left + x + 17 - self.font.width(&n)) as f32,
+                        (top + y + 9) as f32,
+                        WHITE,
+                        true,
+                    );
+                }
+            }
+            if p.carried.count > 1 {
+                let n = p.carried.count.to_string();
+                let (mx, my) = (mouse.0 * gw / width.max(1), mouse.1 * gh / height.max(1));
+                self.font.draw(
+                    &n,
+                    (mx + 9 - self.font.width(&n)) as f32,
+                    (my + 1) as f32,
+                    WHITE,
+                    true,
+                );
+            }
+        }
+    }
     pub unsafe fn draw_survival_text(
         &self,
         p: &crate::world::Player,
