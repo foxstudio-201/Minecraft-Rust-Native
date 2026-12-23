@@ -535,6 +535,160 @@ pub fn spread_sides(
     }
     result
 }
+/// Pure-fluid single scheduled event. Writes are returned in source execution order:
+/// centre recomputation, down flow, then enum-ordered side flows. Clock/scheduling and reactions are separate.
+pub fn tick_pure(
+    kind: FluidKind,
+    convert: bool,
+    drop: u8,
+    slope: u8,
+    get: &impl Fn(i32, i32, i32) -> Cell,
+) -> Vec<((i32, i32, i32), Cell)> {
+    let mut writes = Vec::new();
+    let current = get(0, 0, 0);
+    let Cell::Fluid(k, l) = current else {
+        return writes;
+    };
+    if k != kind {
+        return writes;
+    }
+    let new_at = |x, y, z, g: &dyn Fn(i32, i32, i32) -> Cell| {
+        new_liquid(
+            kind,
+            convert,
+            drop,
+            [
+                g(x, y, z),
+                g(x, y, z - 1),
+                g(x + 1, y, z),
+                g(x, y, z + 1),
+                g(x - 1, y, z),
+                g(x, y + 1, z),
+                g(x, y - 1, z),
+            ],
+        )
+    };
+    let changed = if source(l) {
+        current
+    } else {
+        new_at(0, 0, 0, get)
+    };
+    if changed != current {
+        writes.push(((0, 0, 0), changed));
+    }
+    let Cell::Fluid(_, new_level) = changed else {
+        return writes;
+    };
+    let g = |x, y, z| {
+        if (x, y, z) == (0, 0, 0) {
+            changed
+        } else {
+            get(x, y, z)
+        }
+    };
+    let below = g(0, -1, 0);
+    let hole = !matches!(below, Cell::Solid | Cell::Glass);
+    let mut down = None;
+    if hole && below != Cell::Fluid(kind, 0) {
+        let n = new_at(0, -1, 0, &g);
+        if below == Cell::Air || can_replace_fluid(below, n, g(0, 0, 0), true) {
+            down = Some(n);
+            if n != below {
+                writes.push(((0, -1, 0), n));
+            }
+        }
+    }
+    let after = |x, y, z| {
+        if (x, y, z) == (0, -1, 0) {
+            down.unwrap_or(below)
+        } else {
+            g(x, y, z)
+        }
+    };
+    let count = HORIZONTAL
+        .iter()
+        .filter(|&&(x, z)| after(x, 0, z) == Cell::Fluid(kind, 0))
+        .count();
+    let side = if down.is_some() {
+        count >= 3
+    } else {
+        source(new_level) || !hole
+    };
+    if side && (new_level >= 8 || amount(new_level) > drop) {
+        let choices = spread_sides(kind, convert, drop, slope, &after);
+        for i in [0, 2, 3, 1] {
+            if let Some(c) = choices[i] {
+                let (x, z) = HORIZONTAL[i];
+                if after(x, 0, z) != c {
+                    writes.push(((x, 0, z), c));
+                }
+            }
+        }
+    }
+    writes
+}
+pub fn verify_events(path: &Path) -> Result<String> {
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut rows, mut errors, mut changed_cells, mut written_cells, mut changed_cases) =
+        (0, 0, 0, 0, 0);
+    let mut grid = [Cell::Air; 507];
+    let mut kind = FluidKind::Water;
+    let (mut convert, mut drop, mut slope) = (false, 1, 4);
+    for l in content.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p[0] == "C" && p.len() == 512 {
+            kind = if p[1] == "3" {
+                FluidKind::Water
+            } else {
+                FluidKind::Lava
+            };
+            convert = p[2] == "true";
+            drop = p[3].parse::<u8>().map_err(|e| e.to_string())?;
+            slope = p[4].parse::<u8>().map_err(|e| e.to_string())?;
+            for i in 0..507 {
+                grid[i] = oracle_cell(p[i + 5].parse::<u8>().map_err(|e| e.to_string())?)?;
+            }
+        } else if p[0] == "A" && p.len() == 508 {
+            let index = |x: i32, y: i32, z: i32| ((y + 1) * 169 + (z + 6) * 13 + x + 6) as usize;
+            let get = |x: i32, y: i32, z: i32| {
+                if x.abs() > 6 || z.abs() > 6 || y.abs() > 1 {
+                    Cell::Solid
+                } else {
+                    grid[index(x, y, z)]
+                }
+            };
+            let writes = tick_pure(kind, convert, drop, slope, &get);
+            let mut after = grid;
+            written_cells += writes.len();
+            for ((x, y, z), c) in writes {
+                after[index(x, y, z)] = c;
+            }
+            let mut changed = false;
+            for i in 0..507 {
+                let e = oracle_cell(p[i + 1].parse::<u8>().map_err(|e| e.to_string())?)?;
+                changed_cells += (grid[i] != e) as usize;
+                changed |= grid[i] != e;
+                if after[i] != e {
+                    errors += 1;
+                    if errors <= 5 {
+                        eprintln!("tick event case {rows} index {i}: {:?} != {e:?}", after[i]);
+                    }
+                }
+            }
+            changed_cases += changed as usize;
+            rows += 1;
+        } else {
+            return Err("Invalid event oracle".into());
+        }
+    }
+    if rows != 512 || errors != 0 {
+        return Err(format!("fluid event rows={rows} mismatches={errors}"));
+    }
+    Ok(format!(
+        "single_tick_server_cases={rows}\ncompared_cells={}\nchanged_cases={changed_cases}\nsource_changed_cells={changed_cells}\nnative_writes={written_cells}\nmismatches={errors}\nfluid_tick_scheduler=false\n",
+        rows * 507
+    ))
+}
 pub fn verify_slope(path: &Path) -> Result<String> {
     let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut rows = 0;
@@ -1103,6 +1257,29 @@ pub fn verify(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pure_tick_source_enum_order() {
+        let get = |x, y, z| {
+            if y < 0 {
+                Cell::Solid
+            } else if (x, y, z) == (0, 0, 0) {
+                Cell::Fluid(FluidKind::Water, 0)
+            } else {
+                Cell::Air
+            }
+        };
+        let writes = tick_pure(FluidKind::Water, true, 1, 4, &get);
+        let f = Cell::Fluid(FluidKind::Water, 1);
+        assert_eq!(
+            writes,
+            vec![
+                ((0, 0, -1), f),
+                ((0, 0, 1), f),
+                ((-1, 0, 0), f),
+                ((1, 0, 0), f)
+            ]
+        );
+    }
     #[test]
     fn source_height_and_corners() {
         assert_eq!(own_height(0), 8. / 9.);

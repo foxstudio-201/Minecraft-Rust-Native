@@ -96,6 +96,7 @@ struct Launch {
     fluid_spread_reference: Option<PathBuf>,
     fluid_new_liquid_reference: Option<PathBuf>,
     fluid_slope_reference: Option<PathBuf>,
+    fluid_event_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -141,6 +142,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut fluid_spread_reference = None;
     let mut fluid_new_liquid_reference = None;
     let mut fluid_slope_reference = None;
+    let mut fluid_event_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -188,6 +190,11 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-fluid-event-reference" => {
+                fluid_event_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing fluid event oracle")?,
+                ));
             }
             "--native-fluid-slope-reference" => {
                 fluid_slope_reference =
@@ -379,6 +386,7 @@ fn launch_args() -> Result<Launch, String> {
         fluid_spread_reference,
         fluid_new_liquid_reference,
         fluid_slope_reference,
+        fluid_event_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -2219,6 +2227,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.fluid_event_reference {
+        fs::write(
+            dir.join("original-fluid-event-proof.txt"),
+            fluid::verify_events(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

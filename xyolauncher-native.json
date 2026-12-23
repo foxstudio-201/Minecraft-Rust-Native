@@ -836,5 +836,25 @@
     ],
     "mismatches": 0,
     "waterSlopeDistance": 4
+  },
+  "sourceFluidEventOracle": {
+    "checkpoint": "5.3-dev",
+    "nativeWrites": 652,
+    "testsPassed": 38,
+    "fluidTickScheduler": false,
+    "actualServerLevel": true,
+    "scope": "single pure-fluid event, no mix reactions or scheduler",
+    "mismatches": 0,
+    "singleTickCases": 512,
+    "changedCases": 502,
+    "verifiedExeSha256": "31A0B274C58325FEA8C3D625EF9CAA9F1B09CE78C76752E4DFF27C9004FE84CB",
+    "sourceDirectionOrder": [
+      "north",
+      "south",
+      "west",
+      "east"
+    ],
+    "comparedCells": 259584,
+    "changedCells": 652
   }
 }
