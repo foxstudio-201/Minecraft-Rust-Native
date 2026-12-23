@@ -328,6 +328,49 @@ pub fn top_uv(flow: [f64; 3]) -> ([[f32; 2]; 4], bool) {
         true,
     )
 }
+/// Material index and normalized UV for a verified surface face, independent from atlas placement.
+pub fn face_texture(face: &SurfaceFace, kind: FluidKind, flow: [f64; 3]) -> (usize, [[f32; 2]; 4]) {
+    let (material, mut uv) = if face.shade == 255 {
+        let (uv, flowing) = top_uv(flow);
+        (if flowing { 1 } else { 0 }, uv)
+    } else if face.shade == 128 {
+        (0, [[0., 0.], [1., 0.], [1., 1.], [0., 1.]])
+    } else {
+        let mut uv = [[0.; 2]; 4];
+        for i in 0..4 {
+            let k = if face.reversed { [0, 3, 2, 1][i] } else { i };
+            uv[i] = [
+                if k == 1 || k == 2 { 0.5 } else { 0. },
+                if k < 2 {
+                    (1. - face.vertices[i][1]) * 0.5
+                } else {
+                    0.5
+                },
+            ];
+        }
+        return (
+            if face.overlay {
+                2
+            } else if kind == FluidKind::Lava {
+                4
+            } else {
+                1
+            },
+            uv,
+        );
+    };
+    if face.reversed {
+        uv = [uv[0], uv[3], uv[2], uv[1]];
+    }
+    (
+        if kind == FluidKind::Lava {
+            material + 3
+        } else {
+            material
+        },
+        uv,
+    )
+}
 pub fn verify_quads(path: &Path) -> Result<String> {
     let contents = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut cases, mut rows, mut mismatches, mut vertices) = (0, 0, 0, 0);

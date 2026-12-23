@@ -711,5 +711,49 @@
     "sideBottomUvBitMismatches": 0,
     "sideBottomUvComponents": 19224,
     "flowVectors": 512
+  },
+  "sourceFluidGpuProof": {
+    "liveFluidRenderer": false,
+    "checkpoint": "4.8-dev",
+    "waterRenderLayer": "native diagnostic depth sorted alpha blend",
+    "unchangedRegressionPixels": 921600,
+    "fluidSimulation": false,
+    "quads": 368,
+    "changedPixelsTick0To13": 73169,
+    "diagnosticOnly": true,
+    "animationFrameIndices": [
+      [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        6,
+        13,
+        0,
+        6,
+        4
+      ],
+      [
+        17,
+        3,
+        0,
+        17,
+        11
+      ]
+    ],
+    "plainsWaterTint": "source biome effects.water_color",
+    "originalLocalResourceFrames": true,
+    "testsPassed": 36,
+    "animationTicks": [
+      0,
+      13,
+      35
+    ],
+    "vanillaTransparencyLightmapParity": false,
+    "verifiedExeSha256": "A3115B291BDE20D86A6BC32D9EB42BD60CD9D343108CB4B30A228982DEBDA235",
+    "lavaRenderLayer": "native diagnostic opaque"
   }
 }

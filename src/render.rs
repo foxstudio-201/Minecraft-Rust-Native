@@ -726,6 +726,124 @@ impl Renderer {
             glEnable(GL_DEPTH_TEST);
         }
     }
+    /// Diagnostic GPU-only fluid scene. Uses the independently verified surface mesh and original
+    /// resource-pack sprite frames; live simulation and vanilla lightmap/transparency are not yet connected.
+    pub unsafe fn draw_fluid_proof(
+        &self,
+        src: &mut assets::Reference,
+        cells: &BTreeMap<Pos, crate::fluid::Cell>,
+        p: &Player,
+        tick: u64,
+    ) -> Result<(usize, [usize; 5]), String> {
+        use crate::fluid::{Animation, Cell, FluidKind, face_texture, flow_vector, surface_faces};
+        let mut textures = [0; 5];
+        let mut frames = [0; 5];
+        let biome: serde_json::Value =
+            serde_json::from_slice(&src.read("data/minecraft/worldgen/biome/plains.json")?)
+                .map_err(|e| e.to_string())?;
+        let color = biome["effects"]["water_color"]
+            .as_str()
+            .ok_or("Missing original plains water color")?;
+        let color =
+            u32::from_str_radix(color.trim_start_matches('#'), 16).map_err(|e| e.to_string())?;
+        let tint = [
+            ((color >> 16) & 255) as f32 / 255.,
+            ((color >> 8) & 255) as f32 / 255.,
+            (color & 255) as f32 / 255.,
+        ];
+        for (i, (n, a)) in [
+            ("water_still", true),
+            ("water_flow", true),
+            ("water_overlay", false),
+            ("lava_still", true),
+            ("lava_flow", true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let a = Animation::load(src, n, a)?;
+            let frame = a.frame(tick);
+            frames[i] = frame;
+            textures[i] = unsafe {
+                upload(&Image {
+                    width: a.width as usize,
+                    height: a.height as usize,
+                    rgba: a.pixels[frame].clone(),
+                })
+            };
+        }
+        let mut faces = Vec::new();
+        for (&(x, y, z), &c) in cells {
+            let Cell::Fluid(kind, _) = c else { continue };
+            let mut sample = [Cell::Air; 27];
+            let mut i = 0;
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    for dx in -1..=1 {
+                        sample[i] = *cells.get(&(x + dx, y + dy, z + dz)).unwrap_or(&Cell::Air);
+                        i += 1;
+                    }
+                }
+            }
+            let flow = flow_vector(sample);
+            for face in surface_faces(sample) {
+                let (tex, uv) = face_texture(&face, kind, flow);
+                let distance = face
+                    .vertices
+                    .iter()
+                    .map(|v| {
+                        let a = x as f32 + v[0] - p.x;
+                        let b = y as f32 + v[1] - p.eye()[1];
+                        let c = z as f32 + v[2] - p.z;
+                        a * a + b * b + c * c
+                    })
+                    .sum::<f32>();
+                faces.push((kind, distance, (x, y, z), face, tex, uv));
+            }
+        }
+        faces.sort_by(|a, b| {
+            (a.0 == FluidKind::Water)
+                .cmp(&(b.0 == FluidKind::Water))
+                .then_with(|| b.1.total_cmp(&a.1))
+        });
+        unsafe {
+            glEnable(GL_TEXTURE_2D);
+            glEnable(GL_DEPTH_TEST);
+            glEnable(GL_CULL_FACE);
+            glCullFace(GL_BACK);
+            glFrontFace(GL_CCW);
+            glDisable(GL_ALPHA_TEST);
+            glEnable(GL_FOG);
+            for (kind, _, (x, y, z), f, tex, uv) in &faces {
+                let shade = f.shade as f32 / 255.;
+                if *kind == FluidKind::Water {
+                    glEnable(GL_BLEND);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    glDepthMask(0);
+                    glColor4f(tint[0] * shade, tint[1] * shade, tint[2] * shade, 1.);
+                } else {
+                    glDisable(GL_BLEND);
+                    glDepthMask(1);
+                    glColor4f(shade, shade, shade, 1.);
+                }
+                glBindTexture(GL_TEXTURE_2D, textures[*tex]);
+                glBegin(GL_QUADS);
+                for i in 0..4 {
+                    glTexCoord2f(uv[i][0], uv[i][1]);
+                    let v = f.vertices[i];
+                    glVertex3f(*x as f32 + v[0], *y as f32 + v[1], *z as f32 + v[2]);
+                }
+                glEnd();
+            }
+            glDisable(GL_BLEND);
+            glDisable(GL_CULL_FACE);
+            glDisable(GL_TEXTURE_2D);
+            glDisable(GL_FOG);
+            glDepthMask(1);
+            glDeleteTextures(5, textures.as_ptr());
+        }
+        Ok((faces.len(), frames))
+    }
     pub unsafe fn draw_hud(&self, p: &Player, width: i32, height: i32) {
         unsafe {
             let Some(h) = &self.hud else {

@@ -785,6 +785,72 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if cfg.fluid_quad_reference.is_some() {
+                    use crate::fluid::{Cell, FluidKind};
+                    let jar = cfg
+                        .reference
+                        .clone()
+                        .or_else(assets::default_reference)
+                        .ok_or("Missing source jar")?;
+                    let mut src =
+                        assets::Reference::open(&jar, cfg.assets_root.as_deref(), &cfg.packs)?;
+                    let mut terrain = World::new_flat(
+                        cfg.seed,
+                        FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    let mut cells = std::collections::BTreeMap::new();
+                    for x in -8..=8 {
+                        for z in -8..=3 {
+                            terrain.edits.insert((x, 2, z), STONE);
+                            cells.insert((x, 2, z), Cell::Solid);
+                        }
+                    }
+                    for (kind, x0) in [(FluidKind::Water, -7), (FluidKind::Lava, 1)] {
+                        for x in x0..x0 + 6 {
+                            for z in -7..=0 {
+                                let l = if z < -4 { 0 } else { (z + 4).min(7) as u8 };
+                                cells.insert((x, 3, z), Cell::Fluid(kind, l));
+                            }
+                        }
+                        for x in x0 + 1..=x0 + 3 {
+                            cells.insert((x, 4, -7), Cell::Fluid(kind, 8));
+                            cells.insert((x, 5, -7), Cell::Fluid(kind, 0));
+                        }
+                    }
+                    let camera = Player {
+                        x: 0.,
+                        y: 10.,
+                        z: 10.,
+                        yaw: 0.,
+                        pitch: -32.,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut terrain, &camera);
+                    let mut report = String::new();
+                    for tick in [0, 13, 35] {
+                        renderer.draw_without_hud(&terrain, &camera, 1280, 720);
+                        let (faces, frames) =
+                            renderer.draw_fluid_proof(&mut src, &cells, &camera, tick)?;
+                        Renderer::capture(
+                            &dir.join(format!("native-fluid-{}.bmp", tick)),
+                            1280,
+                            720,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        report.push_str(&format!("tick={tick} faces={faces} frames={frames:?}\n"));
+                    }
+                    fs::write(
+                        dir.join("native-fluid-render-proof.txt"),
+                        report + "diagnostic_only=true\nfluid_simulation=false\n",
+                    )
+                    .map_err(|e| e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = &cfg.density_volume_reference {
                     let jar = cfg
                         .reference
