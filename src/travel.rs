@@ -923,6 +923,7 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 hotbar_counts: [1; 9],
                 backpack: [crate::world::ItemStack::EMPTY; 27],
                 carried: crate::world::ItemStack::EMPTY,
+                offhand: crate::world::ItemStack::EMPTY,
             };
             sprint = p[3] == "true";
             cases += 1;

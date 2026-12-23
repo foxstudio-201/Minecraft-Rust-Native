@@ -454,6 +454,7 @@ pub(crate) struct Image {
 }
 pub(crate) struct HudAssets {
     pub(crate) hotbar: Image,
+    pub(crate) offhand_left: Image,
     pub(crate) selection: Image,
     pub(crate) crosshair: Image,
     pub(crate) creative: Image,
@@ -1248,6 +1249,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nplains_tint_foliage={foliage:?}\n",images.len(),tile_keys.len(),width,size));
     let hud = HudAssets {
+        offhand_left:png(r.read("assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_left.png")?)?,
         survival:png(r.read("assets/minecraft/textures/gui/container/inventory.png")?)?,
         equip_empty:[png(r.read("assets/minecraft/textures/gui/sprites/container/slot/helmet.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/chestplate.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/leggings.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/boots.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/container/slot/shield.png")?)?],
         recipe_button:png(r.read("assets/minecraft/textures/gui/sprites/recipe_book/button.png")?)?,

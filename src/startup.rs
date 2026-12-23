@@ -1696,6 +1696,16 @@ impl StartupUi {
                     );
                 }
             }
+            if !inventory && p.offhand.count > 1 {
+                let n = p.offhand.count.to_string();
+                self.font.draw(
+                    &n,
+                    (gw / 2 - 117 + 17 - self.font.width(&n)) as f32,
+                    (gh - 10) as f32,
+                    WHITE,
+                    true,
+                );
+            }
         }
     }
     pub unsafe fn draw_survival_text(
@@ -1716,7 +1726,7 @@ impl StartupUi {
                 [64. / 255., 64. / 255., 64. / 255., 1.],
                 false,
             );
-            for i in 0..36 {
+            for i in 0..37 {
                 let s = p.inventory_stack(i);
                 if s.count > 1 {
                     let (x, y) = crate::world::inventory_slot_pos(i + 9).unwrap();

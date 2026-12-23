@@ -304,6 +304,7 @@ fn mesh(
 }
 struct HudTextures {
     hotbar: u32,
+    offhand_left: u32,
     selection: u32,
     crosshair: u32,
     creative: u32,
@@ -406,6 +407,7 @@ impl Renderer {
             glFogf(GL_FOG_END, 48.0);
             let hud = atlas.hud.as_ref().map(|h| HudTextures {
                 hotbar: upload(&h.hotbar),
+                offhand_left: upload(&h.offhand_left),
                 selection: upload(&h.selection),
                 crosshair: upload(&h.crosshair),
                 creative: upload(&h.creative),
@@ -963,6 +965,10 @@ impl Renderer {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glEnable(GL_TEXTURE_2D);
             sprite(h.hotbar, left, y, 182., 22.);
+            if p.offhand.id != AIR {
+                sprite(h.offhand_left, cx - 120., gh as f32 - 23., 29., 24.);
+                self.icon(p.offhand.id, [cx - 109., gh as f32 - 11.]);
+            }
             // Hud.extractPlayerHealth: y=guiHeight-39; both rows step 8, sprites size 9.
             let status_y = gh as f32 - 39.;
             let hp = p.health.ceil() as i32;
@@ -1197,6 +1203,9 @@ impl Renderer {
             }
             glEnd();
             for (i, slot) in [5, 6, 7, 8, 45].into_iter().enumerate() {
+                if slot == 45 && p.offhand.id != AIR {
+                    continue;
+                }
                 let (x, y) = inventory_slot_pos(slot).unwrap();
                 sprite(
                     h.equip_empty[i],
@@ -1213,7 +1222,7 @@ impl Renderer {
                 20.,
                 18.,
             );
-            for i in 0..36 {
+            for i in 0..37 {
                 let st = p.inventory_stack(i);
                 let (x, y) = inventory_slot_pos(i + 9).unwrap();
                 if mx >= left + x && mx < left + x + 16 && my >= top + y && my < top + y + 16 {
@@ -1346,6 +1355,7 @@ impl Renderer {
             if let Some(h) = &self.hud {
                 for t in [
                     h.hotbar,
+                    h.offhand_left,
                     h.selection,
                     h.crosshair,
                     h.creative,
@@ -1536,6 +1546,18 @@ mod tests {
 pub fn survival_origin(gw: i32, gh: i32) -> (i32, i32) {
     ((gw - 176) / 2, (gh - 166) / 2)
 }
+pub fn survival_hover(w: i32, h: i32, x: i32, y: i32) -> Option<usize> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let (gw, gh) = gui_dimensions(w, h);
+    let (l, t) = survival_origin(gw, gh);
+    let (x, y) = (x * gw / w - l, y * gh / h - t);
+    (0..37).find(|&i| {
+        let (a, b) = inventory_slot_pos(i + 9).unwrap();
+        x >= a && x < a + 16 && y >= b && y < b + 16
+    })
+}
 pub fn survival_click(p: &mut Player, w: i32, h: i32, x: i32, y: i32, right: bool) -> bool {
     if w <= 0 || h <= 0 {
         return false;
@@ -1543,7 +1565,7 @@ pub fn survival_click(p: &mut Player, w: i32, h: i32, x: i32, y: i32, right: boo
     let (gw, gh) = gui_dimensions(w, h);
     let (left, top) = survival_origin(gw, gh);
     let (x, y) = (x * gw / w - left, y * gh / h - top);
-    for i in 0..36 {
+    for i in 0..37 {
         let (a, b) = inventory_slot_pos(i + 9).unwrap();
         if x >= a && x < a + 16 && y >= b && y < b + 16 {
             p.inventory_pickup(i, right);

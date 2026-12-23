@@ -116,6 +116,7 @@ struct Launch {
     death_reference: Option<PathBuf>,
     food_stack_reference: Option<PathBuf>,
     inventory_reference: Option<PathBuf>,
+    inventory_actions_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -179,6 +180,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut death_reference = None;
     let mut food_stack_reference = None;
     let mut inventory_reference = None;
+    let mut inventory_actions_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -226,6 +228,11 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-inventory-actions-reference" => {
+                inventory_actions_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing inventory actions oracle")?,
+                ));
             }
             "--native-inventory-reference" => {
                 inventory_reference =
@@ -503,6 +510,7 @@ fn launch_args() -> Result<Launch, String> {
         death_reference,
         food_stack_reference,
         inventory_reference,
+        inventory_actions_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -933,6 +941,61 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.inventory_actions_reference.as_ref() {
+                    let report = world::verify_inventory_actions(path)?;
+                    let ui = startup_ui.as_ref().ok_or("Missing inventory font")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.backpack[0] = world::ItemStack::new(STONE, 48);
+                    actor.hotbar[2] = STONE;
+                    actor.hotbar_counts[2] = 32;
+                    actor.quick_move(0);
+                    assert_eq!(actor.hotbar_counts[2], 64);
+                    assert_eq!(actor.backpack[0].count, 16);
+                    actor.hotbar[5] = AIR;
+                    actor.hotbar_counts[5] = 0;
+                    actor.quick_move(0);
+                    assert_eq!((actor.hotbar[5], actor.hotbar_counts[5]), (STONE, 16));
+                    assert_eq!(actor.backpack[0], world::ItemStack::EMPTY);
+                    actor.backpack[4] = world::ItemStack::new(APPLE, 9);
+                    actor.inventory_swap(4, 28);
+                    assert_eq!(actor.hotbar[1], APPLE);
+                    actor.inventory_swap(28, 36);
+                    assert_eq!(actor.offhand, world::ItemStack::new(APPLE, 9));
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    ui.draw_food_counts(&actor, 1280, 720, false);
+                    Renderer::capture(&dir.join("native-offhand-hud.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.draw_survival_inventory(&actor, 1280, 720, (0, 0));
+                    ui.draw_survival_text(&actor, 1280, 720, (0, 0));
+                    Renderer::capture(&dir.join("native-offhand-inventory.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("offhand.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(actor.offhand, world::ItemStack::new(APPLE, 9));
+                    actor.quick_move(36);
+                    assert_eq!(actor.offhand, world::ItemStack::EMPTY);
+                    assert!(actor.backpack.contains(&world::ItemStack::new(APPLE, 9)));
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    renderer.draw_survival_inventory(&actor, 1280, 720, (0, 0));
+                    ui.draw_survival_text(&actor, 1280, 720, (0, 0));
+                    Renderer::capture(&dir.join("native-offhand-quick-move.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-inventory-actions-proof.txt"),report+"native_partial_merge=true\nnative_quick_move=true\nnative_hotkey_swap=true\nnative_offhand_swap_save_reopen=true\nnative_offhand_return=true\n").map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.inventory_reference.as_ref() {
                     let report = world::verify_inventory(path)?;
                     let ui = startup_ui.as_ref().ok_or("Missing inventory font")?;
@@ -2720,6 +2783,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         hotbar_counts: [1; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
+                        offhand: crate::world::ItemStack::EMPTY,
                     };
                     renderer
                         .set_showcase(examples.iter().map(|(n, p)| (n.to_string(), *p)).collect());
@@ -2789,6 +2853,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         hotbar_counts: [1; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
+                        offhand: crate::world::ItemStack::EMPTY,
                     };
                     for (x, y) in [(-0.5, 46.25), (0.5, 46.75), (1.5, 46.25)] {
                         actor.x = x;
@@ -2824,6 +2889,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         hotbar_counts: [1; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
+                        offhand: crate::world::ItemStack::EMPTY,
                         ..actor
                     };
                     slab_world.save(&path, &camera).map_err(|e| e.to_string())?;
@@ -2880,6 +2946,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         hotbar_counts: [1; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
+                        offhand: crate::world::ItemStack::EMPTY,
                     };
                     for (x, top) in [(-4, false), (-2, true), (0, false), (2, false), (4, false)] {
                         fixture.set((x, 54, 0), STONE);
@@ -2911,6 +2978,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         hotbar_counts: [1; 9],
                         backpack: [crate::world::ItemStack::EMPTY; 27],
                         carried: crate::world::ItemStack::EMPTY,
+                        offhand: crate::world::ItemStack::EMPTY,
                         ..actor
                     };
                     let path = dir.join("stairs-world.xyo");
@@ -3382,6 +3450,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut inventory_page = 0usize;
                 let mut inventory_dev = false;
                 let mut tab_key = false;
+                let mut f_key = false;
+                let mut num_keys = [false; 9];
                 let mut paused = false;
                 let mut water_accumulator = 0f64;
                 let mut previous_player_position = p.physical_position();
@@ -3592,11 +3662,34 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         SetCursorPos(pt.x, pt.y);
                     }
                     esc = e;
+                    let f = focus && down('F' as i32);
+                    let mut mouse = POINT::default();
+                    GetCursorPos(&mut mouse);
+                    windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
+                    if focus && !paused && f && !f_key {
+                        if inventory && !inventory_dev {
+                            if let Some(i) = render::survival_hover(width, height, mouse.x, mouse.y)
+                            {
+                                p.inventory_swap(i, 36);
+                            }
+                        } else if !inventory {
+                            p.inventory_swap(27 + p.selected, 36);
+                        }
+                    }
+                    f_key = f;
                     if inventory && focus && !paused {
                         for i in 0..9 {
-                            if down('1' as i32 + i as i32) {
-                                p.selected = i;
+                            let key = down('1' as i32 + i as i32);
+                            if key && !num_keys[i] {
+                                if inventory_dev {
+                                    p.selected = i;
+                                } else if let Some(slot) =
+                                    render::survival_hover(width, height, mouse.x, mouse.y)
+                                {
+                                    p.inventory_swap(slot, 27 + i);
+                                }
                             }
+                            num_keys[i] = key;
                         }
                         for &(_, y) in &wheel_events {
                             if !inventory_dev {
@@ -3623,14 +3716,22 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     inventory_page,
                                 );
                             } else {
-                                render::survival_click(
-                                    &mut p,
-                                    width,
-                                    height,
-                                    mouse.x,
-                                    mouse.y,
-                                    r && !last_right,
-                                );
+                                if l && !last_left && down(VK_SHIFT as i32) {
+                                    if let Some(i) =
+                                        render::survival_hover(width, height, mouse.x, mouse.y)
+                                    {
+                                        p.quick_move(i);
+                                    }
+                                } else {
+                                    render::survival_click(
+                                        &mut p,
+                                        width,
+                                        height,
+                                        mouse.x,
+                                        mouse.y,
+                                        r && !last_right,
+                                    );
+                                }
                             }
                         }
                     }
@@ -3874,6 +3975,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.inventory_actions_reference {
+        fs::write(
+            dir.join("original-inventory-actions-proof.txt"),
+            world::verify_inventory_actions(path)?,
         )
         .map_err(|e| e.to_string())?;
     }
