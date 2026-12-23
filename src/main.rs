@@ -16,6 +16,7 @@ mod shader_runtime;
 mod shaderpack;
 mod stars;
 mod startup;
+mod travel;
 mod world;
 mod worldgen;
 
@@ -35,7 +36,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         Input::KeyboardAndMouse::{
-            GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON, VK_SHIFT, VK_SPACE,
+            GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON, VK_SPACE,
         },
         WindowsAndMessaging::*,
     },
@@ -105,6 +106,7 @@ struct Launch {
     slab_bucket_reference: Option<PathBuf>,
     slab_tick_reference: Option<PathBuf>,
     collision_reference: Option<PathBuf>,
+    travel_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -158,6 +160,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut slab_bucket_reference = None;
     let mut slab_tick_reference = None;
     let mut collision_reference = None;
+    let mut travel_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -205,6 +208,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-travel-reference" => {
+                travel_reference = Some(PathBuf::from(it.next().ok_or("Missing travel oracle")?));
             }
             "--native-collision-reference" => {
                 collision_reference =
@@ -439,6 +445,7 @@ fn launch_args() -> Result<Launch, String> {
         slab_bucket_reference,
         slab_tick_reference,
         collision_reference,
+        travel_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -869,6 +876,76 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.travel_reference.as_ref() {
+                    let report = travel::verify(path)?
+                        + &travel::verify_runtime(
+                            &path
+                                .parent()
+                                .ok_or("Travel fixture directory")?
+                                .join("source-runtime-travel.tsv"),
+                            &dir,
+                        )?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![AIR],
+                        },
+                    );
+                    for x in -8..=8 {
+                        for z in -12..=8 {
+                            scene.set((x, 2, z), if x > 2 { BLUE_ICE } else { STONE });
+                        }
+                    }
+                    for z in -8..=5 {
+                        scene.set((-2, 3, z), SLAB_BOTTOM);
+                        if z % 3 == 0 {
+                            scene.set((2, 3, z), PLANK);
+                        }
+                    }
+                    let mut actor = Player {
+                        x: 0.5,
+                        y: 3.,
+                        z: 3.5,
+                        motion_position: None,
+                        motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
+                        yaw: 0.,
+                        pitch: -25.,
+                        grounded: true,
+                        ..p
+                    };
+                    renderer.set_showcase(Vec::new());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-travel-ground.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut peak = actor.y;
+                    for t in 0..25 {
+                        scene.travel_tick(&mut actor, 1., 0., t == 0, true);
+                        peak = peak.max(actor.y);
+                        if t == 4 {
+                            renderer.sync(&mut scene, &actor);
+                            renderer.draw(&scene, &actor, 1280, 720);
+                            Renderer::capture(&dir.join("native-travel-jump.bmp"), 1280, 720)
+                                .map_err(|e| e.to_string())?;
+                        }
+                    }
+                    assert!(peak > 4.1 && peak < 4.3);
+                    let save = dir.join("native-travel-motion.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    for _ in 0..10 {
+                        scene.travel_tick(&mut actor, 0., 0., false, false);
+                    }
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-travel-landed.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-travel-world-proof.txt"),report+&format!("native_peak_y={peak}\nsource_fixed_tick_hz=20\nsource_fluid_travel=false\n")).map_err(|e|e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.collision_reference.as_ref() {
                     let report = collision::verify(path)?
                         + &collision::verify_walk(
@@ -1787,6 +1864,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     ];
                     let camera = Player {
                         motion_position: None,
+                        motion_velocity: None,
+                        jump_delay: 0,
                         x: 0.5,
                         y: 47.3,
                         z: 8.4,
@@ -1840,6 +1919,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     }
                     let mut actor = Player {
                         motion_position: None,
+                        motion_velocity: None,
+                        jump_delay: 0,
                         x: -0.5,
                         y: 46.25 - 1.62,
                         z: 4.5,
@@ -1912,6 +1993,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     }
                     let mut actor = Player {
                         motion_position: None,
+                        motion_velocity: None,
+                        jump_delay: 0,
                         x: 0.5,
                         y: 54.25 - 1.62,
                         z: 4.5,
@@ -2420,6 +2503,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut inventory_page = 0usize;
                 let mut paused = false;
                 let mut water_accumulator = 0f64;
+                let mut previous_player_position = p.physical_position();
                 let mut options_open = false;
                 let mut inv_key = false;
                 let mut last_left = false;
@@ -2449,7 +2533,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     }
                     let now = Instant::now();
                     let elapsed = (now - last).as_secs_f64();
-                    let dt = (elapsed as f32).min(0.05);
+
                     last = now;
                     let mut rect = RECT::default();
                     GetClientRect(hwnd, &mut rect);
@@ -2595,16 +2679,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         p.yaw = (p.yaw + dx).rem_euclid(360.0);
                         p.pitch = (p.pitch - dy).clamp(-89.0, 89.0);
                         SetCursorPos(center.x, center.y);
-                        let f = (down('W' as i32) as i32 - down('S' as i32) as i32) as f32;
-                        let s = (down('D' as i32) as i32 - down('A' as i32) as i32) as f32;
-                        w.step(
-                            &mut p,
-                            f,
-                            s,
-                            down(VK_SPACE as i32),
-                            down(VK_SHIFT as i32),
-                            dt,
-                        );
+                        // Input is sampled below for every 20Hz world tick, not every render frame.
                         for i in 0..HOTBAR.len() {
                             if down('1' as i32 + i as i32) {
                                 p.selected = i;
@@ -2643,12 +2718,47 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         let mut catchup = 0;
                         while water_accumulator >= 0.05 && catchup < 20 {
                             catchup += 1;
+                            previous_player_position = p.physical_position();
+                            let active = focus && captured && !inventory;
+                            let f = if active {
+                                (down('W' as i32) as i32 - down('S' as i32) as i32) as f32
+                            } else {
+                                0.
+                            };
+                            let side = if active {
+                                (down('D' as i32) as i32 - down('A' as i32) as i32) as f32
+                            } else {
+                                0.
+                            };
+                            w.travel_tick(
+                                &mut p,
+                                f,
+                                side,
+                                active && down(VK_SPACE as i32),
+                                active && down(VK_CONTROL as i32),
+                            );
                             w.advance_water_tick();
                             water_accumulator -= 0.05;
                         }
                     }
                     renderer.sync(&mut w, &p);
-                    renderer.draw(&w, &p, width, height);
+                    let curr = p.physical_position();
+                    let t = (water_accumulator / 0.05).clamp(0., 1.);
+                    let interp = if paused {
+                        curr
+                    } else {
+                        std::array::from_fn(|i| {
+                            previous_player_position[i]
+                                + (curr[i] - previous_player_position[i]) * t
+                        })
+                    };
+                    let render_player = Player {
+                        x: interp[0] as f32,
+                        y: interp[1] as f32,
+                        z: interp[2] as f32,
+                        ..p
+                    };
+                    renderer.draw(&w, &render_player, width, height);
                     if paused {
                         let mut mouse = POINT::default();
                         GetCursorPos(&mut mouse);
@@ -2769,6 +2879,10 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
             worldgen::verify_climate(&mut reference, path, 3)?,
         )
         .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.travel_reference {
+        fs::write(dir.join("original-travel-proof.txt"), travel::verify(path)?)
+            .map_err(|e| e.to_string())?;
     }
     if let Some(path) = &cfg.collision_reference {
         fs::write(

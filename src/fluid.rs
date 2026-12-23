@@ -1376,6 +1376,8 @@ pub fn verify_world_scheduler_kind(
     let origin = (15, 4, 8);
     let camera = Player {
         motion_position: None,
+        motion_velocity: None,
+        jump_delay: 0,
         x: 15.,
         y: 10.,
         z: 18.,

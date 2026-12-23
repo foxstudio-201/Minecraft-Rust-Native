@@ -258,6 +258,8 @@ pub fn verify_walk(path: &Path, out: &Path) -> Result<String, String> {
     w.set((2, 102, 0), STONE);
     let mut player = Player {
         motion_position: None,
+        motion_velocity: None,
+        jump_delay: 0,
         x: 0.5,
         y: 101.,
         z: 0.5,

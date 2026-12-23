@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-19",
+  "worldFormat": "Native world readable versions 1-21",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -1058,5 +1058,29 @@
     "sourceWalkMaxError": 0,
     "axisSweepMismatches": 0,
     "regressionChangedPixels": 0
+  },
+  "sourcePlayerTravelOracle": {
+    "sourceHungerEffects": false,
+    "nativeJumpPeakAboveGround": 1.2522035,
+    "sourceFullClientInputState": false,
+    "nativeRuntimeTicks": 500,
+    "sourceFullFluidTravel": false,
+    "nativeCameraInterpolation": true,
+    "sourceTravelTicks": 500,
+    "checkpoint": "6.3-dev",
+    "verifiedExeSha256": "47480F0316E28980300C0FDB2410BEADB0F5094BF1066ADBEAC7C0AFFAB05ABF",
+    "sourceTravelCases": 10,
+    "regressionChangedPixels": 0,
+    "nativeSaveReopens": 10,
+    "nativeMotionSaveVersions": [
+      20,
+      21
+    ],
+    "nativePhysicsTickHz": 20,
+    "nativeRuntimeCases": 10,
+    "nativeRuntimeMaxError": 0,
+    "testsPassed": 43,
+    "sourceStoneBlueIceGroundAir": true,
+    "sourceTravelMaxError": 0
   }
 }

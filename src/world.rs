@@ -340,6 +340,8 @@ impl Chunk {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Player {
     pub motion_position: Option<[f64; 3]>,
+    pub motion_velocity: Option<[f64; 3]>,
+    pub jump_delay: u8,
     pub x: f32,
     pub y: f32,
     pub z: f32,
@@ -882,6 +884,8 @@ impl World {
                     if self.get(x, h + 1, z) == AIR && self.get(x, h + 2, z) == AIR {
                         return Player {
                             motion_position: None,
+                            motion_velocity: None,
+                            jump_delay: 0,
                             x: x as f32 + 0.5,
                             y: h as f32 + 1.001,
                             z: z as f32 + 0.5,
@@ -898,6 +902,8 @@ impl World {
         }
         Player {
             motion_position: None,
+            motion_velocity: None,
+            jump_delay: 0,
             x: 0.5,
             y: 45.0,
             z: 0.5,
@@ -1086,6 +1092,47 @@ impl World {
             p.vy = 0.;
         }
         if p.y < self.min_y() as f32 - 5.0 {
+            *p = self.spawn();
+        }
+    }
+    /// Source standing/walking/sprinting air travel simulation at the original 20Hz.
+    pub fn travel_tick(&self, p: &mut Player, forward: f32, side: f32, jump: bool, sprint: bool) {
+        let pos = p.physical_position();
+        let mut state = crate::travel::Travel {
+            pos,
+            velocity: p.motion_velocity.unwrap_or([0.; 3]),
+            grounded: p.grounded,
+        };
+        let mag = (forward * forward + side * side).sqrt().max(1.);
+        let input = [
+            (-side / mag * 0.98f32) as f64,
+            (forward / mag * 0.98f32) as f64,
+        ];
+        p.jump_delay = p.jump_delay.saturating_sub(1);
+        if !jump {
+            p.jump_delay = 0;
+        }
+        let fire = jump && p.grounded && p.jump_delay == 0;
+        if fire {
+            p.jump_delay = 10;
+        }
+        crate::travel::step(
+            self,
+            &mut state,
+            (p.yaw + 180.).rem_euclid(360.),
+            input,
+            sprint,
+            fire,
+            true,
+        );
+        p.motion_position = Some(state.pos);
+        p.motion_velocity = Some(state.velocity);
+        p.x = state.pos[0] as f32;
+        p.y = state.pos[1] as f32;
+        p.z = state.pos[2] as f32;
+        p.vy = state.velocity[1] as f32;
+        p.grounded = state.grounded;
+        if p.y < self.min_y() as f32 - 5. {
             *p = self.spawn();
         }
     }
@@ -1346,7 +1393,9 @@ impl World {
         }
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if self.edits.values().any(|&b| wet_slab(b)) {
+            if p.motion_velocity.is_some() {
+                if self.flat.is_some() { 21 } else { 20 }
+            } else if self.edits.values().any(|&b| wet_slab(b)) {
                 if self.flat.is_some() { 19 } else { 18 }
             } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
                 if self.flat.is_some() { 15 } else { 14 }
@@ -1377,6 +1426,12 @@ impl World {
             p.pitch,
             p.selected
         ));
+        if let Some(v) = p.motion_velocity {
+            s.push_str(&format!(
+                "motion {} {} {} {} {}\n",
+                v[0], v[1], v[2], p.grounded, p.jump_delay
+            ));
+        }
         s.push_str(&format!(
             "hotbar {}\n",
             p.hotbar
@@ -1386,6 +1441,7 @@ impl World {
                 .join(" ")
         ));
         if self.water_running
+            || p.motion_velocity.is_some()
             || p.hotbar.iter().any(|&b| bucket_item(b))
             || self.edits.values().any(|&b| wet_slab(b))
         {
@@ -1454,6 +1510,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 17")
                 | Some("XYO_VOXEL_WORLD 18")
                 | Some("XYO_VOXEL_WORLD 19")
+                | Some("XYO_VOXEL_WORLD 20")
+                | Some("XYO_VOXEL_WORLD 21")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1472,7 +1530,9 @@ impl World {
             Some("XYO_VOXEL_WORLD 16")
             | Some("XYO_VOXEL_WORLD 17")
             | Some("XYO_VOXEL_WORLD 18")
-            | Some("XYO_VOXEL_WORLD 19") => MAX_STATE,
+            | Some("XYO_VOXEL_WORLD 19")
+            | Some("XYO_VOXEL_WORLD 20")
+            | Some("XYO_VOXEL_WORLD 21") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1491,6 +1551,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 15")
                 | Some("XYO_VOXEL_WORLD 17")
                 | Some("XYO_VOXEL_WORLD 19")
+                | Some("XYO_VOXEL_WORLD 21")
         ) {
             let g = it
                 .next()
@@ -1531,6 +1592,33 @@ impl World {
         {
             return Err(invalid());
         }
+        let (mut motion_velocity, mut grounded, mut jump_delay) = (None, false, 0u8);
+        if matches!(
+            header,
+            Some("XYO_VOXEL_WORLD 20") | Some("XYO_VOXEL_WORLD 21")
+        ) {
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 6 || row[0] != "motion" {
+                return Err(invalid());
+            }
+            let mut v = [0.; 3];
+            for i in 0..3 {
+                v[i] = row[i + 1].parse::<f64>().map_err(|_| invalid())?;
+                if !v[i].is_finite() || v[i].abs() > 1000. {
+                    return Err(invalid());
+                }
+            }
+            motion_velocity = Some(v);
+            grounded = row[4].parse().map_err(|_| invalid())?;
+            jump_delay = row[5].parse().map_err(|_| invalid())?;
+            if jump_delay > 10 {
+                return Err(invalid());
+            }
+        }
         let mut hotbar = HOTBAR;
         if max_id >= DANDELION {
             let line = it.next().ok_or_else(invalid)?;
@@ -1553,6 +1641,8 @@ impl World {
                                         | Some("XYO_VOXEL_WORLD 17")
                                         | Some("XYO_VOXEL_WORLD 18")
                                         | Some("XYO_VOXEL_WORLD 19")
+                                        | Some("XYO_VOXEL_WORLD 20")
+                                        | Some("XYO_VOXEL_WORLD 21")
                                 ))
                 })
             {
@@ -1572,6 +1662,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 17")
                 | Some("XYO_VOXEL_WORLD 18")
                 | Some("XYO_VOXEL_WORLD 19")
+                | Some("XYO_VOXEL_WORLD 20")
+                | Some("XYO_VOXEL_WORLD 21")
         ) {
             let p = it
                 .next()
@@ -1622,6 +1714,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 17")
                 | Some("XYO_VOXEL_WORLD 18")
                 | Some("XYO_VOXEL_WORLD 19")
+                | Some("XYO_VOXEL_WORLD 20")
+                | Some("XYO_VOXEL_WORLD 21")
         ) {
             let p = it
                 .next()
@@ -1773,13 +1867,15 @@ impl World {
             w,
             Player {
                 motion_position: Some([vals[0], vals[1], vals[2]]),
+                motion_velocity,
+                jump_delay,
                 x: vals[0] as f32,
                 y: vals[1] as f32,
                 z: vals[2] as f32,
                 yaw: vals[3] as f32,
                 pitch: vals[4] as f32,
-                vy: 0.0,
-                grounded: false,
+                vy: motion_velocity.map_or(0., |v| v[1] as f32),
+                grounded,
                 selected,
                 hotbar,
             },
@@ -1850,6 +1946,8 @@ mod tests {
         );
         let p = Player {
             motion_position: None,
+            motion_velocity: None,
+            jump_delay: 0,
             x: -0.5,
             y: 4.,
             z: 0.5,
@@ -1894,6 +1992,8 @@ mod tests {
         );
         let mut p = Player {
             motion_position: None,
+            motion_velocity: None,
+            jump_delay: 0,
             x: 0.5,
             y: 5.,
             z: 0.5,
@@ -1951,6 +2051,8 @@ mod tests {
         );
         let mut p = Player {
             motion_position: None,
+            motion_velocity: None,
+            jump_delay: 0,
             x: 0.5,
             y: 5.,
             z: 0.5,
@@ -2033,6 +2135,8 @@ mod tests {
         }
         let mut p = Player {
             motion_position: None,
+            motion_velocity: None,
+            jump_delay: 0,
             x: 0.5,
             y: 46.25 - 1.62,
             z: 4.5,
@@ -2103,6 +2207,8 @@ mod tests {
                 w.set(anchor, STONE);
                 let actor = Player {
                     motion_position: None,
+                    motion_velocity: None,
+                    jump_delay: 0,
                     x: p.0 as f32 + 0.5 - 3. * dx as f32,
                     y: p.1 as f32 + if top { 0.75 } else { 0.25 } - 1.62,
                     z: p.2 as f32 + 0.5 - 3. * dz as f32,
@@ -2290,6 +2396,8 @@ mod tests {
         w.set((2, 2, 0), STONE);
         let mut p = Player {
             motion_position: None,
+            motion_velocity: None,
+            jump_delay: 0,
             x: 0.5,
             y: 1.,
             z: 0.5,
