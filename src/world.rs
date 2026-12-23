@@ -659,6 +659,8 @@ pub struct World {
     pub chunks: HashMap<Key, Chunk>,
     pub dirty: HashSet<Key>,
     pub edits: BTreeMap<Pos, u8>,
+    pub drops: Vec<crate::drops::DropEntity>,
+    drop_sequence: u64,
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
     pub(crate) fast_lava: bool,
@@ -869,6 +871,8 @@ impl World {
             chunks: HashMap::new(),
             dirty: HashSet::new(),
             edits: BTreeMap::new(),
+            drops: Vec::new(),
+            drop_sequence: 0,
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
             fast_lava: false,
@@ -1845,11 +1849,57 @@ impl World {
         }
         true
     }
+    pub fn spawn_drop(&mut self, pos: Pos, stack: ItemStack) {
+        self.drop_sequence = self.drop_sequence.wrapping_add(1);
+        self.drops.push(crate::drops::spawn_block(
+            pos,
+            stack,
+            self.drop_sequence,
+            self.seed,
+        ));
+    }
+    pub fn tick_drops(&mut self, p: &mut Player) {
+        for mut item in std::mem::take(&mut self.drops) {
+            let body = &mut item.body;
+            let b = body.bounds().expanded(body.velocity);
+            // Dry collision only: fluid-entered entities stay persisted and visible,
+            // awaiting source water/lava support instead of being deleted or approximated.
+            let mut wet = false;
+            for y in b.min[1].floor() as i32..=b.max[1].floor() as i32 {
+                for x in b.min[0].floor() as i32..=b.max[0].floor() as i32 {
+                    for z in b.min[2].floor() as i32..=b.max[2].floor() as i32 {
+                        wet |= contained_fluid(self.get(x, y, z)).is_some();
+                    }
+                }
+            }
+            if !wet {
+                let [x, y, z] = body.pos;
+                let friction =
+                    if self.get(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)
+                        == BLUE_ICE
+                    {
+                        0.989
+                    } else {
+                        0.6
+                    };
+                let mut delta = body.velocity;
+                delta[1] -= 0.04;
+                let shapes = crate::collision::groups(self, body.bounds().expanded(delta), false);
+                body.dry_tick(&shapes, friction);
+                item.stack = crate::drops::try_pickup(*body, p, item.stack);
+            }
+            if item.stack.id != AIR && body.age < 6000 && body.pos[1] >= self.min_y() as f64 - 64. {
+                self.drops.push(item);
+            }
+        }
+    }
     pub fn save(&self, path: &Path, p: &Player) -> io::Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_motion = p.motion_velocity.is_some()
+        let has_motion = !self.drops.is_empty()
+            || self.drop_sequence != 0
+            || p.motion_velocity.is_some()
             || p.hotbar.iter().any(|&b| food_item(b))
             || p.backpack.iter().any(|s| s.id != AIR)
             || p.carried.id != AIR
@@ -1863,7 +1913,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if has_motion {
+            if self.drop_sequence != 0 || !self.drops.is_empty() {
+                if self.flat.is_some() { 43 } else { 42 }
+            } else if has_motion {
                 if self.flat.is_some() { 41 } else { 40 }
             } else if self.edits.values().any(|&b| wet_slab(b)) {
                 if self.flat.is_some() { 19 } else { 18 }
@@ -1982,6 +2034,17 @@ impl World {
                 s.push_str(&format!("lava_pending {due} {order} {x} {y} {z}\n"));
             }
         }
+        if self.drop_sequence != 0 || !self.drops.is_empty() {
+            s.push_str(&format!(
+                "drops {} {}\n",
+                self.drop_sequence,
+                self.drops.len()
+            ));
+            for d in &self.drops {
+                s.push_str(&d.encode());
+                s.push('\n');
+            }
+        }
         let mut palette = BTreeMap::new();
         let mut cells = Vec::new();
         for (&p, &b) in &self.edits {
@@ -2010,7 +2073,16 @@ impl World {
         let data = fs::read_to_string(path)?;
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
-        let header = it.next();
+        let raw_header = it.next();
+        let with_drops = matches!(
+            raw_header,
+            Some("XYO_VOXEL_WORLD 42") | Some("XYO_VOXEL_WORLD 43")
+        );
+        let header = match raw_header {
+            Some("XYO_VOXEL_WORLD 42") => Some("XYO_VOXEL_WORLD 40"),
+            Some("XYO_VOXEL_WORLD 43") => Some("XYO_VOXEL_WORLD 41"),
+            _ => raw_header,
+        };
         let named = matches!(
             header,
             Some("XYO_VOXEL_WORLD 5")
@@ -2726,6 +2798,27 @@ impl World {
                 {
                     return Err(invalid());
                 }
+            }
+        }
+        if with_drops {
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 3 || row[0] != "drops" {
+                return Err(invalid());
+            }
+            w.drop_sequence = row[1].parse().map_err(|_| invalid())?;
+            let count: usize = row[2].parse().map_err(|_| invalid())?;
+            if count > 100000 {
+                return Err(invalid());
+            }
+            for _ in 0..count {
+                w.drops.push(
+                    crate::drops::DropEntity::decode(it.next().ok_or_else(invalid)?)
+                        .ok_or_else(invalid)?,
+                );
             }
         }
         let mut palette = Vec::new();

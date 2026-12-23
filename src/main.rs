@@ -1024,6 +1024,79 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.draw(&scene, &actor, 1280, 720);
                     Renderer::capture(&dir.join("native-dirt-drop-after.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
+                    let loot = loot.as_ref().ok_or("No source loot")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = 0.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    let target = (0, 2, 0);
+                    assert!(scene.set(target, DIRT));
+                    let mut control = mining::Controller::default();
+                    assert!(!control.tick(&mut scene, &actor, true, loot));
+                    for _ in 0..5 {
+                        assert!(!control.tick(&mut scene, &actor, true, loot));
+                    }
+                    assert!(control.stage().is_some());
+                    assert!(!control.tick(&mut scene, &actor, false, loot));
+                    assert!(control.stage().is_none());
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-live-mining-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut held_ticks = 0;
+                    while scene.get(target.0, target.1, target.2) != AIR && held_ticks < 40 {
+                        held_ticks += 1;
+                        control.tick(&mut scene, &actor, true, loot);
+                    }
+                    assert_eq!(held_ticks, 16);
+                    assert_eq!(scene.get(target.0, target.1, target.2), AIR);
+                    assert_eq!(scene.drops.len(), 1);
+                    assert_eq!(scene.drops[0].stack, world::ItemStack::new(DIRT, 1));
+                    for _ in 0..16 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    assert_eq!(scene.drops.len(), 1);
+                    let drop_before = scene.drops[0].encode();
+                    let save = dir.join("live-drops.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(scene.drops[0].encode(), drop_before);
+                    assert_eq!(scene.get(target.0, target.1, target.2), AIR);
+                    actor.pitch = -20.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-live-mining-drop.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let [x, _, z] = scene.drops[0].body.pos;
+                    actor.x = x as f32;
+                    actor.z = (z + 0.8) as f32;
+                    actor.motion_position = None;
+                    for _ in 0..12 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    assert!(scene.drops.is_empty());
+                    assert_eq!(actor.inventory_stack(27), world::ItemStack::new(DIRT, 1));
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-live-mining-pickup.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-live-mining-proof.txt"),format!("live_mining_held_ticks={held_ticks}\nrelease_resets_progress=true\nsource_deterministic_dirt_drop=1\nsource_drop_reopen_exact=true\nsource_pickup_into_hotbar=true\nworld_format=43\n")).map_err(|e|e.to_string())?;
                     fs::write(
                         dir.join("native-drop-proof.txt"),
                         report + "native_dirt_drop_draw_and_pickup_fixture=true\n",
@@ -3877,6 +3950,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut msg = MSG::default();
                 let mut wheel_state = startup::WheelState::default();
                 let mut food_use = travel::FoodUse::default();
+                let mut mining_control = mining::Controller::default();
                 let mut death_flow = startup::DeathFlow::default();
                 let mut dead_last = false;
                 let mut death_clock = 0f64;
@@ -4210,7 +4284,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             }
                         }
                         if !newly_captured && ((l && !last_left) || (r && !last_right)) {
-                            if l && !last_left {
+                            if l && !last_left && cfg.prototype {
                                 changed |= w.interact(&p, false);
                             }
                             if r && !last_right {
@@ -4278,6 +4352,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             camera_eye_old = camera_eye;
                             camera_eye += (p.pose.eye() - camera_eye) * 0.5;
                             food_use.tick(&mut p, active && r);
+                            w.tick_drops(&mut p);
+                            if let Some(loot) = loot.as_ref() {
+                                if mining_control.tick(&mut w, &p, active && l, loot)
+                                    && live_table.is_some()
+                                {
+                                    renderer.update_proof_lighting(&w, false)?;
+                                }
+                            }
+
                             w.advance_water_tick();
                             water_accumulator -= 0.05;
                         }

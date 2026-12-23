@@ -250,3 +250,81 @@ impl Loot {
         ))
     }
 }
+
+/// Survival breaking state, from MultiPlayerGameMode start/continue/abort.
+/// The source held-item components are currently identical for the project's basic items.
+/// Unsupported loot tables or item render models refuse the live action instead of deleting resources.
+#[derive(Default)]
+pub struct Controller {
+    pub target: Option<(Pos, u8, u8)>,
+    pub amount: f32,
+    pub delay: u8,
+}
+impl Controller {
+    pub fn abort(&mut self) {
+        self.target = None;
+        self.amount = 0.;
+    }
+    pub fn stage(&self) -> Option<(Pos, u8)> {
+        self.target
+            .filter(|_| self.amount > 0.)
+            .map(|(p, _, _)| (p, (self.amount * 10.) as u8))
+    }
+    pub fn tick(&mut self, w: &mut World, p: &Player, held: bool, loot: &Loot) -> bool {
+        if !held || p.health <= 0. {
+            self.abort();
+            return false;
+        }
+        if self.delay > 0 {
+            self.delay -= 1;
+            return false;
+        }
+        let Some(hit) = w.hit(p.eye(), p.direction(), 4.5) else {
+            self.abort();
+            return false;
+        };
+        let pos = hit.block;
+        let state = w.get(pos.0, pos.1, pos.2);
+        let name = &crate::palette::game_state(state).name;
+        let Some(speed) = progress(name, p.grounded, p.eye_water) else {
+            self.abort();
+            return false;
+        };
+        let Some(items) = loot.drops(state) else {
+            self.abort();
+            return false;
+        };
+        if items
+            .iter()
+            .any(|item| !crate::drops::supported_item(item.id))
+        {
+            self.abort();
+            return false;
+        }
+        let identity = (pos, state, p.hotbar[p.selected]);
+        if self.target != Some(identity) {
+            self.abort();
+            self.target = Some(identity);
+            if speed < 1. {
+                return false;
+            }
+        } else {
+            self.amount += speed;
+            if self.amount < 1. {
+                return false;
+            }
+        }
+        let items = items.to_vec();
+        let done = w.set(pos, if wet_slab(state) { WATER_START } else { AIR });
+        if done {
+            for item in items {
+                w.spawn_drop(pos, item);
+            }
+            if self.amount >= 1. {
+                self.delay = 5;
+            }
+        }
+        self.abort();
+        done
+    }
+}

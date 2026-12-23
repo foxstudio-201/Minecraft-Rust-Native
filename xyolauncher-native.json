@@ -1358,5 +1358,15 @@
     "liveWorldDrops": false,
     "dryTrajectories": 8,
     "verifiedExeSha256": "E494ADD480D9E9C11B6C600A4BDA5F32B8AA86B9CE1760A49680A4FB00E50BF4"
+  },
+  "liveMining": {
+    "releaseResetsProgress": true,
+    "nativeWorldFormatVersions": "1-43",
+    "verifiedExeSha256": "8C32FCEB2F1C85B0217C64960EEBCBBB8BAA0D6C0543B909E0261C6F5C0D4897",
+    "heldTicksDirt": 16,
+    "itemEntitySaveReopenExact": true,
+    "scope": "deterministic hand loot with supported cube model or no drops; dry item physics only",
+    "checkpoint": "7.8-dev",
+    "pickupIntoHotbar": true
   }
 }

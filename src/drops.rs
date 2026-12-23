@@ -68,6 +68,110 @@ impl DropBody {
         self.age = age;
     }
 }
+#[derive(Debug, Clone, Copy)]
+pub struct DropEntity {
+    pub body: DropBody,
+    pub stack: ItemStack,
+    pub bob: f32,
+}
+pub fn supported_item(id: u8) -> bool {
+    // Source ground cube model only in this checkpoint. Other item model types must
+    // not be silently replaced with a cube.
+    matches!(
+        id,
+        GRASS | DIRT | STONE | LOG | LEAVES | SAND | PLANK | BEDROCK
+    ) || generic_cube_key(id).is_some()
+}
+pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> DropEntity {
+    // Block.popResource position and ItemEntity constructor velocity distributions.
+    // Native RNG stream is isolated; Java's world-wide RNG sequence is not yet reproduced.
+    let mut random = seed ^ sequence.wrapping_mul(0x9e3779b97f4a7c15);
+    let mut next = || {
+        random = random.wrapping_add(0x9e3779b97f4a7c15);
+        let mut x = random;
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
+        ((x ^ (x >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let [x, y, z] = [
+        pos.0 as f64 + 0.25 + next() * 0.5,
+        pos.1 as f64 + 0.125 + next() * 0.5,
+        pos.2 as f64 + 0.25 + next() * 0.5,
+    ];
+    DropEntity {
+        body: DropBody {
+            pos: [x, y, z],
+            velocity: [next() * 0.2 - 0.1, 0.2, next() * 0.2 - 0.1],
+            grounded: false,
+            age: 0,
+            delay: 10,
+            phase: (sequence % 4) as u8,
+        },
+        stack,
+        bob: next() as f32 * std::f32::consts::TAU,
+    }
+}
+impl DropEntity {
+    pub fn encode(self) -> String {
+        let b = self.body;
+        format!(
+            "drop {} {} {} {} {} {} {} {} {} {} {} {} {}",
+            self.stack.id,
+            self.stack.count,
+            b.pos[0],
+            b.pos[1],
+            b.pos[2],
+            b.velocity[0],
+            b.velocity[1],
+            b.velocity[2],
+            b.grounded,
+            b.age,
+            b.delay,
+            b.phase,
+            self.bob
+        )
+    }
+    pub fn decode(line: &str) -> Option<Self> {
+        let v: Vec<_> = line.split_whitespace().collect();
+        if v.len() != 14 || v[0] != "drop" {
+            return None;
+        }
+        let id = v[1].parse::<u8>().ok()?;
+        let count = v[2].parse::<u8>().ok()?;
+        if !supported_item(id) || count == 0 || count > max_stack(id) {
+            return None;
+        }
+        let n = |i: usize| v[i].parse::<f64>().ok().filter(|x| x.is_finite());
+        let pos = [n(3)?, n(4)?, n(5)?];
+        let velocity = [n(6)?, n(7)?, n(8)?];
+        let grounded = v[9].parse().ok()?;
+        let age = v[10].parse().ok()?;
+        let delay = v[11].parse().ok()?;
+        let phase = v[12].parse().ok()?;
+        let bob = v[13].parse::<f32>().ok()?;
+        if pos.iter().any(|x| x.abs() > 30_000_000.)
+            || velocity.iter().any(|x| x.abs() > 1000.)
+            || age >= 6000
+            || delay > 10
+            || phase > 3
+            || !bob.is_finite()
+        {
+            return None;
+        }
+        Some(Self {
+            body: DropBody {
+                pos,
+                velocity,
+                grounded,
+                age,
+                delay,
+                phase,
+            },
+            stack: ItemStack::new(id, count),
+            bob,
+        })
+    }
+}
 pub fn try_pickup(body: DropBody, p: &mut Player, stack: ItemStack) -> ItemStack {
     if body.delay != 0 || p.health <= 0. {
         return stack;

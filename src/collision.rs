@@ -25,7 +25,7 @@ impl Bounds {
             max: std::array::from_fn(|i| self.max[i] + d[i]),
         }
     }
-    fn expanded(self, d: [f64; 3]) -> Self {
+    pub(crate) fn expanded(self, d: [f64; 3]) -> Self {
         Self {
             min: std::array::from_fn(|i| self.min[i] + d[i].min(0.)),
             max: std::array::from_fn(|i| self.max[i] + d[i].max(0.)),
@@ -78,7 +78,7 @@ pub fn sweep(b: Bounds, d: [f64; 3], boxes: &[Bounds]) -> [f64; 3] {
     }
     moved
 }
-fn groups(w: &World, b: Bounds, filter: bool) -> Vec<Bounds> {
+pub(crate) fn groups(w: &World, b: Bounds, filter: bool) -> Vec<Bounds> {
     let mut out = Vec::new();
     for z in (b.min[2].floor() as i32 - 1)..=(b.max[2].floor() as i32 + 1) {
         for x in (b.min[0].floor() as i32 - 1)..=(b.max[0].floor() as i32 + 1) {

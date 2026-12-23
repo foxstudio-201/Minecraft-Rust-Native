@@ -764,9 +764,15 @@ impl Renderer {
             glDisableClientState(GL_COLOR_ARRAY);
             // Isolated dirt item QA: source cube model, ground scale .25, minY corrected
             // by source ItemEntityRenderer to hover .0625 plus sin(age/10 + bob)*.1+.1.
-            if let Some(body) = self.drop_fixture {
+            let fixture = self.drop_fixture.map(|body| crate::drops::DropEntity {
+                body,
+                stack: ItemStack::new(DIRT, 1),
+                bob: 0.,
+            });
+            for drop in w.drops.iter().copied().chain(fixture) {
+                let body = drop.body;
                 let age = body.age as f32;
-                let bob = 0f32;
+                let bob = drop.bob;
                 let lift = (age / 10. + bob).sin() * 0.1 + 0.1 + 0.0625 + 0.125;
                 glPushMatrix();
                 glTranslatef(
@@ -778,16 +784,37 @@ impl Renderer {
                 glScalef(0.25, 0.25, 0.25);
                 glTranslatef(-0.5, -0.5, -0.5);
                 glBindTexture(GL_TEXTURE_2D, self.tex);
-                for f in 0..6 {
-                    let shade = [0.65, 0.65, 1., 0.5, 0.82, 0.82][f];
-                    glColor3f(shade, shade, shade);
-                    glBegin(GL_QUADS);
-                    for v in FACES[f] {
-                        let [u, t] = assets::uv(f, v, self.faces[DIRT as usize][f], self.tiles);
-                        glTexCoord2f(u, t);
-                        glVertex3f(v[0], v[1], v[2]);
+                if let Some(model) = generic_cube_key(drop.stack.id)
+                    .as_ref()
+                    .and_then(|key| self.models.get(key))
+                {
+                    for q in model {
+                        glColor3f(q.shade, q.shade, q.shade);
+                        glBegin(GL_QUADS);
+                        for i in 0..4 {
+                            let v = q.pos[i];
+                            let uv = q.uv[i];
+                            glTexCoord2f(
+                                (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / self.tiles as f32,
+                                uv[1],
+                            );
+                            glVertex3f(v[0], v[1], v[2]);
+                        }
+                        glEnd();
                     }
-                    glEnd();
+                } else if drop.stack.id <= BEDROCK {
+                    for f in 0..6 {
+                        let shade = [0.65, 0.65, 1., 0.5, 0.82, 0.82][f];
+                        glColor3f(shade, shade, shade);
+                        glBegin(GL_QUADS);
+                        for v in FACES[f] {
+                            let [u, t] =
+                                assets::uv(f, v, self.faces[drop.stack.id as usize][f], self.tiles);
+                            glTexCoord2f(u, t);
+                            glVertex3f(v[0], v[1], v[2]);
+                        }
+                        glEnd();
+                    }
                 }
                 glPopMatrix();
             }
