@@ -122,14 +122,16 @@ pub struct DropEntity {
     pub bob: f32,
     pub health: i8,
     pub fire_ticks: u16,
+    pub tick_count: u32,
 }
 pub fn supported_item(id: u8) -> bool {
     // Source ground cube model only in this checkpoint. Other item model types must
     // not be silently replaced with a cube.
-    matches!(
-        id,
-        GRASS | DIRT | STONE | LOG | LEAVES | SAND | PLANK | BEDROCK
-    ) || generic_cube_key(id).is_some()
+    item_valid(id)
+        && (matches!(
+            id,
+            GRASS | DIRT | STONE | LOG | LEAVES | SAND | PLANK | BEDROCK
+        ) || generic_cube_key(id).is_some())
 }
 pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> DropEntity {
     // Block.popResource position and ItemEntity constructor velocity distributions.
@@ -160,6 +162,7 @@ pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> Drop
         bob: next() as f32 * std::f32::consts::TAU,
         health: 5,
         fire_ticks: 0,
+        tick_count: 0,
     }
 }
 impl DropEntity {
@@ -185,7 +188,13 @@ impl DropEntity {
                 self.fire_ticks -= 1;
             }
         }
+        let phase = self.body.phase;
+        self.body.phase =
+            ((phase as u32 + self.tick_count % 4 + 4 - self.body.age as u32 % 4) % 4) as u8;
         let post = self.body.fluid_tick(w);
+        self.body.phase = phase;
+        self.tick_count = self.tick_count.wrapping_add(1);
+
         if self.health > 0 && !fireproof {
             if old.lava || post.lava {
                 self.fire_ticks = 300;
@@ -199,7 +208,7 @@ impl DropEntity {
     pub fn encode(self) -> String {
         let b = self.body;
         format!(
-            "drop {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+            "drop {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
             self.stack.id,
             self.stack.count,
             b.pos[0],
@@ -214,12 +223,13 @@ impl DropEntity {
             b.phase,
             self.bob,
             self.health,
-            self.fire_ticks
+            self.fire_ticks,
+            self.tick_count
         )
     }
     pub fn decode(line: &str) -> Option<Self> {
         let v: Vec<_> = line.split_whitespace().collect();
-        if !matches!(v.len(), 14 | 16) || v[0] != "drop" {
+        if !matches!(v.len(), 14 | 16 | 17) || v[0] != "drop" {
             return None;
         }
         let id = v[1].parse::<u8>().ok()?;
@@ -235,15 +245,20 @@ impl DropEntity {
         let delay = v[11].parse().ok()?;
         let phase = v[12].parse().ok()?;
         let bob = v[13].parse::<f32>().ok()?;
-        let health = if v.len() == 16 {
+        let health = if v.len() >= 16 {
             v[14].parse::<i8>().ok()?
         } else {
             5
         };
-        let fire_ticks = if v.len() == 16 {
+        let fire_ticks = if v.len() >= 16 {
             v[15].parse::<u16>().ok()?
         } else {
             0
+        };
+        let tick_count = if v.len() == 17 {
+            v[16].parse::<u32>().ok()?
+        } else {
+            age as u32
         };
         if !(1..=5).contains(&health) || fire_ticks > 300 {
             return None;
@@ -270,6 +285,7 @@ impl DropEntity {
             bob,
             health,
             fire_ticks,
+            tick_count,
         })
     }
 }
@@ -548,6 +564,15 @@ pub fn verify_wet(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn cluster_oracle_when_supplied() {
+        if let Ok(path) = std::env::var("XYO_CLUSTER_PATH") {
+            println!(
+                "{}",
+                super::verify_cluster(std::path::Path::new(&path)).unwrap()
+            );
+        }
+    }
+    #[test]
     fn life_oracle_when_supplied() {
         if let Ok(path) = std::env::var("XYO_DROP_LIFE_PATH") {
             println!(
@@ -711,4 +736,212 @@ pub fn merge_pair(a: &mut DropEntity, b: &mut DropEntity, owner_equal: bool) {
     to.body.delay = to.body.delay.max(from.body.delay);
     to.body.age = to.body.age.min(from.body.age);
     from.stack = ItemStack::EMPTY;
+}
+
+/// Source 26.4.1 ItemClusterRenderState seed for unmodified supported cube stacks.
+/// IDs independently queried through the source item registry, no model or texture copied.
+fn cluster_seed(id: u8) -> Option<u64> {
+    match id {
+        1 => Some(66),
+        2 => Some(67),
+        3 => Some(1),
+        4 => Some(175),
+        5 => Some(227),
+        6 => Some(100),
+        7 => Some(75),
+        8 => Some(99),
+        25 => Some(74),
+        26 => Some(405),
+        27 => Some(2),
+        28 => Some(3),
+        29 => Some(4),
+        30 => Some(5),
+        31 => Some(6),
+        32 => Some(7),
+        33 => Some(246),
+        34 => Some(666),
+        35 => Some(388),
+        36 => Some(465),
+        37 => Some(466),
+        38 => Some(467),
+        39 => Some(468),
+        40 => Some(76),
+        41 => Some(77),
+        42 => Some(78),
+        43 => Some(79),
+        44 => Some(81),
+        45 => Some(83),
+        46 => Some(80),
+        47 => Some(85),
+        48 => Some(82),
+        49 => Some(406),
+        50 => Some(124),
+        51 => Some(131),
+        52 => Some(457),
+        53 => Some(8),
+        54 => Some(104),
+        55 => Some(109),
+        56 => Some(126),
+        89 => Some(452),
+        90 => Some(451),
+        91 => Some(808),
+        94 => Some(417),
+        _ => None,
+    }
+}
+pub fn rendered_amount(count: u8) -> usize {
+    match count {
+        0 | 1 => 1,
+        2..=16 => 2,
+        17..=32 => 3,
+        33..=48 => 4,
+        _ => 5,
+    }
+}
+pub fn cluster_offsets(id: u8, count: u8) -> Vec<[f32; 3]> {
+    let mut out = vec![[0.; 3]];
+    let Some(seed) = cluster_seed(id) else {
+        return out;
+    };
+    let mut state = (seed ^ 0x5deece66d) & ((1u64 << 48) - 1);
+    let mut sample = || {
+        state = state.wrapping_mul(0x5deece66d).wrapping_add(11) & ((1u64 << 48) - 1);
+        let n = (state >> 24) as f32 / (1u32 << 24) as f32;
+        (n * 2. - 1.) * 0.15f32
+    };
+    for _ in 1..rendered_amount(count) {
+        out.push([sample(), sample(), sample()])
+    }
+    out
+}
+pub fn tick_entities(world: &World, list: &mut [DropEntity]) {
+    for i in 0..list.len() {
+        if list[i].stack.id == AIR || list[i].health <= 0 {
+            continue;
+        }
+        let old = list[i].body.pos.map(f64::floor);
+        list[i].life_tick(world, false);
+        if list[i].health <= 0 {
+            continue;
+        }
+        let changed = old != list[i].body.pos.map(f64::floor);
+        let interval = if changed { 2 } else { 40 };
+        if list[i].tick_count % interval == 0 {
+            // Source merge is before incrementing the querying entity's age.
+            list[i].body.age -= 1;
+            let mut a = list[i].body.bounds();
+            a.min[0] -= 0.5;
+            a.min[2] -= 0.5;
+            a.max[0] += 0.5;
+            a.max[2] += 0.5;
+            for j in 0..list.len() {
+                if i == j || list[i].stack.id == AIR || list[j].stack.id == AIR {
+                    continue;
+                }
+                let b = list[j].body.bounds();
+                if !(0..3).all(|k| a.min[k] < b.max[k] && a.max[k] > b.min[k]) {
+                    continue;
+                }
+                if i < j {
+                    let (l, r) = list.split_at_mut(j);
+                    merge_pair(&mut l[i], &mut r[0], true);
+                } else {
+                    let (l, r) = list.split_at_mut(i);
+                    merge_pair(&mut r[0], &mut l[j], true);
+                }
+            }
+            list[i].body.age += 1;
+        }
+    }
+}
+pub fn verify_cluster(dir: &Path) -> Result<String, String> {
+    let source =
+        std::fs::read_to_string(dir.join("source-cluster.tsv")).map_err(|e| e.to_string())?;
+    let (mut ids, mut offsets, mut counts, mut max_error) = (0, 0, 0, 0f32);
+    for line in source.lines() {
+        let f = line.split_whitespace().collect::<Vec<_>>();
+        let n = |i: usize| f[i].parse::<f64>().map_err(|e| e.to_string());
+        match f[0] {
+            "I" => {
+                let id = n(1)? as u8;
+                if cluster_seed(id) != Some(n(3)? as u64) {
+                    return Err("Cluster seed mismatch".into());
+                }
+                ids += 1;
+            }
+            "V" => {
+                let a = cluster_offsets(n(1)? as u8, 64)[n(2)? as usize];
+                for i in 0..3 {
+                    max_error = max_error.max((a[i] - n(3 + i)? as f32).abs());
+                }
+                offsets += 1;
+            }
+            "C" => {
+                if rendered_amount(n(1)? as u8) != n(2)? as usize {
+                    return Err("Cluster count mismatch".into());
+                }
+                counts += 1;
+            }
+            _ => return Err("Invalid cluster row".into()),
+        }
+    }
+    let src =
+        std::fs::read_to_string(dir.join("source-merge-cadence.tsv")).map_err(|e| e.to_string())?;
+    let world = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 165],
+        },
+    );
+    let mut pair = [
+        spawn_block((8, 101, 8), ItemStack::new(DIRT, 2), 1, 2641),
+        spawn_block((8, 101, 8), ItemStack::new(DIRT, 3), 2, 2641),
+    ];
+    let (mut checks, mut case) = (0, 0);
+    for line in src.lines() {
+        let f = line.split_whitespace().collect::<Vec<_>>();
+        let n = |i: usize| f[i].parse::<f64>().map_err(|e| e.to_string());
+        match f[0] {
+            "I" => {
+                case = n(1)? as usize;
+                pair = [
+                    spawn_block((8, 101, 8), ItemStack::new(DIRT, 2), 1, 2641),
+                    spawn_block((8, 101, 8), ItemStack::new(DIRT, 3), 2, 2641),
+                ];
+                for i in 0..2 {
+                    pair[i].body.pos = [n(4 + i)?, 101., 8.5];
+                    pair[i].body.velocity = [if i == 0 { n(6)? } else { 0. }, 0., 0.];
+                    pair[i].body.phase = n(2 + i)? as u8;
+                }
+            }
+            "T" => {
+                tick_entities(&world, &mut pair);
+                for i in 0..2 {
+                    let d = pair[i];
+                    if d.stack.count != n(3 + i)? as u8
+                        || d.body.age != n(5 + i)? as u16
+                        || d.body.delay != n(7 + i)? as u16
+                        || (d.stack.id == AIR) != (f[9 + i] == "true")
+                    {
+                        return Err(format!(
+                            "Source cadence mismatch case {case} tick {}: {d:?} source {line}",
+                            f[2]
+                        ));
+                    }
+                }
+                checks += 1;
+            }
+            _ => return Err("Invalid cadence row".into()),
+        }
+    }
+    if ids != 44 || offsets != 176 || counts != 64 || checks != 135 || max_error > 1e-8 {
+        return Err(format!(
+            "Cluster data mismatch {ids}/{offsets}/{counts}/{checks} {max_error}"
+        ));
+    }
+    Ok(format!(
+        "source_cluster_item_seeds={ids}\nsource_cluster_offsets={offsets}\nsource_cluster_count_cases={counts}\nmax_offset_error={max_error}\nsource_merge_cadence_ticks={checks}\nsource_cluster_mismatches=0\n"
+    ))
 }

@@ -1859,9 +1859,10 @@ impl World {
         ));
     }
     pub fn tick_drops(&mut self, p: &mut Player) {
-        for mut item in std::mem::take(&mut self.drops) {
-            item.life_tick(self, false);
-            if item.health > 0 {
+        let mut entities = std::mem::take(&mut self.drops);
+        crate::drops::tick_entities(self, &mut entities);
+        for mut item in entities {
+            if item.health > 0 && item.stack.id != AIR {
                 item.stack = crate::drops::try_pickup(item.body, p, item.stack);
             }
             if item.health > 0
@@ -1894,7 +1895,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if self.drop_sequence != 0 || !self.drops.is_empty() {
-                if self.flat.is_some() { 45 } else { 44 }
+                if self.flat.is_some() { 47 } else { 46 }
             } else if has_motion {
                 if self.flat.is_some() { 41 } else { 40 }
             } else if self.edits.values().any(|&b| wet_slab(b)) {
@@ -2060,10 +2061,16 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 43")
                 | Some("XYO_VOXEL_WORLD 44")
                 | Some("XYO_VOXEL_WORLD 45")
+                | Some("XYO_VOXEL_WORLD 46")
+                | Some("XYO_VOXEL_WORLD 47")
         );
         let header = match raw_header {
-            Some("XYO_VOXEL_WORLD 42") | Some("XYO_VOXEL_WORLD 44") => Some("XYO_VOXEL_WORLD 40"),
-            Some("XYO_VOXEL_WORLD 43") | Some("XYO_VOXEL_WORLD 45") => Some("XYO_VOXEL_WORLD 41"),
+            Some("XYO_VOXEL_WORLD 42")
+            | Some("XYO_VOXEL_WORLD 44")
+            | Some("XYO_VOXEL_WORLD 46") => Some("XYO_VOXEL_WORLD 40"),
+            Some("XYO_VOXEL_WORLD 43")
+            | Some("XYO_VOXEL_WORLD 45")
+            | Some("XYO_VOXEL_WORLD 47") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(

@@ -1398,5 +1398,16 @@
     "nativeWorldFormatVersions": "1-45",
     "verifiedExeSha256": "10211684CBC9F04FA62AC56B2A92FE0098A0C80A52038FFB03941F6A3768218B",
     "checkpoint": "8.1-dev"
+  },
+  "itemMergeCluster": {
+    "nativeWorldFormatVersions": "1-47",
+    "sourceSeedCount": 44,
+    "sourceOffsets": 176,
+    "sourceCadenceTicks": 135,
+    "verifiedExeSha256": "7AA4EF025372953DA2930B4DAB1E8F2F7B663C7A0009DB5A8CEB1CCACA2A04C7",
+    "liveMergedCount": 44,
+    "maxOffsetError": 0,
+    "renderCountCases": 64,
+    "checkpoint": "8.2-dev"
   }
 }

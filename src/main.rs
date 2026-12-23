@@ -127,6 +127,7 @@ struct Launch {
     crack_reference: Option<PathBuf>,
     wet_drop_reference: Option<PathBuf>,
     drop_life_reference: Option<PathBuf>,
+    cluster_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -198,6 +199,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut crack_reference = None;
     let mut wet_drop_reference = None;
     let mut drop_life_reference = None;
+    let mut cluster_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -245,6 +247,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-cluster-reference" => {
+                cluster_reference = Some(PathBuf::from(it.next().ok_or("Missing cluster oracle")?));
             }
             "--native-drop-life-reference" => {
                 drop_life_reference = Some(PathBuf::from(
@@ -559,6 +564,7 @@ fn launch_args() -> Result<Launch, String> {
         crack_reference,
         wet_drop_reference,
         drop_life_reference,
+        cluster_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -1009,6 +1015,70 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.cluster_reference.as_ref() {
+                    let report = drops::verify_cluster(path)?;
+                    let ui = startup_ui.as_ref().ok_or("Missing item font")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = -32.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.0;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    for (x, count) in [(0.25, 20), (0.75, 24)] {
+                        scene.spawn_drop((0, 1, 0), world::ItemStack::new(DIRT, count));
+                        let item = scene.drops.last_mut().unwrap();
+                        item.body.pos = [x, 1., 0.5];
+                        item.body.velocity = [0.; 3];
+                        item.bob = 0.;
+                    }
+                    for _ in 0..39 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    assert_eq!(scene.drops.len(), 2);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-merge-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    scene.tick_drops(&mut actor);
+                    assert_eq!(scene.drops.len(), 1);
+                    assert_eq!(scene.drops[0].stack.count, 44);
+                    assert_eq!(drops::cluster_offsets(DIRT, 44).len(), 4);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-merge-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("merged-drop.xyo");
+                    let before = scene.drops[0].encode();
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(scene.drops[0].encode(), before);
+                    actor.x = 0.75;
+                    actor.z = 1.2;
+                    actor.motion_position = None;
+                    scene.tick_drops(&mut actor);
+                    assert!(scene.drops.is_empty());
+                    assert_eq!(actor.inventory_stack(27), world::ItemStack::new(DIRT, 44));
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    ui.draw_food_counts(&actor, 1280, 720, false);
+                    Renderer::capture(&dir.join("native-merge-picked.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-cluster-proof.txt"),report+"live_merge_stationary_tick=40\nmerged_stack=44\ncluster_rendered_models=4\nmerged_save_reopen_and_pickup=true\n").map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.drop_life_reference.as_ref() {
                     let report = drops::verify_life(path)?;
                     let mut scene = World::new_flat(
@@ -1330,7 +1400,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.draw(&scene, &actor, 1280, 720);
                     Renderer::capture(&dir.join("native-live-mining-pickup.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-live-mining-proof.txt"),format!("live_mining_held_ticks={held_ticks}\nrelease_resets_progress=true\nsource_deterministic_dirt_drop=1\nsource_drop_reopen_exact=true\nsource_pickup_into_hotbar=true\nworld_format=45\n")).map_err(|e|e.to_string())?;
+                    fs::write(dir.join("native-live-mining-proof.txt"),format!("live_mining_held_ticks={held_ticks}\nrelease_resets_progress=true\nsource_deterministic_dirt_drop=1\nsource_drop_reopen_exact=true\nsource_pickup_into_hotbar=true\nworld_format=47\n")).map_err(|e|e.to_string())?;
                     fs::write(
                         dir.join("native-drop-proof.txt"),
                         report + "native_dirt_drop_draw_and_pickup_fixture=true\n",
@@ -4796,6 +4866,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.cluster_reference {
+        fs::write(
+            dir.join("original-cluster-proof.txt"),
+            drops::verify_cluster(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

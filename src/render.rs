@@ -829,6 +829,7 @@ impl Renderer {
                 bob: 0.,
                 health: 5,
                 fire_ticks: 0,
+                tick_count: 0,
             });
             for drop in w.drops.iter().copied().chain(fixture) {
                 let body = drop.body;
@@ -842,40 +843,49 @@ impl Renderer {
                     body.pos[2] as f32,
                 );
                 glRotatef((age / 20. + bob).to_degrees(), 0., 1., 0.);
-                glScalef(0.25, 0.25, 0.25);
-                glTranslatef(-0.5, -0.5, -0.5);
-                glBindTexture(GL_TEXTURE_2D, self.tex);
-                if let Some(model) = generic_cube_key(drop.stack.id)
-                    .as_ref()
-                    .and_then(|key| self.models.get(key))
-                {
-                    for q in model {
-                        glColor3f(q.shade, q.shade, q.shade);
-                        glBegin(GL_QUADS);
-                        for i in 0..4 {
-                            let v = q.pos[i];
-                            let uv = q.uv[i];
-                            glTexCoord2f(
-                                (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / self.tiles as f32,
-                                uv[1],
-                            );
-                            glVertex3f(v[0], v[1], v[2]);
+                for offset in crate::drops::cluster_offsets(drop.stack.id, drop.stack.count) {
+                    glPushMatrix();
+                    glTranslatef(offset[0], offset[1], offset[2]);
+                    glScalef(0.25, 0.25, 0.25);
+                    glTranslatef(-0.5, -0.5, -0.5);
+                    glBindTexture(GL_TEXTURE_2D, self.tex);
+                    if let Some(model) = generic_cube_key(drop.stack.id)
+                        .as_ref()
+                        .and_then(|key| self.models.get(key))
+                    {
+                        for q in model {
+                            glColor3f(q.shade, q.shade, q.shade);
+                            glBegin(GL_QUADS);
+                            for i in 0..4 {
+                                let v = q.pos[i];
+                                let uv = q.uv[i];
+                                glTexCoord2f(
+                                    (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / self.tiles as f32,
+                                    uv[1],
+                                );
+                                glVertex3f(v[0], v[1], v[2]);
+                            }
+                            glEnd();
                         }
-                        glEnd();
-                    }
-                } else if drop.stack.id <= BEDROCK {
-                    for f in 0..6 {
-                        let shade = [0.65, 0.65, 1., 0.5, 0.82, 0.82][f];
-                        glColor3f(shade, shade, shade);
-                        glBegin(GL_QUADS);
-                        for v in FACES[f] {
-                            let [u, t] =
-                                assets::uv(f, v, self.faces[drop.stack.id as usize][f], self.tiles);
-                            glTexCoord2f(u, t);
-                            glVertex3f(v[0], v[1], v[2]);
+                    } else if drop.stack.id <= BEDROCK {
+                        for f in 0..6 {
+                            let shade = [0.65, 0.65, 1., 0.5, 0.82, 0.82][f];
+                            glColor3f(shade, shade, shade);
+                            glBegin(GL_QUADS);
+                            for v in FACES[f] {
+                                let [u, t] = assets::uv(
+                                    f,
+                                    v,
+                                    self.faces[drop.stack.id as usize][f],
+                                    self.tiles,
+                                );
+                                glTexCoord2f(u, t);
+                                glVertex3f(v[0], v[1], v[2]);
+                            }
+                            glEnd();
                         }
-                        glEnd();
                     }
+                    glPopMatrix();
                 }
                 glPopMatrix();
             }
