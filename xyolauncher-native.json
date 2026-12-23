@@ -1626,5 +1626,16 @@
     "sourceProfiles": 2,
     "baselinePixelsChanged": 137,
     "verifiedExeSha256": "7AB92C6D8E51AD7332C0F06BBFB558E4CBB0562E1700DDAE1EDC97789C4414B2"
+  },
+  "iron": {
+    "checkpoint": "10.1-dev",
+    "sourceMismatches": 0,
+    "sourceFlatItems": 21,
+    "baselinePixelsChanged": 96,
+    "sourceLoot": 2304,
+    "sourceProfiles": 3,
+    "liveMiningAndSmelt": true,
+    "verifiedExeSha256": "ABDC50B90AE8ABDFDBB5F37B69D0FDC7DAB8F60509E41E6A89EA6099D4117151",
+    "sourceSmeltTicks": 1953
   }
 }

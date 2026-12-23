@@ -1221,6 +1221,9 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         crate::world::COBBLED_DEEPSLATE,
         crate::world::COAL_ORE,
         crate::world::DEEPSLATE_COAL_ORE,
+        crate::world::IRON_ORE,
+        crate::world::DEEPSLATE_IRON_ORE,
+        crate::world::RAW_IRON_BLOCK,
     ]) {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;

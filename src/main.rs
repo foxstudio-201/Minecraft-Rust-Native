@@ -1112,7 +1112,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let smelt = smelt_recipes.as_ref().ok_or("Missing smelt recipes")?;
                     let charcoal = path.with_file_name("milestone-99dev-charcoal-reference");
                     let coalore = path.with_file_name("milestone-100dev-coal-ore-reference");
+                    let iron = path.with_file_name("milestone-101dev-iron-reference");
                     let report = furnace::verify(smelt, &path.join("source-furnace.tsv"))?
+                        + &furnace::verify_iron_smelt(smelt, &iron.join("source-iron-smelt.tsv"))?
+                        + &loot
+                            .as_ref()
+                            .ok_or("Missing loot")?
+                            .verify_iron_ore(&iron.join("source-iron-ore.tsv"))?
+                        + &flat::verify(&iron, flat_items.as_ref().ok_or("Missing flat assets")?)?
                         + &furnace::verify_coal_smelt(
                             smelt,
                             &coalore.join("source-coal-smelt.tsv"),
@@ -1455,7 +1462,94 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.draw(&ores, &miner, 1280, 720);
                     Renderer::capture(&dir.join("native-coal-ore-drops.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\n")).map_err(|e|e.to_string())?;
+                    let mut iron_world = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut miner = iron_world.spawn();
+                    miner.x = 0.5;
+                    miner.y = 1.;
+                    miner.z = 3.5;
+                    miner.yaw = 0.;
+                    miner.pitch = 0.;
+                    miner.motion_position = None;
+                    miner.selected = 0;
+                    for i in 0..37 {
+                        miner.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    iron_world.set((-1, 2, 0), world::IRON_ORE);
+                    iron_world.set((1, 2, 0), world::DEEPSLATE_IRON_ORE);
+                    for (b, tool, want) in [
+                        (world::IRON_ORE, world::WOODEN_PICKAXE, None),
+                        (world::IRON_ORE, world::STONE_PICKAXE, Some(world::RAW_IRON)),
+                        (
+                            world::DEEPSLATE_IRON_ORE,
+                            world::STONE_PICKAXE,
+                            Some(world::RAW_IRON),
+                        ),
+                        (
+                            world::RAW_IRON_BLOCK,
+                            world::STONE_PICKAXE,
+                            Some(world::RAW_IRON_BLOCK),
+                        ),
+                    ] {
+                        miner.pitch = 0.;
+                        iron_world.set((0, 2, 0), b);
+                        miner.set_inventory_stack(27, world::ItemStack::new(tool, 1));
+                        let before = iron_world.drops.len();
+                        let mut c = mining::Controller::default();
+                        for _ in 0..400 {
+                            if c.tick(&mut iron_world, &mut miner, true, loot) {
+                                break;
+                            }
+                        }
+                        assert_eq!(iron_world.get(0, 2, 0), AIR);
+                        if let Some(want) = want {
+                            assert_eq!(
+                                iron_world.drops.last().unwrap().stack,
+                                world::ItemStack::new(want, 1)
+                            );
+                        } else {
+                            assert_eq!(before, iron_world.drops.len());
+                        }
+                        assert_eq!(miner.inventory_stack(27).damage, 1);
+                    }
+                    for _ in 0..16 {
+                        iron_world.tick_drops(&mut miner);
+                    }
+                    miner.pitch = -25.;
+                    renderer.sync(&mut iron_world, &miner);
+                    renderer.draw(&iron_world, &miner, 1280, 720);
+                    Renderer::capture(&dir.join("native-iron-ore-drops.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut actor = actor;
+                    let f = reloaded.furnaces.get_mut(&pos).unwrap();
+                    f.set_slot(2, world::ItemStack::EMPTY, smelt);
+                    f.set_slot(0, world::ItemStack::new(world::RAW_IRON, 3), smelt);
+                    f.set_slot(1, world::ItemStack::new(world::PLANK, 2), smelt);
+                    for _ in 0..601 {
+                        reloaded.advance_furnaces(smelt);
+                    }
+                    assert_eq!(
+                        reloaded.furnaces[&pos].slots[2],
+                        world::ItemStack::new(world::IRON_INGOT, 3)
+                    );
+                    renderer.draw(&reloaded, &actor, 1280, 720);
+                    renderer.draw_furnace_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        &reloaded.furnaces[&pos],
+                    );
+                    ui.draw_furnace_text(&actor, 1280, 720, (0, 0), &reloaded.furnaces[&pos]);
+                    Renderer::capture(&dir.join("native-iron-smelt.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-furnace-proof.txt"),format!("{report}craft_and_place=true\nlive_601_ticks_3_copper=true\nmid_smelt_save_reopen=true\n251_tick_replay=true\nsource_lit_transition=true\nmenu_click_input_fuel_output=true\nmenu_quick_and_swap=true\nextra_three_recipes_save_reopen=true\ncharcoal_and_coal_block_live=true\ncoal_ore_and_deepslate_mining=true\niron_ore_tool_gate_and_smelt=true\n")).map_err(|e|e.to_string())?;
                 }
                 if let Some(path) = cfg.falling_shapes_reference.as_ref() {
                     let report = falling::verify_shapes(path)?;
@@ -6519,6 +6613,21 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-furnace-proof.txt"),
             furnace::verify(&r, &path.join("source-furnace.tsv"))?
+                + &furnace::verify_iron_smelt(
+                    &r,
+                    &path
+                        .with_file_name("milestone-101dev-iron-reference")
+                        .join("source-iron-smelt.tsv"),
+                )?
+                + &mining::Loot::load(&mut reference).verify_iron_ore(
+                    &path
+                        .with_file_name("milestone-101dev-iron-reference")
+                        .join("source-iron-ore.tsv"),
+                )?
+                + &flat::verify(
+                    &path.with_file_name("milestone-101dev-iron-reference"),
+                    &items,
+                )?
                 + &furnace::verify_coal_smelt(
                     &r,
                     &path
