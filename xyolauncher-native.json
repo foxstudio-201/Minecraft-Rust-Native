@@ -509,5 +509,43 @@
     "nativePresetBuilderIntegrated": false,
     "worldBiomesIntegrated": false,
     "verifiedExeSha256": "A77B65646EF8C52426761FD31CBE1250EA1A2AE3CC93AA49AF6ED3973CAEB798"
+  },
+  "sourceAquiferOracle": {
+    "checkpoint": "4.0-dev",
+    "seed": 2641,
+    "chunks": [
+      [
+        -1,
+        0
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "cells": 294912,
+    "seamCells": 24576,
+    "airSolidWaterLava": [
+      206283,
+      77224,
+      10506,
+      899
+    ],
+    "stateMismatches": 0,
+    "fluidUpdateMismatches": 0,
+    "reverseOrderMismatches": 0,
+    "sourceReverseBytesIdentical": true,
+    "densityBitMismatches": 27498,
+    "densitySignMismatches": 0,
+    "localWaterAirTops": 15,
+    "localWaterTopY": 22,
+    "seaLevel": 63,
+    "liveWorldIntegrated": false,
+    "materialSurfaceCarversFeaturesPending": true,
+    "verifiedExeSha256": "6F6B165ACB4B76ED6E787C077238548CDFB4FA58C188E9446BBFF43F03024276"
   }
 }

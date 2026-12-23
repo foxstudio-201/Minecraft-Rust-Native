@@ -327,6 +327,12 @@ impl Blended {
 #[derive(Clone)]
 enum Density {
     Constant(f32),
+    FindTopSurface {
+        density: Box<Density>,
+        upper: Box<Density>,
+        lower: i32,
+        cell: i32,
+    },
     Blended(Box<Blended>),
     Upscale {
         input: Box<Density>,
@@ -397,6 +403,21 @@ impl Density {
     ) -> f32 {
         match self {
             Self::Constant(v) => *v,
+            Self::FindTopSurface {
+                density,
+                upper,
+                lower,
+                cell,
+            } => {
+                let mut h = (upper.sample(n, x, y, z) / *cell as f32).floor() as i32 * *cell;
+                while h > *lower {
+                    if density.sample(n, x, h, z) > 0. {
+                        return h as f32;
+                    }
+                    h -= *cell;
+                }
+                *lower as f32
+            }
             Self::Blended(v) => v.sample(x, y, z),
             Self::Upscale {
                 input,
@@ -670,6 +691,17 @@ impl DensityCompiler<'_> {
                 })
             }
 
+            "minecraft:find_top_surface" => Ok(Density::FindTopSurface {
+                density: Box::new(self.compile(&v["density"])?),
+                upper: Box::new(self.compile(&v["upper_bound"])?),
+                lower: v["lower_bound"]
+                    .as_i64()
+                    .ok_or("Missing lower surface bound")? as i32,
+                cell: v["cell_height"]
+                    .as_i64()
+                    .filter(|x| *x > 0 && *x < 1024)
+                    .ok_or("Invalid surface cell height")? as i32,
+            }),
             "minecraft:old_blended_noise" => {
                 Ok(Density::Blended(Box::new(Blended::new(v, self.seed)?)))
             }
@@ -1157,6 +1189,402 @@ pub fn verify_biomes(r: &mut crate::assets::Reference, dir: &Path) -> Result<Str
         return Err(report);
     }
     Ok(report)
+}
+// Aquifer status is separate from material rules and later fluid simulation.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct FluidStatus {
+    level: i32,
+    kind: u8,
+}
+impl FluidStatus {
+    fn at(self, y: i32) -> u8 {
+        if y < self.level { self.kind } else { 0 }
+    }
+}
+struct AquiferNative {
+    router: ClimateRouter,
+    random: Xoroshiro,
+    surface: std::collections::HashMap<(i32, i32), i32>,
+    centers: std::collections::HashMap<[i32; 3], ([i32; 3], FluidStatus)>,
+    sea: i32,
+    skip: i32,
+}
+impl AquiferNative {
+    fn new(r: &mut crate::assets::Reference, seed: u64, x: i32, z: i32) -> Result<Self> {
+        let v: serde_json::Value = serde_json::from_slice(
+            &r.read("data/minecraft/worldgen/noise_settings/overworld.json")?,
+        )
+        .map_err(|e| e.to_string())?;
+        let mut c = DensityCompiler {
+            reference: r,
+            seed,
+            n: Default::default(),
+            active: Default::default(),
+        };
+        let fields = [
+            "barrier",
+            "fluid_level_floodedness",
+            "fluid_level_spread",
+            "lava",
+            "exclusion",
+            "surface_level",
+        ]
+        .iter()
+        .map(|key| c.compile(&v["aquifers"][*key]))
+        .collect::<Result<Vec<_>>>()?;
+        let mut a = Self {
+            router: ClimateRouter { fields, noise: c.n },
+            random: Xoroshiro::new(seed)
+                .fork_positional()
+                .named("minecraft:aquifer")
+                .fork_positional(),
+            surface: Default::default(),
+            centers: Default::default(),
+            sea: v["sea_level"].as_i64().ok_or("Source sea level")? as i32,
+            skip: 0,
+        };
+        let minx = (x - 5).div_euclid(16) * 16;
+        let minz = (z - 5).div_euclid(16) * 16;
+        let maxx = ((x + 15 - 5).div_euclid(16) + 1) * 16 + 9;
+        let maxz = ((z + 15 - 5).div_euclid(16) + 1) * 16 + 9;
+        let mut maxh = i32::MIN;
+        for xx in (minx.div_euclid(4) * 4..=maxx.div_euclid(4) * 4).step_by(4) {
+            for zz in (minz.div_euclid(4) * 4..=maxz.div_euclid(4) * 4).step_by(4) {
+                maxh = maxh.max(a.surface_at(xx, zz));
+            }
+        }
+        a.skip = ((maxh + 8 + 12).div_euclid(12) - 1) * 12 + 11 - 1;
+        Ok(a)
+    }
+    fn global(&self, y: i32) -> FluidStatus {
+        if y < self.sea.min(-54) {
+            FluidStatus {
+                level: -54,
+                kind: 3,
+            }
+        } else {
+            FluidStatus {
+                level: self.sea,
+                kind: 2,
+            }
+        }
+    }
+    fn surface_at(&mut self, x: i32, z: i32) -> i32 {
+        let k = (x.div_euclid(4) * 4, z.div_euclid(4) * 4);
+        if let Some(v) = self.surface.get(&k) {
+            return *v;
+        }
+        let h = self.router.sample(5, k.0, 0, k.1).floor() as i32;
+        self.surface.insert(k, h);
+        h
+    }
+    fn compute_fluid(&mut self, p: [i32; 3]) -> FluidStatus {
+        let [x, y, z] = p;
+        let global = self.global(y);
+        let mut min = i32::MAX;
+        let mut near_global = false;
+        for [dx, dz] in [
+            [0, 0],
+            [-2, -1],
+            [-1, -1],
+            [0, -1],
+            [1, -1],
+            [-3, 0],
+            [-2, 0],
+            [-1, 0],
+            [1, 0],
+            [-2, 1],
+            [-1, 1],
+            [0, 1],
+            [1, 1],
+        ] {
+            let surf = self.surface_at(x + dx * 16, z + dz * 16);
+            let adj = surf + 8;
+            let own = dx == 0 && dz == 0;
+            if own && y - 12 > adj {
+                return global;
+            }
+            let above = y + 12 > adj;
+            if above || own {
+                let other = self.global(adj);
+                if other.at(adj) != 0 {
+                    if own {
+                        near_global = true;
+                    }
+                    if above {
+                        return other;
+                    }
+                }
+            }
+            min = min.min(surf);
+        }
+        const DRY: i32 = -32512;
+        let level = if self.router.sample(4, x, y, z) > 0. {
+            DRY
+        } else {
+            let proximity = if near_global {
+                1. - (((min + 8 - y) as f64) / 64.).clamp(0., 1.)
+            } else {
+                0.
+            };
+            let flood = (self.router.sample(1, x, y, z) as f64).clamp(-1., 1.);
+            let high = -0.3 + (1. - proximity) * (0.8 + 0.3);
+            let low = -0.8 + (1. - proximity) * (0.4 + 0.8);
+            if flood - high > 0. {
+                global.level
+            } else if flood - low > 0. {
+                let gy = y.div_euclid(40);
+                let spread = (self
+                    .router
+                    .sample(2, x.div_euclid(16), gy, z.div_euclid(16))
+                    * 10.) as f64;
+                min.min(gy * 40 + 20 + (spread / 3.).floor() as i32 * 3)
+            } else {
+                DRY
+            }
+        };
+        let kind = if level <= -10
+            && level != DRY
+            && global.kind != 3
+            && (self
+                .router
+                .sample(3, x.div_euclid(64), y.div_euclid(40), z.div_euclid(64))
+                as f64)
+                .abs()
+                > 0.3
+        {
+            3
+        } else {
+            global.kind
+        };
+        FluidStatus { level, kind }
+    }
+    fn center(&mut self, g: [i32; 3]) -> ([i32; 3], FluidStatus) {
+        if let Some(c) = self.centers.get(&g) {
+            return *c;
+        }
+        let [x, y, z] = g;
+        let mut h =
+            (x.wrapping_mul(3129871) as i64) ^ (z as i64).wrapping_mul(116129781) ^ y as i64;
+        h = h
+            .wrapping_mul(h)
+            .wrapping_mul(42317861)
+            .wrapping_add(h.wrapping_mul(11))
+            >> 16;
+        let mut rng = Xoroshiro {
+            lo: self.random.lo ^ (h as u64),
+            hi: self.random.hi,
+        };
+        if rng.lo == 0 && rng.hi == 0 {
+            rng.lo = 0x9e3779b97f4a7c15;
+            rng.hi = 7640891576956012809;
+        }
+        let p = [
+            x * 16 + rng.next_int(10) as i32,
+            y * 12 + rng.next_int(9) as i32,
+            z * 16 + rng.next_int(10) as i32,
+        ];
+        let status = self.compute_fluid(p);
+        let c = (p, status);
+        self.centers.insert(g, c);
+        c
+    }
+    fn pressure(&self, p: [i32; 3], a: FluidStatus, b: FluidStatus) -> f64 {
+        let [x, y, z] = p;
+        let av = a.at(y);
+        let bv = b.at(y);
+        if (av == 2 && bv == 3) || (av == 3 && bv == 2) {
+            return 2.;
+        }
+        let diff = (a.level - b.level).abs();
+        if diff == 0 {
+            return 0.;
+        }
+        let v = y as f64 + 0.5 - 0.5 * (a.level + b.level) as f64;
+        let gap = diff as f64 / 2. - v.abs();
+        let shape = if v > 0. {
+            if gap > 0. { gap / 1.5 } else { gap / 2.5 }
+        } else {
+            let q = 3. + gap;
+            if q > 0. { q / 3. } else { q / 10. }
+        };
+        let noise = if (-2. ..=2.).contains(&shape) {
+            self.router.sample(0, x, y, z) as f64
+        } else {
+            0.
+        };
+        2. * (noise + shape)
+    }
+    fn sample(&mut self, p: [i32; 3], density: f32) -> (u8, bool) {
+        let [x, y, z] = p;
+        let density = density as f64;
+        if density > 0. {
+            return (1, false);
+        }
+        let global = self.global(y).at(y);
+        if y > self.skip || global == 3 {
+            return (global, false);
+        }
+        let g = [
+            (x - 5).div_euclid(16),
+            (y + 1).div_euclid(12),
+            (z - 5).div_euclid(16),
+        ];
+        let mut nearest = [(i32::MAX, FluidStatus { level: 0, kind: 0 }); 4];
+        for dx in 0..=1 {
+            for dy in -1..=1 {
+                for dz in 0..=1 {
+                    let (center, status) = self.center([g[0] + dx, g[1] + dy, g[2] + dz]);
+                    let d = center
+                        .iter()
+                        .zip(p)
+                        .map(|(a, b)| (a - b) * (a - b))
+                        .sum::<i32>();
+                    if let Some(i) = nearest.iter().position(|v| d <= v.0) {
+                        for j in (i + 1..4).rev() {
+                            nearest[j] = nearest[j - 1];
+                        }
+                        nearest[i] = (d, status);
+                    }
+                }
+            }
+        }
+        let [(d0, a), (d1, b), (d2, c), (d3, d)] = nearest;
+        let similarity = |a: i32, b: i32| 1. - (b - a) as f64 / 25.;
+        let sab = similarity(d0, d1);
+        let threshold = similarity(100, 144);
+        let typ = a.at(y);
+        if sab <= 0. {
+            return (typ, sab >= threshold && a != b);
+        }
+        if typ == 2 && self.global(y - 1).at(y - 1) == 3 {
+            return (typ, true);
+        }
+        if density + sab * self.pressure(p, a, b) > 0. {
+            return (1, false);
+        }
+        let sac = similarity(d0, d2);
+        if sac > 0. && density + sab * sac * self.pressure(p, a, c) > 0. {
+            return (1, false);
+        }
+        let sbc = similarity(d1, d2);
+        if sbc > 0. && density + sab * sbc * self.pressure(p, b, c) > 0. {
+            return (1, false);
+        }
+        (
+            typ,
+            a != b
+                || (sbc >= threshold && b != c)
+                || (sac >= threshold && a != c)
+                || (sac >= threshold && similarity(d0, d3) >= threshold && a != d),
+        )
+    }
+}
+pub fn verify_aquifer(
+    r: &mut crate::assets::Reference,
+    path: &Path,
+    seed: u64,
+    out: &Path,
+) -> Result<String> {
+    let router = ClimateRouter::final_density(r, seed)?;
+    let (
+        mut mismatches,
+        mut update_mismatches,
+        mut densities,
+        mut mask_mismatches,
+        mut count,
+        mut order_mismatches,
+    ) = (0, 0, 0, 0, 0, 0);
+    let mut types = [0usize; 4];
+    let mut first = std::collections::BTreeMap::new();
+    let mut examples = Vec::new();
+    for reverse in [false, true] {
+        for [cx, cz] in if reverse {
+            [[0, 1], [0, 0], [-1, 0]]
+        } else {
+            [[-1, 0], [0, 0], [0, 1]]
+        } {
+            let data = std::fs::read(path.join(format!("chunk_{cx}_{cz}.bin")))
+                .map_err(|e| e.to_string())?;
+            let source_reversed =
+                std::fs::read(path.join("reverse").join(format!("chunk_{cx}_{cz}.bin")))
+                    .map_err(|e| e.to_string())?;
+            if source_reversed != data {
+                return Err("Source reverse chunk generation differs".into());
+            }
+            if data.len() != 8 + 16 * 384 * 16 * 6 {
+                return Err("Invalid aquifer source chunk oracle".into());
+            }
+            let x0 = i32::from_be_bytes(data[0..4].try_into().unwrap());
+            let z0 = i32::from_be_bytes(data[4..8].try_into().unwrap());
+            if x0 != cx * 16 || z0 != cz * 16 {
+                return Err("Invalid aquifer chunk location".into());
+            }
+            let mut a = AquiferNative::new(r, seed, x0, z0)?;
+            let mut index = 8;
+            for x in x0..x0 + 16 {
+                for z in z0..z0 + 16 {
+                    for y in -64..320 {
+                        let expected_density =
+                            f32::from_be_bytes(data[index..index + 4].try_into().unwrap());
+                        let expected = data[index + 4];
+                        let expected_update = data[index + 5] != 0;
+                        index += 6;
+                        let density = router.sample(1, x, y, z);
+                        let actual = a.sample([x, y, z], density);
+                        if !reverse {
+                            count += 1;
+                            types[actual.0 as usize] += 1;
+                            densities += (density.to_bits() != expected_density.to_bits()) as usize;
+                            mask_mismatches += ((density > 0.) != (expected_density > 0.)) as usize;
+                            mismatches += (actual.0 != expected) as usize;
+                            update_mismatches += (actual.1 != expected_update) as usize;
+                            if (actual.0 != expected || actual.1 != expected_update)
+                                && examples.len() < 5
+                            {
+                                examples.push(format!("{x},{y},{z}: got {actual:?}, source {expected},{expected_update}"));
+                            }
+                            first.insert((x, y, z), actual);
+                        } else {
+                            order_mismatches += (first.get(&(x, y, z)) != Some(&actual)) as usize;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let report = format!(
+        "cells={count}\nair_solid_water_lava={types:?}\nclass_mismatches={mismatches}\nfluid_update_mismatches={update_mismatches}\ndensity_bit_mismatches={densities}\ndensity_sign_mismatches={mask_mismatches}\nreverse_chunk_order_mismatches={order_mismatches}\nexamples={examples:?}\nmaterial_surface_carver_features=false\n"
+    );
+    if mismatches != 0 || update_mismatches != 0 || order_mismatches != 0 || mask_mismatches != 0 {
+        return Err(report);
+    }
+    let mut local_tops = 0;
+    let mut levels = std::collections::BTreeSet::new();
+    for [cx, cz] in [[-1, 0], [0, 0], [0, 1]] {
+        let mut volume = Vec::with_capacity(16 * 384 * 16 * 2);
+        for x in cx * 16..cx * 16 + 16 {
+            for z in cz * 16..cz * 16 + 16 {
+                for y in -64..320 {
+                    let (kind, update) = first[&(x, y, z)];
+                    volume.extend([kind, update as u8]);
+                    if (-53..62).contains(&y) && kind == 2 && first[&(x, y + 1, z)].0 == 0 {
+                        local_tops += 1;
+                        levels.insert(y);
+                    }
+                }
+            }
+        }
+        std::fs::write(out.join(format!("native-aquifer-{cx}-{cz}.bin")), volume)
+            .map_err(|e| e.to_string())?;
+    }
+    if local_tops == 0 {
+        return Err("No distinct local aquifer water level exercised".into());
+    }
+    Ok(report
+        + &format!(
+            "source_reverse_bytes_identical=true\nseam_cells_compared=24576\nlocal_water_air_tops={local_tops}\nlocal_water_top_y={levels:?}\n"
+        ))
 }
 pub fn verify_normal(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
