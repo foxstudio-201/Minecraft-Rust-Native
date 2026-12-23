@@ -726,7 +726,7 @@ impl World {
         }
     }
     fn notify_water_change(&mut self, p: Pos, b: u8) {
-        if let Some((k, _)) = fluid_state(b) {
+        if let Some((k, _)) = contained_fluid(b) {
             self.schedule_fluid(p, k);
         }
         for (dx, dy, dz) in [
@@ -738,7 +738,7 @@ impl World {
             (0, 0, 1),
         ] {
             let q = (p.0 + dx, p.1 + dy, p.2 + dz);
-            if let Some((k, _)) = fluid_state(self.get(q.0, q.1, q.2)) {
+            if let Some((k, _)) = contained_fluid(self.get(q.0, q.1, q.2)) {
                 self.schedule_fluid(q, k);
             }
         }
@@ -751,7 +751,7 @@ impl World {
         let fluids: Vec<_> = self
             .edits
             .iter()
-            .filter_map(|(&p, &b)| fluid_state(b).map(|(k, _)| (p, k)))
+            .filter_map(|(&p, &b)| contained_fluid(b).map(|(k, _)| (p, k)))
             .collect();
         for (p, k) in fluids {
             self.schedule_fluid(p, k);
@@ -760,11 +760,11 @@ impl World {
     pub fn pending_water_ticks(&self) -> usize {
         self.water_queue.pending.len() + self.lava_queue.pending.len()
     }
-    /// Verified pure-water and pure-lava events in active chunks. Mixed/partial shapes defer until their exact logic is ported.
+    /// Verified pure water/lava and waterlogged oak slab events. Other partial and mixed neighborhoods defer.
     pub fn advance_water_tick(&mut self) -> Vec<Pos> {
         use crate::fluid::{Cell, FluidKind};
         if !self.water_running {
-            if !self.edits.values().any(|&b| fluid_state(b).is_some()) {
+            if !self.edits.values().any(|&b| contained_fluid(b).is_some()) {
                 return Vec::new();
             }
             self.begin_water_clock();
@@ -787,34 +787,49 @@ impl World {
             };
             for (x, y, z) in events {
                 due.push((x, y, z));
-                if !fluid_state(self.get(x, y, z)).is_some_and(|(k, _)| k == kind) {
+                if !contained_fluid(self.get(x, y, z)).is_some_and(|(k, _)| k == kind) {
                     continue;
                 }
+                let mut shaped = false;
                 let valid = (-2..=1).all(|dy| {
                     (-5..=5).all(|dz| {
                         (-5..=5).all(|dx| {
                             let b = self.get(x + dx, y + dy, z + dz);
+                            if kind == FluidKind::Water && slab_shape(b) != 0 {
+                                shaped = true;
+                                return true;
+                            }
                             b == AIR
-                                || fluid_state(b).is_some_and(|(k, _)| {
+                                || contained_fluid(b).is_some_and(|(k, _)| {
                                     k == kind
                                         || (kind == FluidKind::Lava
                                             && k == FluidKind::Water
                                             && dx == 0
                                             && dz == 0
-                                            && dy == -1)
+                                            && dy == -1
+                                            && !wet_slab(b))
                                 })
                                 || (!plant(b)
                                     && b != LEAVES
                                     && b != FENCE
                                     && slab_shape(b) == 0
                                     && stair_state(b).is_none()
-                                    && fluid_state(b).is_none())
+                                    && contained_fluid(b).is_none())
                         })
                     })
                 });
                 if !valid {
                     self.water_deferred += 1;
                     self.schedule_fluid((x, y, z), kind);
+                    continue;
+                }
+                if shaped {
+                    let writes = crate::fluid::tick_slab_water(true, &|a, b, c| {
+                        self.get(x + a, y + b, z + c)
+                    });
+                    for ((a, b, c), id) in writes {
+                        self.set((x + a, y + b, z + c), id);
+                    }
                     continue;
                 }
                 let get = |a, b, c| {
@@ -834,7 +849,7 @@ impl World {
                     let id = match cell {
                         Cell::Fluid(FluidKind::Lava, _)
                             if (a, b, c) == (0, -1, 0)
-                                && fluid_state(self.get(q.0, q.1, q.2))
+                                && contained_fluid(self.get(q.0, q.1, q.2))
                                     .is_some_and(|(k, _)| k == FluidKind::Water) =>
                         {
                             STONE
@@ -1191,7 +1206,7 @@ impl World {
         }
     }
     /// Single-item bucket interaction using source-only fluid ray for an empty bucket, solid ray for filled buckets.
-    /// Stack quantities, creative infinite materials, waterlogged containers and sound effects are not yet implemented.
+    /// Stack quantities, creative infinite materials, other waterlogged containers and sound effects are not yet implemented.
     pub fn interact_item(&mut self, p: &mut Player, place: bool) -> bool {
         let item = p.hotbar[p.selected];
         if !bucket_item(item) || !place {
@@ -1329,7 +1344,7 @@ impl World {
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
             if self.edits.values().any(|&b| wet_slab(b)) {
-                if self.flat.is_some() { 17 } else { 16 }
+                if self.flat.is_some() { 19 } else { 18 }
             } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
                 if self.flat.is_some() { 15 } else { 14 }
             } else if self.water_running {
@@ -1429,6 +1444,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 15")
                 | Some("XYO_VOXEL_WORLD 16")
                 | Some("XYO_VOXEL_WORLD 17")
+                | Some("XYO_VOXEL_WORLD 18")
+                | Some("XYO_VOXEL_WORLD 19")
         );
         let max_id = match header {
             Some("XYO_VOXEL_WORLD 1") => BEDROCK,
@@ -1444,7 +1461,10 @@ impl World {
             | Some("XYO_VOXEL_WORLD 13")
             | Some("XYO_VOXEL_WORLD 14")
             | Some("XYO_VOXEL_WORLD 15") => BLUE_ICE,
-            Some("XYO_VOXEL_WORLD 16") | Some("XYO_VOXEL_WORLD 17") => MAX_STATE,
+            Some("XYO_VOXEL_WORLD 16")
+            | Some("XYO_VOXEL_WORLD 17")
+            | Some("XYO_VOXEL_WORLD 18")
+            | Some("XYO_VOXEL_WORLD 19") => MAX_STATE,
             _ => return Err(invalid()),
         };
         let seed = it
@@ -1462,6 +1482,7 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 13")
                 | Some("XYO_VOXEL_WORLD 15")
                 | Some("XYO_VOXEL_WORLD 17")
+                | Some("XYO_VOXEL_WORLD 19")
         ) {
             let g = it
                 .next()
@@ -1522,6 +1543,8 @@ impl World {
                                         | Some("XYO_VOXEL_WORLD 15")
                                         | Some("XYO_VOXEL_WORLD 16")
                                         | Some("XYO_VOXEL_WORLD 17")
+                                        | Some("XYO_VOXEL_WORLD 18")
+                                        | Some("XYO_VOXEL_WORLD 19")
                                 ))
                 })
             {
@@ -1539,6 +1562,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 15")
                 | Some("XYO_VOXEL_WORLD 16")
                 | Some("XYO_VOXEL_WORLD 17")
+                | Some("XYO_VOXEL_WORLD 18")
+                | Some("XYO_VOXEL_WORLD 19")
         ) {
             let p = it
                 .next()
@@ -1587,6 +1612,8 @@ impl World {
                 | Some("XYO_VOXEL_WORLD 15")
                 | Some("XYO_VOXEL_WORLD 16")
                 | Some("XYO_VOXEL_WORLD 17")
+                | Some("XYO_VOXEL_WORLD 18")
+                | Some("XYO_VOXEL_WORLD 19")
         ) {
             let p = it
                 .next()
@@ -1710,6 +1737,29 @@ impl World {
             for (p, k) in lava {
                 w.schedule_fluid(p, k);
             }
+        }
+        if matches!(
+            header,
+            Some("XYO_VOXEL_WORLD 16") | Some("XYO_VOXEL_WORLD 17")
+        ) {
+            let wet: Vec<_> = w
+                .edits
+                .iter()
+                .filter_map(|(&p, &b)| wet_slab(b).then_some(p))
+                .collect();
+            for p in wet {
+                w.schedule_fluid(p, crate::fluid::FluidKind::Water);
+            }
+        }
+        // A save can be written before the first simulation frame. Its empty initial queues
+        // must not suppress source fluid scheduling after reopening.
+        if w.water_running
+            && w.water_tick == 0
+            && w.water_queue.sequence == 0
+            && w.lava_queue.sequence == 0
+        {
+            w.water_running = false;
+            w.begin_water_clock();
         }
         Ok((
             w,
@@ -1868,10 +1918,11 @@ mod tests {
         assert!(
             fs::read_to_string(&path)
                 .unwrap()
-                .starts_with("XYO_VOXEL_WORLD 17\n")
+                .starts_with("XYO_VOXEL_WORLD 19\n")
         );
         let (mut w, mut p) = World::restore(&path).unwrap();
         assert_eq!(w.get(0, 3, 0), SLAB_WET_TOP);
+        assert_eq!(w.pending_water_ticks(), 1);
         assert!(w.interact_item(&mut p, true));
         assert_eq!(w.get(0, 3, 0), SLAB_TOP);
         fs::remove_file(path).unwrap();

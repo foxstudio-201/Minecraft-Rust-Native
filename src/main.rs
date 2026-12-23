@@ -102,6 +102,7 @@ struct Launch {
     fluid_reaction_reference: Option<PathBuf>,
     bucket_reference: Option<PathBuf>,
     slab_bucket_reference: Option<PathBuf>,
+    slab_tick_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -153,6 +154,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut fluid_reaction_reference = None;
     let mut bucket_reference = None;
     let mut slab_bucket_reference = None;
+    let mut slab_tick_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -200,6 +202,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-slab-tick-reference" => {
+                slab_tick_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing slab tick oracle")?));
             }
             "--native-slab-bucket-reference" => {
                 slab_bucket_reference = Some(PathBuf::from(
@@ -424,6 +430,7 @@ fn launch_args() -> Result<Launch, String> {
         fluid_reaction_reference,
         bucket_reference,
         slab_bucket_reference,
+        slab_tick_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -854,6 +861,105 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.slab_tick_reference.as_ref() {
+                    let report = fluid::verify_slab_tick(path)?
+                        + &fluid::verify_slab_scheduler(
+                            path.parent().ok_or("Slab fixture dir")?,
+                            &dir,
+                        )?;
+                    for top in [false, true] {
+                        let mut scene = World::new_flat(
+                            cfg.seed,
+                            world::FlatSpec {
+                                min: -64,
+                                height: 384,
+                                layers: vec![AIR],
+                            },
+                        );
+                        let o = (15, 100, 8);
+                        for y in -2..=1 {
+                            for z in -5..=5 {
+                                for x in -5..=5 {
+                                    let wall = x == -5 || x == 5 || z == -5 || z == 5;
+                                    let floor = y == -2
+                                        || (y == -1 && !(x >= 1 && x <= 3 && z >= -1 && z <= 1));
+                                    if wall || floor {
+                                        scene.set((o.0 + x, o.1 + y, o.2 + z), STONE);
+                                    }
+                                }
+                            }
+                        }
+                        scene.set(o, if top { SLAB_TOP } else { SLAB_BOTTOM });
+                        let mut actor = Player {
+                            x: o.0 as f32 + 0.5,
+                            y: o.1 as f32 + 2.,
+                            z: o.2 as f32 + 0.5,
+                            yaw: 0.,
+                            pitch: -89.,
+                            selected: 0,
+                            ..p
+                        };
+                        actor.hotbar[0] = WATER_BUCKET;
+                        scene.stream(o.0 as f32, o.2 as f32, 1);
+                        scene.begin_water_clock();
+                        assert!(scene.interact_item(&mut actor, true));
+                        assert_eq!(
+                            scene.get(o.0, o.1, o.2),
+                            if top { SLAB_WET_TOP } else { SLAB_WET_BOTTOM }
+                        );
+                        let cam = Player {
+                            x: o.0 as f32 + 0.5,
+                            y: o.1 as f32 + 6.,
+                            z: o.2 as f32 + 5.,
+                            yaw: 0.,
+                            pitch: -43.,
+                            ..actor
+                        };
+                        renderer.set_showcase(Vec::new());
+                        for t in 1..=80 {
+                            scene.advance_water_tick();
+                            if t == 40 {
+                                renderer.sync(&mut scene, &cam);
+                                renderer.draw(&scene, &cam, 1280, 720);
+                                Renderer::capture(
+                                    &dir.join(format!("native-slab-flow-{top}.bmp")),
+                                    1280,
+                                    720,
+                                )
+                                .map_err(|e| e.to_string())?;
+                                assert!(scene.interact_item(&mut actor, true));
+                                assert_eq!(
+                                    scene.get(o.0, o.1, o.2),
+                                    if top { SLAB_TOP } else { SLAB_BOTTOM }
+                                );
+                            }
+                            if t == 80 {
+                                renderer.sync(&mut scene, &cam);
+                                renderer.draw(
+                                    &scene,
+                                    &Player {
+                                        hotbar: actor.hotbar,
+                                        ..cam
+                                    },
+                                    1280,
+                                    720,
+                                );
+                                Renderer::capture(
+                                    &dir.join(format!("native-slab-flow-drain-{top}.bmp")),
+                                    1280,
+                                    720,
+                                )
+                                .map_err(|e| e.to_string())?;
+                            }
+                        }
+                    }
+                    fs::write(
+                        dir.join("native-slab-flow-proof.txt"),
+                        report + "right_click_world_fill_and_drain=true\n",
+                    )
+                    .map_err(|e| e.to_string())?;
+                    renderer.sync(&mut w, &p);
+                }
                 if let Some(path) = cfg.slab_bucket_reference.as_ref() {
                     let report = fluid::verify_slab_bucket(path)?;
                     let mut scene = World::new_flat(
@@ -924,7 +1030,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     );
                     Renderer::capture(&dir.join("native-slab-drained.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    fs::write(dir.join("native-slab-waterlogged-proof.txt"),report+"native_both_halves_fill_pickup=true\nsource_state_save_reopen=true\nfluid_propagation_not_enabled_for_waterlogged=true\n").map_err(|e|e.to_string())?;
+                    fs::write(dir.join("native-slab-waterlogged-proof.txt"),report+"native_both_halves_fill_pickup=true\nsource_state_save_reopen=true\nfluid_propagation_for_slab_enabled=true\n").map_err(|e|e.to_string())?;
                     renderer.sync(&mut w, &p);
                 }
                 if let Some(path) = cfg.bucket_reference.as_ref() {
@@ -2588,6 +2694,20 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.slab_tick_reference {
+        fs::write(
+            dir.join("original-slab-tick-proof.txt"),
+            fluid::verify_slab_tick(path)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.slab_tick_reference {
+        fs::write(
+            dir.join("original-slab-scheduler-proof.txt"),
+            fluid::verify_slab_scheduler(path.parent().ok_or("Slab fixture dir")?, &dir)?,
         )
         .map_err(|e| e.to_string())?;
     }

@@ -432,7 +432,7 @@ impl Renderer {
     pub fn set_fluid_visuals(&mut self, visuals: Option<FluidVisuals>) {
         self.fluid_visuals = visuals;
     }
-    /// Native saved-fluid render scope is full solid blocks, air and pure fluids. Partial/waterlogged neighbouring blocks are still unsupported.
+    /// Native fluid render scope includes full solids, air, pure fluids and oak slab shapes. Other partial shapes unsupported.
     pub fn world_fluid_cells(w: &World, p: &Player) -> BTreeMap<Pos, crate::fluid::Cell> {
         use crate::fluid::Cell;
         let mut out = BTreeMap::new();

@@ -640,6 +640,433 @@ pub fn tick_pure(
     }
     writes
 }
+/// Source water update for air/full solids, water and dry/waterlogged oak slab states.
+/// Flowing water cannot enter a dry slab; a newly converted source can.
+pub fn tick_slab_water(
+    convert: bool,
+    get: &impl Fn(i32, i32, i32) -> u8,
+) -> Vec<((i32, i32, i32), u8)> {
+    use crate::world::*;
+    fn is_water(b: u8) -> Option<u8> {
+        contained_fluid(b).and_then(|(k, l)| (k == FluidKind::Water).then_some(l))
+    }
+    fn mask(b: u8) -> u8 {
+        match slab_shape(b) {
+            1 => 15,
+            2 => 240,
+            _ => {
+                if b == AIR || is_water(b).is_some() {
+                    0
+                } else {
+                    255
+                }
+            }
+        }
+    }
+    fn pass(a: u8, b: u8, axis: usize, positive: bool) -> bool {
+        pass_wall(mask(a), mask(b), axis, positive)
+    }
+    fn may_hold(b: u8) -> bool {
+        b == AIR || is_water(b).is_some() || slab_shape(b) != 0 || b == SLAB_DOUBLE
+    }
+    fn specific(b: u8, n: u8) -> bool {
+        if b == SLAB_DOUBLE {
+            return false;
+        }
+        if slab_shape(b) != 0 {
+            return n == WATER_START;
+        }
+        true
+    }
+    fn may_pass(a: u8, b: u8, axis: usize, pos: bool) -> bool {
+        is_water(b) != Some(0) && may_hold(b) && pass(a, b, axis, pos)
+    }
+    fn hole(a: u8, b: u8) -> bool {
+        pass(a, b, 1, false)
+            && (is_water(b).is_some() || may_hold(b) && specific(b, WATER_START + 1))
+    }
+    fn update(old: u8, new: u8) -> u8 {
+        if slab_shape(old) == 1 && new == WATER_START {
+            SLAB_WET_BOTTOM
+        } else if slab_shape(old) == 2 && new == WATER_START {
+            SLAB_WET_TOP
+        } else {
+            new
+        }
+    }
+    fn new_at(pos: (i32, i32, i32), convert: bool, g: &dyn Fn(i32, i32, i32) -> u8) -> u8 {
+        let (x, y, z) = pos;
+        let c = g(x, y, z);
+        let mut max = 0;
+        let mut count = 0;
+        for (dx, dz, axis, positive) in [
+            (0, -1, 2, false),
+            (1, 0, 0, true),
+            (0, 1, 2, true),
+            (-1, 0, 0, false),
+        ] {
+            let b = g(x + dx, y, z + dz);
+            if let Some(l) = is_water(b) {
+                if pass(c, b, axis, positive) {
+                    max = max.max(amount(l));
+                    count += (l == 0) as u8;
+                }
+            }
+        }
+        let below = g(x, y - 1, z);
+        if convert && count >= 2 && (mask(below) != 0 || is_water(below) == Some(0)) {
+            return WATER_START;
+        }
+        let above = g(x, y + 1, z);
+        if is_water(above).is_some() && pass(c, above, 1, true) {
+            return WATER_START + 8;
+        }
+        if max <= 1 {
+            AIR
+        } else {
+            WATER_START + 8 - (max - 1)
+        }
+    }
+    fn distance(g: &dyn Fn(i32, i32, i32) -> u8, x: i32, z: i32, depth: u8, ignore: usize) -> u16 {
+        let here = g(x, 0, z);
+        let mut best = 1000;
+        for (i, (dx, dz)) in HORIZONTAL.iter().copied().enumerate() {
+            if i == ignore {
+                continue;
+            }
+            let (nx, nz) = (x + dx, z + dz);
+            let n = g(nx, 0, nz);
+            let axis = if dx == 0 { 2 } else { 0 };
+            if !may_pass(here, n, axis, dx + dz > 0) || !specific(n, WATER_START + 1) {
+                continue;
+            }
+            if hole(n, g(nx, -1, nz)) {
+                return depth as u16;
+            }
+            if depth < 4 {
+                best = best.min(distance(g, nx, nz, depth + 1, (i + 2) % 4));
+            }
+        }
+        best
+    }
+    let mut writes = Vec::new();
+    let current = get(0, 0, 0);
+    let Some(l) = is_water(current) else {
+        return writes;
+    };
+    let changed = if l == 0 {
+        current
+    } else {
+        new_at((0, 0, 0), convert, get)
+    };
+    if changed != current {
+        writes.push(((0, 0, 0), changed));
+    }
+    let Some(level) = is_water(changed) else {
+        return writes;
+    };
+    let g = |x, y, z| {
+        if (x, y, z) == (0, 0, 0) {
+            changed
+        } else {
+            get(x, y, z)
+        }
+    };
+    let below = g(0, -1, 0);
+    let n = new_at((0, -1, 0), convert, &g);
+    let down =
+        may_pass(changed, below, 1, false) && is_water(below).is_none() && specific(below, n);
+    let after_down = if down { update(below, n) } else { below };
+    if down && after_down != below {
+        writes.push(((0, -1, 0), after_down));
+    }
+    let h = |x, y, z| {
+        if (x, y, z) == (0, -1, 0) {
+            after_down
+        } else {
+            g(x, y, z)
+        }
+    };
+    let src_count = HORIZONTAL
+        .iter()
+        .filter(|&&(x, z)| is_water(h(x, 0, z)) == Some(0))
+        .count();
+    let side = if down {
+        src_count >= 3
+    } else {
+        level == 0 || !hole(changed, below)
+    };
+    if side && (level >= 8 || amount(level) > 1) {
+        let mut best = 1000;
+        let mut choices = [None; 4];
+        for (i, (x, z)) in HORIZONTAL.iter().copied().enumerate() {
+            let b = h(x, 0, z);
+            let axis = if x == 0 { 2 } else { 0 };
+            if !may_pass(changed, b, axis, x + z > 0) {
+                continue;
+            }
+            let n = new_at((x, 0, z), convert, &h);
+            if !specific(b, n) {
+                continue;
+            }
+            let d = if hole(b, h(x, -1, z)) {
+                0
+            } else {
+                distance(&h, x, z, 1, (i + 2) % 4)
+            };
+            if d < best {
+                choices = [None; 4];
+            }
+            if d <= best {
+                if is_water(b).is_none() {
+                    choices[i] = Some(update(b, n));
+                }
+                best = d;
+            }
+        }
+        for i in [0, 2, 3, 1] {
+            if let Some(n) = choices[i] {
+                let (x, z) = HORIZONTAL[i];
+                if h(x, 0, z) != n {
+                    writes.push(((x, 0, z), n));
+                }
+            }
+        }
+    }
+    writes
+}
+pub fn verify_slab_tick(path: &Path) -> Result<String> {
+    use crate::world::*;
+    let s = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let decode = |n: u8| match n {
+        0 => Ok(AIR),
+        1 | 2 => Ok(STONE),
+        3..=18 => Ok(WATER_START + n - 3),
+        35 => Ok(SLAB_BOTTOM),
+        36 => Ok(SLAB_WET_BOTTOM),
+        37 => Ok(SLAB_TOP),
+        38 => Ok(SLAB_WET_TOP),
+        39 => Ok(SLAB_DOUBLE),
+        _ => Err(format!("Unexpected block {n}")),
+    };
+    let mut grid = std::collections::BTreeMap::new();
+    let (mut cases, mut cells, mut mismatch, mut changed, mut wet_centers, mut converted) =
+        (0, 0, 0, 0, 0, 0);
+    let mut writes = Vec::new();
+    let mut before = grid.clone();
+    for l in s.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p[0] == "C" {
+            if p.len() != 681 {
+                return Err(format!("bad fixture row {}", p.len()));
+            }
+            grid.clear();
+            let mut i = 5;
+            for y in -2..=1 {
+                for z in -6..=6 {
+                    for x in -6..=6 {
+                        grid.insert((x, y, z), decode(p[i].parse().map_err(|_| "Bad cell")?)?);
+                        i += 1;
+                    }
+                }
+            }
+            before = grid.clone();
+            wet_centers += wet_slab(grid[&(0, 0, 0)]) as usize;
+            writes = tick_slab_water(p[2] == "true", &|x, y, z| {
+                *grid.get(&(x, y, z)).unwrap_or(&AIR)
+            });
+            for &(q, b) in &writes {
+                if wet_slab(b) && !wet_slab(grid[&q]) {
+                    converted += 1;
+                }
+                grid.insert(q, b);
+            }
+        } else if p[0] == "A" {
+            if p.len() != 677 {
+                return Err("Bad source result".into());
+            }
+            let mut i = 1;
+            for y in -2..=1 {
+                for z in -6..=6 {
+                    for x in -6..=6 {
+                        let q = (x, y, z);
+                        let e = decode(p[i].parse().map_err(|_| "Bad result cell")?)?;
+                        let actual = grid[&q];
+                        if actual != e {
+                            mismatch += 1;
+                            if mismatch <= 8 {
+                                eprintln!(
+                                    "slab tick case {cases} {q:?} actual={actual} source={e} center={} writes={writes:?}",
+                                    before[&(0, 0, 0)]
+                                );
+                            }
+                        }
+                        changed += (before[&q] != e) as usize;
+                        cells += 1;
+                        i += 1;
+                    }
+                }
+            }
+            cases += 1;
+        } else {
+            return Err("Bad source row".into());
+        }
+    }
+    if cases != 512 || mismatch != 0 {
+        return Err(format!(
+            "slab ticks={cases} cells={cells} changed={changed} mismatches={mismatch} wet_centers={wet_centers} converted={converted}"
+        ));
+    }
+    Ok(format!(
+        "source_slab_tick_cases={cases}\ncompared_cells={cells}\nsource_changed_cells={changed}\nwaterlogged_centers={wet_centers}\nsource_converted_slabs={converted}\nmismatches={mismatch}\n"
+    ))
+}
+/// Original source LevelTicks comparison with actual native World including queue save/reopen.
+pub fn verify_slab_scheduler(dir: &Path, out: &Path) -> Result<String> {
+    use crate::world::*;
+    let (
+        mut snapshots,
+        mut compared,
+        mut state_mismatches,
+        mut order_mismatches,
+        mut queue_mismatches,
+        mut resumes,
+        mut events,
+    ) = (0, 0, 0, 0, 0, 0, 0);
+    for top in [false, true] {
+        let text = std::fs::read_to_string(dir.join(format!("source-slab-scheduler-{top}.tsv")))
+            .map_err(|e| e.to_string())?;
+        let decode = |n: u8| match n {
+            0 => Ok(AIR),
+            1 => Ok(STONE),
+            3..=18 => Ok(WATER_START + n - 3),
+            35 => Ok(SLAB_BOTTOM),
+            36 => Ok(SLAB_WET_BOTTOM),
+            37 => Ok(SLAB_TOP),
+            38 => Ok(SLAB_WET_TOP),
+            39 => Ok(SLAB_DOUBLE),
+            _ => Err("Bad slab scheduler state".to_owned()),
+        };
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        let o = (15, 100, 8);
+        let actor = w.spawn();
+        let mut expected_events = Vec::new();
+        let mut remove = false;
+        for l in text.lines() {
+            let p = l.split('\t').collect::<Vec<_>>();
+            let n = |i: usize| p[i].parse::<i32>().map_err(|e| e.to_string());
+            if p[0] == "E" {
+                expected_events.push((n(2)? + o.0, n(3)? + o.1, n(4)? + o.2));
+            } else if p[0] == "REMOVE" {
+                remove = true;
+            } else if p[0] == "T" {
+                let t = n(1)?;
+                if t == 0 {
+                    let mut i = 3;
+                    for y in -2..=1 {
+                        for z in -5..=5 {
+                            for x in -5..=5 {
+                                let b = decode(n(i)? as u8)?;
+                                if b != AIR {
+                                    w.set((x + o.0, y + o.1, z + o.2), b);
+                                }
+                                i += 1;
+                            }
+                        }
+                    }
+                    w.stream(o.0 as f32, o.2 as f32, 1);
+                    w.begin_water_clock();
+                } else {
+                    let actual = w.advance_water_tick();
+                    events += actual.len();
+                    if actual != expected_events {
+                        order_mismatches += 1;
+                        if order_mismatches <= 3 {
+                            eprintln!(
+                                "scheduler slab top={top} tick={t} actual={actual:?} source={expected_events:?}"
+                            );
+                        }
+                    }
+                    if remove {
+                        w.set(o, if top { SLAB_TOP } else { SLAB_BOTTOM });
+                        remove = false;
+                    }
+                    if t == 25 || t == 45 {
+                        let path = out.join(format!("slab-{top}-resume-{t}.xyo"));
+                        w.save(&path, &actor).map_err(|e| e.to_string())?;
+                        let (mut r, _) = World::restore(&path).map_err(|e| e.to_string())?;
+                        if w.water_queue.pending != r.water_queue.pending
+                            || w.water_tick != r.water_tick
+                        {
+                            return Err("slab scheduler queue restore mismatch".into());
+                        }
+                        r.stream(o.0 as f32, o.2 as f32, 1);
+                        w = r;
+                        resumes += 1;
+                    }
+                }
+                expected_events.clear();
+                if w.pending_water_ticks() != n(2)? as usize {
+                    queue_mismatches += 1;
+                    if queue_mismatches <= 3 {
+                        eprintln!(
+                            "slab top={top} tick={t} queue {} source {}",
+                            w.pending_water_ticks(),
+                            n(2)?
+                        );
+                    }
+                }
+                let mut i = 3;
+                for y in -2..=1 {
+                    for z in -5..=5 {
+                        for x in -5..=5 {
+                            let a = w.get(x + o.0, y + o.1, z + o.2);
+                            let e = decode(n(i)? as u8)?;
+                            if a != e {
+                                state_mismatches += 1;
+                                if state_mismatches <= 6 {
+                                    eprintln!(
+                                        "slab top={top} tick={t} {x},{y},{z} actual {a} expected {e}"
+                                    );
+                                }
+                            }
+                            i += 1;
+                            compared += 1;
+                        }
+                    }
+                }
+                snapshots += 1;
+            } else {
+                return Err("Bad slab scheduler row".into());
+            }
+        }
+        if w.water_deferred != 0 {
+            return Err("slab scheduler deferred unexpectedly".into());
+        }
+    }
+    if (
+        snapshots,
+        state_mismatches,
+        order_mismatches,
+        queue_mismatches,
+        resumes,
+    ) != (162, 0, 0, 0, 4)
+    {
+        return Err(format!(
+            "slab scheduler snapshots={snapshots} cells={compared} state={state_mismatches} order={order_mismatches} queue={queue_mismatches} restores={resumes}"
+        ));
+    }
+    Ok(format!(
+        "world_snapshots={snapshots}\nworld_compared_cells={compared}\nworld_state_mismatches={state_mismatches}\nworld_event_order_mismatches={order_mismatches}\nworld_queue_mismatches={queue_mismatches}\nworld_events={events}\nworld_save_reopens={resumes}\n"
+    ))
+}
 /// Source-style water scheduled tick queue for active loaded chunks. Normal-priority events
 /// use trigger time and insertion order, deduplicate per position, drain due entries before invoking them.
 #[derive(Debug)]

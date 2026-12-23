@@ -16,7 +16,7 @@
     "--assets-root",
     "${assetsRoot}"
   ],
-  "worldFormat": "Native world readable versions 1-17",
+  "worldFormat": "Native world readable versions 1-19",
   "launcherIntegration": "contract-only",
   "compatibility": "independent-native-voxel-source-environment-and-flat-light-fixture",
   "instanceWorldPath": "native-worlds/world.xyo",
@@ -1016,5 +1016,28 @@
     "propagationNearPartialShapesDeferred": true,
     "coordinateComponents": 34260,
     "invalidDoubleWaterloggedExcluded": 6
+  },
+  "sourceSlabFluidScheduler": {
+    "convertedDrySlabs": 1,
+    "sourceTickCells": 346112,
+    "testsPassed": 42,
+    "nativeMixedLavaWaterlogged": false,
+    "sourceTickCases": 512,
+    "sourceChangedCells": 625,
+    "waterloggedCenters": 344,
+    "worldSnapshots": 162,
+    "allMismatches": 0,
+    "verifiedExeSha256": "E938420D557DFFAA09CE66E19F3CBA848B2B30EFBE444DC636BFAFF084EAED99",
+    "regressionChangedPixels": 0,
+    "worldEvents": 138,
+    "worldQueueSaveReopens": 4,
+    "checkpoint": "6.1-dev",
+    "nativeSaveVersions": [
+      18,
+      19
+    ],
+    "worldComparedCells": 78408,
+    "nativeOtherPartialPropagation": false,
+    "nativeSlabPropagation": true
   }
 }
