@@ -1586,6 +1586,253 @@ pub fn verify_aquifer(
             "source_reverse_bytes_identical=true\nseam_cells_compared=24576\nlocal_water_air_tops={local_tops}\nlocal_water_top_y={levels:?}\n"
         ))
 }
+// Source-rule evaluator for bedrock/deepslate and copper/iron large veins.
+fn material_rng(seed: u64, name: &str) -> Xoroshiro {
+    Xoroshiro::new(seed)
+        .fork_positional()
+        .named(name)
+        .fork_positional()
+}
+fn rng_at(factory: Xoroshiro, p: [i32; 3]) -> Xoroshiro {
+    let [x, y, z] = p;
+    let mut h = (x.wrapping_mul(3129871) as i64) ^ (z as i64).wrapping_mul(116129781) ^ y as i64;
+    h = h
+        .wrapping_mul(h)
+        .wrapping_mul(42317861)
+        .wrapping_add(h.wrapping_mul(11))
+        >> 16;
+    let mut r = Xoroshiro {
+        lo: factory.lo ^ (h as u64),
+        hi: factory.hi,
+    };
+    if r.lo == 0 && r.hi == 0 {
+        r.lo = 0x9e3779b97f4a7c15;
+        r.hi = 7640891576956012809;
+    }
+    r
+}
+fn next_float(rng: &mut Xoroshiro) -> f32 {
+    (rng.next_long() >> 40) as f32 * (1. / 16777216.)
+}
+struct VerticalMaterial {
+    lower: i32,
+    upper: i32,
+    random: Xoroshiro,
+    name: String,
+}
+impl VerticalMaterial {
+    fn load(v: &serde_json::Value, seed: u64, min: i32, height: i32) -> Result<Self> {
+        let c = &v["if_true"];
+        if c["type"] != "minecraft:vertical_gradient" || v["then_run"]["type"] != "minecraft:block"
+        {
+            return Err("Unsupported gradient material rule".into());
+        }
+        let anchor = |x: &serde_json::Value| -> Result<i32> {
+            if let Some(n) = x["absolute"].as_i64() {
+                Ok(n as i32)
+            } else if let Some(n) = x["above_bottom"].as_i64() {
+                Ok(min + n as i32)
+            } else if let Some(n) = x["below_top"].as_i64() {
+                Ok(min + height - 1 - n as i32)
+            } else {
+                Err("Invalid vertical material anchor".into())
+            }
+        };
+        Ok(Self {
+            lower: anchor(&c["true_at_and_below"])?,
+            upper: anchor(&c["false_at_and_above"])?,
+            random: material_rng(
+                seed,
+                c["random_name"]
+                    .as_str()
+                    .ok_or("Missing gradient random name")?,
+            ),
+            name: v["then_run"]["result_state"]
+                .as_str()
+                .ok_or("Missing gradient block")?
+                .to_string(),
+        })
+    }
+    fn sample(&self, p: [i32; 3]) -> &str {
+        let y = p[1];
+        if y <= self.lower {
+            return &self.name;
+        }
+        if y >= self.upper {
+            return "-";
+        }
+        let t = (y - self.lower) as f64 / (self.upper - self.lower) as f64;
+        if (next_float(&mut rng_at(self.random, p)) as f64) < 1. - t {
+            &self.name
+        } else {
+            "-"
+        }
+    }
+}
+struct OreMaterial {
+    density: Density,
+    richness: Density,
+    gap: Density,
+    ore: String,
+    raw: String,
+    filler: String,
+    chance: f32,
+}
+impl OreMaterial {
+    fn load(c: &mut DensityCompiler, v: &serde_json::Value) -> Result<Self> {
+        if v["type"] != "minecraft:ore_vein" {
+            return Err("Invalid ore material rule".into());
+        }
+        let name = |s: &str| {
+            v[s].as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("Missing ore {s}"))
+        };
+        Ok(Self {
+            density: c.compile(&v["density"])?,
+            richness: c.compile(&v["richness"])?,
+            gap: c.compile(&v["filler_gap"])?,
+            ore: name("ore_block")?,
+            raw: name("raw_ore_block")?,
+            filler: name("filler_block")?,
+            chance: v["raw_ore_chance"]
+                .as_f64()
+                .ok_or("Missing raw ore chance")? as f32,
+        })
+    }
+    fn sample(
+        &self,
+        n: &std::collections::BTreeMap<String, Normal>,
+        f: Xoroshiro,
+        p: [i32; 3],
+    ) -> &str {
+        let [x, y, z] = p;
+        let d = self.density.sample(n, x, y, z);
+        if d <= 0. {
+            return "-";
+        }
+        let mut r = rng_at(f, p);
+        if next_float(&mut r) > d {
+            return "-";
+        }
+        let richness = self.richness.sample(n, x, y, z);
+        if next_float(&mut r) < richness && self.gap.sample(n, x, y, z) < 0. {
+            if next_float(&mut r) < self.chance {
+                &self.raw
+            } else {
+                &self.ore
+            }
+        } else {
+            &self.filler
+        }
+    }
+}
+struct InitialMaterials {
+    bedrock: VerticalMaterial,
+    deepslate: VerticalMaterial,
+    copper: OreMaterial,
+    iron: OreMaterial,
+    noise: std::collections::BTreeMap<String, Normal>,
+    ore_random: Xoroshiro,
+}
+impl InitialMaterials {
+    fn load(r: &mut crate::assets::Reference, seed: u64) -> Result<Self> {
+        let read = |r: &mut crate::assets::Reference, n: &str| -> Result<serde_json::Value> {
+            serde_json::from_slice(
+                &r.read(&format!("data/minecraft/worldgen/material_rule/{n}.json"))?,
+            )
+            .map_err(|e| e.to_string())
+        };
+        let bedrock = read(r, "bedrock_floor")?;
+        let underground = read(r, "overworld/underground")?;
+        let copper = read(r, "overworld/copper_ore_vein")?;
+        let iron = read(r, "overworld/iron_ore_vein")?;
+        let grad = underground["sequence"]
+            .as_array()
+            .ok_or("Missing underground rules")?
+            .iter()
+            .find(|v| v["if_true"]["type"] == "minecraft:vertical_gradient")
+            .ok_or("Missing deepslate gradient")?;
+        let settings: serde_json::Value = serde_json::from_slice(
+            &r.read("data/minecraft/worldgen/noise_settings/overworld.json")?,
+        )
+        .map_err(|e| e.to_string())?;
+        let min = settings["noise"]["min_y"]
+            .as_i64()
+            .ok_or("Missing source min_y")? as i32;
+        let height = settings["noise"]["height"]
+            .as_i64()
+            .ok_or("Missing source height")? as i32;
+        let mut c = DensityCompiler {
+            reference: r,
+            seed,
+            n: Default::default(),
+            active: Default::default(),
+        };
+        let copper = OreMaterial::load(&mut c, &copper)?;
+        let iron = OreMaterial::load(&mut c, &iron)?;
+        Ok(Self {
+            bedrock: VerticalMaterial::load(&bedrock, seed, min, height)?,
+            deepslate: VerticalMaterial::load(grad, seed, min, height)?,
+            copper,
+            iron,
+            noise: c.n,
+            ore_random: material_rng(seed, "minecraft:ore"),
+        })
+    }
+    fn sample(&self, p: [i32; 3]) -> [&str; 4] {
+        [
+            self.bedrock.sample(p),
+            self.copper.sample(&self.noise, self.ore_random, p),
+            self.iron.sample(&self.noise, self.ore_random, p),
+            self.deepslate.sample(p),
+        ]
+    }
+}
+pub fn verify_initial_materials(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
+    let table =
+        std::fs::read_to_string(path.join("source-rules.tsv")).map_err(|e| e.to_string())?;
+    let (mut seed, mut material) = (None, None);
+    let (mut rows, mut mismatches) = (0, 0);
+    let mut counts = std::collections::BTreeMap::new();
+    let mut examples = Vec::new();
+    for line in table.lines() {
+        let p = line.split('\t').collect::<Vec<_>>();
+        if p.len() != 8 {
+            return Err("Invalid source material rule row".into());
+        }
+        let s = p[0].parse::<i64>().map_err(|e| e.to_string())? as u64;
+        if seed != Some(s) {
+            seed = Some(s);
+            material = Some(InitialMaterials::load(r, s)?);
+        }
+        let xyz = p[1..4]
+            .iter()
+            .map(|s| s.parse::<i32>().map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>>>()?;
+        let result = material.as_ref().unwrap().sample([xyz[0], xyz[1], xyz[2]]);
+        for k in 0..4 {
+            if result[k] != p[k + 4] {
+                mismatches += 1;
+                if examples.len() < 5 {
+                    examples.push(format!("{line}: rule {k} got {}", result[k]));
+                }
+            }
+            if result[k] != "-" {
+                *counts.entry(result[k].to_string()).or_insert(0usize) += 1;
+            }
+        }
+        rows += 1;
+    }
+    let report = format!(
+        "source_context_rows={rows}\nrule_decisions={}\nmismatches={mismatches}\nsource_rule_outputs={counts:?}\nexamples={examples:?}\nsource_scope=bedrock,copper_vein,iron_vein,deepslate_in_plains\nfull_chunk_materials_integrated=false\n",
+        rows * 4
+    );
+    if rows != 178176 || mismatches != 0 {
+        return Err(report);
+    }
+    Ok(report)
+}
 pub fn verify_normal(r: &mut crate::assets::Reference, path: &Path) -> Result<String> {
     let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut key = None;

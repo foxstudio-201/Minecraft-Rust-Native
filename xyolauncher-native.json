@@ -547,5 +547,29 @@
     "liveWorldIntegrated": false,
     "materialSurfaceCarversFeaturesPending": true,
     "verifiedExeSha256": "6F6B165ACB4B76ED6E787C077238548CDFB4FA58C188E9446BBFF43F03024276"
+  },
+  "sourceInitialMaterialOracle": {
+    "checkpoint": "4.1-dev",
+    "seeds": [
+      0,
+      2641,
+      -2641
+    ],
+    "contextRows": 178176,
+    "ruleDecisions": 712704,
+    "mismatches": 0,
+    "outputs": {
+      "bedrock": 4595,
+      "deepslate": 105266,
+      "copper_ore": 33,
+      "granite": 193,
+      "raw_copper_block": 1,
+      "deepslate_iron_ore": 67,
+      "tuff": 214,
+      "raw_iron_block": 1
+    },
+    "scope": "bedrock,copper_vein,iron_vein,deepslate in controlled plains context",
+    "fullChunkMaterialsIntegrated": false,
+    "verifiedExeSha256": "95264B5DD751406502F883EDC8D317EBB5E255C7F70C1C60677D084FEE626D6A"
   }
 }

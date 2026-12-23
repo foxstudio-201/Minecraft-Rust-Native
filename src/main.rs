@@ -86,6 +86,7 @@ struct Launch {
     density_volume_reference: Option<PathBuf>,
     biome_reference: Option<PathBuf>,
     aquifer_reference: Option<PathBuf>,
+    material_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -122,6 +123,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut density_volume_reference = None;
     let mut biome_reference = None;
     let mut aquifer_reference = None;
+    let mut material_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -169,6 +171,11 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-material-reference" => {
+                material_reference = Some(PathBuf::from(
+                    it.next().ok_or("Missing material reference directory")?,
+                ));
             }
             "--native-aquifer-reference" => {
                 aquifer_reference = Some(PathBuf::from(
@@ -313,6 +320,7 @@ fn launch_args() -> Result<Launch, String> {
         density_volume_reference,
         biome_reference,
         aquifer_reference,
+        material_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -2048,6 +2056,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.material_reference {
+        fs::write(
+            dir.join("original-material-rules-proof.txt"),
+            worldgen::verify_initial_materials(&mut reference, path)?,
         )
         .map_err(|e| e.to_string())?;
     }
