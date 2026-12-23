@@ -25,7 +25,12 @@ pub const DANDELION: u8 = 22;
 pub const LOG_X: u8 = 23;
 pub const LOG_Z: u8 = 24;
 pub const EXTRA_CUBE_START: u8 = 25;
-pub const EXTRA_CUBES: [&str; 28] = [
+pub const GLOWSTONE: u8 = 52;
+pub const DEEPSLATE: u8 = 53;
+pub const GRAVEL: u8 = 54;
+pub const COPPER_ORE: u8 = 55;
+pub const RAW_COPPER_BLOCK: u8 = 56;
+pub const EXTRA_CUBES: [&str; 32] = [
     "cobblestone",
     "mossy_cobblestone",
     "granite",
@@ -54,6 +59,10 @@ pub const EXTRA_CUBES: [&str; 28] = [
     "coal_block",
     "iron_block",
     "glowstone",
+    "deepslate",
+    "gravel",
+    "copper_ore",
+    "raw_copper_block",
 ];
 pub const MAX_BLOCK: u8 = EXTRA_CUBE_START + EXTRA_CUBES.len() as u8 - 1;
 pub fn extra_cube(b: u8) -> Option<&'static str> {
@@ -67,10 +76,11 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
     match b {
         LOG_X => Some("cube/oak_log/axis=x".into()),
         LOG_Z => Some("cube/oak_log/axis=z".into()),
+        DEEPSLATE => Some("cube/deepslate/axis=y".into()),
         _ => extra_cube(b).map(|n| format!("cube/{n}")),
     }
 }
-pub const CATALOG: [u8; 41] = [
+pub const CATALOG: [u8; 45] = [
     GRASS,
     DIRT,
     STONE,
@@ -112,6 +122,10 @@ pub const CATALOG: [u8; 41] = [
     50,
     51,
     52,
+    DEEPSLATE,
+    GRAVEL,
+    COPPER_ORE,
+    RAW_COPPER_BLOCK,
 ];
 pub fn plant(b: u8) -> bool {
     b == SHORT_GRASS || b == DANDELION

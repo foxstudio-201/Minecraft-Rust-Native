@@ -445,6 +445,7 @@ pub(crate) struct Atlas {
     pub(crate) summary: String,
     pub(crate) hud: Option<HudAssets>,
     pub(crate) models: BTreeMap<String, Vec<ModelQuad>>,
+    pub(crate) weights: BTreeMap<String, Vec<u32>>,
 }
 pub(crate) struct Image {
     pub(crate) width: usize,
@@ -1030,28 +1031,47 @@ fn source_cube(
     b: u8,
     tiles: &mut Vec<Vec<Layer>>,
     grass: [u8; 3],
-) -> Result<Vec<ModelQuad>> {
+) -> Result<Vec<(u32, Vec<ModelQuad>)>> {
     let state = crate::palette::game_state(b);
     let name = state
         .name
         .strip_prefix("minecraft:")
         .ok_or("Unexpected cube namespace")?;
     let data = r.json(&format!("assets/minecraft/blockstates/{name}.json"))?;
-    let selectors = variants(&data, &state.properties)?;
-    if selectors.len() != 1 {
-        return Err(format!("Unsupported multi-model cube {name}"));
+    if data.get("multipart").is_some() {
+        return Err(format!("Generic cube {name} multipart unsupported"));
     }
-    if data["variants"]
+    let variants = data["variants"]
         .as_object()
-        .is_some_and(|v| v.values().any(Value::is_array))
-    {
-        return Err(format!(
-            "Weighted model alternatives not yet supported for {name}"
-        ));
+        .ok_or("Missing cube variants")?;
+    let mut matches = variants
+        .iter()
+        .filter(|(k, _)| selector_matches(k, &state.properties));
+    let (_, v) = matches.next().ok_or("Missing cube variant")?;
+    if matches.next().is_some() {
+        return Err("Multiple cube variant matches".into());
     }
-    let mesh = bake_variant(r, selectors[0], tiles, grass)?;
-    validated_cube(&mesh).map_err(|e| format!("{name}: {e}"))?;
-    Ok(mesh)
+    let list: Vec<&Value> = v
+        .as_array()
+        .map(|a| a.iter().collect())
+        .unwrap_or_else(|| vec![v]);
+    if list.is_empty() {
+        return Err("Empty cube weighted variants".into());
+    }
+    let mut out = Vec::new();
+    for v in list {
+        let w = v["weight"].as_u64().unwrap_or(1);
+        if w == 0 || w > i32::MAX as u64 {
+            return Err("Invalid source cube model weight".into());
+        }
+        let mesh = bake_variant(r, v, tiles, grass)?;
+        validated_cube(&mesh).map_err(|e| format!("{name}: {e}"))?;
+        out.push((w as u32, mesh));
+    }
+    if out.iter().map(|(w, _)| *w as u64).sum::<u64>() > i32::MAX as u64 {
+        return Err("Source cube total weight overflow".into());
+    }
+    Ok(out)
 }
 pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Result<Atlas> {
     let biome = r.json("data/minecraft/worldgen/biome/plains.json")?;
@@ -1143,14 +1163,21 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         }
     }
     let mut models = build_model_examples(r, &mut tile_keys, grass, &mut report)?;
+    let mut weights = BTreeMap::new();
     for b in crate::world::LOG_X..=crate::world::MAX_BLOCK {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
-        let mesh = source_cube(r, b, &mut tile_keys, grass)?;
+        let variants = source_cube(r, b, &mut tile_keys, grass)?;
         report.push_str(&format!(
-            "generic_cube={key} full_geometry_faces={} model_source=blockstate_json\n",
-            mesh.len()
+            "generic_cube={key} alternatives={} model_source=blockstate_json\n",
+            variants.len()
         ));
-        models.insert(key, mesh);
+        if variants.len() > 1 {
+            weights.insert(key.clone(), variants.iter().map(|(w, _)| *w).collect());
+            for (i, (_, mesh)) in variants.iter().enumerate() {
+                models.insert(format!("{key}/weighted/{i}"), mesh.clone());
+            }
+        }
+        models.insert(key, variants.into_iter().next().unwrap().1);
     }
     report.push_str(&format!(
         "generic_cube_validated_states={}\n",
@@ -1226,6 +1253,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         summary: report,
         hud: Some(hud),
         models,
+        weights,
     })
 }
 pub(crate) fn uv(face: usize, position: [f32; 3], f: Face, tiles: usize) -> [f32; 2] {

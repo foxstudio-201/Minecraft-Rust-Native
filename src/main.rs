@@ -89,6 +89,7 @@ struct Launch {
     material_reference: Option<PathBuf>,
     surface_material_reference: Option<PathBuf>,
     column_reference: Option<PathBuf>,
+    weighted_variant_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -128,6 +129,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut material_reference = None;
     let mut surface_material_reference = None;
     let mut column_reference = None;
+    let mut weighted_variant_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -175,6 +177,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-weighted-variant-reference" => {
+                weighted_variant_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing variant oracle")?));
             }
             "--native-column-reference" => {
                 column_reference = Some(PathBuf::from(
@@ -338,6 +344,7 @@ fn launch_args() -> Result<Launch, String> {
         material_reference,
         surface_material_reference,
         column_reference,
+        weighted_variant_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -1525,7 +1532,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 }
                             }
                         }
-                        scene.set((-4, 53, -1), MAX_BLOCK);
+                        scene.set((-4, 53, -1), GLOWSTONE);
                         let lights = lightblocks::ProofLighting::build(
                             &scene,
                             profiles,
@@ -1626,7 +1633,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             ..camera.clone()
                         };
                         let mut actor = actor;
-                        actor.hotbar[0] = MAX_BLOCK;
+                        actor.hotbar[0] = GLOWSTONE;
                         if let Some(sky) = sky_source.as_ref() {
                             renderer.set_proof_sky(Some(sky.sample(0, 18000, 0., 0.)?), 0, 0.);
                         }
@@ -1666,7 +1673,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         Renderer::capture(&dir.join("native-glowstone-broken.bmp"), 1280, 720)
                             .map_err(|e| e.to_string())?;
                         let start = Instant::now();
-                        if !scene.interact(&actor, true) || scene.get(at.0, at.1, at.2) != MAX_BLOCK
+                        if !scene.interact(&actor, true) || scene.get(at.0, at.1, at.2) != GLOWSTONE
                         {
                             return Err("Light action place failed".into());
                         }
@@ -1693,7 +1700,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             (0, 0),
                         )?;
                         if light_reload.levels((-3, 53, -1)) != near
-                            || reload.get(at.0, at.1, at.2) != MAX_BLOCK
+                            || reload.get(at.0, at.1, at.2) != GLOWSTONE
                         {
                             return Err("Light source reload failed".into());
                         }
@@ -2073,6 +2080,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.weighted_variant_reference {
+        fs::write(
+            dir.join("original-weighted-variant-proof.txt"),
+            render::verify_weighted_variant(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

@@ -125,7 +125,65 @@ pub(crate) fn prototype_atlas() -> Atlas {
         summary: "prototype_textures=true\n".into(),
         hud: None,
         models: BTreeMap::new(),
+        weights: BTreeMap::new(),
     }
+}
+pub fn block_render_seed((x, y, z): Pos) -> i64 {
+    let n = (x.wrapping_mul(3129871) as i64) ^ (z as i64).wrapping_mul(116129781) ^ y as i64;
+    n.wrapping_mul(n)
+        .wrapping_mul(42317861)
+        .wrapping_add(n.wrapping_mul(11))
+        >> 16
+}
+pub fn weighted_variant(p: Pos, weights: &[u32]) -> usize {
+    let bound = weights.iter().sum::<u32>();
+    assert!(bound > 0 && bound <= i32::MAX as u32);
+    let mut state = (block_render_seed(p) as u64 ^ 0x5deece66d) & ((1u64 << 48) - 1);
+    let mut next = || {
+        state = state.wrapping_mul(0x5deece66d).wrapping_add(0xb) & ((1u64 << 48) - 1);
+        (state >> 17) as u32
+    };
+    let mut target = if bound.is_power_of_two() {
+        ((bound as u64 * next() as u64) >> 31) as u32
+    } else {
+        loop {
+            let bits = next();
+            let value = bits % bound;
+            if (bits.wrapping_sub(value).wrapping_add(bound - 1) as i32) >= 0 {
+                break value;
+            }
+        }
+    };
+    for (i, w) in weights.iter().enumerate() {
+        if target < *w {
+            return i;
+        }
+        target -= *w;
+    }
+    unreachable!()
+}
+pub fn verify_weighted_variant(path: &std::path::Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let (mut count, mut errors, mut variants) = (0, 0, [0; 4]);
+    for l in text.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p.len() != 5 {
+            return Err("Bad source variant oracle".into());
+        }
+        let n = |i: usize| p[i].parse::<i32>().map_err(|e| e.to_string());
+        let pos = (n(0)?, n(1)?, n(2)?);
+        let v = weighted_variant(pos, &[1, 1, 1, 1]);
+        errors += (block_render_seed(pos) != p[3].parse::<i64>().map_err(|e| e.to_string())?
+            || v != n(4)? as usize) as usize;
+        variants[v] += 1;
+        count += 1;
+    }
+    if count != 2048 || errors != 0 {
+        return Err(format!("Weighted source mismatch {errors}/{count}"));
+    }
+    Ok(format!(
+        "source_variant_rows={count}\nmismatches={errors}\nvariant_counts={variants:?}\n"
+    ))
 }
 fn mesh(
     w: &World,
@@ -133,6 +191,7 @@ fn mesh(
     face_data: &[[Face; 6]; 9],
     tiles: usize,
     models: &BTreeMap<String, Vec<ModelQuad>>,
+    weights: &BTreeMap<String, Vec<u32>>,
     lights: Option<&crate::lightblocks::ProofLighting>,
 ) -> Vec<Vertex> {
     let mut out = Vec::new();
@@ -145,7 +204,16 @@ fn mesh(
                 if b == AIR {
                     continue;
                 }
-                if let Some(model) = w.model_key((x, y, z), b).and_then(|key| models.get(&key)) {
+                if let Some(model) = w.model_key((x, y, z), b).and_then(|key| {
+                    if let Some(w) = weights.get(&key) {
+                        models.get(&format!(
+                            "{key}/weighted/{}",
+                            weighted_variant((x, y, z), w)
+                        ))
+                    } else {
+                        models.get(&key)
+                    }
+                }) {
                     for q in model {
                         if let Some(f) = q.cull_face {
                             let n = NORMALS[f];
@@ -248,6 +316,7 @@ pub struct Renderer {
     tex: u32,
     hud: Option<HudTextures>,
     models: BTreeMap<String, Vec<ModelQuad>>,
+    weights: BTreeMap<String, Vec<u32>>,
     showcase: Vec<(String, Pos)>,
     proof_lighting: Option<crate::lightblocks::ProofLighting>,
     proof_sky: Option<crate::environment::SkyAttributes>,
@@ -304,6 +373,7 @@ impl Renderer {
                 tex,
                 hud,
                 models: atlas.models,
+                weights: atlas.weights,
                 showcase: Vec::new(),
                 proof_lighting: None,
                 proof_sky: None,
@@ -481,6 +551,7 @@ impl Renderer {
                             &self.faces,
                             self.tiles,
                             &self.models,
+                            &self.weights,
                             self.proof_lighting.as_ref(),
                         ),
                     );
@@ -1023,7 +1094,9 @@ mod tests {
         assert_eq!(p.hotbar[8], SHORT_GRASS);
         assert!(click(&mut p, 17 + 18 * 8, 120, true));
         assert_eq!(p.hotbar[8], AIR);
-        assert!(!click(&mut p, 161, 98, false));
+        assert!(click(&mut p, 161, 98, false));
+        assert_eq!(p.hotbar[8], RAW_COPPER_BLOCK);
+        assert!(!click(&mut p, 190, 98, false));
         assert_eq!(p.hotbar.len(), 9);
     }
     #[test]

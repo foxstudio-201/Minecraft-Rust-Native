@@ -50,7 +50,7 @@
   },
   "dataFoundation": {
     "indexedBlockstateAssets": 1313,
-    "renderedDefaultBlocks": 41,
+    "renderedDefaultBlocks": 45,
     "anvil": "read-only synthetic snapshots preserve exact state names/properties and optional sky/block light nibble arrays, including light-only sections; not playable import",
     "runtimeRegistryParity": false,
     "protocolStateIdParity": false,
@@ -632,5 +632,29 @@
     "blockPropertiesCompared": false,
     "playableWorldIntegrated": false,
     "verifiedExeSha256": "8E2C2B06E2F77F6515504003C5E641F75751D97227390A485830F5DD2289635D"
+  },
+  "terrainSourceModels": {
+    "checkpoint": "4.4-dev",
+    "sourceTerrainAdded": [
+      "minecraft:deepslate[axis=y]",
+      "minecraft:gravel",
+      "minecraft:copper_ore",
+      "minecraft:raw_copper_block"
+    ],
+    "nativeCatalogItems": 45,
+    "hotbarSlots": 9,
+    "genericExtraCubes": 32,
+    "sourceDeepslateVariants": 4,
+    "variantQueries": 2048,
+    "variantMismatches": 0,
+    "lightProfiles": 211,
+    "lightPairs": 267126,
+    "legacyLightProfilesPreserved": 205,
+    "sourceAoRegressionUnchanged": true,
+    "oldFrameChangedPixels": 78,
+    "oldFrameTotalPixels": 921600,
+    "columnTerrainPlayable": false,
+    "fluidRenderingIntegrated": false,
+    "verifiedExeSha256": "7B2D48A17ACE343D878960AADAF43973B539968BC4DB934655E6A68103F97476"
   }
 }

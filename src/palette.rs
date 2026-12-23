@@ -114,6 +114,7 @@ pub fn game_state(b: u8) -> &'static State {
                     DANDELION => ("dandelion", props(&[])),
                     LOG_X => ("oak_log", props(&[("axis", "x")])),
                     LOG_Z => ("oak_log", props(&[("axis", "z")])),
+                    DEEPSLATE => ("deepslate", props(&[("axis", "y")])),
                     b if extra_cube(b).is_some() => (extra_cube(b).unwrap(), props(&[])),
                     _ => {
                         let (f, t) = stair_state(b).expect("Known native state");
