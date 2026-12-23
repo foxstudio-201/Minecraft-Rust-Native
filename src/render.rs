@@ -321,6 +321,7 @@ struct HudTextures {
     edible_icons: [u32; 3],
     stick_icon: u32,
     wooden_pickaxe_icon: u32,
+    stone_pickaxe_icon: u32,
     air_icons: [u32; 3],
 }
 pub struct FluidVisuals {
@@ -430,6 +431,7 @@ impl Renderer {
                 edible_icons: h.edible_icons.each_ref().map(|i| upload(i)),
                 stick_icon: upload(&h.stick_icon),
                 wooden_pickaxe_icon: upload(&h.wooden_pickaxe_icon),
+                stone_pickaxe_icon: upload(&h.stone_pickaxe_icon),
                 air_icons: h.air_icons.each_ref().map(|i| upload(i)),
             });
             Self {
@@ -1189,8 +1191,8 @@ impl Renderer {
     unsafe fn stack_icon(&self, stack: ItemStack, anchor: [f32; 2]) {
         unsafe {
             self.icon(stack.id, anchor);
-            if stack.id == WOODEN_PICKAXE {
-                let (visible, wide, color) = crate::tool::bar(stack.damage);
+            if tool_item(stack.id) {
+                let (visible, wide, color) = crate::tool::bar_for(stack.id, stack.damage);
                 if visible {
                     glDisable(GL_TEXTURE_2D);
                     glDisable(GL_ALPHA_TEST);
@@ -1222,10 +1224,14 @@ impl Renderer {
             if b == AIR {
                 return;
             }
-            if b == WOODEN_PICKAXE {
+            if tool_item(b) {
                 if let Some(h) = &self.hud {
                     sprite(
-                        h.wooden_pickaxe_icon,
+                        if b == WOODEN_PICKAXE {
+                            h.wooden_pickaxe_icon
+                        } else {
+                            h.stone_pickaxe_icon
+                        },
                         anchor[0] - 8.,
                         anchor[1] - 8.,
                         16.,

@@ -17,6 +17,7 @@ pub(crate) fn item_id(name: &str) -> Option<u8> {
     match key {
         "stick" => Some(STICK),
         "wooden_pickaxe" => Some(WOODEN_PICKAXE),
+        "stone_pickaxe" => Some(STONE_PICKAXE),
         "apple" => Some(APPLE),
         "bread" => Some(BREAD),
         "cooked_beef" => Some(COOKED_BEEF),
@@ -63,6 +64,7 @@ impl Recipes {
             "oak_stairs",
             "oak_fence",
             "wooden_pickaxe",
+            "stone_pickaxe",
         ] {
             let data: Value =
                 serde_json::from_slice(&r.read(&format!("data/minecraft/recipe/{key}.json"))?)

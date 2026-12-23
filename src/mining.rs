@@ -52,6 +52,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "soul_soil" => Some((0.500000000f32, true)),
         "blue_ice" => Some((2.79999995f32, true)),
         "crafting_table" => Some((2.50000000f32, true)),
+        "cobbled_deepslate" => Some((3.5, false)),
         _ => None,
     }
 }
@@ -80,6 +81,7 @@ pub fn consume_placement(count: u8, success: bool) -> u8 {
 pub struct Loot {
     by_state: BTreeMap<u8, Option<Vec<ItemStack>>>,
     by_tool: BTreeMap<u8, Option<Vec<ItemStack>>>,
+    by_stone: BTreeMap<u8, Option<Vec<ItemStack>>>,
 }
 fn cond(v: &Value, block: u8) -> Option<bool> {
     if v.is_null() {
@@ -154,15 +156,18 @@ impl Loot {
     pub fn load(r: &mut Reference) -> Self {
         let mut by_state = BTreeMap::new();
         let mut by_tool = BTreeMap::new();
+        let mut by_stone = BTreeMap::new();
         for b in 1..=MAX_STATE {
             let name = &crate::palette::game_state(b).name;
             let Some((hard, correct)) = hardness(name) else {
                 continue;
             };
             let tool_correct = crate::tool::profile(name).is_some_and(|p| p.1);
-            if hard < 0. || (!correct && !tool_correct) {
+            let stone_correct = crate::tool::profile_for(STONE_PICKAXE, name).is_some_and(|p| p.1);
+            if hard < 0. || (!correct && !tool_correct && !stone_correct) {
                 by_state.insert(b, Some(vec![]));
                 by_tool.insert(b, Some(vec![]));
+                by_stone.insert(b, Some(vec![]));
                 continue;
             }
             let result = (|| {
@@ -197,12 +202,28 @@ impl Loot {
                     Some(vec![])
                 },
             );
-            by_tool.insert(b, if tool_correct { result } else { Some(vec![]) });
+            by_tool.insert(
+                b,
+                if tool_correct {
+                    result.clone()
+                } else {
+                    Some(vec![])
+                },
+            );
+            by_stone.insert(b, if stone_correct { result } else { Some(vec![]) });
         }
-        Self { by_state, by_tool }
+        Self {
+            by_state,
+            by_tool,
+            by_stone,
+        }
     }
-    pub fn tool_drops(&self, b: u8) -> Option<&[ItemStack]> {
-        self.by_tool.get(&b)?.as_deref()
+    pub fn tool_drops_for(&self, b: u8, id: u8) -> Option<&[ItemStack]> {
+        if id == STONE_PICKAXE {
+            self.by_stone.get(&b)?.as_deref()
+        } else {
+            self.by_tool.get(&b)?.as_deref()
+        }
     }
     pub fn drops(&self, b: u8) -> Option<&[ItemStack]> {
         self.by_state.get(&b)?.as_deref()
@@ -302,16 +323,16 @@ impl Controller {
         let state = w.get(pos.0, pos.1, pos.2);
         let name = &crate::palette::game_state(state).name;
         let selected = p.inventory_stack(27 + p.selected);
-        let Some(speed) = (if selected.id == WOODEN_PICKAXE {
-            crate::tool::progress(name, p.grounded, p.eye_water)
+        let Some(speed) = (if tool_item(selected.id) {
+            crate::tool::progress_for(selected.id, name, p.grounded, p.eye_water)
         } else {
             progress(name, p.grounded, p.eye_water)
         }) else {
             self.abort();
             return false;
         };
-        let Some(items) = (if selected.id == WOODEN_PICKAXE {
-            loot.tool_drops(state)
+        let Some(items) = (if tool_item(selected.id) {
+            loot.tool_drops_for(state, selected.id)
         } else {
             loot.drops(state)
         }) else {
@@ -341,7 +362,7 @@ impl Controller {
         let items = items.to_vec();
         let done = w.set(pos, if wet_slab(state) { WATER_START } else { AIR });
         if done {
-            if selected.id == WOODEN_PICKAXE {
+            if tool_item(selected.id) {
                 p.set_inventory_stack(
                     27 + p.selected,
                     crate::tool::after_mining(selected, hardness(name).unwrap().0),

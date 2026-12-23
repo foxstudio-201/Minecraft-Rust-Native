@@ -740,6 +740,9 @@ pub fn merge_pair(a: &mut DropEntity, b: &mut DropEntity, owner_equal: bool) {
 
 /// Source 26.4.1 ItemClusterRenderState seed for unmodified supported cube stacks.
 /// IDs independently queried through the source item registry, no model or texture copied.
+pub fn cluster_seed_for_check(id: u8) -> Option<u64> {
+    cluster_seed(id)
+}
 fn cluster_seed(id: u8) -> Option<u64> {
     match id {
         1 => Some(66),
@@ -785,6 +788,7 @@ fn cluster_seed(id: u8) -> Option<u64> {
         89 => Some(452),
         90 => Some(451),
         91 => Some(808),
+        95 => Some(9),
         94 => Some(417),
         _ => None,
     }

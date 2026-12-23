@@ -74,7 +74,8 @@ pub const BLUE_ICE: u8 = 91;
 pub const SLAB_WET_BOTTOM: u8 = 92;
 pub const SLAB_WET_TOP: u8 = 93;
 pub const CRAFTING_TABLE: u8 = 94;
-pub const MAX_STATE: u8 = 94;
+pub const COBBLED_DEEPSLATE: u8 = 95;
+pub const MAX_STATE: u8 = 95;
 pub fn wet_slab(b: u8) -> bool {
     matches!(b, SLAB_WET_BOTTOM | SLAB_WET_TOP)
 }
@@ -130,6 +131,7 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
         SOUL_SOIL => Some("cube/soul_soil".into()),
         BLUE_ICE => Some("cube/blue_ice".into()),
         CRAFTING_TABLE => Some("cube/crafting_table".into()),
+        COBBLED_DEEPSLATE => Some("cube/cobbled_deepslate".into()),
         _ => extra_cube(b).map(|n| format!("cube/{n}")),
     }
 }
@@ -141,11 +143,16 @@ pub const BREAD: u8 = 204;
 pub const COOKED_BEEF: u8 = 205;
 pub const STICK: u8 = 206;
 pub const WOODEN_PICKAXE: u8 = 207;
+pub const STONE_PICKAXE: u8 = 208;
 pub fn tool_item(id: u8) -> bool {
-    id == WOODEN_PICKAXE
+    matches!(id, WOODEN_PICKAXE | STONE_PICKAXE)
 }
 pub fn max_damage(id: u8) -> u16 {
-    if tool_item(id) { 59 } else { 0 }
+    match id {
+        WOODEN_PICKAXE => 59,
+        STONE_PICKAXE => 131,
+        _ => 0,
+    }
 }
 pub fn food_item(b: u8) -> bool {
     matches!(b, APPLE | BREAD | COOKED_BEEF)
@@ -153,7 +160,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
 }
-pub const CATALOG: [u8; 57] = [
+pub const CATALOG: [u8; 59] = [
     GRASS,
     DIRT,
     STONE,
@@ -211,6 +218,8 @@ pub const CATALOG: [u8; 57] = [
     SOUL_SOIL,
     BLUE_ICE,
     WOODEN_PICKAXE,
+    COBBLED_DEEPSLATE,
+    STONE_PICKAXE,
 ];
 pub fn plant(b: u8) -> bool {
     b == SHORT_GRASS || b == DANDELION
@@ -257,7 +266,7 @@ pub fn max_stack(id: u8) -> u8 {
     match id {
         AIR => 0,
         BUCKET => 16,
-        WATER_BUCKET | LAVA_BUCKET | WOODEN_PICKAXE => 1,
+        WATER_BUCKET | LAVA_BUCKET | WOODEN_PICKAXE | STONE_PICKAXE => 1,
         _ => 64,
     }
 }
@@ -1918,7 +1927,11 @@ impl World {
             || p.hotbar
                 .iter()
                 .any(|id| matches!(*id, STICK | CRAFTING_TABLE))
-            || self.edits.values().any(|&b| b == CRAFTING_TABLE)
+            || self
+                .edits
+                .values()
+                .any(|&b| matches!(b, CRAFTING_TABLE | COBBLED_DEEPSLATE))
+            || p.hotbar.iter().any(|&b| b == COBBLED_DEEPSLATE)
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",

@@ -130,6 +130,7 @@ struct Launch {
     drop_life_reference: Option<PathBuf>,
     cluster_reference: Option<PathBuf>,
     tool_reference: Option<PathBuf>,
+    stone_tool_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -203,6 +204,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut drop_life_reference = None;
     let mut cluster_reference = None;
     let mut tool_reference = None;
+    let mut stone_tool_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -250,6 +252,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-stone-tool-reference" => {
+                stone_tool_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing stone tool oracle")?));
             }
             "--native-tool-reference" => {
                 tool_reference = Some(PathBuf::from(it.next().ok_or("Missing tool oracle")?));
@@ -572,6 +578,7 @@ fn launch_args() -> Result<Launch, String> {
         drop_life_reference,
         cluster_reference,
         tool_reference,
+        stone_tool_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -1022,6 +1029,130 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.stone_tool_reference.as_ref() {
+                    let loot = loot.as_ref().ok_or("Missing source loot")?;
+                    let recipes = recipes.as_ref().ok_or("Missing source recipe")?;
+                    let report = tool::verify_for(
+                        &path.join("source-stone.tsv"),
+                        loot,
+                        world::STONE_PICKAXE,
+                    )?;
+                    let extra = tool::verify_for(
+                        &path.join("source-wood.tsv"),
+                        loot,
+                        world::WOODEN_PICKAXE,
+                    )?;
+                    let ui = startup_ui.as_ref().ok_or("Missing item font")?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = 0.;
+                    actor.x = 0.5;
+                    actor.y = 1.;
+                    actor.z = 3.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    actor.set_inventory_stack(27, world::ItemStack::new(world::WOODEN_PICKAXE, 1));
+                    scene.set((0, 2, 0), world::DEEPSLATE);
+                    let mut c = mining::Controller::default();
+                    for _ in 0..46 {
+                        c.tick(&mut scene, &mut actor, true, loot);
+                    }
+                    assert_eq!(scene.get(0, 2, 0), AIR);
+                    assert_eq!(
+                        scene.drops[0].stack,
+                        world::ItemStack::new(world::COBBLED_DEEPSLATE, 1)
+                    );
+                    for _ in 0..16 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    actor.pitch = -25.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-cobbled-deepslate-drop.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    for i in [0, 1, 2] {
+                        actor.table_crafting[i] =
+                            world::ItemStack::new(world::COBBLED_DEEPSLATE, 1);
+                    }
+                    for i in [4, 7] {
+                        actor.table_crafting[i] = world::ItemStack::new(world::STICK, 1);
+                    }
+                    let result = recipes.result(&actor.table_crafting);
+                    assert_eq!(result, world::ItemStack::new(world::STONE_PICKAXE, 1));
+                    renderer.draw_table_inventory(&actor, 1280, 720, (0, 0), result);
+                    ui.draw_table_text(&actor, 1280, 720, (0, 0), result);
+                    Renderer::capture(&dir.join("native-stone-pickaxe-craft.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(recipes.take_grid(&mut actor, true));
+                    actor.inventory_pickup(28, false);
+                    actor.selected = 1;
+                    assert_eq!(
+                        actor.inventory_stack(28),
+                        world::ItemStack::new(world::STONE_PICKAXE, 1)
+                    );
+                    actor.pitch = 0.;
+                    scene.set((0, 2, 0), STONE);
+                    let mut c = mining::Controller::default();
+                    let mut ticks = 0;
+                    while scene.get(0, 2, 0) != AIR && ticks < 40 {
+                        ticks += 1;
+                        c.tick(&mut scene, &mut actor, true, loot);
+                    }
+                    assert_eq!(ticks, 13);
+                    assert_eq!(actor.inventory_stack(28).damage, 1);
+                    let iron = crate::craft::item_id("minecraft:iron_block").unwrap();
+                    scene.set((0, 2, 0), iron);
+                    let mut c = mining::Controller::default();
+                    let mut iron_ticks = 0;
+                    while scene.get(0, 2, 0) != AIR && iron_ticks < 60 {
+                        iron_ticks += 1;
+                        c.tick(&mut scene, &mut actor, true, loot);
+                    }
+                    assert_eq!(iron_ticks, 39);
+                    assert_eq!(actor.inventory_stack(28).damage, 2);
+                    assert!(scene.drops.iter().any(|d| d.stack.id == iron));
+                    for _ in 0..15 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    actor.pitch = -25.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-stone-pickaxe-iron.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.set_inventory_stack(
+                        28,
+                        world::ItemStack::new(world::STONE_PICKAXE, 1).with_damage(65),
+                    );
+                    scene.set((2, 1, 0), world::COBBLED_DEEPSLATE);
+                    let save = dir.join("stone-tool.xyo");
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(actor.inventory_stack(28).damage, 65);
+                    assert_eq!(scene.get(2, 1, 0), world::COBBLED_DEEPSLATE);
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    renderer.draw_survival_inventory(
+                        &actor,
+                        1280,
+                        720,
+                        (0, 0),
+                        world::ItemStack::EMPTY,
+                    );
+                    Renderer::capture(&dir.join("native-stone-pickaxe-durability.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-stone-tool-proof.txt"),format!("{report}extended_wood:\n{extra}live_deepslate_drop_supported=true\nstone_recipe=true\nstone_mining_ticks={ticks}\niron_block_ticks={iron_ticks}\nsource_component_and_block_save_reopen=true\n")).map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.tool_reference.as_ref() {
                     let loot = loot.as_ref().ok_or("Missing source loot")?;
                     let recipes = recipes.as_ref().ok_or("Missing source recipe")?;
@@ -4988,6 +5119,15 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.stone_tool_reference {
+        let loot = mining::Loot::load(&mut reference);
+        fs::write(
+            dir.join("original-stone-tool-proof.txt"),
+            tool::verify_for(&path.join("source-stone.tsv"), &loot, world::STONE_PICKAXE)?
+                + &tool::verify_for(&path.join("source-wood.tsv"), &loot, world::WOODEN_PICKAXE)?,
         )
         .map_err(|e| e.to_string())?;
     }

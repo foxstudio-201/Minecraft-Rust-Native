@@ -1420,5 +1420,21 @@
     "sourceLootCases": 44,
     "liveStoneHeldTicks": 24,
     "sourceLootDeferred": 1
+  },
+  "stonePickaxe": {
+    "sourceStoneDurability": 131,
+    "verifiedExeSha256": "18033DC0744E54E7C0CCBAFD406B93943162D6FA6082A07F9541EF8C5CE05369",
+    "baselineChangedPixels": 115,
+    "liveIronBlockTicks": 39,
+    "sourceStoneMining": 200,
+    "sourceWoodDeferred": 0,
+    "sourceWoodMining": 200,
+    "sourceStoneLoot": 45,
+    "sourceWoodLoot": 46,
+    "liveStoneTicks": 13,
+    "checkpoint": "8.4-dev",
+    "sourceStoneBar": 131,
+    "newCobbledDeepslate": true,
+    "baselineMeanAbsoluteChannel": 0.0021053964
   }
 }
