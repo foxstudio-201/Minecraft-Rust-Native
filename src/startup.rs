@@ -367,6 +367,8 @@ pub struct NativeOptions {
     pub sensitivity: u16,
     pub invert_x: bool,
     pub invert_y: bool,
+    pub scroll_log: i16,
+    pub discrete_scroll: bool,
 }
 impl Default for NativeOptions {
     fn default() -> Self {
@@ -375,6 +377,8 @@ impl Default for NativeOptions {
             sensitivity: 50,
             invert_x: false,
             invert_y: false,
+            scroll_log: 0,
+            discrete_scroll: false,
         }
     }
 }
@@ -394,8 +398,18 @@ impl NativeOptions {
             }
             out.invert_x = v["invert_x"].as_bool().unwrap_or(false);
             out.invert_y = v["invert_y"].as_bool().unwrap_or(false);
+            if let Some(n) = v["scroll_log"]
+                .as_i64()
+                .filter(|n| (-200..=100).contains(n))
+            {
+                out.scroll_log = n as i16;
+            }
+            out.discrete_scroll = v["discrete_scroll"].as_bool().unwrap_or(false);
         }
         out
+    }
+    pub fn scroll_multiplier(self) -> f64 {
+        10f64.powf(self.scroll_log as f64 / 100.)
     }
     pub fn mouse_delta(self, dx: f64, dy: f64) -> (f32, f32) {
         // Actual MouseHandler.turnPlayer normal unsmoothed branch, Entity.turn float multiplier.
@@ -415,7 +429,7 @@ impl NativeOptions {
         }
         std::fs::write(
             p,
-            serde_json::to_vec(&serde_json::json!({"fov":self.fov,"sensitivity":self.sensitivity,"invert_x":self.invert_x,"invert_y":self.invert_y})).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&serde_json::json!({"fov":self.fov,"sensitivity":self.sensitivity,"invert_x":self.invert_x,"invert_y":self.invert_y,"scroll_log":self.scroll_log,"discrete_scroll":self.discrete_scroll})).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())
     }
@@ -522,6 +536,28 @@ pub fn settings_input(
                 opt.sensitivity = (((mx - s.i - 4) as f32 / (s.w - 8) as f32).clamp(0., 1.) * 100.)
                     .round() as u16;
             }
+            let wheel = Rect {
+                i: w / 2 + 4,
+                j: 36,
+                w: 150,
+                h: 20,
+            };
+            if held && wheel.contains(mx, my) {
+                opt.scroll_log = -200
+                    + (((mx - wheel.i - 4) as f32 / (wheel.w - 8) as f32).clamp(0., 1.) * 300.)
+                        .round() as i16;
+            }
+            if edge
+                && (Rect {
+                    i: w / 2 - 154,
+                    j: 60,
+                    w: 150,
+                    h: 20,
+                })
+                .contains(mx, my)
+            {
+                opt.discrete_scroll = !opt.discrete_scroll;
+            }
             if edge
                 && (Rect {
                     i: w / 2 + 4,
@@ -547,6 +583,89 @@ pub fn settings_input(
         }
     }
     false
+}
+#[derive(Default)]
+pub struct WheelState {
+    x: f64,
+    y: f64,
+}
+impl WheelState {
+    pub fn event(&mut self, opts: NativeOptions, x: f64, y: f64, selected: usize) -> usize {
+        fn sign(v: f64) -> f64 {
+            if v > 0. {
+                1.
+            } else if v < 0. {
+                -1.
+            } else {
+                0.
+            }
+        }
+        let scale = opts.scroll_multiplier();
+        let (x, y) = if opts.discrete_scroll {
+            (sign(x) * scale, sign(y) * scale)
+        } else {
+            (x * scale, y * scale)
+        };
+        if self.x != 0. && sign(x) != sign(self.x) {
+            self.x = 0.;
+        }
+        if self.y != 0. && sign(y) != sign(self.y) {
+            self.y = 0.;
+        }
+        self.x += x;
+        self.y += y;
+        let (ix, iy) = (self.x as i32, self.y as i32);
+        self.x -= ix as f64;
+        self.y -= iy as f64;
+        let n = if iy == 0 { -ix } else { iy };
+        (selected as i32 - n.signum()).rem_euclid(9) as usize
+    }
+}
+pub fn verify_scroll(path: &Path) -> Result<usize> {
+    let data = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut last = None;
+    let mut state = WheelState::default();
+    let mut selected = 0;
+    let mut count = 0;
+    for line in data.trim_start_matches('\u{feff}').lines() {
+        let v = line.split('\t').collect::<Vec<_>>();
+        if v.len() != 5 {
+            return Err("Invalid scroll oracle row".into());
+        }
+        let log = v[0].parse::<i16>().map_err(|e| e.to_string())?;
+        let discrete = v[1].parse::<bool>().map_err(|e| e.to_string())?;
+        if last != Some((log, discrete)) {
+            state = WheelState::default();
+            selected = 0;
+            last = Some((log, discrete));
+        }
+        let x = v[2].parse::<f64>().map_err(|e| e.to_string())?;
+        let y = v[3].parse::<f64>().map_err(|e| e.to_string())?;
+        let expected = v[4].parse::<usize>().map_err(|e| e.to_string())?;
+        selected = state.event(
+            NativeOptions {
+                scroll_log: log,
+                discrete_scroll: discrete,
+                ..NativeOptions::default()
+            },
+            x,
+            y,
+            selected,
+        );
+        if selected != expected {
+            return Err(format!(
+                "Original scroll mismatch row {}: {} vs {}",
+                count + 1,
+                selected,
+                expected
+            ));
+        }
+        count += 1;
+    }
+    if count != 150 {
+        return Err(format!("Expected 150 oracle rows, got {count}"));
+    }
+    Ok(count)
 }
 #[derive(Clone, Copy)]
 struct Tex {
@@ -1764,6 +1883,47 @@ impl StartupUi {
                 .enumerate()
                 {
                     let b = rect(i + 1);
+                    if i == 0 {
+                        let hover = b.contains(mx, my);
+                        slice(self.sliders[usize::from(hover)], b, 3);
+                        let x = b.i
+                            + ((b.w - 8) as f32 * (opt.scroll_log + 200) as f32 / 300.).round()
+                                as i32;
+                        slice(
+                            self.sliders[2 + usize::from(hover)],
+                            Rect {
+                                i: x,
+                                j: b.j,
+                                w: 8,
+                                h: 20,
+                            },
+                            2,
+                        );
+                        self.font.centered(
+                            &format!("{}: {:.2}", self.tr(k), opt.scroll_multiplier()),
+                            b.i + b.w / 2,
+                            b.j + 6,
+                            WHITE,
+                        );
+                        continue;
+                    }
+                    if i == 1 {
+                        self.button(
+                            b,
+                            &format!(
+                                "{}: {}",
+                                self.tr(k),
+                                self.tr(if opt.discrete_scroll {
+                                    "options.on"
+                                } else {
+                                    "options.off"
+                                })
+                            ),
+                            true,
+                            b.contains(mx, my),
+                        );
+                        continue;
+                    }
                     let label = if i == 2 || i == 3 {
                         format!(
                             "{}: {}",
@@ -1826,6 +1986,31 @@ impl StartupUi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn source_scroll_accumulator_wrap() {
+        let mut w = WheelState::default();
+        let o = NativeOptions::default();
+        let mut selected = 0;
+        for x in [0.25, 0.25, 0.25] {
+            selected = w.event(o, 0., x, selected);
+            assert_eq!(selected, 0);
+        }
+        selected = w.event(o, 0., 0.25, selected);
+        assert_eq!(selected, 8);
+        selected = w.event(o, 0., -1., selected);
+        assert_eq!(selected, 0);
+        selected = w.event(o, 0., -0.8, selected);
+        assert_eq!(selected, 0);
+        selected = w.event(o, 0., 0.4, selected);
+        assert_eq!(selected, 0);
+        selected = w.event(o, 0., 0.6, selected);
+        assert_eq!(selected, 8);
+        let d = NativeOptions {
+            discrete_scroll: true,
+            ..o
+        };
+        assert_eq!(w.event(d, 0., -0.01, 8), 0);
+    }
     #[test]
     fn mouse_source_formula_and_invert() {
         let a = NativeOptions::default();

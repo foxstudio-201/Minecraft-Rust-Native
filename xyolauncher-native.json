@@ -215,6 +215,19 @@
         "invertMouseY": true,
         "nativePersistence": true,
         "completeControlParity": false
+      },
+      "scrollSettings": {
+        "sourceScrollWheelHandlerOracleRows": 150,
+        "allRowsEqual": true,
+        "nativeWheelEventIntegration": true,
+        "nineSlotWrap": true,
+        "scrollSensitivityLogRange": [
+          -200,
+          100
+        ],
+        "discreteScroll": true,
+        "persistent": true,
+        "guiScrollParity": false
       }
     }
   },

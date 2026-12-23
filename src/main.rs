@@ -74,6 +74,7 @@ struct Launch {
     ao_reference: Option<PathBuf>,
     sky_reference: Option<PathBuf>,
     star_reference: Option<PathBuf>,
+    scroll_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -99,6 +100,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut ao_reference = None;
     let mut sky_reference = None;
     let mut star_reference = None;
+    let mut scroll_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -146,6 +148,9 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-scroll-reference" => {
+                scroll_reference = Some(PathBuf::from(it.next().ok_or("Missing scroll oracle")?));
             }
             "--native-star-reference" => {
                 star_reference = Some(PathBuf::from(
@@ -233,6 +238,7 @@ fn launch_args() -> Result<Launch, String> {
         ao_reference,
         sky_reference,
         star_reference,
+        scroll_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -650,6 +656,56 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
                 if let Some(ui) = startup_ui.as_ref() {
+                    let mut scroll = startup::WheelState::default();
+                    let mut scroll_opts = startup::NativeOptions::default();
+                    let original_slot = p.selected;
+                    let mut actor = p.clone();
+                    actor.selected = scroll.event(scroll_opts, 0., 1., 0);
+                    assert_eq!(actor.selected, 8);
+                    renderer.draw(&w, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-scroll-slot9.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    actor.selected = scroll.event(scroll_opts, 0., -1., actor.selected);
+                    assert_eq!(actor.selected, 0);
+                    renderer.draw(&w, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-scroll-slot1.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mut scroll_tab = startup::SettingsTab::Mouse;
+                    startup::settings_input(
+                        &mut scroll_opts,
+                        &mut scroll_tab,
+                        1280,
+                        720,
+                        1090,
+                        130,
+                        true,
+                        true,
+                    );
+                    startup::settings_input(
+                        &mut scroll_opts,
+                        &mut scroll_tab,
+                        1280,
+                        720,
+                        350,
+                        205,
+                        true,
+                        true,
+                    );
+                    assert_eq!(scroll_opts.scroll_log, 100);
+                    assert!(scroll_opts.discrete_scroll);
+                    ui.draw_settings(scroll_opts, scroll_tab, 1280, 720, (350, 205), 0., false);
+                    Renderer::capture(&dir.join("native-scroll-settings.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let sp = dir.join("scroll-test.xyo");
+                    scroll_opts.save(&sp)?;
+                    assert_eq!(startup::NativeOptions::load(&sp), scroll_opts);
+                    let rows = cfg
+                        .scroll_reference
+                        .as_ref()
+                        .map(|r| startup::verify_scroll(r))
+                        .transpose()?
+                        .unwrap_or(0);
+                    fs::write(dir.join("scroll-proof.txt"),format!("source_oracle_rows={rows}\nslot_wrap_1_9_1=PASS\nscroll_settings_save_restore=PASS\noriginal_hotbar_unchanged={original_slot}\n")).map_err(|e|e.to_string())?;
                     let mut mouse_opts = startup::NativeOptions::default();
                     let mut tab = startup::SettingsTab::Main;
                     startup::settings_input(
@@ -1480,10 +1536,20 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut save_time = Instant::now();
                 let mut frames = 0_u32;
                 let mut msg = MSG::default();
+                let mut wheel_state = startup::WheelState::default();
                 'game: loop {
+                    let mut wheel_events = Vec::new();
                     while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                         if msg.message == WM_QUIT {
                             break 'game;
+                        }
+                        if msg.message == WM_MOUSEWHEEL || msg.message == WM_MOUSEHWHEEL {
+                            let d = ((msg.wParam >> 16) as u16 as i16) as f64 / 120.;
+                            wheel_events.push(if msg.message == WM_MOUSEWHEEL {
+                                (0., d)
+                            } else {
+                                (d, 0.)
+                            });
                         }
                         TranslateMessage(&msg);
                         DispatchMessageW(&msg);
@@ -1607,6 +1673,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 mouse.y,
                                 r && !last_right,
                             );
+                        }
+                    }
+                    if focus && !inventory && !paused {
+                        for (x, y) in wheel_events {
+                            p.selected = wheel_state.event(options, x, y, p.selected);
                         }
                     }
                     if captured && focus && !inventory && !paused {
