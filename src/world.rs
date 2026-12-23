@@ -1861,31 +1861,22 @@ impl World {
     pub fn tick_drops(&mut self, p: &mut Player) {
         for mut item in std::mem::take(&mut self.drops) {
             let body = &mut item.body;
-            let b = body.bounds().expanded(body.velocity);
-            // Dry collision only: fluid-entered entities stay persisted and visible,
-            // awaiting source water/lava support instead of being deleted or approximated.
-            let mut wet = false;
+            let mut delta = body.velocity;
+            delta[1] -= 0.04;
+            let b = body.bounds().expanded(delta);
+            // Lava damage/fire persistence is a separate source checkpoint. Preserve
+            // the item rather than deleting it under unverified damage rules.
+            let mut lava = false;
             for y in b.min[1].floor() as i32..=b.max[1].floor() as i32 {
                 for x in b.min[0].floor() as i32..=b.max[0].floor() as i32 {
                     for z in b.min[2].floor() as i32..=b.max[2].floor() as i32 {
-                        wet |= contained_fluid(self.get(x, y, z)).is_some();
+                        lava |= contained_fluid(self.get(x, y, z))
+                            .is_some_and(|(k, _)| k == crate::fluid::FluidKind::Lava);
                     }
                 }
             }
-            if !wet {
-                let [x, y, z] = body.pos;
-                let friction =
-                    if self.get(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)
-                        == BLUE_ICE
-                    {
-                        0.989
-                    } else {
-                        0.6
-                    };
-                let mut delta = body.velocity;
-                delta[1] -= 0.04;
-                let shapes = crate::collision::groups(self, body.bounds().expanded(delta), false);
-                body.dry_tick(&shapes, friction);
+            if !lava {
+                body.fluid_tick(self);
                 item.stack = crate::drops::try_pickup(*body, p, item.stack);
             }
             if item.stack.id != AIR && body.age < 6000 && body.pos[1] >= self.min_y() as f64 - 64. {

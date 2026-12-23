@@ -1378,5 +1378,15 @@
     "sourceTextures": 10,
     "checkpoint": "7.9-dev",
     "releaseClearsOverlay": true
+  },
+  "wetDroppedItem": {
+    "sourceTrajectories": 8,
+    "lavaDamageDeferred": true,
+    "verifiedExeSha256": "5E9A9BDC3F740678458ABEB5E1403377851036CE3C951F593DCEE8E09251B78F",
+    "checkpoint": "8.0-dev",
+    "sourceTicks": 800,
+    "liveWater": true,
+    "maxError": 0,
+    "saveReopen": true
   }
 }

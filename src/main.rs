@@ -125,6 +125,7 @@ struct Launch {
     mining_reference: Option<PathBuf>,
     drop_reference: Option<PathBuf>,
     crack_reference: Option<PathBuf>,
+    wet_drop_reference: Option<PathBuf>,
     live_source_lighting: bool,
     shaderpack_root: Option<PathBuf>,
     mod_root: Option<PathBuf>,
@@ -194,6 +195,7 @@ fn launch_args() -> Result<Launch, String> {
     let mut mining_reference = None;
     let mut drop_reference = None;
     let mut crack_reference = None;
+    let mut wet_drop_reference = None;
     let mut live_source_lighting = false;
     let mut shaderpack_root = None;
     let mut mod_root = None;
@@ -241,6 +243,10 @@ fn launch_args() -> Result<Launch, String> {
                 data_proof = Some(PathBuf::from(
                     it.next().ok_or("Missing data proof directory")?,
                 ))
+            }
+            "--native-wet-drop-reference" => {
+                wet_drop_reference =
+                    Some(PathBuf::from(it.next().ok_or("Missing wet drop oracle")?));
             }
             "--native-crack-reference" => {
                 crack_reference = Some(PathBuf::from(it.next().ok_or("Missing crack oracle")?));
@@ -544,6 +550,7 @@ fn launch_args() -> Result<Launch, String> {
         mining_reference,
         drop_reference,
         crack_reference,
+        wet_drop_reference,
         live_source_lighting,
         shaderpack_root,
         mod_root,
@@ -994,6 +1001,83 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
+                if let Some(path) = cfg.wet_drop_reference.as_ref() {
+                    let report = drops::verify_wet(path)?;
+                    let mut scene = World::new_flat(
+                        cfg.seed,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 65],
+                        },
+                    );
+                    for x in -3..=3 {
+                        for z in -3..=3 {
+                            for y in 1..=3 {
+                                scene.set(
+                                    (x, y, z),
+                                    if x == -3 || x == 3 || z == -3 || z == 3 {
+                                        STONE
+                                    } else {
+                                        WATER_START
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    let mut actor = scene.spawn();
+                    actor.selected = 0;
+                    actor.yaw = 0.;
+                    actor.pitch = -38.;
+                    actor.x = 0.5;
+                    actor.y = 4.5;
+                    actor.z = 5.5;
+                    actor.motion_position = None;
+                    for i in 0..37 {
+                        actor.set_inventory_stack(i, world::ItemStack::EMPTY);
+                    }
+                    scene.spawn_drop((0, 1, 1), world::ItemStack::new(DIRT, 1));
+                    let body = &mut scene.drops[0].body;
+                    body.pos = [0.5, 1.25, 1.5];
+                    body.velocity = [0.; 3];
+                    body.phase = 1;
+                    for _ in 0..100 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    assert_eq!(scene.drops.len(), 1);
+                    let body = scene.drops[0].body;
+                    assert!((body.pos[1] - 2.68745967730628).abs() < 1e-9);
+                    assert!((body.velocity[1] - 0.02125083624611462).abs() < 1e-9);
+                    // After proving the exact 100 source ticks, show the item nearer the
+                    // water surface for a readable gameplay capture.
+                    for _ in 0..55 {
+                        scene.tick_drops(&mut actor);
+                    }
+                    assert!(scene.drops[0].body.pos[1] > 3.5);
+                    actor.pitch = -29.;
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-water-drop-floats.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("water-drop.xyo");
+                    let before = scene.drops[0].encode();
+                    scene.save(&save, &actor).map_err(|e| e.to_string())?;
+                    let (mut scene, mut actor) =
+                        World::restore(&save).map_err(|e| e.to_string())?;
+                    assert_eq!(scene.drops[0].encode(), before);
+                    actor.x = 0.5;
+                    actor.y = 3.4;
+                    actor.z = 2.3;
+                    actor.motion_position = None;
+                    scene.tick_drops(&mut actor);
+                    assert!(scene.drops.is_empty());
+                    assert_eq!(actor.inventory_stack(27), world::ItemStack::new(DIRT, 1));
+                    renderer.sync(&mut scene, &actor);
+                    renderer.draw(&scene, &actor, 1280, 720);
+                    Renderer::capture(&dir.join("native-water-drop-picked.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-wet-drop-proof.txt"),report+"live_source_water_float_and_pickup=true\nwater_item_save_reopen_exact=true\n").map_err(|e|e.to_string())?;
+                }
                 if let Some(path) = cfg.crack_reference.as_ref() {
                     let report = mining::verify_crack_uv(path)?;
                     let loot = loot.as_ref().ok_or("Missing loot")?;
@@ -4647,6 +4731,13 @@ fn data_proof(cfg: &Launch, dir: &std::path::Path) -> Result<(), String> {
         fs::write(
             dir.join("original-blended-noise-proof.txt"),
             worldgen::verify_climate(&mut reference, path, 3)?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = &cfg.wet_drop_reference {
+        fs::write(
+            dir.join("original-wet-drop-proof.txt"),
+            drops::verify_wet(path)?,
         )
         .map_err(|e| e.to_string())?;
     }

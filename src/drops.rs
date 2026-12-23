@@ -22,10 +22,22 @@ impl DropBody {
     }
     // Exact dry full-block source fixture; liquids and arbitrary block interactions are not enabled here.
     pub fn dry_tick(&mut self, shapes: &[Bounds], friction: f32) {
+        self.motion_tick(shapes, friction, None);
+    }
+    fn motion_tick(&mut self, shapes: &[Bounds], friction: f32, fluid: Option<f64>) {
         if self.delay > 0 && self.delay != 32767 {
             self.delay -= 1;
         }
-        self.velocity[1] -= 0.04;
+        if let Some(drag) = fluid {
+            self.velocity[0] *= drag;
+            self.velocity[2] *= drag;
+            if self.velocity[1] < 0.05999999865889549 {
+                self.velocity[1] += 0.0005f32 as f64;
+            }
+        } else {
+            self.velocity[1] -= 0.04;
+        }
+
         let age = self.age + 1;
         if !self.grounded
             || self.velocity[0] * self.velocity[0] + self.velocity[2] * self.velocity[2]
@@ -66,6 +78,41 @@ impl DropBody {
             }
         }
         self.age = age;
+    }
+    pub fn fluid_tick(&mut self, w: &World) -> crate::travel::Immersion {
+        let info =
+            crate::travel::immersion_bounds(w, self.pos, self.velocity, self.bounds(), 0.125, true);
+        for i in 0..3 {
+            self.velocity[i] += info.impulse[i]
+        }
+        let fluid = if info.water_height > 0.10000000149011612 {
+            Some(0.99f32 as f64)
+        } else if info.lava_height > 0.10000000149011612 {
+            Some(0.95f32 as f64)
+        } else {
+            None
+        };
+        let [x, y, z] = self.pos;
+        let friction =
+            if w.get(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32) == BLUE_ICE {
+                0.989
+            } else {
+                0.6
+            };
+        let mut displacement = self.velocity;
+        if fluid.is_none() {
+            displacement[1] -= 0.04;
+        } else {
+            displacement[1] += 0.001;
+        }
+        let shapes = crate::collision::groups(w, self.bounds().expanded(displacement), false);
+        self.motion_tick(&shapes, friction, fluid);
+        let info =
+            crate::travel::immersion_bounds(w, self.pos, self.velocity, self.bounds(), 0.125, true);
+        for i in 0..3 {
+            self.velocity[i] += info.impulse[i]
+        }
+        info
     }
 }
 #[derive(Debug, Clone, Copy)]
@@ -325,4 +372,134 @@ pub fn verify(path: &Path) -> Result<String, String> {
         "source_item_entity_dry_trajectories={cases}\nsource_item_entity_ticks={ticks}\nsource_inventory_add_cases={pickup}\nsource_inventory_slots_compared={}\nsource_drop_mismatches=0\nmax_position_velocity_error={diff}\nlive_world_drops=false\nwet_physics=false\n",
         pickup * 37
     ))
+}
+
+/// Exact source ItemEntity 26.4.1 trajectories, including first surface entry,
+/// still water, both horizontal currents, and lava motion isolated with fireproof source items.
+/// The burning ordinary dirt case remains a separately named unimplemented damage check.
+pub fn verify_wet(path: &Path) -> Result<String, String> {
+    let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut world = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 165],
+        },
+    );
+    let mut state = DropBody {
+        pos: [0.; 3],
+        velocity: [0.; 3],
+        grounded: false,
+        age: 0,
+        delay: 10,
+        phase: 0,
+    };
+    let mut case = 0;
+    let mut samples = 0;
+    let mut max_err = 0f64;
+    let mut skipped = 0;
+    for line in source.lines() {
+        let f = line.split_whitespace().collect::<Vec<_>>();
+        let n = |i: usize| f[i].parse::<f64>().map_err(|e| e.to_string());
+        match f[0] {
+            "I" => {
+                case = n(1)? as usize;
+                world = World::new_flat(
+                    2641,
+                    FlatSpec {
+                        min: -64,
+                        height: 384,
+                        layers: vec![STONE; 165],
+                    },
+                );
+                let level = if matches!(case, 1 | 3 | 7) { 101 } else { 103 };
+                for x in 1..=14 {
+                    for z in 1..=14 {
+                        for y in 101..=108 {
+                            let l = match case {
+                                2 => x % 8,
+                                3 => 4,
+                                4 => 1,
+                                5 => z % 6,
+                                7 => 3,
+                                _ => 0,
+                            };
+                            world.set(
+                                (x, y, z),
+                                if y <= level {
+                                    fluid_id(
+                                        if case >= 6 {
+                                            crate::fluid::FluidKind::Lava
+                                        } else {
+                                            crate::fluid::FluidKind::Water
+                                        },
+                                        l as u8,
+                                    )
+                                } else {
+                                    AIR
+                                },
+                            );
+                        }
+                    }
+                }
+                state = DropBody {
+                    phase: n(2)? as u8,
+                    pos: [n(3)?, n(4)?, n(5)?],
+                    velocity: [n(6)?, n(7)?, n(8)?],
+                    grounded: false,
+                    age: 0,
+                    delay: 10,
+                };
+            }
+            "T" => {
+                if case == 8 {
+                    skipped += 1;
+                    continue;
+                }
+                let info = state.fluid_tick(&world);
+                let mut err = 0f64;
+                for i in 0..3 {
+                    err = err
+                        .max((state.pos[i] - n(3 + i)?).abs())
+                        .max((state.velocity[i] - n(6 + i)?).abs());
+                }
+                err = err
+                    .max((info.water_height - n(12)?).abs())
+                    .max((info.lava_height - n(13)?).abs());
+                max_err = max_err.max(err);
+                if err > 1e-8
+                    || state.grounded != (f[9] == "true")
+                    || state.delay != n(10)? as u16
+                    || state.age != n(11)? as u16
+                {
+                    return Err(format!(
+                        "Wet drop mismatch {case}:{} error {err} actual {state:?}; source {line}; water {} lava {}",
+                        f[2], info.water_height, info.lava_height
+                    ));
+                }
+                samples += 1;
+            }
+            _ => return Err("Unknown wet drop row".into()),
+        }
+    }
+    if samples != 800 || skipped != 2 {
+        return Err("Incomplete wet data".into());
+    }
+    Ok(format!(
+        "source_wet_trajectories=8\nsource_wet_ticks={samples}\nmax_error={max_err}\nsource_wet_mismatches=0\nsource_lava_damage_rows_deferred={skipped}\n"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn wet_oracle_when_supplied() {
+        if let Ok(path) = std::env::var("XYO_WET_ORACLE_PATH") {
+            println!(
+                "{}",
+                super::verify_wet(std::path::Path::new(&path)).unwrap()
+            );
+        }
+    }
 }

@@ -199,8 +199,18 @@ pub fn immersion(w: &World, pos: [f64; 3], velocity: [f64; 3]) -> Immersion {
     immersion_pose(w, pos, velocity, PlayerPose::Standing)
 }
 pub fn immersion_pose(w: &World, pos: [f64; 3], velocity: [f64; 3], pose: PlayerPose) -> Immersion {
-    use crate::fluid::FluidKind;
     let b = crate::collision::Bounds::player_pose(pos[0], pos[1], pos[2], pose);
+    immersion_bounds(w, pos, velocity, b, pose.eye() as f64, false)
+}
+pub fn immersion_bounds(
+    w: &World,
+    pos: [f64; 3],
+    velocity: [f64; 3],
+    b: crate::collision::Bounds,
+    eye_offset: f64,
+    non_player: bool,
+) -> Immersion {
+    use crate::fluid::FluidKind;
     let min = b.min.map(|v| (v + 0.001).floor() as i32);
     let max = b.max.map(|v| (v - 0.001).ceil() as i32 - 1);
     let mut h = [0f64; 2];
@@ -208,7 +218,7 @@ pub fn immersion_pose(w: &World, pos: [f64; 3], velocity: [f64; 3], pose: Player
     let mut seen = [false; 2];
     let mut sum = [[0f64; 3]; 2];
     let mut count = [0u32; 2];
-    let eye_y = pos[1] + pose.eye() as f64;
+    let eye_y = pos[1] + eye_offset;
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
@@ -259,7 +269,13 @@ pub fn immersion_pose(w: &World, pos: [f64; 3], velocity: [f64; 3], pose: Player
         if count[i] > 0 && len2(sum[i]) >= 0.000009999999747378752 {
             let scale = if i == 0 { 0.014 } else { 0.0023333333333333335 };
             for j in 0..3 {
-                impulse[j] += sum[i][j] * (1. / count[i] as f64) * scale;
+                impulse[j] += sum[i][j]
+                    * if non_player {
+                        1. / len2(sum[i]).sqrt()
+                    } else {
+                        1. / count[i] as f64
+                    }
+                    * scale;
             }
         }
     }
