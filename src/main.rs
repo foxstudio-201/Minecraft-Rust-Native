@@ -395,6 +395,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         }
         let driver = Renderer::driver();
         let mut options = startup::NativeOptions::load(&cfg.world);
+        let mut settings_tab = startup::SettingsTab::Main;
         renderer.fov = options.fov as f64;
         'session: loop {
             let mut return_title = false;
@@ -504,7 +505,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 page = startup::Page::Title;
                             } else if page == startup::Page::Options {
                                 options.save(&cfg.world)?;
-                                page = startup::Page::Title;
+                                match settings_tab {
+                                    startup::SettingsTab::Mouse => {
+                                        settings_tab = startup::SettingsTab::Controls
+                                    }
+                                    startup::SettingsTab::Controls => {
+                                        settings_tab = startup::SettingsTab::Main
+                                    }
+                                    startup::SettingsTab::Main => page = startup::Page::Title,
+                                }
                             } else if page == startup::Page::Create {
                                 page = startup::Page::Worlds;
                             }
@@ -512,15 +521,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         esc = escape;
                         if page == startup::Page::Options {
                             if click
-                                && startup::option_input(
+                                && startup::settings_input(
                                     &mut options,
+                                    &mut settings_tab,
                                     width,
                                     height,
                                     pt.x,
                                     pt.y,
                                     true,
+                                    !last,
                                 )
-                                && !last
                             {
                                 options.save(&cfg.world)?;
                                 page = startup::Page::Title;
@@ -560,7 +570,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 cfg.world.exists(),
                             ) {
                                 startup::Action::Worlds => page = startup::Page::Worlds,
-                                startup::Action::Options => page = startup::Page::Options,
+                                startup::Action::Options => {
+                                    settings_tab = startup::SettingsTab::Main;
+                                    page = startup::Page::Options;
+                                }
                                 startup::Action::Create => {
                                     page = startup::Page::Create;
                                     form =
@@ -577,8 +590,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                         last = click;
                         if page == startup::Page::Options {
-                            ui.draw_options(
+                            ui.draw_settings(
                                 options,
+                                settings_tab,
                                 width,
                                 height,
                                 (pt.x, pt.y),
@@ -636,6 +650,74 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 Renderer::capture(&dir.join("native-frame.bmp"), 1280, 720)
                     .map_err(|e| e.to_string())?;
                 if let Some(ui) = startup_ui.as_ref() {
+                    let mut mouse_opts = startup::NativeOptions::default();
+                    let mut tab = startup::SettingsTab::Main;
+                    startup::settings_input(
+                        &mut mouse_opts,
+                        &mut tab,
+                        1280,
+                        720,
+                        800,
+                        300,
+                        true,
+                        true,
+                    );
+                    assert_eq!(tab, startup::SettingsTab::Controls);
+                    ui.draw_settings(mouse_opts, tab, 1280, 720, (350, 130), 0., false);
+                    Renderer::capture(&dir.join("native-controls.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    startup::settings_input(
+                        &mut mouse_opts,
+                        &mut tab,
+                        1280,
+                        720,
+                        350,
+                        130,
+                        true,
+                        true,
+                    );
+                    assert_eq!(tab, startup::SettingsTab::Mouse);
+                    startup::settings_input(
+                        &mut mouse_opts,
+                        &mut tab,
+                        1280,
+                        720,
+                        615,
+                        130,
+                        true,
+                        true,
+                    );
+                    startup::settings_input(
+                        &mut mouse_opts,
+                        &mut tab,
+                        1280,
+                        720,
+                        800,
+                        200,
+                        true,
+                        true,
+                    );
+                    startup::settings_input(
+                        &mut mouse_opts,
+                        &mut tab,
+                        1280,
+                        720,
+                        350,
+                        270,
+                        true,
+                        true,
+                    );
+                    assert_eq!(mouse_opts.sensitivity, 100);
+                    assert!(mouse_opts.invert_x && mouse_opts.invert_y);
+                    ui.draw_settings(mouse_opts, tab, 1280, 720, (800, 200), 0., false);
+                    Renderer::capture(&dir.join("native-mouse-settings.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let (dx, dy) = mouse_opts.mouse_delta(100., -50.);
+                    assert!(dx < -61.4 && dy > 30.7);
+                    let mp = dir.join("mouse-test.xyo");
+                    mouse_opts.save(&mp)?;
+                    assert_eq!(startup::NativeOptions::load(&mp), mouse_opts);
+                    fs::write(dir.join("mouse-proof.txt"),format!("source_normal_mouse_formula=PASS\nsensitivity_max=100\ninvert_axes=true,true\ndelta_assertion={dx},{dy}\nsettings_saved_and_reloaded=PASS\n")).map_err(|e|e.to_string())?;
                     let mut tested = startup::NativeOptions::default();
                     ui.draw_options(tested, 1280, 720, (320, 115), 0., false);
                     Renderer::capture(&dir.join("native-options-normal.bmp"), 1280, 720)
@@ -1425,7 +1507,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if e && !esc && !inventory && startup_ui.is_some() {
                         if options_open {
                             options.save(&cfg.world)?;
-                            options_open = false;
+                            match settings_tab {
+                                startup::SettingsTab::Mouse => {
+                                    settings_tab = startup::SettingsTab::Controls
+                                }
+                                startup::SettingsTab::Controls => {
+                                    settings_tab = startup::SettingsTab::Main
+                                }
+                                startup::SettingsTab::Main => options_open = false,
+                            }
                         } else {
                             paused = !paused;
                         }
@@ -1451,15 +1541,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         let mut mouse = POINT::default();
                         GetCursorPos(&mut mouse);
                         windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
-                        if startup::option_input(
+                        if startup::settings_input(
                             &mut options,
+                            &mut settings_tab,
                             width,
                             height,
                             mouse.x,
                             mouse.y,
                             true,
-                        ) && !last_left
-                        {
+                            !last_left,
+                        ) {
                             options.save(&cfg.world)?;
                             options_open = false;
                         }
@@ -1472,7 +1563,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
                         match startup::pause_action(width, height, mouse.x, mouse.y) {
                             startup::PauseAction::Resume => paused = false,
-                            startup::PauseAction::Options => options_open = true,
+                            startup::PauseAction::Options => {
+                                options_open = true;
+                                settings_tab = startup::SettingsTab::Main;
+                            }
                             startup::PauseAction::SaveTitle => {
                                 return_title = true;
                                 break 'game;
@@ -1523,8 +1617,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut center);
                         let mut mouse = POINT::default();
                         GetCursorPos(&mut mouse);
-                        p.yaw = (p.yaw + (mouse.x - center.x) as f32 * 0.12).rem_euclid(360.0);
-                        p.pitch = (p.pitch - (mouse.y - center.y) as f32 * 0.12).clamp(-89.0, 89.0);
+                        let (dx, dy) = options
+                            .mouse_delta((mouse.x - center.x) as f64, (mouse.y - center.y) as f64);
+                        p.yaw = (p.yaw + dx).rem_euclid(360.0);
+                        p.pitch = (p.pitch - dy).clamp(-89.0, 89.0);
                         SetCursorPos(center.x, center.y);
                         let f = (down('W' as i32) as i32 - down('S' as i32) as i32) as f32;
                         let s = (down('D' as i32) as i32 - down('A' as i32) as i32) as f32;
@@ -1577,8 +1673,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut mouse);
                         if let Some(ui) = startup_ui.as_ref() {
                             if options_open {
-                                ui.draw_options(
+                                ui.draw_settings(
                                     options,
+                                    settings_tab,
                                     width,
                                     height,
                                     (mouse.x, mouse.y),

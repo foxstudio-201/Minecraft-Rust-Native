@@ -364,22 +364,49 @@ pub fn pause_action(width: i32, height: i32, x: i32, y: i32) -> PauseAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeOptions {
     pub fov: i32,
+    pub sensitivity: u16,
+    pub invert_x: bool,
+    pub invert_y: bool,
 }
 impl Default for NativeOptions {
     fn default() -> Self {
-        Self { fov: 70 }
+        Self {
+            fov: 70,
+            sensitivity: 50,
+            invert_x: false,
+            invert_y: false,
+        }
     }
 }
 impl NativeOptions {
     pub fn load(world: &Path) -> Self {
         let p = world.with_extension("xyo-options.json");
-        std::fs::read(p)
+        let mut out = Self::default();
+        if let Some(v) = std::fs::read(p)
             .ok()
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .and_then(|v| v["fov"].as_i64())
-            .filter(|v| (30..=110).contains(v))
-            .map(|v| Self { fov: v as i32 })
-            .unwrap_or_default()
+        {
+            if let Some(f) = v["fov"].as_i64().filter(|f| (30..=110).contains(f)) {
+                out.fov = f as i32;
+            }
+            if let Some(v) = v["sensitivity"].as_u64().filter(|v| *v <= 100) {
+                out.sensitivity = v as u16;
+            }
+            out.invert_x = v["invert_x"].as_bool().unwrap_or(false);
+            out.invert_y = v["invert_y"].as_bool().unwrap_or(false);
+        }
+        out
+    }
+    pub fn mouse_delta(self, dx: f64, dy: f64) -> (f32, f32) {
+        // Actual MouseHandler.turnPlayer normal unsmoothed branch, Entity.turn float multiplier.
+        let f = self.sensitivity as f64 / 100. * 0.6000000238418579 + 0.20000000298023224;
+        let g = f * f * f * 8.;
+        let x = (dx * g) as f32 * 0.15f32;
+        let y = (dy * g) as f32 * 0.15f32;
+        (
+            if self.invert_x { -x } else { x },
+            if self.invert_y { -y } else { y },
+        )
     }
     pub fn save(&self, world: &Path) -> Result<()> {
         let p = world.with_extension("xyo-options.json");
@@ -388,7 +415,7 @@ impl NativeOptions {
         }
         std::fs::write(
             p,
-            serde_json::to_vec(&serde_json::json!({"fov":self.fov})).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&serde_json::json!({"fov":self.fov,"sensitivity":self.sensitivity,"invert_x":self.invert_x,"invert_y":self.invert_y})).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())
     }
@@ -428,6 +455,98 @@ pub fn option_input(
                 .round() as i32;
     }
     option_done(w, h).contains(x, y)
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SettingsTab {
+    Main,
+    Controls,
+    Mouse,
+}
+pub fn settings_input(
+    opt: &mut NativeOptions,
+    tab: &mut SettingsTab,
+    width: i32,
+    height: i32,
+    x: i32,
+    y: i32,
+    held: bool,
+    edge: bool,
+) -> bool {
+    let (w, h) = render::gui_dimensions(width, height);
+    let (mx, my) = (x * w / width.max(1), y * h / height.max(1));
+    if edge && option_done(w, h).contains(mx, my) {
+        match tab {
+            SettingsTab::Main => return true,
+            SettingsTab::Controls => *tab = SettingsTab::Main,
+            SettingsTab::Mouse => *tab = SettingsTab::Controls,
+        }
+        return false;
+    }
+    match tab {
+        SettingsTab::Main => {
+            if edge
+                && (Rect {
+                    i: w / 2 + 4,
+                    j: 90,
+                    w: 150,
+                    h: 20,
+                })
+                .contains(mx, my)
+            {
+                *tab = SettingsTab::Controls;
+            } else if held {
+                option_input(opt, width, height, x, y, true);
+            }
+        }
+        SettingsTab::Controls => {
+            if edge
+                && (Rect {
+                    i: w / 2 - 154,
+                    j: 36,
+                    w: 150,
+                    h: 20,
+                })
+                .contains(mx, my)
+            {
+                *tab = SettingsTab::Mouse;
+            }
+        }
+        SettingsTab::Mouse => {
+            let s = Rect {
+                i: w / 2 - 154,
+                j: 36,
+                w: 150,
+                h: 20,
+            };
+            if held && s.contains(mx, my) {
+                opt.sensitivity = (((mx - s.i - 4) as f32 / (s.w - 8) as f32).clamp(0., 1.) * 100.)
+                    .round() as u16;
+            }
+            if edge
+                && (Rect {
+                    i: w / 2 + 4,
+                    j: 60,
+                    w: 150,
+                    h: 20,
+                })
+                .contains(mx, my)
+            {
+                opt.invert_x = !opt.invert_x;
+            }
+            if edge
+                && (Rect {
+                    i: w / 2 - 154,
+                    j: 84,
+                    w: 150,
+                    h: 20,
+                })
+                .contains(mx, my)
+            {
+                opt.invert_y = !opt.invert_y;
+            }
+        }
+    }
+    false
 }
 #[derive(Clone, Copy)]
 struct Tex {
@@ -1537,7 +1656,129 @@ impl StartupUi {
                     w: 150,
                     h: 20,
                 };
-                self.button(b, self.tr(k), false, false);
+                self.button(b, self.tr(k), i == 3, b.contains(mx, my));
+            }
+            let done = option_done(w, h);
+            self.button(done, self.tr("gui.done"), true, done.contains(mx, my));
+            glFinish();
+        }
+    }
+    pub unsafe fn draw_settings(
+        &self,
+        opt: NativeOptions,
+        tab: SettingsTab,
+        width: i32,
+        height: i32,
+        mouse: (i32, i32),
+        spin: f32,
+        in_game: bool,
+    ) {
+        if tab == SettingsTab::Main {
+            unsafe {
+                self.draw_options(opt, width, height, mouse, spin, in_game);
+            }
+            return;
+        }
+        unsafe {
+            let (w, h) = render::gui_dimensions(width, height);
+            let (mx, my) = (mouse.0 * w / width.max(1), mouse.1 * h / height.max(1));
+            if !in_game {
+                self.panorama(width, height, spin);
+            } else {
+                ortho(w, h);
+                fill(Rect { i: 0, j: 0, w, h }, [0., 0., 0., 0.65]);
+            }
+            menu_tile(self.background, Rect { i: 0, j: 0, w, h });
+            self.font.centered(
+                self.tr(if tab == SettingsTab::Controls {
+                    "controls.title"
+                } else {
+                    "options.mouse_settings.title"
+                }),
+                w / 2,
+                16,
+                WHITE,
+            );
+            whole(self.header, 0., 31., w as f32, 2.);
+            whole(self.footer, 0., (h - 33) as f32, w as f32, 2.);
+            let rect = |i: usize| Rect {
+                i: w / 2 - 154 + (i as i32 % 2) * 158,
+                j: 36 + (i as i32 / 2) * 24,
+                w: 150,
+                h: 20,
+            };
+            if tab == SettingsTab::Controls {
+                for (i, k) in [
+                    "options.mouse_settings",
+                    "controls.keybinds",
+                    "key.sneak",
+                    "key.sprint",
+                    "key.attack",
+                    "key.use",
+                    "options.autoJump",
+                    "options.sprintWindow",
+                    "options.quitShortcuts",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let b = rect(i);
+                    self.button(b, self.tr(k), i == 0, b.contains(mx, my));
+                }
+            } else {
+                let r = rect(0);
+                let hover = r.contains(mx, my);
+                slice(self.sliders[usize::from(hover)], r, 3);
+                let x = r.i + ((r.w - 8) as f32 * opt.sensitivity as f32 / 100.).round() as i32;
+                slice(
+                    self.sliders[2 + usize::from(hover)],
+                    Rect {
+                        i: x,
+                        j: r.j,
+                        w: 8,
+                        h: 20,
+                    },
+                    2,
+                );
+                let value = if opt.sensitivity == 0 {
+                    self.tr("options.sensitivity.min").to_owned()
+                } else if opt.sensitivity == 100 {
+                    self.tr("options.sensitivity.max").to_owned()
+                } else {
+                    format!("{}%", opt.sensitivity * 2)
+                };
+                self.font.centered(
+                    &format!("{}: {}", self.tr("options.sensitivity"), value),
+                    r.i + r.w / 2,
+                    r.j + 6,
+                    WHITE,
+                );
+                for (i, k) in [
+                    "options.mouseWheelSensitivity",
+                    "options.discrete_mouse_scroll",
+                    "options.invertMouseX",
+                    "options.invertMouseY",
+                    "options.allowCursorChanges",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let b = rect(i + 1);
+                    let label = if i == 2 || i == 3 {
+                        format!(
+                            "{}: {}",
+                            self.tr(k),
+                            self.tr(if if i == 2 { opt.invert_x } else { opt.invert_y } {
+                                "options.on"
+                            } else {
+                                "options.off"
+                            })
+                        )
+                    } else {
+                        self.tr(k).to_owned()
+                    };
+                    self.button(b, &label, i == 2 || i == 3, b.contains(mx, my));
+                }
             }
             let done = option_done(w, h);
             self.button(done, self.tr("gui.done"), true, done.contains(mx, my));
@@ -1585,6 +1826,18 @@ impl StartupUi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mouse_source_formula_and_invert() {
+        let a = NativeOptions::default();
+        let (x, y) = a.mouse_delta(100., -50.);
+        assert!((x - 15.).abs() < 0.00001 && (y + 7.5).abs() < 0.00001);
+        let b = NativeOptions {
+            invert_x: true,
+            invert_y: true,
+            ..a
+        };
+        assert_eq!(b.mouse_delta(100., -50.), (-x, -y));
+    }
     #[test]
     fn pause_actions_source_rows() {
         let r = pause_rows(427, 240);
