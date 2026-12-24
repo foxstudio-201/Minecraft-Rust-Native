@@ -917,7 +917,7 @@ impl Controller {
         let copper = loot.copper
             && name == "minecraft:copper_ore"
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
-        let leaf = loot.leaf && state == LEAVES;
+        let leaf = loot.leaf && crate::oak_leaves::is_leaf(state);
         let wheat = loot.wheat && wheat(state);
         let canonical_state = redstone_unlit(state);
         let correct_deep = deep_ore_name(state).is_some()
@@ -992,6 +992,7 @@ impl Controller {
                 || crystal_state(state).is_some_and(|(_, wet)| wet)
                 || crate::lichen::profile(state).is_some_and(|p| p.wet)
                 || crate::pointed::profile(state).is_some_and(|p| p.wet)
+                || crate::oak_leaves::profile(state).is_some_and(|p| p.wet)
             {
                 WATER_START
             } else {
@@ -1020,7 +1021,9 @@ impl Controller {
                     w.spawn_drop(pos, item);
                 }
             }
-            if leaf {
+            if leaf && selected.id == crate::lichen::SHEARS {
+                w.spawn_drop(pos, ItemStack::new(LEAVES, 1));
+            } else if leaf {
                 for item in w.leaf_loot() {
                     w.spawn_drop(pos, item);
                 }

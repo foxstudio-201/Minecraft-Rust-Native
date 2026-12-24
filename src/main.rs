@@ -1275,6 +1275,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_OAK_LEAF_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            oak_leaf_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("oak-leaf-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_FERN_WORLDGEN_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -8647,6 +8659,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             } else {
                                 w.advance_farm_tick();
                             }
+                            w.advance_leaf_tick();
                             w.advance_falling_tick();
                             if let Some(r) = smelt_recipes.as_ref() {
                                 w.advance_furnaces(r);
@@ -11637,8 +11650,10 @@ unsafe fn pointed_world_proof(
         assert!(pointed::profile(w.get(down_at.0, down_at.1, down_at.2)).is_some_and(|q| !q.up));
         w.set(support, AIR);
         assert!(w.falling.has_pointed_pending(down_at));
+        w.advance_leaf_tick();
         w.advance_falling_tick();
         assert!(pointed::profile(w.get(down_at.0, down_at.1, down_at.2)).is_some());
+        w.advance_leaf_tick();
         w.advance_falling_tick();
         assert_eq!(w.get(down_at.0, down_at.1, down_at.2), AIR);
         assert_eq!(w.falling.bodies.len(), 1);
@@ -12100,6 +12115,8 @@ unsafe fn pointed_gen_world_proof(
 mod fern;
 mod freeze_surface;
 mod grass_gen;
+mod oak_leaves;
+mod oak_tree;
 mod precipitation_tick;
 mod tall_grass;
 
@@ -13323,6 +13340,171 @@ unsafe fn fern_worldgen_proof(
         )
         .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-fern-worldgen-proof.txt"),format!("normal_source_world=true generator_v23=true actual_natural_small_and_large_fern=true original_weighted_fern_features=true source_rtree_tie_selection=true no_manual_placement=true support_removal_pair=true save_reopen_exact=true targets={report:?}\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn oak_leaf_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::oak_leaves as leaf;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original oak reference missing")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let spec = oak_tree::OakSpec::load(&mut r)?;
+        let loot = mining::Loot::load(&mut r);
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 8, -93 * 16 + 8);
+        let mut p = w.spawn();
+        p.x = x as f32 + 0.5;
+        p.y = 113.;
+        p.z = z as f32 + 0.5;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        for dx in -7..=7 {
+            for dz in -6..=11 {
+                for y in 110..=121 {
+                    w.set((x + dx, y, z + dz), AIR);
+                }
+                w.set((x + dx, 110, z + dz), GRASS);
+            }
+        }
+        let mut rng = crate::ore_feature::DecorationRandom::new(2641);
+        let tree = spec
+            .place((x, 111, z), &mut rng, &|a| w.get(a.0, a.1, a.2), -64, 320)
+            .ok_or("Oak source direct feature could not place")?;
+        let logs = tree.values().filter(|&&b| b == LOG).count();
+        let leaves = tree
+            .values()
+            .filter(|&&b| leaf::profile(b).is_some())
+            .count();
+        assert!(logs >= 4 && leaves > 20);
+        for (a, b) in &tree {
+            w.set(*a, *b);
+        }
+        for _ in 0..10 {
+            w.advance_leaf_tick();
+        }
+        for (a, b) in &tree {
+            assert_eq!(
+                w.get(a.0, a.1, a.2),
+                *b,
+                "direct source tree state at {a:?}"
+            );
+        }
+        let pick = (x + 5, 111, z + 6);
+        let dry = (x + 4, 112, z + 3);
+        let wet = (x + 5, 112, z + 3);
+        let log = (x + 3, 112, z + 3);
+        w.set(log, LOG);
+        w.set(dry, LEAVES);
+        w.set(
+            wet,
+            leaf::id(leaf::Leaf {
+                distance: 7,
+                persistent: false,
+                wet: true,
+            }),
+        );
+        w.advance_leaf_tick();
+        w.advance_leaf_tick();
+        assert_eq!(
+            leaf::profile(w.get(wet.0, wet.1, wet.2)).unwrap().distance,
+            2
+        );
+        p.x = pick.0 as f32 + 0.5;
+        p.z = pick.2 as f32 + 0.5;
+        p.y = 113.;
+        p.yaw = 0.;
+        p.pitch = -89.;
+        p.selected = 0;
+        p.hotbar[0] = LEAVES;
+        p.hotbar_counts[0] = 2;
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.hotbar_counts[0], 1);
+        assert!(
+            leaf::profile(w.get(pick.0, pick.1, pick.2))
+                .unwrap()
+                .persistent
+        );
+        p.x = x as f32 + 2.5;
+        p.z = z as f32 + 10.;
+        p.y = 114.4;
+        p.yaw = 0.;
+        p.pitch = -6.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-oak-direct-feature.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.set(log, AIR);
+        let save = dir.join("oak-leaf-queue-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 1);
+        for _ in 0..20 {
+            w.advance_leaf_tick();
+        }
+        assert!(w.decay_leaf_at(dry));
+        assert!(w.decay_leaf_at(wet));
+        assert_eq!(w.get(dry.0, dry.1, dry.2), AIR);
+        assert_eq!(w.get(wet.0, wet.1, wet.2), WATER_START);
+        assert!(
+            leaf::profile(w.get(pick.0, pick.1, pick.2))
+                .unwrap()
+                .persistent
+        );
+        for (a, b) in &tree {
+            assert_eq!(w.get(a.0, a.1, a.2), *b);
+        }
+        p.x = pick.0 as f32 + 0.5;
+        p.z = pick.2 as f32 + 4.;
+        p.y = 111.5 - 1.62;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.grounded = true;
+        p.set_inventory_stack(27, ItemStack::new(crate::lichen::SHEARS, 1));
+        let mut mining = mining::Controller::default();
+        assert!(mining.tick(&mut w, &mut p, true, &loot));
+        assert_eq!(p.inventory_stack(27).damage, 1);
+        assert_eq!(w.get(pick.0, pick.1, pick.2), AIR);
+        assert_eq!(
+            w.drops
+                .iter()
+                .filter(|d| d.stack.id == LEAVES)
+                .map(|d| d.stack.count as usize)
+                .sum::<usize>(),
+            1
+        );
+        p.x = x as f32 + 2.5;
+        p.z = z as f32 + 10.;
+        p.y = 114.4;
+        p.yaw = 0.;
+        p.pitch = -6.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-oak-leaf-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-oak-leaf-proof.txt"),format!("normal_source_world=true diagnostic_platform=true direct_source_oak_feature=true natural_selector_not_enabled=true source_logs={logs} source_leaves={leaves} pending_queue_save_reopen=true actual_persistent_leaf_rightclick=true dry_decay_air=true waterlogged_decay_water=true actual_shears_drop=1 actual_shears_damage=1 original_tree_preserved=true\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

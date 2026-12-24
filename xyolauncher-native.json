@@ -2693,5 +2693,25 @@
       "Four original fern-bearing stage9 placed-feature profiles verified. Tree and flower features remain in development.",
       "v23 restores original RTree tie traversal and previous-result semantics; old generator v22 and earlier preserved. Current exact leaf traversal is not yet optimized."
     ]
+  },
+  "sourceOakLeafLifecycle": {
+    "checkpoint": "15.5-dev",
+    "verifiedExeSha256": "026CCB2C7B91A1ACBEFF0912A303D41B4495BF23E8B3754244D4D99F6CCA5FB6",
+    "nativeTests": 191,
+    "originalOakDirectRuns": 336,
+    "originalOakDirectWrites": 14617,
+    "sourceOakLeafStates": 28,
+    "sourceNeighborDistanceUpdates": 1176,
+    "sourcePlacements": 36,
+    "sourceDecayStates": 28,
+    "sourceWaterTickCases": 256,
+    "sourceWaterTickCells": 173056,
+    "sourceWaterTickChanged": 100,
+    "sourceLeafToolRows": 28,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true direct_source_oak_feature=true natural_selector_not_enabled=true source_logs=6 source_leaves=58 pending_queue_save_reopen=true actual_persistent_leaf_rightclick=true dry_decay_air=true waterlogged_decay_water=true actual_shears_drop=1 actual_shears_damage=1 original_tree_preserved=true\n",
+    "limitations": [
+      "Original direct simple oak feature only, no natural source tree selector, fancy, beehive or fallen tree yet.",
+      "Existing old-generator leaf states are not retroactively changed. New native leaf edits use the source distance and random-decay lifecycle."
+    ]
   }
 }

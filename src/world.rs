@@ -124,6 +124,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || b == crate::ice_block::BLOCK
         || crate::tall_grass::is_tall(b)
         || crate::fern::is_fern(b)
+        || crate::oak_leaves::is_leaf(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -142,6 +143,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
             crate::fern::LOWER,
             crate::fern::UPPER,
         ])
+        .chain(crate::oak_leaves::START..crate::oak_leaves::END)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -282,6 +284,7 @@ pub fn contained_fluid(b: NativeId) -> Option<(crate::fluid::FluidKind, u8)> {
         || crystal_state(b).is_some_and(|(_, wet)| wet)
         || crate::lichen::profile(b).is_some_and(|p| p.wet)
         || crate::pointed::profile(b).is_some_and(|p| p.wet)
+        || crate::oak_leaves::profile(b).is_some_and(|p| p.wet)
     {
         Some((crate::fluid::FluidKind::Water, 0))
     } else {
@@ -733,7 +736,7 @@ pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
 pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
     if b == AIR
         || fluid_state(b).is_some()
-        || b == LEAVES
+        || crate::oak_leaves::is_leaf(b)
         || b == POWDER_SNOW
         || b == crate::ice_block::BLOCK
         || crystal_state(b).is_some()
@@ -1115,6 +1118,7 @@ pub struct World {
     random_loot: BTreeMap<NativeId, crate::worldgen::Xoroshiro>,
     pub farm_random: Option<crate::farm::FarmRandom>,
     pub falling: crate::falling::Falling,
+    pub leaf_queue: crate::oak_leaves::Queue,
     pub furnaces: BTreeMap<Pos, crate::furnace::Furnace>,
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
@@ -1338,6 +1342,7 @@ impl World {
             random_loot: BTreeMap::new(),
             farm_random: None,
             falling: crate::falling::Falling::default(),
+            leaf_queue: Default::default(),
             furnaces: BTreeMap::new(),
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
@@ -1578,6 +1583,7 @@ impl World {
             return false;
         }
         let old = self.get(x, y, z);
+        self.leaf_queue.track(p, b);
         self.revision = self.revision.wrapping_add(1);
         if furnace(b) && !furnace(old) {
             self.furnaces.insert(p, crate::furnace::Furnace::default());
@@ -1644,6 +1650,14 @@ impl World {
                 };
                 if self.set(v, AIR) && stack.id != AIR {
                     self.spawn_drop(v, stack);
+                }
+            }
+            if let Some(leaf) = crate::oak_leaves::profile(id) {
+                if crate::oak_leaves::needs_tick(leaf, crate::oak_leaves::neighbor_distance(b)) {
+                    self.leaf_queue.schedule(v);
+                }
+                if leaf.wet {
+                    self.schedule_fluid(v, crate::fluid::FluidKind::Water);
                 }
             }
             if let Some(next) = crate::ice_placement::update_neighbor(self, v, id, p) {
@@ -1823,7 +1837,9 @@ impl World {
             (-5..=5).all(|dz| {
                 (-5..=5).all(|dx| {
                     let b = self.get(x + dx, y + dy, z + dz);
-                    if kind == FluidKind::Water && slab_shape(b) != 0 {
+                    if kind == FluidKind::Water
+                        && (slab_shape(b) != 0 || crate::oak_leaves::is_leaf(b))
+                    {
                         shaped = true;
                         return true;
                     }
@@ -1838,7 +1854,7 @@ impl World {
                                     && !wet_slab(b))
                         })
                         || (!plant(b)
-                            && b != LEAVES
+                            && !crate::oak_leaves::is_leaf(b)
                             && b != FENCE
                             && slab_shape(b) == 0
                             && stair_state(b).is_none()
@@ -2016,7 +2032,7 @@ impl World {
             let connect = b == FENCE
                 || (b != AIR
                     && fluid_state(b).is_none()
-                    && b != LEAVES
+                    && !crate::oak_leaves::is_leaf(b)
                     && !plant(b)
                     && !crate::lichen::is_lichen(b)
                     && crate::pointed::profile(b).is_none()
@@ -2730,6 +2746,8 @@ impl World {
                 } else if let Some(s) = crate::pointed::profile(b) {
                     crate::pointed::pickup_water(b, crate::pointed::supported(self, h.block, s.up))
                         .unwrap_or(b)
+                } else if crate::oak_leaves::is_leaf(b) {
+                    crate::oak_leaves::with_water(b, false).unwrap()
                 } else {
                     AIR
                 },
@@ -2747,7 +2765,8 @@ impl World {
         if item == WATER_BUCKET
             && (slab_shape(self.get(h.block.0, h.block.1, h.block.2)) != 0
                 || crate::lichen::is_lichen(self.get(h.block.0, h.block.1, h.block.2))
-                || crate::pointed::profile(self.get(h.block.0, h.block.1, h.block.2)).is_some())
+                || crate::pointed::profile(self.get(h.block.0, h.block.1, h.block.2)).is_some()
+                || crate::oak_leaves::is_leaf(self.get(h.block.0, h.block.1, h.block.2)))
         {
             q = h.block;
         }
@@ -2779,6 +2798,8 @@ impl World {
                         .is_some_and(|p| p.wet)
                     || crate::pointed::profile(self.get(h.block.0, h.block.1, h.block.2))
                         .is_some_and(|p| p.wet)
+                    || crate::oak_leaves::profile(self.get(h.block.0, h.block.1, h.block.2))
+                        .is_some_and(|p| p.wet)
                 {
                     WATER_START
                 } else {
@@ -2796,6 +2817,9 @@ impl World {
             || held == crate::lichen_interactions::BONE_MEAL
         {
             return false;
+        }
+        if held == LEAVES {
+            return crate::oak_leaves::place(self, h.block, h.face);
         }
         if held == crate::ice_block::ITEM {
             return crate::ice_block::place(self, p, h.block, h.face);
@@ -3046,6 +3070,43 @@ impl World {
         }
         self.furnaces = states;
     }
+    pub fn advance_leaf_tick(&mut self) {
+        if self.leaf_queue.is_empty() {
+            return;
+        }
+        let ready = self
+            .leaf_queue
+            .begin_tick(|p| self.chunks.contains_key(&Self::key(p.0, p.2)));
+        for p in ready {
+            let b = self.get(p.0, p.1, p.2);
+            if let Some(s) = crate::oak_leaves::profile(b) {
+                let next = crate::oak_leaves::source_distance(
+                    s,
+                    crate::ice_placement::DIRS.map(|(x, y, z)| {
+                        crate::oak_leaves::neighbor_distance(self.get(p.0 + x, p.1 + y, p.2 + z))
+                    }),
+                );
+                self.set(p, crate::oak_leaves::id(next));
+            }
+        }
+    }
+    pub fn decay_leaf_at(&mut self, p: Pos) -> bool {
+        let Some(s) = crate::oak_leaves::profile(self.get(p.0, p.1, p.2)) else {
+            return false;
+        };
+        if !crate::oak_leaves::decaying(s) {
+            return false;
+        }
+        let items = self.leaf_loot();
+        if self.set(p, crate::oak_leaves::removal(s)) {
+            for i in items {
+                self.spawn_drop(p, i);
+            }
+            true
+        } else {
+            false
+        }
+    }
     pub fn advance_falling_tick(&mut self) {
         if self.falling.pending.is_empty() && self.falling.bodies.is_empty() {
             return;
@@ -3141,7 +3202,7 @@ impl World {
         }
     }
     pub fn advance_farm_tick(&mut self) -> usize {
-        let sections = self
+        let mut sections = self
             .edits
             .iter()
             .filter(|&(&(x, _, z), &b)| {
@@ -3156,6 +3217,18 @@ impl World {
                 )
             })
             .collect::<std::collections::BTreeSet<_>>();
+        for &(x, y, z) in &self.leaf_queue.tracked {
+            if self.chunks.contains_key(&Self::key(x, z))
+                && crate::oak_leaves::profile(self.get(x, y, z))
+                    .is_some_and(crate::oak_leaves::decaying)
+            {
+                sections.insert((
+                    x.div_euclid(16) * 16,
+                    y.div_euclid(16) * 16,
+                    z.div_euclid(16) * 16,
+                ));
+            }
+        }
         if sections.is_empty() {
             return 0;
         }
@@ -3166,7 +3239,9 @@ impl World {
         for (x, y, z) in sections {
             for _ in 0..3 {
                 let p = rng.position(x, y, z);
-                if let Some(b) = crate::farm::cell_tick(self, p, &mut rng) {
+                if self.leaf_queue.tracked.contains(&p) && self.decay_leaf_at(p) {
+                    changes += 1;
+                } else if let Some(b) = crate::farm::cell_tick(self, p, &mut rng) {
                     changes += usize::from(self.set(p, b));
                 }
             }
@@ -3195,6 +3270,16 @@ impl World {
         let mut edited = std::collections::BTreeMap::<Key, std::collections::BTreeSet<i32>>::new();
         for (&(x, y, z), &b) in &self.edits {
             if farmland(b) || wheat(b) || redstone_lit(b) {
+                edited
+                    .entry(Self::key(x, z))
+                    .or_default()
+                    .insert(y.div_euclid(16) * 16);
+            }
+        }
+        for &(x, y, z) in &self.leaf_queue.tracked {
+            if crate::oak_leaves::profile(self.get(x, y, z))
+                .is_some_and(crate::oak_leaves::decaying)
+            {
                 edited
                     .entry(Self::key(x, z))
                     .or_default()
@@ -3236,6 +3321,9 @@ impl World {
                 for _ in 0..3 {
                     let p = rng.position(k.0 * 16, y, k.1 * 16);
                     let state = self.get(p.0, p.1, p.2);
+                    if self.leaf_queue.tracked.contains(&p) && self.decay_leaf_at(p) {
+                        continue;
+                    }
                     if halo && (state == crate::ice_block::BLOCK || snow_layer(state).is_some()) {
                         match light.level(self, p)? {
                             Some(level) => {
@@ -3393,22 +3481,25 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_wide = self.source.as_ref().is_some_and(|s| {
-            matches!(
-                s.borrow().generator_marker(),
-                "overworld_source_lichen_v16"
-                    | "overworld_source_large_dripstone_v17"
-                    | "overworld_source_dripstone_cluster_v18"
-                    | "overworld_source_pointed_dripstone_v19"
-                    | "overworld_source_freeze_v20"
-                    | "overworld_source_grass_v21"
-                    | "overworld_source_tall_grass_v22"
-                    | "overworld_source_fern_v23"
-            )
-        }) || self
-            .edits
-            .values()
-            .any(|&b| b > MAX_STATE && block_valid(b))
+        let with_leaf = self.leaf_queue.active();
+        let with_wide = with_leaf
+            || self.source.as_ref().is_some_and(|s| {
+                matches!(
+                    s.borrow().generator_marker(),
+                    "overworld_source_lichen_v16"
+                        | "overworld_source_large_dripstone_v17"
+                        | "overworld_source_dripstone_cluster_v18"
+                        | "overworld_source_pointed_dripstone_v19"
+                        | "overworld_source_freeze_v20"
+                        | "overworld_source_grass_v21"
+                        | "overworld_source_tall_grass_v22"
+                        | "overworld_source_fern_v23"
+                )
+            })
+            || self
+                .edits
+                .values()
+                .any(|&b| b > MAX_STATE && block_valid(b))
             || (0..51)
                 .filter(|&i| i != 41)
                 .any(|i| p.inventory_stack(i).id >= crate::source_catalog::ITEM_BASE)
@@ -3443,7 +3534,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_wide {
+            if with_leaf {
+                if self.flat.is_some() { 81 } else { 80 }
+            } else if with_wide {
                 if self.flat.is_some() { 79 } else { 78 }
             } else if with_projectiles {
                 if self.flat.is_some() { 77 } else { 76 }
@@ -3694,6 +3787,9 @@ impl World {
         if with_weather {
             s.push_str(&self.weather.encode(self.weather_rng));
         }
+        if with_leaf {
+            s.push_str(&self.leaf_queue.encode());
+        }
         let mut palette = BTreeMap::new();
         let mut cells = Vec::new();
         for (&p, &b) in &self.edits {
@@ -3731,10 +3827,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_wide = matches!(
+        let with_leaf = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 78") | Some("XYO_VOXEL_WORLD 79")
+            Some("XYO_VOXEL_WORLD 80") | Some("XYO_VOXEL_WORLD 81")
         );
+        let with_wide = with_leaf
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 78") | Some("XYO_VOXEL_WORLD 79")
+            );
         let with_projectiles = with_wide
             || matches!(
                 raw_header,
@@ -3826,7 +3927,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 72")
             | Some("XYO_VOXEL_WORLD 74")
             | Some("XYO_VOXEL_WORLD 76")
-            | Some("XYO_VOXEL_WORLD 78") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 78")
+            | Some("XYO_VOXEL_WORLD 80") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -3845,7 +3947,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 73")
             | Some("XYO_VOXEL_WORLD 75")
             | Some("XYO_VOXEL_WORLD 77")
-            | Some("XYO_VOXEL_WORLD 79") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 79")
+            | Some("XYO_VOXEL_WORLD 81") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -5258,6 +5361,69 @@ impl World {
             (w.weather, w.weather_rng) =
                 crate::weather::Weather::decode(it.next().ok_or_else(invalid)?)
                     .ok_or_else(invalid)?;
+        }
+        if with_leaf {
+            let v = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if v.len() != 5 || v[0] != "leaf_clock" {
+                return Err(invalid());
+            }
+            w.leaf_queue.tick = v[1].parse().map_err(|_| invalid())?;
+            w.leaf_queue.seq = v[2].parse().map_err(|_| invalid())?;
+            let pending = v[3].parse::<usize>().map_err(|_| invalid())?;
+            let tracked = v[4].parse::<usize>().map_err(|_| invalid())?;
+            if pending > 10_000_000 || tracked > 10_000_000 {
+                return Err(invalid());
+            }
+            for _ in 0..pending {
+                let v = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if v.len() != 6 || v[0] != "leaf_tick" {
+                    return Err(invalid());
+                }
+                let p = (
+                    v[1].parse::<i32>().map_err(|_| invalid())?,
+                    v[2].parse::<i32>().map_err(|_| invalid())?,
+                    v[3].parse::<i32>().map_err(|_| invalid())?,
+                );
+                let due = v[4].parse().map_err(|_| invalid())?;
+                let seq = v[5].parse().map_err(|_| invalid())?;
+                if p.0.unsigned_abs() > 30_000_000
+                    || p.2.unsigned_abs() > 30_000_000
+                    || !(w.min_y()..w.max_y()).contains(&p.1)
+                    || !w.leaf_queue.insert_loaded(p, due, seq)
+                {
+                    return Err(invalid());
+                }
+            }
+            for _ in 0..tracked {
+                let v = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if v.len() != 4 || v[0] != "leaf_random" {
+                    return Err(invalid());
+                }
+                let p = (
+                    v[1].parse::<i32>().map_err(|_| invalid())?,
+                    v[2].parse::<i32>().map_err(|_| invalid())?,
+                    v[3].parse::<i32>().map_err(|_| invalid())?,
+                );
+                if p.0.unsigned_abs() > 30_000_000
+                    || p.2.unsigned_abs() > 30_000_000
+                    || !(w.min_y()..w.max_y()).contains(&p.1)
+                    || !w.leaf_queue.tracked.insert(p)
+                {
+                    return Err(invalid());
+                }
+            }
         }
         let mut palette = Vec::new();
         let mut expected = BTreeMap::new();
@@ -8645,5 +8811,154 @@ fn source_v22_border_preserved_v23_fern_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "old_v22_border_cells={old_cells} edited_border_preserved=true latest_v23_fern_natural={natural} v23_save_reopen_exact=true"
+    );
+}
+
+#[test]
+fn source_oak_leaf_runtime_when_supplied() {
+    let Ok(d) = std::env::var("XYO_OAK_TREE_REFERENCE") else {
+        return;
+    };
+    use crate::oak_leaves as leaf;
+    let text =
+        std::fs::read_to_string(std::path::Path::new(&d).join("source-oak-leaf-tool.tsv")).unwrap();
+    let mut n = 0;
+    for l in text.lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        assert_eq!(v[0], "T");
+        assert!(leaf::parse_key(v[1]).is_some());
+        assert!(
+            (crate::mining::hardness("minecraft:oak_leaves").unwrap().0
+                - v[2].parse::<f32>().unwrap())
+            .abs()
+                < 1e-6
+        );
+        assert_eq!(
+            crate::tool::profile_for(crate::lichen::SHEARS, "minecraft:oak_leaves"),
+            Some((v[3].parse().unwrap(), true))
+        );
+        assert_eq!(&v[4..], &["false", "minecraft:oak_leaves", "1", "true"]);
+        n += 1;
+    }
+    assert_eq!(n, 28);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let loot = crate::mining::Loot::load(&mut r);
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    let dry = (15, 111, 8);
+    let wet = (16, 111, 8);
+    let log = (14, 111, 8);
+    w.set(dry, LEAVES);
+    w.set(
+        wet,
+        leaf::id(leaf::Leaf {
+            distance: 7,
+            persistent: false,
+            wet: true,
+        }),
+    );
+    w.set(log, LOG);
+    assert_eq!(
+        leaf::profile(w.get(dry.0, dry.1, dry.2)).unwrap().distance,
+        7
+    );
+    let p = w.spawn();
+    let path =
+        std::env::temp_dir().join(format!("source-oak-leaf-seam-{}.xyo", std::process::id()));
+    w.save(&path, &p).unwrap();
+    let (mut w, mut p) = World::restore(&path).unwrap();
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    assert_eq!(
+        leaf::profile(w.get(dry.0, dry.1, dry.2)).unwrap().distance,
+        7
+    );
+    w.advance_leaf_tick();
+    assert_eq!(
+        leaf::profile(w.get(dry.0, dry.1, dry.2)).unwrap().distance,
+        1
+    );
+    w.advance_leaf_tick();
+    assert_eq!(
+        leaf::profile(w.get(wet.0, wet.1, wet.2)).unwrap(),
+        leaf::Leaf {
+            distance: 2,
+            persistent: false,
+            wet: true
+        }
+    );
+    w.set(log, AIR);
+    for _ in 0..20 {
+        w.advance_leaf_tick()
+    }
+    assert!(leaf::decaying(
+        leaf::profile(w.get(dry.0, dry.1, dry.2)).unwrap()
+    ));
+    assert!(leaf::decaying(
+        leaf::profile(w.get(wet.0, wet.1, wet.2)).unwrap()
+    ));
+    assert!(w.decay_leaf_at(dry));
+    assert!(w.decay_leaf_at(wet));
+    assert_eq!(w.get(dry.0, dry.1, dry.2), AIR);
+    assert_eq!(w.get(wet.0, wet.1, wet.2), WATER_START);
+    let pick = (8, 111, 8);
+    w.set((8, 110, 8), STONE);
+    w.set((9, 111, 8), LOG);
+    p.selected = 0;
+    p.hotbar[0] = LEAVES;
+    p.hotbar_counts[0] = 2;
+    p.x = 8.5;
+    p.y = 113.;
+    p.z = 8.5;
+    p.yaw = 0.;
+    p.pitch = -89.;
+    assert!(w.interact_item(&mut p, true));
+    assert_eq!(p.hotbar_counts[0], 1);
+    assert_eq!(
+        leaf::profile(w.get(8, 111, 8)).unwrap(),
+        leaf::Leaf {
+            distance: 1,
+            persistent: true,
+            wet: false
+        }
+    );
+    w.set((9, 111, 8), AIR);
+    w.advance_leaf_tick();
+    assert!(!w.decay_leaf_at(pick));
+    let before = w.random_loot.get(&LEAVES).map(|v| v.words());
+    w.drops.clear();
+    p.x = 8.5;
+    p.y = 111.5 - 1.62;
+    p.z = 12.;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    p.grounded = true;
+    p.set_inventory_stack(27, ItemStack::new(crate::lichen::SHEARS, 1));
+    let mut mining = crate::mining::Controller::default();
+    assert!(mining.tick(&mut w, &mut p, true, &loot));
+    assert_eq!(p.inventory_stack(27).damage, 1);
+    assert_eq!(
+        w.drops
+            .iter()
+            .map(|d| {
+                assert_eq!(d.stack.id, LEAVES);
+                d.stack.count as usize
+            })
+            .sum::<usize>(),
+        1
+    );
+    assert_eq!(w.random_loot.get(&LEAVES).map(|v| v.words()), before);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_leaf_tool_rows=28 actual_leaf_distance_queue_cross_chunk=true pending_save_reopen=true dry_decay_air=true wet_decay_water=true right_click_persistent=true shears_drop_and_rng_exact=true"
     );
 }

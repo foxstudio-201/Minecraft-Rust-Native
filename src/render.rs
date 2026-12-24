@@ -61,7 +61,7 @@ fn tile(b: NativeId, face: usize) -> usize {
                 3
             }
         }
-        LEAVES => 4,
+        b if crate::oak_leaves::is_leaf(b) => 4,
         SAND => 5,
         PLANK => 6,
         _ => 7,
@@ -1423,7 +1423,7 @@ impl Renderer {
                         if let Some(f) = q.cull_face {
                             let n = NORMALS[f];
                             let b = w.get(at.0 + n[0], at.1 + n[1], at.2 + n[2]);
-                            if b != AIR && b != LEAVES {
+                            if b != AIR && !crate::oak_leaves::is_leaf(b) {
                                 continue;
                             }
                         }
@@ -1471,7 +1471,7 @@ impl Renderer {
                         let n = NORMALS[f];
                         let neighbor = w.get(at.0 + n[0], at.1 + n[1], at.2 + n[2]);
                         if neighbor != AIR
-                            && neighbor != LEAVES
+                            && !crate::oak_leaves::is_leaf(neighbor)
                             && w.occupied_mask((at.0 + n[0], at.1 + n[1], at.2 + n[2])) == 255
                         {
                             continue;

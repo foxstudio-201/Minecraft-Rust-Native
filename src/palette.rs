@@ -73,6 +73,7 @@ pub fn game_state(b: NativeId) -> &'static State {
         || b == crate::ice_block::BLOCK
         || crate::tall_grass::is_tall(b)
         || crate::fern::is_fern(b)
+        || b != LEAVES && crate::oak_leaves::is_leaf(b)
     {
         return crate::source_catalog::installed()
             .expect("Lichen source registry")
@@ -229,6 +230,19 @@ pub fn game_state(b: NativeId) -> &'static State {
 }
 static GAME_IDS: OnceLock<BTreeMap<StateId, NativeId>> = OnceLock::new();
 pub fn gameplay(s: &State) -> Option<NativeId> {
+    if s.name == "minecraft:oak_leaves" {
+        let distance = s.properties.get("distance")?.parse::<u8>().ok()?;
+        if !(1..=7).contains(&distance) || s.properties.len() != 3 {
+            return None;
+        }
+        let persistent = s.properties.get("persistent")?.parse::<bool>().ok()?;
+        let wet = s.properties.get("waterlogged")?.parse::<bool>().ok()?;
+        return Some(crate::oak_leaves::id(crate::oak_leaves::Leaf {
+            distance,
+            persistent,
+            wet,
+        }));
+    }
     if s.name == "minecraft:glow_lichen"
         || s.name == "minecraft:dripstone_block"
         || s.name == "minecraft:pointed_dripstone"
@@ -236,6 +250,7 @@ pub fn gameplay(s: &State) -> Option<NativeId> {
         || s.name == "minecraft:tall_grass"
         || s.name == "minecraft:fern"
         || s.name == "minecraft:large_fern"
+        || s.name == "minecraft:oak_leaves"
         || s.properties.get("snowy").is_some_and(|v| v == "true")
     {
         return crate::source_catalog::installed()
@@ -249,6 +264,7 @@ pub fn gameplay(s: &State) -> Option<NativeId> {
                     || b == crate::ice_block::BLOCK
                     || crate::tall_grass::is_tall(b)
                     || crate::fern::is_fern(b)
+                    || crate::oak_leaves::is_leaf(b)
             });
     }
     let ids = GAME_IDS.get_or_init(|| {

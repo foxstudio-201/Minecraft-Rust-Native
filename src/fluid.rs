@@ -651,6 +651,9 @@ pub fn tick_slab_water(
         contained_fluid(b).and_then(|(k, l)| (k == FluidKind::Water).then_some(l))
     }
     fn mask(b: NativeId) -> u8 {
+        if crate::oak_leaves::is_leaf(b) {
+            return 255;
+        }
         match slab_shape(b) {
             1 => 15,
             2 => 240,
@@ -667,13 +670,17 @@ pub fn tick_slab_water(
         pass_wall(mask(a), mask(b), axis, positive)
     }
     fn may_hold(b: NativeId) -> bool {
-        b == AIR || is_water(b).is_some() || slab_shape(b) != 0 || b == SLAB_DOUBLE
+        b == AIR
+            || is_water(b).is_some()
+            || slab_shape(b) != 0
+            || b == SLAB_DOUBLE
+            || crate::oak_leaves::is_leaf(b)
     }
     fn specific(b: NativeId, n: NativeId) -> bool {
         if b == SLAB_DOUBLE {
             return false;
         }
-        if slab_shape(b) != 0 {
+        if slab_shape(b) != 0 || crate::oak_leaves::is_leaf(b) {
             return n == WATER_START;
         }
         true
@@ -686,7 +693,9 @@ pub fn tick_slab_water(
             && (is_water(b).is_some() || may_hold(b) && specific(b, WATER_START + 1))
     }
     fn update(old: NativeId, new: NativeId) -> NativeId {
-        if slab_shape(old) == 1 && new == WATER_START {
+        if crate::oak_leaves::is_leaf(old) && new == WATER_START {
+            crate::oak_leaves::with_water(old, true).unwrap()
+        } else if slab_shape(old) == 1 && new == WATER_START {
             SLAB_WET_BOTTOM
         } else if slab_shape(old) == 2 && new == WATER_START {
             SLAB_WET_TOP
@@ -1774,6 +1783,16 @@ pub fn bucket_pickup(block: NativeId) -> Option<NativeId> {
 }
 pub fn bucket_empty(item: NativeId, block: NativeId, water_evaporates: bool) -> Option<NativeId> {
     use crate::world::*;
+    if crate::oak_leaves::is_leaf(block) {
+        if item != WATER_BUCKET {
+            return None;
+        }
+        return Some(if water_evaporates {
+            block
+        } else {
+            crate::oak_leaves::with_water(block, true).unwrap()
+        });
+    }
     if crate::pointed::profile(block).is_some() {
         if item != WATER_BUCKET {
             return None;
@@ -2515,3 +2534,79 @@ mod tests {
 }
 
 use crate::world::NativeId;
+
+#[test]
+fn source_leaf_water_tick_when_supplied() {
+    let Ok(d) = std::env::var("XYO_OAK_TREE_REFERENCE") else {
+        return;
+    };
+    use crate::oak_leaves as leaf;
+    use crate::world::*;
+    let code = |c: i32| -> NativeId {
+        match c {
+            0 => AIR,
+            1 | 2 => STONE,
+            3..=18 => WATER_START + (c - 3) as NativeId,
+            19..=34 => LAVA_START + (c - 19) as NativeId,
+            35..=40 => leaf::id(leaf::Leaf {
+                distance: if c < 37 || c >= 39 { 7 } else { 1 },
+                persistent: c < 37,
+                wet: c % 2 == 0,
+            }),
+            _ => panic!("Source leaf fixture code {c}"),
+        }
+    };
+    let text = std::fs::read_to_string(std::path::Path::new(&d).join("source-leaf-water-tick.tsv"))
+        .unwrap();
+    let (mut cases, mut cells, mut changed, mut mismatch) = (0, 0, 0, 0);
+    let mut before = std::collections::BTreeMap::new();
+    let mut actual = std::collections::BTreeMap::new();
+    let coords = (-2..=1)
+        .flat_map(|y| (-6..=6).flat_map(move |z| (-6..=6).map(move |x| (x, y, z))))
+        .collect::<Vec<_>>();
+    for l in text.lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "C" => {
+                before.clear();
+                assert_eq!(v.len(), 5 + coords.len());
+                for (&p, c) in coords.iter().zip(&v[5..]) {
+                    before.insert(p, code(c.parse().unwrap()));
+                }
+                actual = before.clone();
+                for (p, b) in tick_slab_water(v[2].parse().unwrap(), &|x, y, z| {
+                    before.get(&(x, y, z)).copied().unwrap_or(STONE)
+                }) {
+                    actual.insert(p, b);
+                }
+            }
+            "A" => {
+                assert_eq!(v.len(), 1 + coords.len());
+                for (&p, c) in coords.iter().zip(&v[1..]) {
+                    let expected = code(c.parse().unwrap());
+                    cells += 1;
+                    if expected != before[&p] {
+                        changed += 1;
+                    }
+                    if actual[&p] != expected {
+                        if mismatch < 8 {
+                            eprintln!(
+                                "leaf fluid source case {cases} {p:?} before={} actual={} expected={}",
+                                before[&p], actual[&p], expected
+                            );
+                        }
+                        mismatch += 1;
+                    }
+                }
+                cases += 1;
+            }
+            _ => panic!("{l}"),
+        }
+    }
+    assert_eq!(cases, 256);
+    assert_eq!(cells, 173056);
+    assert_eq!(mismatch, 0);
+    println!(
+        "source_leaf_water_cases={cases} source_cells={cells} changed={changed} exact_source=true"
+    );
+}
