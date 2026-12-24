@@ -2050,5 +2050,28 @@
       "clouds, complete biome visual blending, global server RNG sequence and complete Vanilla gameplay/graphics",
       "old native Normal save tested, actual Java upgraded Anvil world importer not complete"
     ]
+  },
+  "sourceIceCaveOreStage": {
+    "checkpoint": "12.2-dev",
+    "verifiedExeSha256": "13907E79B9E644815815D04C7D616319A23EAE7736740743680BD8D3B7CD603D",
+    "nativeTests": 90,
+    "normalDefaultGenerator": "overworld_source_ice_ores_post_v12",
+    "sourceStage6FeatureProfiles": 47,
+    "addedIceCaveProfiles": 21,
+    "sourceForwardRng": 552,
+    "sourceReverseRng": 552,
+    "sourceForwardChangedCells": 11544,
+    "sourceReverseChangedCells": 11542,
+    "sourceOriginalOrderDifferences": 50,
+    "sourceMismatches": 0,
+    "roundtripDecorationBothOrders": true,
+    "oldV11PolicyPreserved": true,
+    "actualNormalIceCaveOre": true,
+    "normalWorldSaveReopen": true,
+    "runtimeProof": "source_ice_ore_stage=47\nold_v11_vs_new_v12_ice_cells=419\nnew_ore_replaces_packed_ice_calcite=74\nactual_source_ore=(-8192, 4, -1394)\nbefore=minecraft:packed_ice after=minecraft:diamond_ore\ninspection_cutaway=true\nqa_light_lamp=true\nsource_ore_unchanged_by_lamp=true\nnew_save_reopens=true\n",
+    "notComplete": [
+      "Stage6 remaining disks, clay, magma, extra gold and emerald",
+      "later vegetation, springs, structures, dimensions, all GUI/mechanics and visual parity"
+    ]
   }
 }

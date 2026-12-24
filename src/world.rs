@@ -3208,6 +3208,7 @@ impl World {
                     | "overworld_source_all_carvers_ore_post_v9"
                     | "overworld_source_blobs_ore_post_v10"
                     | "overworld_source_deep_ores_post_v11"
+                    | "overworld_source_ice_ores_post_v12"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -3223,6 +3224,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
                                 | "overworld_source_deep_ores_post_v11"
+                                | "overworld_source_ice_ores_post_v12"
                         ))
                     })
                     .and_then(|t| {
@@ -3236,6 +3238,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
                                 | "overworld_source_deep_ores_post_v11"
+                                | "overworld_source_ice_ores_post_v12"
                         ))
                     })
                     .and_then(|t| {
@@ -3248,6 +3251,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
                                 | "overworld_source_deep_ores_post_v11"
+                                | "overworld_source_ice_ores_post_v12"
                         ))
                     })
                     .and_then(|t| {
@@ -3259,6 +3263,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
                                 | "overworld_source_deep_ores_post_v11"
+                                | "overworld_source_ice_ores_post_v12"
                         ))
                     })
                     .and_then(|t| {
@@ -3269,6 +3274,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
                                 | "overworld_source_deep_ores_post_v11"
+                                | "overworld_source_ice_ores_post_v12"
                         ))
                     })
                     .and_then(|t| {
@@ -3278,6 +3284,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
                                 | "overworld_source_deep_ores_post_v11"
+                                | "overworld_source_ice_ores_post_v12"
                         ))
                     })
                     .and_then(|t| {
@@ -3286,6 +3293,7 @@ impl World {
                             "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
                                 | "overworld_source_deep_ores_post_v11"
+                                | "overworld_source_ice_ores_post_v12"
                         ))
                     })
                     .and_then(|t| {
@@ -3293,9 +3301,17 @@ impl World {
                             g,
                             "overworld_source_blobs_ore_post_v10"
                                 | "overworld_source_deep_ores_post_v11"
+                                | "overworld_source_ice_ores_post_v12"
                         ))
                     })
-                    .and_then(|t| t.enable_deep_ores(g == "overworld_source_deep_ores_post_v11"))
+                    .and_then(|t| {
+                        t.enable_deep_ores(matches!(
+                            g,
+                            "overworld_source_deep_ores_post_v11"
+                                | "overworld_source_ice_ores_post_v12"
+                        ))
+                    })
+                    .and_then(|t| t.enable_ice_ores(g == "overworld_source_ice_ores_post_v12"))
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)
@@ -5464,7 +5480,7 @@ fn older_source_world_border_and_fluid_if_supplied() {
             assert_eq!(original.edits, resumed.edits);
         }
         assert_eq!(snapshot(&original, (1, 0)), snapshot(&resumed, (1, 0)));
-        let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+        let mut fresh = World::new_source(open(2641).unwrap().enable_v11().unwrap());
         fresh.stream(16.5, 8.5, 1);
         let fresh_cells = snapshot(&fresh, (1, 0));
         let changed = fresh_cells

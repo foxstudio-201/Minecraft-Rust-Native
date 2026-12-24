@@ -984,7 +984,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if live_form_source {
                         assert!(restored.has_source_terrain());
                         let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
-                        assert!(text.contains("generator overworld_source_deep_ores_post_v11"));
+                        assert!(text.contains("generator overworld_source_ice_ores_post_v12"));
                     }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
@@ -2782,7 +2782,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     assert!(
                         fs::read_to_string(&ore_save)
                             .map_err(|e| e.to_string())?
-                            .contains("generator overworld_source_deep_ores_post_v11")
+                            .contains("generator overworld_source_ice_ores_post_v12")
                     );
                     fs::write(dir.join("native-deep-ore-proof.txt"),"actual_normal_v11_deep_ores=true\nsource_natural_diamond_exposure=true\nsource_before_after_worlds=true\nsource_deep_ore_save_reopen=true\nlegacy_v1_v10_preserved=true\n").map_err(|e|e.to_string())?;
                     let ore_mining_dir =
@@ -7353,7 +7353,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         assert!(
                             fs::read_to_string(&file)
                                 .map_err(|e| e.to_string())?
-                                .contains("generator overworld_source_deep_ores_post_v11")
+                                .contains("generator overworld_source_ice_ores_post_v12")
                         );
                         fs::write(dir.join("native-clock-runtime-proof.txt"),format!("actual_default_runtime_shared_helper=true\nlocal_profiles_hash_valid=true\nsource_real_normal_world=true\nsource_day_night_sky=true\nsource_clock_wrap=23995_to_24005\nclock_save_reopen=true\nlight_volume_initial_mesh_ms={initial}\nlight_table_refresh_us={recolor}\nterrain_mesh_count_unchanged=true\nclear_weather_only=true\n")).map_err(|e|e.to_string())?;
 
@@ -7368,6 +7368,146 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             &source_camera,
                             &mut live,
                         )?;
+                        // Actual Normal Ice Caves world, not a Flat fixture or copied Java mesh.
+                        let mut old_ice =
+                            World::new_source(open_source_terrain(&cfg, 2641)?.enable_v11()?);
+                        let mut new_ice = new_normal_world(&cfg, 2641)?;
+                        let seed_chunk = (-512, -88);
+                        for x in seed_chunk.0..=seed_chunk.0 + 1 {
+                            old_ice.load_chunk((x, seed_chunk.1));
+                            new_ice.load_chunk((x, seed_chunk.1));
+                        }
+                        if let Some(e) = old_ice.source_error().or_else(|| new_ice.source_error()) {
+                            return Err(e);
+                        }
+                        let mut normalized = 0usize;
+                        let mut added = 0usize;
+                        let mut exposed = None;
+                        let mut fallback = None;
+                        for x in -8192..-8160 {
+                            for z in -1408..-1392 {
+                                for y in -60..320 {
+                                    let before = old_ice.get(x, y, z);
+                                    let after = new_ice.get(x, y, z);
+                                    if before != after
+                                        && (before == world::PACKED_ICE || before == 128)
+                                    {
+                                        normalized += 1;
+                                        let ore = matches!(
+                                            after,
+                                            world::COAL_ORE
+                                                | world::DEEPSLATE_COAL_ORE
+                                                | world::IRON_ORE
+                                                | world::DEEPSLATE_IRON_ORE
+                                                | world::COPPER_ORE
+                                                | world::DEEPSLATE_COPPER_ORE
+                                                | world::GOLD_ORE
+                                                | world::DEEPSLATE_GOLD_ORE
+                                                | world::REDSTONE_ORE
+                                                | world::DEEPSLATE_REDSTONE_ORE
+                                                | world::DIAMOND_ORE
+                                                | world::DEEPSLATE_DIAMOND_ORE
+                                                | world::LAPIS_ORE
+                                                | world::DEEPSLATE_LAPIS_ORE
+                                        );
+                                        if ore {
+                                            added += 1;
+                                            if fallback.is_none() {
+                                                fallback = Some(((x, y, z), before, after));
+                                            }
+                                            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                                                if new_ice.get(x + dx, y, z + dz) == AIR
+                                                    && new_ice.get(x + dx, y + 1, z + dz) == AIR
+                                                    && new_ice.get(x + dx * 2, y, z + dz * 2) == AIR
+                                                    && new_ice.get(x + dx * 2, y + 1, z + dz * 2)
+                                                        == AIR
+                                                {
+                                                    // Prefer a diamond from the actual source ice replacement, not an authored patch.
+                                                    let valuable = matches!(
+                                                        after,
+                                                        world::DIAMOND_ORE
+                                                            | world::DEEPSLATE_DIAMOND_ORE
+                                                    );
+                                                    if exposed.is_none() || valuable {
+                                                        exposed = Some((
+                                                            (x, y, z),
+                                                            before,
+                                                            after,
+                                                            dx,
+                                                            dz,
+                                                            valuable,
+                                                        ));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        assert!(normalized > 0 && added > 0);
+                        let mut inspection_cutaway = false;
+                        let (pos, before, after, dx, dz, _) = if let Some(v) = exposed {
+                            v
+                        } else {
+                            let (p, b, a) = fallback.ok_or("Missing actual native ice ore")?;
+                            inspection_cutaway = true;
+                            for x in p.0 + 1..=p.0 + 3 {
+                                for y in p.1 - 1..=p.1 + 2 {
+                                    for z in p.2 - 1..=p.2 + 1 {
+                                        new_ice.set((x, y, z), AIR);
+                                    }
+                                }
+                            }
+                            (p, b, a, 1, 0, false)
+                        };
+                        let (x, y, z) = pos;
+                        assert_eq!(new_ice.get(x, y, z), after);
+                        let mut ice_camera = new_ice.spawn();
+                        ice_camera.x = x as f32 + 0.5 + dx as f32 * 2.2;
+                        ice_camera.z = z as f32 + 0.5 + dz as f32 * 2.2;
+                        ice_camera.y = y as f32 - 1.12;
+                        ice_camera.motion_position = None;
+                        ice_camera.yaw = (-(dx as f32)).atan2(dz as f32).to_degrees();
+                        ice_camera.pitch = 0.;
+                        // QA lamp uses the original glowstone state, only near camera;
+                        // the ore itself is never substituted or moved.
+                        let lamp = (x + dx * 2, y + 1, z + dz * 2);
+                        new_ice.set(lamp, GLOWSTONE);
+                        let mut ice_live = LiveEnvironment::new(
+                            lightblocks::installed_profiles()?,
+                            lightblocks::installed_profiles()?,
+                        );
+                        ice_live.refresh(
+                            &mut renderer,
+                            &mut new_ice,
+                            &ice_camera,
+                            env,
+                            source_sky,
+                            moon,
+                        )?;
+                        renderer.sync(&mut new_ice, &ice_camera);
+                        renderer.prepare_weather(&new_ice, &ice_camera, 1.)?;
+                        assert_eq!(new_ice.get(x, y, z), after);
+                        renderer.draw(&new_ice, &ice_camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-ice-cave-ore.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        let file = dir.join("native-ice-cave-ore.xyo");
+                        new_ice
+                            .save(&file, &ice_camera)
+                            .map_err(|e| e.to_string())?;
+                        let (reopen, _) = World::restore_with_source(&file, |seed| {
+                            open_source_terrain(&cfg, seed)
+                        })
+                        .map_err(|e| e.to_string())?;
+                        assert_eq!(reopen.get(x, y, z), after);
+                        assert!(
+                            fs::read_to_string(&file)
+                                .map_err(|e| e.to_string())?
+                                .contains("generator overworld_source_ice_ores_post_v12")
+                        );
+                        fs::write(dir.join("native-ice-cave-ore-proof.txt"),format!("source_ice_ore_stage=47\nold_v11_vs_new_v12_ice_cells={normalized}\nnew_ore_replaces_packed_ice_calcite={added}\nactual_source_ore={pos:?}\nbefore={} after={}\ninspection_cutaway={inspection_cutaway}\nqa_light_lamp=true\nsource_ore_unchanged_by_lamp=true\nnew_save_reopens=true\n",crate::palette::game_state(before).name,crate::palette::game_state(after).name)).map_err(|e|e.to_string())?;
+
                         renderer.set_proof_lighting(None);
                         fs::write(dir.join("source-environment-render-proof.txt"),format!("{report}actual_world_mesh=PASS\nnear_glowstone={near:?}\nroof_opening={sky:?}\nstone_cube_AO={}\nnoncube_AO=false\nexplicit_bounded_fixture=true\nfixture_camera_and_clock_explicit=true\n",cfg.ao_reference.is_some())).map_err(|e|e.to_string())?;
                     }

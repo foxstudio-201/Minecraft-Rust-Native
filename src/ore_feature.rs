@@ -1037,6 +1037,8 @@ impl BlobSet {
 pub fn blob_output(name: &str) -> Option<u8> {
     use crate::world::*;
     Some(match name {
+        "stone" => STONE,
+        "deepslate" => DEEPSLATE,
         "dirt" => DIRT,
         "gravel" => GRAVEL,
         "granite" => 27,
@@ -1267,6 +1269,336 @@ impl DeepSet {
         } else {
             let (o, p, c) = base.spec(if i >= 24 { i - 10 } else { i });
             (o, p, c, None)
+        }
+    }
+}
+
+pub const ICE_NAMES: [&str; 21] = [
+    "ice_cave_ore_coal_upper",
+    "ice_cave_ore_coal_lower",
+    "ice_cave_ore_iron_upper",
+    "ice_cave_ore_iron_middle",
+    "ice_cave_ore_iron_small",
+    "ice_cave_ore_gold",
+    "ice_cave_ore_gold_lower",
+    "ice_cave_ore_redstone",
+    "ice_cave_ore_redstone_lower",
+    "ice_cave_ore_diamond",
+    "ice_cave_ore_diamond_medium",
+    "ice_cave_ore_diamond_large",
+    "ice_cave_ore_diamond_buried",
+    "ice_cave_ore_lapis",
+    "ice_cave_ore_lapis_buried",
+    "ice_cave_ore_copper",
+    "ice_cave_ore_gravel",
+    "ice_cave_ore_diorite_upper",
+    "ice_cave_ore_diorite_lower",
+    "ice_cave_ore_andesite_upper",
+    "ice_cave_ore_andesite_lower",
+];
+#[derive(Clone, Copy)]
+pub struct IceSpec {
+    pub ore: Ore,
+    pub normalizer: Option<Ore>,
+    pub placement: PlacedOre,
+    pub chance: u32,
+    pub range: Option<(u32, u32)>,
+}
+#[derive(Clone)]
+pub struct IceSet {
+    specs: Vec<IceSpec>,
+    masks: BTreeMap<String, u64>,
+}
+impl IceSet {
+    pub fn load(
+        r: &mut crate::assets::Reference,
+        biomes: impl IntoIterator<Item = String>,
+    ) -> Result<Self, String> {
+        use serde_json::{Value, json};
+        fn tag(s: &str) -> Value {
+            json!({"predicate_type":"minecraft:tag_match","tag":format!("minecraft:{s}")})
+        }
+        fn any(a: Value, b: Value) -> Value {
+            json!({"predicate_type":"minecraft:any_of","rules":[a,b]})
+        }
+        fn targets(stone: &str, deep: &str, ice: bool) -> Value {
+            let h = if ice {
+                any(
+                    tag("height_specific_ore_replaceables"),
+                    tag("ice_cave_ore_replaceables"),
+                )
+            } else {
+                tag("height_specific_ore_replaceables")
+            };
+            json!([
+             {"state":format!("minecraft:{stone}"),"target":tag("stone_ore_replaceables")},
+             {"state":format!("minecraft:{deep}"),"target":tag("deepslate_ore_replaceables")},
+             {"state":format!("minecraft:{stone}"),"target":{"predicate_type":"minecraft:all_of","rules":[{"predicate_type":"minecraft:height_match","min_inclusive":4,"max_inclusive":2031},h.clone()]}},
+             {"state":format!("minecraft:{deep}"),"target":h}
+            ])
+        }
+        fn ore(
+            name: &'static str,
+            v: &Value,
+            stone: &'static str,
+            deep: &'static str,
+            t: Value,
+        ) -> Result<Ore, String> {
+            if v["type"] != "minecraft:ore" || v["targets"] != t {
+                return Err(format!("Unexpected original ore target: {name}"));
+            }
+            let size = v["size"]
+                .as_u64()
+                .filter(|n| (1..=64).contains(n))
+                .ok_or("Ice ore size")? as usize;
+            let discard = v["discard_chance_on_air_exposure"]
+                .as_f64()
+                .filter(|n| (0. ..=1.).contains(n))
+                .ok_or("Ice ore discard")? as f32;
+            Ok(Ore {
+                name,
+                size,
+                discard,
+                stone,
+                deep,
+            })
+        }
+        fn anchor(v: &Value) -> Result<Anchor, String> {
+            for (k, f) in [
+                ("absolute", Anchor::Absolute as fn(i32) -> Anchor),
+                ("above_bottom", Anchor::Bottom),
+                ("below_top", Anchor::Top),
+            ] {
+                if let Some(y) = v
+                    .get(k)
+                    .and_then(Value::as_i64)
+                    .and_then(|n| i32::try_from(n).ok())
+                {
+                    return Ok(f(y));
+                }
+            }
+            Err("Unknown ice ore anchor".into())
+        }
+        for (tagname, want) in [
+            (
+                "ice_cave_ore_replaceables",
+                vec!["minecraft:calcite", "minecraft:packed_ice"],
+            ),
+            (
+                "base_stone_overworld",
+                vec![
+                    "minecraft:stone",
+                    "minecraft:granite",
+                    "minecraft:diorite",
+                    "minecraft:andesite",
+                    "minecraft:tuff",
+                    "minecraft:deepslate",
+                ],
+            ),
+            ("height_specific_ore_replaceables", vec!["minecraft:tuff"]),
+            (
+                "stone_ore_replaceables",
+                vec![
+                    "minecraft:stone",
+                    "minecraft:granite",
+                    "minecraft:diorite",
+                    "minecraft:andesite",
+                ],
+            ),
+            ("deepslate_ore_replaceables", vec!["minecraft:deepslate"]),
+        ] {
+            let v: Value = serde_json::from_slice(
+                &r.read(&format!("data/minecraft/tags/block/{tagname}.json"))?,
+            )
+            .map_err(|e| e.to_string())?;
+            let mut actual = v["values"]
+                .as_array()
+                .ok_or("Ice source tag")?
+                .iter()
+                .map(|v| v.as_str().unwrap_or("?"))
+                .collect::<Vec<_>>();
+            actual.sort_unstable();
+            let mut expected = want;
+            expected.sort_unstable();
+            if actual != expected {
+                return Err(format!("Unexpected 26.4.1 tag {tagname}"));
+            }
+        }
+        let mut specs = Vec::new();
+        for (i, name) in ICE_NAMES.into_iter().enumerate() {
+            let p: Value = serde_json::from_slice(&r.read(&format!(
+                "data/minecraft/worldgen/placed_feature/{name}.json"
+            ))?)
+            .map_err(|e| e.to_string())?;
+            let id = p["feature"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("minecraft:"))
+                .ok_or("Ice placed feature reference")?;
+            let v: Value = serde_json::from_slice(
+                &r.read(&format!("data/minecraft/worldgen/feature/{id}.json"))?,
+            )
+            .map_err(|e| e.to_string())?;
+            let (o, normalizer) = if i < 16 {
+                let names = match i {
+                    0 | 1 => ("coal_ore", "deepslate_coal_ore"),
+                    2..=4 => ("iron_ore", "deepslate_iron_ore"),
+                    5 | 6 => ("gold_ore", "deepslate_gold_ore"),
+                    7 | 8 => ("redstone_ore", "deepslate_redstone_ore"),
+                    9..=12 => ("diamond_ore", "deepslate_diamond_ore"),
+                    13 | 14 => ("lapis_ore", "deepslate_lapis_ore"),
+                    15 => ("copper_ore", "deepslate_copper_ore"),
+                    _ => unreachable!(),
+                };
+                let a = v["features"]
+                    .as_array()
+                    .filter(|a| a.len() == 2)
+                    .ok_or("Ice sequence count")?;
+                if v["type"] != "minecraft:sequence"
+                    || a.iter().any(|x| x["placement"] != json!([]))
+                {
+                    return Err("Ice sequence placement".into());
+                }
+                let restore = ore(
+                    name,
+                    &a[0]["feature"],
+                    "stone",
+                    "deepslate",
+                    targets("stone", "deepslate", true),
+                )?;
+                if restore.size != 20 || restore.discard != 0. {
+                    return Err("Ice normalizer pattern".into());
+                }
+                (
+                    ore(
+                        name,
+                        &a[1]["feature"],
+                        names.0,
+                        names.1,
+                        targets(names.0, names.1, false),
+                    )?,
+                    Some(restore),
+                )
+            } else {
+                let out = match i {
+                    16 => "gravel",
+                    17 | 18 => "diorite",
+                    _ => "andesite",
+                };
+                (
+                    ore(
+                        name,
+                        &v,
+                        out,
+                        out,
+                        json!([{"state":format!("minecraft:{out}"),"target":any(tag("base_stone_overworld"),tag("ice_cave_ore_replaceables"))}]),
+                    )?,
+                    None,
+                )
+            };
+            let p = p["placement"]
+                .as_array()
+                .filter(|a| a.len() == 4)
+                .ok_or("Ice placement count")?;
+            let h = &p[2]["height"];
+            let tri = h["type"] == "minecraft:trapezoid";
+            if p[1]["type"] != "minecraft:in_square"
+                || p[2]["type"] != "minecraft:height_range"
+                || p[3]["type"] != "minecraft:biome"
+                || (!tri && h["type"] != "minecraft:uniform")
+                || h.get("plateau").and_then(Value::as_i64).unwrap_or(0) != 0
+            {
+                return Err(format!("Unexpected ice placement {name}"));
+            }
+            let small = |v: &Value| {
+                v.as_u64()
+                    .filter(|n| *n <= 100)
+                    .map(|n| n as u32)
+                    .ok_or("Ice ore count".to_owned())
+            };
+            let (count, chance, range) = match p[0]["type"].as_str() {
+                Some("minecraft:count") => {
+                    let c = &p[0]["count"];
+                    if c["type"] == "minecraft:uniform" {
+                        let a = small(&c["min_inclusive"])?;
+                        let b = small(&c["max_inclusive"])?;
+                        if a > b {
+                            return Err("Ice count range".into());
+                        }
+                        (0, 1, Some((a, b)))
+                    } else {
+                        (small(c)?, 1, None)
+                    }
+                }
+                Some("minecraft:rarity_filter") => (1, small(&p[0]["chance"])?.max(1), None),
+                _ => return Err("Unknown ice count provider".into()),
+            };
+            specs.push(IceSpec {
+                ore: o,
+                normalizer,
+                placement: PlacedOre {
+                    name,
+                    feature: i,
+                    count,
+                    min: anchor(&h["min_inclusive"])?,
+                    max: anchor(&h["max_inclusive"])?,
+                    triangle: tri,
+                },
+                chance,
+                range,
+            });
+        }
+        let mut masks = BTreeMap::new();
+        for name in biomes {
+            let biome = name.strip_prefix("minecraft:").unwrap_or(&name);
+            if masks.contains_key(biome) {
+                continue;
+            }
+            let mut full = 0u64;
+            let data: Value = serde_json::from_slice(
+                &r.read(&format!("data/minecraft/worldgen/biome/{biome}.json"))?,
+            )
+            .map_err(|e| e.to_string())?;
+            let features = data["features"][6]
+                .as_array()
+                .ok_or("Ice biome underground features")?;
+            for (i, n) in ICE_NAMES.iter().enumerate() {
+                if features
+                    .iter()
+                    .any(|v| v.as_str() == Some(&format!("minecraft:{n}")))
+                {
+                    full |= 1 << (i + 9)
+                }
+            }
+            for (i, n) in DEEP_FULL_NAMES.iter().enumerate() {
+                if features
+                    .iter()
+                    .any(|v| v.as_str() == Some(&format!("minecraft:{n}")))
+                {
+                    full |= 1 << DEEP_FULL_INDICES[i]
+                }
+            }
+            masks.insert(biome.to_owned(), full);
+        }
+        Ok(Self { specs, masks })
+    }
+    pub fn mask(&self, name: &str) -> Option<u64> {
+        self.masks
+            .get(name.strip_prefix("minecraft:").unwrap_or(name))
+            .copied()
+    }
+    pub fn spec(&self, blobs: &BlobSet, deep: &DeepSet, i: usize) -> IceSpec {
+        if (9..30).contains(&i) {
+            self.specs[i - 9]
+        } else {
+            let (ore, placement, chance, range) =
+                deep.spec(blobs, if i >= 30 { i - 21 } else { i });
+            IceSpec {
+                ore,
+                normalizer: None,
+                placement,
+                chance,
+                range,
+            }
         }
     }
 }
