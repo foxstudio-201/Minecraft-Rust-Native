@@ -2458,5 +2458,25 @@
       "Structure/mobs/complete vanilla parity not yet complete.",
       "Diagnostic light placed only to illuminate original source formation."
     ]
+  },
+  "sourceDripstoneClusterGeneration": {
+    "checkpoint": "14.2-dev",
+    "verifiedExeSha256": "BA0ADDB2108AB0CA931924CF903A73892ED668A7E40315124BE7D65B05804A7A",
+    "nativeTests": 154,
+    "generator": "overworld_source_dripstone_cluster_v18",
+    "sourceStage": 7,
+    "sourceFeatureIndex": 8,
+    "sourceDirectCases": 40,
+    "sourceDirectCells": 3849,
+    "sourceCombinedOriginTraces": 48,
+    "sourceCombinedCells": 48848,
+    "sourcePointedCells": 184,
+    "oldV17BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true generator_v18=true source_generated_pointed_count=42 selected_pos=(-11696, -10, -6575) exact_source_state=101226 inspection_light=(-11697, -11, -6574) no_manual_formation_edits=true save_reopen_exact=true\n",
+    "limitations": [
+      "Individual pointed source stage7 feature index9 separate next checkpoint.",
+      "Complete vanilla worldgen, structures and mobs remain ongoing.",
+      "Diagnostic glowstone illuminates source formation without editing it."
+    ]
   }
 }
