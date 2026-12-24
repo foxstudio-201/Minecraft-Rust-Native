@@ -34,6 +34,7 @@ pub fn profile(name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "ice" => Some((2.0, true)),
         "grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((2.0f32, true)),
@@ -282,6 +283,17 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: NativeId) -> Resu
 
 pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
+    if local == "ice" {
+        return Some((
+            match id {
+                WOODEN_PICKAXE => 2.,
+                STONE_PICKAXE => 4.,
+                IRON_PICKAXE => 6.,
+                _ => 1.,
+            },
+            true,
+        ));
+    }
     if local == "glow_lichen" {
         return Some((if id == crate::lichen::SHEARS { 2. } else { 1. }, true));
     }
@@ -415,6 +427,7 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "ice" => Some((4.0, true)),
         "grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((4.0f32, true)),

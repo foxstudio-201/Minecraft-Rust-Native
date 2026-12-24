@@ -26,6 +26,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "ice" => Some((0.5, true)),
         "snow" => Some((0.1, false)),
         "glow_lichen" => Some((0.2, true)),
         "dripstone_block" => Some((1.5, false)),
@@ -461,7 +462,15 @@ impl Loot {
             .chain([crate::dripstone::BLOCK])
             .chain(crate::pointed::START..=crate::pointed::END)
             .chain(crate::snowy::STATES)
+            .chain([crate::ice_block::BLOCK])
         {
+            if b == crate::ice_block::BLOCK {
+                by_state.insert(b, Some(vec![]));
+                by_tool.insert(b, Some(vec![]));
+                by_stone.insert(b, Some(vec![]));
+                by_shovel.insert(b, Some(vec![]));
+                continue;
+            }
             let name = &crate::palette::game_state(b).name;
             let Some((hard, correct)) = hardness(name) else {
                 continue;
@@ -747,7 +756,7 @@ impl Loot {
                 &[]
             });
         }
-        if crate::pointed::profile(b).is_some() {
+        if crate::pointed::profile(b).is_some() || b == crate::ice_block::BLOCK {
             return self.drops(b);
         }
         if id == crate::lichen::SHEARS {
@@ -928,9 +937,23 @@ impl Controller {
             }
         }
         let items = items.to_vec();
+        let ice_out = if state == crate::ice_block::BLOCK {
+            match crate::ice_block::break_result(w, pos) {
+                Ok(x) => Some(x),
+                Err(e) => {
+                    eprintln!("{e}");
+                    self.abort();
+                    return false;
+                }
+            }
+        } else {
+            None
+        };
         let done = w.set(
             pos,
-            if wet_slab(state)
+            if let Some(b) = ice_out {
+                b
+            } else if wet_slab(state)
                 || crystal_state(state).is_some_and(|(_, wet)| wet)
                 || crate::lichen::profile(state).is_some_and(|p| p.wet)
                 || crate::pointed::profile(state).is_some_and(|p| p.wet)
@@ -1270,6 +1293,7 @@ fn source_underground_mining_when_supplied() {
     while let Some(l) = lines.next() {
         let v = l.split_whitespace().collect::<Vec<_>>();
         let b = v[1].parse::<NativeId>().unwrap();
+
         let name = &crate::palette::game_state(b).name;
         match v[0] {
             "H" => {

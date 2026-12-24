@@ -196,8 +196,10 @@ fn mesh(
     models: &BTreeMap<String, Vec<ModelQuad>>,
     weights: &BTreeMap<String, Vec<u32>>,
     lights: Option<&crate::lightblocks::ProofLighting>,
-) -> Vec<Vertex> {
+    translucent_tiles: &[bool],
+) -> (Vec<Vertex>, Vec<Vertex>) {
     let mut out = Vec::new();
+    let mut ice_mesh = Vec::new();
     for y in w.mesh_min_y()..w.max_y() {
         for lz in 0..CHUNK {
             for lx in 0..CHUNK {
@@ -231,7 +233,14 @@ fn mesh(
                                 .iter()
                                 .map(|p| p[1])
                                 .fold((1.0f32, 0.0f32), |(a, b), v| (a.min(v), b.max(v)));
-                            if b == POWDER_SNOW && neighbor == POWDER_SNOW
+                            if (b == crate::ice_block::BLOCK
+                                && crate::ice_block::skip_face(
+                                    w,
+                                    (x + n[0], y + n[1], z + n[2]),
+                                    f,
+                                )
+                                .unwrap_or_else(|e| panic!("{e}")))
+                                || b == POWDER_SNOW && neighbor == POWDER_SNOW
                                 || occludes(neighbor, f ^ 1, range)
                             {
                                 continue;
@@ -254,7 +263,13 @@ fn mesh(
                                 }
                                 l.flat_sample((x, y, z), (x + n[0], y + n[1], z + n[2]), q.shade)
                             });
-                            out.push(Vertex {
+                            let output =
+                                if b == crate::ice_block::BLOCK && translucent_tiles[q.tile] {
+                                    &mut ice_mesh
+                                } else {
+                                    &mut out
+                                };
+                            output.push(Vertex {
                                 pos: [
                                     x as f32 + v[0] + shift[0],
                                     y as f32 + v[1] + shift[1],
@@ -314,7 +329,7 @@ fn mesh(
             }
         }
     }
-    out
+    (out, ice_mesh)
 }
 struct HudTextures {
     hotbar: u32,
@@ -534,6 +549,8 @@ pub struct Renderer {
     proof_rain: f32,
     proof_stars: Vec<[f32; 3]>,
     mesh: HashMap<Key, Vec<Vertex>>,
+    ice_mesh: HashMap<Key, Vec<Vertex>>,
+    translucent_tiles: Vec<bool>,
     last: Option<Key>,
     faces: [[Face; 6]; 9],
     tiles: usize,
@@ -638,6 +655,21 @@ impl Renderer {
                 proof_rain: 0.,
                 proof_stars: Vec::new(),
                 mesh: HashMap::new(),
+                ice_mesh: HashMap::new(),
+                translucent_tiles: {
+                    let size = atlas.height as usize;
+                    let width = atlas.width as usize;
+                    (0..width / size)
+                        .map(|t| {
+                            (0..size).any(|y| {
+                                (0..size).any(|x| {
+                                    let a = atlas.image[(y * width + t * size + x) * 4 + 3];
+                                    a > 0 && a < 255
+                                })
+                            })
+                        })
+                        .collect()
+                },
                 last: None,
                 faces: atlas.faces,
                 tiles: (atlas.width / atlas.height) as usize,
@@ -814,6 +846,53 @@ impl Renderer {
             .as_ref()
             .map(|f| (f.counts, f.skipped_none, f.roof_skipped))
             .unwrap_or(([0, 0], 0, 0))
+    }
+    // Reuse existing vanilla OIT pass; classify the original texture alpha, no new shader.
+    unsafe fn draw_ice_translucent(&self, eye: [f32; 3], classic: bool) {
+        unsafe {
+            let mut faces = self
+                .ice_mesh
+                .values()
+                .flat_map(|m| m.chunks_exact(6))
+                .collect::<Vec<_>>();
+            if faces.is_empty() {
+                return;
+            }
+            if classic {
+                let dist = |f: &[Vertex]| {
+                    let c = std::array::from_fn::<f32, 3, _>(|i| (f[0].pos[i] + f[2].pos[i]) * 0.5);
+                    (0..3).map(|i| (c[i] - eye[i]).powi(2)).sum::<f32>()
+                };
+                faces.sort_by(|a, b| dist(b).total_cmp(&dist(a)));
+                glDepthMask(0);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            }
+            glEnable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, self.tex);
+            glDisable(GL_ALPHA_TEST);
+            glEnable(GL_CULL_FACE);
+            glCullFace(GL_BACK);
+            glFrontFace(GL_CW);
+            glBegin(GL_TRIANGLES);
+            for face in faces {
+                for v in face {
+                    glColor4f(v.light[0], v.light[1], v.light[2], 1.);
+                    glTexCoord2f(v.uv[0], v.uv[1]);
+                    glVertex3f(v.pos[0], v.pos[1], v.pos[2]);
+                }
+            }
+            glEnd();
+            glDisable(GL_CULL_FACE);
+            glDisable(GL_TEXTURE_2D);
+            if classic {
+                glDisable(GL_BLEND);
+                glDepthMask(1);
+            }
+        }
+    }
+    pub fn ice_translucent_stats(&self) -> usize {
+        self.ice_mesh.values().map(|m| m.len() / 6).sum()
     }
     unsafe fn draw_weather(&self, eye: [f32; 3], classic: bool) {
         let (Some(textures), Some(frame), Some(light)) = (
@@ -1045,6 +1124,7 @@ impl Renderer {
             c.clear();
         }
         self.mesh.clear();
+        self.ice_mesh.clear();
         self.last = None;
     }
     pub fn update_proof_lighting(
@@ -1060,6 +1140,7 @@ impl Renderer {
         let count = affected.len();
         for key in affected {
             self.mesh.remove(&key);
+            self.ice_mesh.remove(&key);
         }
         Ok((count, blocks, sky))
     }
@@ -1077,7 +1158,12 @@ impl Renderer {
         // Original light sample is evaluated per vertex; reuse geometry and cache
         // the exact 8-bit interpolated block/sky coordinate pair for the new table.
         let mut cache = vec![None::<[f32; 3]>; 65536];
-        for vertex in self.mesh.values_mut().flatten() {
+        for vertex in self
+            .mesh
+            .values_mut()
+            .chain(self.ice_mesh.values_mut())
+            .flatten()
+        {
             let p = vertex.source_packed;
             if p == u32::MAX {
                 continue;
@@ -1091,12 +1177,14 @@ impl Renderer {
     pub fn set_showcase(&mut self, items: Vec<(String, Pos)>) {
         self.showcase = items;
         self.mesh.clear();
+        self.ice_mesh.clear();
         self.last = None;
     }
     pub fn sync(&mut self, w: &mut World, p: &Player) {
         // Fresh/restored world needs its own meshes even when camera chunk matches the prior world.
         if w.chunks.is_empty() {
             self.mesh.clear();
+            self.ice_mesh.clear();
             self.last = None;
         }
         let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
@@ -1108,31 +1196,40 @@ impl Renderer {
             self.last = Some(key);
         }
         let radius = 2;
+        self.ice_mesh
+            .retain(|&(x, z), _| (x - key.0).abs() <= radius && (z - key.1).abs() <= radius);
         self.mesh
             .retain(|&(x, z), _| (x - key.0).abs() <= radius && (z - key.1).abs() <= radius);
         for x in key.0 - radius..=key.0 + radius {
             for z in key.1 - radius..=key.1 + radius {
                 let k = (x, z);
                 if !self.mesh.contains_key(&k) || w.dirty.remove(&k) {
-                    self.mesh.insert(
+                    let (solid, ice) = mesh(
+                        w,
                         k,
-                        mesh(
-                            w,
-                            k,
-                            &self.faces,
-                            self.tiles,
-                            &self.models,
-                            &self.weights,
-                            self.proof_lighting.as_ref(),
-                        ),
+                        &self.faces,
+                        self.tiles,
+                        &self.models,
+                        &self.weights,
+                        self.proof_lighting.as_ref(),
+                        &self.translucent_tiles,
                     );
+                    self.mesh.insert(k, solid);
+                    self.ice_mesh.insert(k, ice);
                     w.dirty.remove(&k);
                 }
             }
         }
     }
     pub fn stats(&self) -> (usize, usize) {
-        (self.mesh.len(), self.mesh.values().map(|m| m.len()).sum())
+        (
+            self.mesh.len(),
+            self.mesh
+                .values()
+                .chain(self.ice_mesh.values())
+                .map(|m| m.len())
+                .sum(),
+        )
     }
     pub unsafe fn driver() -> String {
         unsafe {
@@ -1624,6 +1721,19 @@ impl Renderer {
                         f.draw(Some(crate::fluid::FluidKind::Water), false);
                         oit.end_geometry(phase);
                     }
+                    if self.ice_translucent_stats() > 0 {
+                        oit.begin_geometry(
+                            phase,
+                            projection,
+                            frame,
+                            eye,
+                            false,
+                            fog.sky_texture(),
+                            self.improved_fog,
+                        );
+                        self.draw_ice_translucent(eye, false);
+                        oit.end_geometry(phase);
+                    }
                     oit.begin_geometry(
                         phase,
                         projection,
@@ -1657,6 +1767,15 @@ impl Renderer {
                         if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
                             gl.terrain_end();
                         }
+                    }
+                }
+                if self.ice_translucent_stats() > 0 {
+                    if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
+                        gl.terrain_begin(f, eye, self.improved_fog, cloud_oit);
+                    }
+                    self.draw_ice_translucent(eye, true);
+                    if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
+                        gl.terrain_end();
                     }
                 }
                 // Source executeClassicTransparency draws clouds after translucent

@@ -1162,6 +1162,26 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             fs::write(dir.join("snowy-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_ICE_BLOCK_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            ice_block_world_proof(
+                &cfg,
+                &mut renderer,
+                dir,
+                env,
+                sky,
+                moon,
+                loot.as_ref().ok_or("Source loot missing")?,
+            )?;
+            fs::write(dir.join("ice-block-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -12037,6 +12057,169 @@ unsafe fn snowy_world_proof(
         Renderer::capture(&dir.join("native-source-snowy-removed.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-snowy-proof.txt"),"normal_source_world=true diagnostic_platform=true source_three_snowy_states=true rightclick_snow_consumed=true wide_save_reopen_exact=true removing_snow_restores_dry=true natural_freeze_not_enabled=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+mod ice_block;
+
+#[inline(never)]
+unsafe fn ice_block_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+    loot: &mining::Loot,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        for x in -1..=0 {
+            for z in -1..=0 {
+                w.load_chunk((x, z));
+            }
+        }
+        let y = 180;
+        for x in -4..=4 {
+            for z in -4..=5 {
+                w.set((x, y - 1, z), STONE);
+                for h in y..=y + 5 {
+                    w.set((x, h, z), AIR);
+                }
+            }
+        }
+        for x in 0..=1 {
+            w.set((x, y, 0), STONE);
+            w.set((x, y + 1, -2), RED_SAND);
+        }
+        let mut p = w.spawn();
+        p.x = 0.5;
+        p.y = y as f32;
+        p.z = 3.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = true;
+        p.selected = 0;
+        for i in 0..37 {
+            p.set_inventory_stack(i, ItemStack::EMPTY)
+        }
+        p.set_inventory_stack(27, ItemStack::new(ice_block::ITEM, 2));
+        p.set_inventory_stack(28, ItemStack::new(WOODEN_PICKAXE, 1));
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        renderer.set_improved_transparency(false);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw_without_hud(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-background-red.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.set(
+            (0, y + 1, -2),
+            crate::craft::item_id("minecraft:iron_block").ok_or("Source iron block unavailable")?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw_without_hud(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-background-iron.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.set((0, y + 1, -2), RED_SAND);
+        for x in 0..=1 {
+            p.x = x as f32 + 0.5;
+            p.z = 2.7;
+            p.pitch = -15.;
+            let h = w
+                .hit(p.eye(), p.direction(), 4.5)
+                .ok_or("Ice top target missed")?;
+            assert_eq!(h.block, (x, y, 0));
+            assert_eq!(h.face, (0, 1, 0));
+            assert!(w.interact_item(&mut p, true));
+            assert_eq!(w.get(x, y + 1, 0), ice_block::BLOCK);
+        }
+        assert_eq!(p.hotbar[0], AIR);
+        p.x = 0.5;
+        p.z = 3.5;
+        p.pitch = 0.;
+        assert_eq!(
+            w.hit(p.eye(), p.direction(), 4.5).unwrap().block,
+            (0, y + 1, 0)
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        assert_eq!(renderer.ice_translucent_stats(), 8);
+        renderer.draw_without_hud(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-classic-red.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.set(
+            (0, y + 1, -2),
+            crate::craft::item_id("minecraft:iron_block").ok_or("Source iron block unavailable")?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw_without_hud(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-classic-iron.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.set_improved_transparency(true);
+        renderer.draw_without_hud(&w, &p, 1280, 720);
+        assert!(
+            renderer.source_oit_active(),
+            "{:?}",
+            renderer.source_oit_error()
+        );
+        Renderer::capture(&dir.join("native-ice-oit-iron.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.set((0, y + 1, -2), RED_SAND);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw_without_hud(&w, &p, 1280, 720);
+        assert!(renderer.source_oit_active());
+        Renderer::capture(&dir.join("native-ice-oit-red.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let diff = |a: &str, b: &str| -> Result<u32, String> {
+            let a = fs::read(dir.join(a)).map_err(|e| e.to_string())?;
+            let b = fs::read(dir.join(b)).map_err(|e| e.to_string())?;
+            let mut d = 0;
+            for y in 350..370 {
+                for x in 630..650 {
+                    let i = 54 + (y * 1280 + x) * 3;
+                    for c in 0..3 {
+                        d += a[i + c].abs_diff(b[i + c]) as u32;
+                    }
+                }
+            }
+            Ok(d)
+        };
+        let bg = diff(
+            "native-ice-background-red.bmp",
+            "native-ice-background-iron.bmp",
+        )?;
+        let classic = diff("native-ice-classic-red.bmp", "native-ice-classic-iron.bmp")?;
+        let oit = diff("native-ice-oit-red.bmp", "native-ice-oit-iron.bmp")?;
+        assert!(
+            bg > 1000 && classic > 0 && classic < bg && oit > 0 && oit < bg,
+            "Translucent background contribution: {bg}/{classic}/{oit}"
+        );
+        let path = dir.join("ice-block-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(w.get(0, y + 1, 0), ice_block::BLOCK);
+        assert_eq!(w.get(1, y + 1, 0), ice_block::BLOCK);
+        p.selected = 1;
+        let mut m = mining::Controller::default();
+        assert!((0..60).any(|_| m.tick(&mut w, &mut p, true, loot)));
+        assert_eq!(w.get(0, y + 1, 0), WATER_START);
+        assert!(w.drops.is_empty());
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw_without_hud(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-mined-water.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-ice-block-proof.txt"),format!("normal_source_world=true diagnostic_platform=true source_texture_alpha=190/255 actual_ice_faces=8 classic_background_contribution={classic} oit_background_contribution={oit} unobscured_background_difference={bg} source_oit_active=true source_place_consumed=true save_reopen_exact=true no_silk_break_water=true natural_freeze_not_enabled=true random_melt_not_enabled=true\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

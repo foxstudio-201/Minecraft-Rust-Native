@@ -1322,6 +1322,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain(crate::world::CLAY..=crate::world::DEEPSLATE_EMERALD_ORE)
         .chain([crate::dripstone::BLOCK])
         .chain(crate::snowy::STATES)
+        .chain([crate::ice_block::BLOCK])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;
@@ -1602,4 +1603,23 @@ fn source_snowy_cube_models_when_supplied() {
         );
         println!("source_snowy_model={name} quads=6 original_snow_texture=true");
     }
+}
+#[test]
+fn source_ice_block_model_alpha_when_supplied() {
+    let Ok(_) = std::env::var("XYO_ICE_BLOCK_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = Reference::open(&jar, None, &[]).unwrap();
+    let mut tiles = Vec::new();
+    let meshes = source_cube(&mut r, crate::ice_block::BLOCK, &mut tiles, [82, 174, 48]).unwrap();
+    assert_eq!(meshes.len(), 1);
+    assert_eq!(meshes[0].1.len(), 6);
+    assert_eq!(tiles.len(), 1);
+    let path = &tiles[0][0].path;
+    assert_eq!(path, "assets/minecraft/textures/block/ice.png");
+    let image = png(r.read(path).unwrap()).unwrap();
+    assert_eq!((image.width, image.height), (16, 16));
+    assert!(image.rgba.chunks_exact(4).all(|p| p[3] == 190));
+    println!("source_ice_cube_faces=6 original_alpha=190/255 all_256_texels=true");
 }

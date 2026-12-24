@@ -2513,5 +2513,21 @@
       "Original ice profiles measured but not connected.",
       "Complete vanilla world features remain ongoing."
     ]
+  },
+  "sourceIceBlock": {
+    "checkpoint": "14.5-dev",
+    "verifiedExeSha256": "A7946C5CFEA81D18D50DD9DE616427F267AD87111B635BE76F9BA00A3F480DC3",
+    "nativeTests": 163,
+    "sourceLightProfiles": 471,
+    "sourceIcedStateProfiles": 479,
+    "sourceNativeSupportCases": 334,
+    "sourceTextureAlpha": 190,
+    "actualIceQuads": 8,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true source_texture_alpha=190/255 actual_ice_faces=8 classic_background_contribution=20235 oit_background_contribution=20270 unobscured_background_difference=79193 source_oit_active=true source_place_consumed=true save_reopen_exact=true no_silk_break_water=true natural_freeze_not_enabled=true random_melt_not_enabled=true\n",
+    "limitations": [
+      "Silk Touch and random tick melting not implemented yet.",
+      "Natural freeze stage10 not enabled yet.",
+      "Existing transparency pipeline reused; no shader pack work."
+    ]
   }
 }

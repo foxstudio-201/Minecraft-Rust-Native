@@ -121,6 +121,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || b == crate::dripstone::BLOCK
         || crate::pointed::profile(b).is_some()
         || crate::snowy::STATES.contains(&b)
+        || b == crate::ice_block::BLOCK
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -131,6 +132,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain([crate::dripstone::BLOCK])
         .chain(crate::pointed::START..=crate::pointed::END)
         .chain(crate::snowy::STATES)
+        .chain([crate::ice_block::BLOCK])
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -244,7 +246,7 @@ pub fn terrain_id(name: &str) -> Option<NativeId> {
 pub fn block_friction(b: NativeId) -> f32 {
     match b {
         BLUE_ICE => 0.989,
-        PACKED_ICE => 0.98,
+        PACKED_ICE | crate::ice_block::BLOCK => 0.98,
         _ => 0.6,
     }
 }
@@ -307,6 +309,7 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
     match b {
+        crate::ice_block::BLOCK | crate::ice_block::ITEM => Some("cube/ice".into()),
         crate::dripstone::BLOCK | crate::dripstone::ITEM => Some("cube/dripstone_block".into()),
         crate::snowy::GRASS_SNOWY => Some("cube/grass_block/snowy=true".into()),
         crate::snowy::PODZOL_SNOWY => Some("cube/podzol/snowy=true".into()),
@@ -404,7 +407,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 130] = [
+pub const CATALOG: [NativeId; 131] = [
     GRASS,
     DIRT,
     STONE,
@@ -535,6 +538,7 @@ pub const CATALOG: [NativeId; 130] = [
     crate::lichen_interactions::BONE_MEAL,
     crate::dripstone::ITEM,
     crate::pointed::ITEM,
+    crate::ice_block::ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -714,6 +718,7 @@ pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
         || fluid_state(b).is_some()
         || b == LEAVES
         || b == POWDER_SNOW
+        || b == crate::ice_block::BLOCK
         || crystal_state(b).is_some()
         || crate::lichen::is_lichen(b)
         || crate::pointed::profile(b).is_some()
@@ -2550,6 +2555,7 @@ impl World {
                                     | crate::lichen::LICHEN_ITEM
                                     | crate::dripstone::ITEM
                                     | crate::pointed::ITEM
+                                    | crate::ice_block::ITEM
                             )
                     {
                         return true;
@@ -2721,6 +2727,9 @@ impl World {
             || held == crate::lichen_interactions::BONE_MEAL
         {
             return false;
+        }
+        if held == crate::ice_block::ITEM {
+            return crate::ice_block::place(self, p, h.block, h.face);
         }
         if held == crate::dripstone::ITEM {
             return crate::dripstone::place(self, p, h.block, h.face);

@@ -50,7 +50,8 @@ fn load() -> Result<Data, String> {
     let shapes = std::fs::read(path.join("source-lichen-shapes.tsv")).map_err(|e| e.to_string())?;
     let support_path = path.clone();
     #[cfg(test)]
-    let support_path = std::env::var("XYO_POINTED_REFERENCE")
+    let support_path = std::env::var("XYO_FREEZE_SURFACE_REFERENCE")
+        .or_else(|_| std::env::var("XYO_POINTED_REFERENCE"))
         .map(PathBuf::from)
         .unwrap_or(support_path);
     let support =
@@ -58,7 +59,7 @@ fn load() -> Result<Data, String> {
     if format!("{:x}", Sha256::digest(&shapes))
         != "361a87efc72f7e2bf8c7365dbee1be10a16393f3b9c4c67ce5ed48a3fcdc79b1"
         || format!("{:x}", Sha256::digest(&support))
-            != "ca454af998d46a25d558029ea1965365a0bb267366e5beef357769c92a9aa44e"
+            != "1b3ad4d4fbbfe8c258dbac2b24740f4fd6090b850bfc7289b2828042baddaee8"
     {
         return Err("Lichen source fixture hash mismatch".into());
     }
@@ -159,7 +160,7 @@ fn load() -> Result<Data, String> {
     }
     if d.by_mask.iter().any(Option::is_none)
         || d.by_id.iter().any(Option::is_none)
-        || d.support.len() != 470
+        || d.support.len() != 471
     {
         return Err("Incomplete lichen source data".into());
     }
