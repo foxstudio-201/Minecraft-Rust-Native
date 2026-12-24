@@ -1536,3 +1536,159 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     }
     Ok(path)
 }
+
+/// Source block-light query for simulation, independent of the graphics camera.
+/// Reverse Dijkstra uses the exact directed attenuation/occlusion already verified against Java.
+/// A missing 14-block halo is explicit, never silently treated as darkness.
+pub struct LocalBlockLight {
+    profiles: Vec<Profile>,
+    by_state: BTreeMap<crate::registry::StateId, usize>,
+    by_id: BTreeMap<world::NativeId, usize>,
+}
+impl LocalBlockLight {
+    pub fn load(dir: &Path) -> Result<Self> {
+        use sha2::{Digest, Sha256};
+        let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
+        if format!("{:x}", Sha256::digest(&bytes))
+            != "832e7c41e191a8be5bc69025d2d77e729e9fb8126edbfac19f7eef975a720e36"
+        {
+            return Err("Source local block-light profile hash".into());
+        }
+        let profiles = parse_table(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)?;
+        let by_state = profiles
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.state.id, i))
+            .collect::<BTreeMap<_, _>>();
+        let mut by_id = BTreeMap::new();
+        for b in world::playable_block_ids() {
+            let s = palette::game_state(b);
+            let i = *by_state
+                .get(&s.id)
+                .ok_or_else(|| format!("Missing local light profile {b} {}", s.name))?;
+            by_id.insert(b, i);
+        }
+        Ok(Self {
+            profiles,
+            by_state,
+            by_id,
+        })
+    }
+    fn index(&self, w: &world::World, p: world::Pos) -> Result<usize> {
+        let b = w.get(p.0, p.1, p.2);
+        if b == world::FENCE || world::stair_state(b).is_some() {
+            let st = palette::effective_state(w, p, b);
+            return self
+                .by_state
+                .get(&st.id)
+                .copied()
+                .ok_or_else(|| format!("Unknown local light state {b} {p:?}"));
+        }
+        self.by_id
+            .get(&b)
+            .copied()
+            .ok_or_else(|| format!("Unknown local light state {b} {p:?}"))
+    }
+    pub fn level(&self, w: &world::World, p: world::Pos) -> Result<Option<u8>> {
+        if p.1 < w.min_y() || p.1 >= w.max_y() {
+            return Ok(None);
+        }
+        for x in (p.0 - 14).div_euclid(16)..=(p.0 + 14).div_euclid(16) {
+            for z in (p.2 - 14).div_euclid(16)..=(p.2 + 14).div_euclid(16) {
+                if !w.chunks.contains_key(&(x, z)) {
+                    return Ok(None);
+                }
+            }
+        }
+        let dirs = [
+            (1, 0, 0),
+            (-1, 0, 0),
+            (0, 1, 0),
+            (0, -1, 0),
+            (0, 0, 1),
+            (0, 0, -1),
+        ];
+        let mut seen = BTreeMap::new();
+        let mut cells = BTreeMap::new();
+        let mut queue = std::collections::BinaryHeap::new();
+        use std::cmp::Reverse;
+        seen.insert(p, 0u8);
+        queue.push(Reverse((0u8, p)));
+        let mut best = 0u8;
+        while let Some(Reverse((dist, q))) = queue.pop() {
+            if seen.get(&q) != Some(&dist) {
+                continue;
+            }
+            if best >= 15 - dist {
+                break;
+            }
+            let i = if let Some(&i) = cells.get(&q) {
+                i
+            } else {
+                let i = self.index(w, q)?;
+                cells.insert(q, i);
+                i
+            };
+            best = best.max(self.profiles[i].emission.saturating_sub(dist));
+            if dist >= 14 {
+                continue;
+            }
+            for (d, (dx, dy, dz)) in dirs.into_iter().enumerate() {
+                let n = (q.0 + dx, q.1 + dy, q.2 + dz);
+                if n.1 < w.min_y() || n.1 >= w.max_y() {
+                    continue;
+                }
+                let j = if let Some(&j) = cells.get(&n) {
+                    j
+                } else {
+                    let j = self.index(w, n)?;
+                    cells.insert(n, j);
+                    j
+                };
+                let next = dist + cost(&self.profiles[j], &self.profiles[i], d ^ 1);
+                if next >= 15 || best >= 15 - next {
+                    continue;
+                }
+                if seen.get(&n).is_none_or(|&old| next < old) {
+                    seen.insert(n, next);
+                    queue.push(Reverse((next, n)));
+                }
+            }
+        }
+        Ok(Some(best))
+    }
+}
+#[test]
+fn source_local_block_light_for_ice_when_supplied() {
+    let Ok(d) = std::env::var("XYO_ICE_RANDOM_REFERENCE") else {
+        return;
+    };
+    let _ = d;
+    let dir = std::path::PathBuf::from(std::env::var("XYO_RUNTIME_LIGHT_PROFILES").unwrap());
+    let m = LocalBlockLight::load(&dir).unwrap();
+    let mut w = world::World::new_flat(
+        2641,
+        world::FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![world::STONE; 65],
+        },
+    );
+    w.stream(8., 8., 3);
+    w.set((0, 8, 0), world::GLOWSTONE);
+    w.set((4, 8, 0), crate::ice_block::BLOCK);
+    w.set((5, 8, 0), crate::ice_block::BLOCK);
+    let volume = ProofLighting::build(&w, &dir, [[0; 3]; 256], None, (0, 0)).unwrap();
+    for x in -12..=12 {
+        for z in [0, 2, -2] {
+            let q = (x, 8, z);
+            assert_eq!(m.level(&w, q).unwrap(), Some(volume.levels(q).0), "{q:?}");
+        }
+    }
+    assert_eq!(m.level(&w, (4, 8, 0)).unwrap(), Some(11));
+    assert_eq!(m.level(&w, (5, 8, 0)).unwrap(), Some(10));
+    assert_eq!(m.level(&w, (63, 8, 0)).unwrap(), None);
+    println!(
+        "source_local_block_light_cases=75 ice_11_10_threshold_exact=true unloaded_halo_explicit=true"
+    );
+}

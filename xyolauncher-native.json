@@ -2548,5 +2548,18 @@
       "Source freeze verified on six combined fixtures; vegetation/structures and full vanilla world parity remain ongoing.",
       "Ice random tick melting is next checkpoint."
     ]
+  },
+  "sourceIceRandom": {
+    "checkpoint": "14.7-dev",
+    "verifiedExeSha256": "EAE963B7105A0DE67C0F4D1B455A4FB66806698D976A293DA50F1DDDDE560542",
+    "nativeTests": 167,
+    "sourceRandomTickLevels": 16,
+    "nativeLocalLightingComparisons": 75,
+    "sourceIceMeltThreshold": 10,
+    "runtimeProof": "normal_source_world=true diagnostic_ice=true actual_block_light_hot=14 actual_block_light_dark=3 exact_scheduler_positions=3 source_ice_random_melt=1 dark_preserved=true loaded_halo_deferred=0 save_reopen_exact=true no_renderer_light_dependency=true\n",
+    "limitations": [
+      "Source ICE random tick in loaded supported sections and complete light halos. Unsupported random-tick block types remain in development.",
+      "Local block-light graph uses exact source profiles independently of renderer. Not full vanilla scheduling parity."
+    ]
   }
 }

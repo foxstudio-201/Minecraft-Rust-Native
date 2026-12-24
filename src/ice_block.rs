@@ -235,3 +235,6 @@ fn source_ice_block_tools_and_break_when_supplied() {
         "source_ice_tool_cases=5 bare_harvest_allowed=true actual_break_supported_water=true unsupported_air=true no_silk_drop=true"
     );
 }
+pub fn random_melt(block_light: u8) -> bool {
+    block_light > 11 - 1
+}

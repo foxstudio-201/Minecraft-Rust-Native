@@ -764,12 +764,14 @@ pub type Pos = (i32, i32, i32);
 #[derive(Clone)]
 pub struct Chunk {
     sections: Vec<crate::palette::Section>,
+    ice_counts: Vec<u16>,
     min_y: i32,
 }
 impl Chunk {
     fn new(min_y: i32, max_y: i32) -> Self {
         Self {
             min_y,
+            ice_counts: vec![0; ((max_y - min_y) / 16) as usize],
             sections: (0..(max_y - min_y) / 16)
                 .map(|_| crate::palette::Section::new(crate::palette::game_state(AIR)))
                 .collect(),
@@ -784,8 +786,18 @@ impl Chunk {
             .expect("Playable state projection invariant")
     }
     fn set(&mut self, x: i32, y: i32, z: i32, b: NativeId) {
-        self.sections[y.div_euclid(16).wrapping_sub(self.min_y.div_euclid(16)) as usize]
-            .set(Self::index(x, y, z), crate::palette::game_state(b))
+        let sec = y.div_euclid(16).wrapping_sub(self.min_y.div_euclid(16)) as usize;
+        let index = Self::index(x, y, z);
+        let was = self.ice_counts[sec] != 0
+            && self.sections[sec].projected(index) == Some(crate::ice_block::BLOCK);
+        let now = b == crate::ice_block::BLOCK;
+        if was && !now {
+            self.ice_counts[sec] -= 1;
+        } else if !was && now {
+            self.ice_counts[sec] += 1;
+        }
+        self.sections[sec]
+            .set(index, crate::palette::game_state(b))
             .expect("Known state palette invariant");
     }
     // Iterates actual stored fluid states, including unedited source-generated terrain.
@@ -3079,6 +3091,71 @@ impl World {
         }
         self.farm_random = Some(rng);
         changes
+    }
+    pub fn has_ice_random_sections(&self) -> bool {
+        self.chunks
+            .values()
+            .any(|c| c.ice_counts.iter().any(|&n| n != 0))
+    }
+    pub fn advance_ice_random_tick(
+        &mut self,
+        light: &crate::lightblocks::LocalBlockLight,
+    ) -> Result<(usize, usize, usize), String> {
+        let mut sections = self
+            .edits
+            .iter()
+            .filter(|&(&(x, _, z), &b)| {
+                (farmland(b) || wheat(b) || redstone_lit(b))
+                    && self.chunks.contains_key(&Self::key(x, z))
+            })
+            .map(|(&(x, y, z), _)| {
+                (
+                    x.div_euclid(16) * 16,
+                    y.div_euclid(16) * 16,
+                    z.div_euclid(16) * 16,
+                )
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        for (&k, c) in &self.chunks {
+            if !(k.0 - 1..=k.0 + 1)
+                .all(|x| (k.1 - 1..=k.1 + 1).all(|z| self.chunks.contains_key(&(x, z))))
+            {
+                continue;
+            }
+            for (i, &n) in c.ice_counts.iter().enumerate() {
+                if n != 0 {
+                    sections.insert((k.0 * 16, c.min_y + i as i32 * 16, k.1 * 16));
+                }
+            }
+        }
+        if sections.is_empty() {
+            return Ok((0, 0, 0));
+        }
+        let mut rng = self
+            .farm_random
+            .unwrap_or_else(|| crate::farm::FarmRandom::new(self.seed));
+        let (mut changes, mut melts, mut deferred) = (0, 0, 0);
+        for (x, y, z) in sections {
+            for _ in 0..3 {
+                let p = rng.position(x, y, z);
+                if self.get(p.0, p.1, p.2) == crate::ice_block::BLOCK {
+                    match light.level(self, p)? {
+                        Some(level) if crate::ice_block::random_melt(level) => {
+                            if self.set(p, WATER_START) {
+                                changes += 1;
+                                melts += 1
+                            }
+                        }
+                        Some(_) => {}
+                        None => deferred += 1,
+                    }
+                } else if let Some(b) = crate::farm::cell_tick(self, p, &mut rng) {
+                    changes += usize::from(self.set(p, b));
+                }
+            }
+        }
+        self.farm_random = Some(rng);
+        Ok((changes, melts, deferred))
     }
     pub fn tick_snowballs(&mut self) {
         let mut bodies = std::mem::take(&mut self.snowballs);
@@ -7087,5 +7164,83 @@ fn source_v19_border_preserved_v20_freeze_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "old_v19_border_cells={old_cells} edited_border_preserved=true latest_v20_freeze_natural={natural} v20_save_reopen_exact=true"
+    );
+}
+#[test]
+fn source_ice_random_tick_actual_when_supplied() {
+    let Ok(d) = std::env::var("XYO_ICE_RANDOM_REFERENCE") else {
+        return;
+    };
+    let text = std::fs::read_to_string(std::path::Path::new(&d).join("source-ice-random-tick.tsv"))
+        .unwrap();
+    let mut n = 0;
+    let mut next = None;
+    for l in text.lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        let level = v[0].parse::<u8>().unwrap();
+        assert_eq!(v[1].parse::<u8>().unwrap(), level);
+        assert_eq!(
+            v[2],
+            if crate::ice_block::random_melt(level) {
+                "minecraft:water"
+            } else {
+                "minecraft:ice"
+            }
+        );
+        let r = v[3].parse::<i64>().unwrap();
+        if let Some(prev) = next {
+            assert_eq!(r, prev)
+        }
+        next = Some(r);
+        n += 1;
+    }
+    assert_eq!(n, 16);
+    let dir = std::path::PathBuf::from(std::env::var("XYO_RUNTIME_LIGHT_PROFILES").unwrap());
+    let light = crate::lightblocks::LocalBlockLight::load(&dir).unwrap();
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.stream(8., 8., 3);
+    let mut expected = crate::farm::FarmRandom::new(2641);
+    let a = expected.position(0, 16, 0);
+    let b = expected.position(0, 16, 0);
+    expected.position(0, 16, 0);
+    w.set(a, crate::ice_block::BLOCK);
+    w.set(b, crate::ice_block::BLOCK);
+    w.set((a.0 - 1, a.1, a.2), GLOWSTONE);
+    assert!(light.level(&w, a).unwrap().unwrap() > 10);
+    assert!(light.level(&w, b).unwrap().unwrap() <= 10);
+    assert!(w.has_ice_random_sections());
+    let r = w.advance_ice_random_tick(&light).unwrap();
+    assert_eq!(r, (1, 1, 0));
+    assert_eq!(w.get(a.0, a.1, a.2), WATER_START);
+    assert_eq!(w.get(b.0, b.1, b.2), crate::ice_block::BLOCK);
+    let rng = w.farm_random.unwrap();
+    assert_eq!(
+        (rng.selector, rng.random),
+        (expected.selector, expected.random)
+    );
+    let p = w.spawn();
+    let path =
+        std::env::temp_dir().join(format!("source-ice-random-tick-{}.xyo", std::process::id()));
+    w.save(&path, &p).unwrap();
+    let (mut w, _) = World::restore(&path).unwrap();
+    w.stream(8., 8., 3);
+    assert!(w.has_ice_random_sections());
+    assert_eq!(w.get(a.0, a.1, a.2), WATER_START);
+    assert_eq!(w.get(b.0, b.1, b.2), crate::ice_block::BLOCK);
+    let rng = w.farm_random.unwrap();
+    assert_eq!(
+        (rng.selector, rng.random),
+        (expected.selector, expected.random)
+    );
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_actual_random_tick_levels=16 native_scheduled_positions=3 melt=1 dark_preserved=1 source_rng_unchanged=true save_reopen_exact=true"
     );
 }

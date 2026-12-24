@@ -1195,6 +1195,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_ICE_RANDOM_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            ice_random_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("ice-random-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -8016,6 +8029,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut num_keys = [false; 9];
                 let mut paused = false;
                 let mut water_accumulator = 0f64;
+                let mut ice_light_sampler: Option<lightblocks::LocalBlockLight> = None;
                 let mut previous_player_position = p.physical_position();
                 let mut camera_eye = p.pose.eye();
                 let mut camera_eye_old = camera_eye;
@@ -8507,7 +8521,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
 
                             w.tick_environment();
                             w.advance_water_tick();
-                            w.advance_farm_tick();
+                            if w.has_ice_random_sections() {
+                                if ice_light_sampler.is_none() {
+                                    ice_light_sampler = Some(lightblocks::LocalBlockLight::load(
+                                        &lightblocks::installed_profiles()?,
+                                    )?);
+                                }
+                                w.advance_ice_random_tick(ice_light_sampler.as_ref().unwrap())?;
+                            } else {
+                                w.advance_farm_tick();
+                            }
                             w.advance_falling_tick();
                             if let Some(r) = smelt_recipes.as_ref() {
                                 w.advance_furnaces(r);
@@ -12316,6 +12339,97 @@ unsafe fn freeze_worldgen_proof(
         Renderer::capture(&dir.join("native-freeze-ocean-reopened.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-freeze-worldgen-proof.txt"),format!("normal_source_world=true generator_v20=true natural_snowy_plains_and_frozen_ocean=true no_manual_formation_edits=true save_reopen_exact=true targets={targets:?} bounded_source_feature_scope=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+#[inline(never)]
+unsafe fn ice_random_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        let ox = -889;
+        let oz = -570;
+        let sy = 176;
+        let mut expected = farm::FarmRandom::new(2641);
+        let a = expected.position(ox * 16, sy, oz * 16);
+        let b = expected.position(ox * 16, sy, oz * 16);
+        expected.position(ox * 16, sy, oz * 16);
+        let mut p = w.spawn();
+        p.x = a.0 as f32 + 0.5;
+        p.y = a.1 as f32 - 1.2;
+        p.z = a.2 as f32 + 3.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 3);
+        assert!(
+            !w.has_ice_random_sections(),
+            "Warm diagnostic region contains natural ICE, choose another source warm biome"
+        );
+        for q in [a, b] {
+            for dx in -2..=2 {
+                for dz in -2..=4 {
+                    for dy in -1..=2 {
+                        w.set((q.0 + dx, q.1 + dy, q.2 + dz), AIR);
+                    }
+                }
+            }
+            w.set((q.0, q.1 - 1, q.2), STONE);
+            w.set(q, ice_block::BLOCK);
+        }
+        w.set((a.0 - 1, a.1, a.2), GLOWSTONE);
+        let light = lightblocks::LocalBlockLight::load(&lightblocks::installed_profiles()?)?;
+        let hot = light
+            .level(&w, a)?
+            .ok_or("Warm ICE outside actual light halo")?;
+        let cold = light
+            .level(&w, b)?
+            .ok_or("Dark ICE outside actual light halo")?;
+        assert!(hot > 10 && cold <= 10, "{hot} {cold}");
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-random-before.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let report = w.advance_ice_random_tick(&light)?;
+        assert_eq!(report, (1, 1, 0));
+        assert_eq!(w.get(a.0, a.1, a.2), WATER_START);
+        assert_eq!(w.get(b.0, b.1, b.2), ice_block::BLOCK);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-random-after.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("ice-random-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(w.get(a.0, a.1, a.2), WATER_START);
+        assert_eq!(w.get(b.0, b.1, b.2), ice_block::BLOCK);
+        p.x = b.0 as f32 + 0.5;
+        p.y = b.1 as f32 - 1.2;
+        p.z = b.2 as f32 + 3.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-random-dark-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-ice-random-proof.txt"),format!("normal_source_world=true diagnostic_ice=true actual_block_light_hot={hot} actual_block_light_dark={cold} exact_scheduler_positions=3 source_ice_random_melt=1 dark_preserved=true loaded_halo_deferred=0 save_reopen_exact=true no_renderer_light_dependency=true\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }
