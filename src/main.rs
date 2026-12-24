@@ -36,6 +36,7 @@ mod registry;
 mod render;
 mod shader_runtime;
 mod shaderpack;
+mod snowball;
 mod springs;
 mod stars;
 mod startup;
@@ -1016,6 +1017,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             ice_neighbor_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
             fs::write(dir.join("ice-neighbor-focused-pass.txt"), "PASS")
                 .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_SNOWBALL_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            snowball_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("snowball-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
@@ -8320,6 +8333,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             camera_eye += (p.pose.eye() - camera_eye) * 0.5;
                             food_use.tick(&mut p, active && r);
                             w.tick_drops(&mut p);
+                            w.tick_snowballs();
                             if let Some(loot) = loot.as_ref() {
                                 mining_control.tick(&mut w, &mut p, active && l, loot);
                             }
@@ -10745,6 +10759,90 @@ unsafe fn ice_neighbor_world_proof(
         assert_eq!(w.get(base.0 + 1, base.1, base.2), AIR);
         assert_eq!(w.get(base.0 + 2, base.1, base.2), WATER_START);
         fs::write(dir.join("native-ice-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true snow_support_removed_air=true dry_crystal_support_removed_air=true wet_crystal_support_removed_source_water=true no_drop=true save_reopen=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn snowball_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        for x in -32..=-31 {
+            w.load_chunk((x, -120));
+        }
+        let base = (-512, -10, -1914);
+        let at = |x: i32, y: i32, z: i32| (base.0 + x, base.1 + y, base.2 + z);
+        for x in -2..=9 {
+            for z in -2..=2 {
+                w.set(at(x, -1, z), STONE);
+                for y in 0..=4 {
+                    w.set(at(x, y, z), AIR);
+                }
+            }
+        }
+        for y in 0..=4 {
+            for z in -2..=2 {
+                w.set(at(8, y, z), STONE);
+            }
+        }
+        w.set(at(2, 3, 0), GLOWSTONE);
+        w.set(at(5, 3, 0), GLOWSTONE);
+        let mut p = w.spawn();
+        p.x = base.0 as f32 + 0.5;
+        p.y = base.1 as f32;
+        p.z = base.2 as f32 + 0.5;
+        p.yaw = 90.;
+        p.pitch = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = true;
+        p.selected = 0;
+        for i in 0..37 {
+            p.set_inventory_stack(i, ItemStack::EMPTY)
+        }
+        p.set_inventory_stack(27, ItemStack::new(SNOWBALL, 2));
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.hotbar_counts[0], 1);
+        assert_eq!(w.snowballs.len(), 1);
+        for _ in 0..3 {
+            w.tick_snowballs();
+        }
+        assert_eq!(w.snowballs.len(), 1);
+        assert_eq!(w.snowballs[0].age, 3);
+        let saved = w.snowballs[0].encode();
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-snowball-flight.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("snowball-flight-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(w.snowballs[0].encode(), saved);
+        assert_eq!(p.hotbar_counts[0], 1);
+        for _ in 0..12 {
+            w.tick_snowballs()
+        }
+        assert!(w.snowballs.is_empty());
+        assert_eq!(w.get(base.0 + 8, base.1 + 1, base.2), STONE);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-snowball-impact.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-snowball-proof.txt"),"normal_source_world=true diagnostic_corridor=true actual_right_click_consume=true visible_flight_age3=true save_reopen_active_exact=true block_hit_remove=true no_block_damage=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }

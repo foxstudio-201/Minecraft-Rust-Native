@@ -2303,5 +2303,20 @@
       "Native source support profile covers current implemented states only.",
       "Snowball throw and entire vanilla game still incremental."
     ]
+  },
+  "sourceSnowballProjectile": {
+    "checkpoint": "13.4-dev",
+    "verifiedExeSha256": "895E634030C78A987D4C5EC990293EF20D8CE628C9B9E91A1CDC6E6248CA031B",
+    "nativeTests": 129,
+    "sourceTrajectoryCases": 41,
+    "sourceLaunchCases": 180,
+    "sourceCollisionCases": 126,
+    "sourceCurrentCases": 51,
+    "sourceCullCases": 32,
+    "runtimeProof": "normal_source_world=true diagnostic_corridor=true actual_right_click_consume=true visible_flight_age3=true save_reopen_active_exact=true block_hit_remove=true no_block_damage=true\n",
+    "limitations": [
+      "Mob impact, particles/sound and held right-click repetition not yet implemented.",
+      "Original renderer components verified only for current snowball path, not full entity-render parity."
+    ]
   }
 }

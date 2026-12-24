@@ -68,6 +68,7 @@ pub struct FlatAsset {
     pub edges: Vec<Edge>,
     pub quads: Vec<Quad>,
     pub ground_scale: [f32; 3],
+    pub ground_translation: [f32; 3],
 }
 pub fn edges(img: &Image) -> Vec<Edge> {
     let (w, h) = (img.width, img.height);
@@ -252,6 +253,9 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
             edges: e,
             quads,
             ground_scale,
+            ground_translation: std::array::from_fn(|i| {
+                g["translation"][i].as_f64().unwrap_or(0.) as f32 / 16.
+            }),
         });
     }
     Ok(out)

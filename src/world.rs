@@ -1035,6 +1035,7 @@ pub struct World {
     pub dirty: HashSet<Key>,
     pub edits: BTreeMap<Pos, u8>,
     pub drops: Vec<crate::drops::DropEntity>,
+    pub snowballs: Vec<crate::snowball::Snowball>,
     drop_sequence: u64,
     copper_rng: Option<crate::worldgen::Xoroshiro>,
     random_loot: BTreeMap<u8, crate::worldgen::Xoroshiro>,
@@ -1256,7 +1257,8 @@ impl World {
             chunks: HashMap::new(),
             dirty: HashSet::new(),
             edits: BTreeMap::new(),
-            drops: Vec::new(),
+            drops: vec![],
+            snowballs: vec![],
             drop_sequence: 0,
             copper_rng: None,
             random_loot: BTreeMap::new(),
@@ -2469,6 +2471,18 @@ impl World {
             p.set_inventory_stack(27 + p.selected, stack.with_count(stack.count - 1));
             return true;
         }
+        if item == SNOWBALL {
+            if p.hotbar_counts[p.selected] == 0 {
+                return false;
+            }
+            let stack = p.inventory_stack(27 + p.selected);
+            self.snowballs.push(crate::snowball::spawn_from_player(
+                p,
+                crate::snowball::unique_seed(),
+            ));
+            p.set_inventory_stack(27 + p.selected, stack.with_count(stack.count - 1));
+            return true;
+        }
         if !bucket_item(item) {
             if p.hotbar_counts[p.selected] == 0 {
                 return false;
@@ -2832,6 +2846,14 @@ impl World {
         self.farm_random = Some(rng);
         changes
     }
+    pub fn tick_snowballs(&mut self) {
+        let mut bodies = std::mem::take(&mut self.snowballs);
+        for ball in &mut bodies {
+            ball.tick_world(self);
+        }
+        bodies.retain(|ball| !ball.removed && ball.pos[1] >= self.min_y() as f64 - 64.);
+        self.snowballs = bodies;
+    }
     pub fn tick_drops(&mut self, p: &mut Player) {
         let mut entities = std::mem::take(&mut self.drops);
         crate::drops::tick_entities(self, &mut entities);
@@ -2872,7 +2894,8 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_weather = self.weather != crate::weather::Weather::default();
+        let with_projectiles = !self.snowballs.is_empty();
+        let with_weather = with_projectiles || self.weather != crate::weather::Weather::default();
         let with_clock = self.clock != crate::clock::Clock::default() || with_weather;
         let with_powder = p.snow.active() || with_clock;
         let has_tools = has_tools || with_powder;
@@ -2897,7 +2920,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_weather {
+            if with_projectiles {
+                if self.flat.is_some() { 77 } else { 76 }
+            } else if with_weather {
                 if self.flat.is_some() { 75 } else { 74 }
             } else if with_clock {
                 if self.flat.is_some() { 73 } else { 72 }
@@ -3078,6 +3103,13 @@ impl World {
                 s.push('\n');
             }
         }
+        if with_projectiles {
+            s.push_str(&format!("snowballs {}\n", self.snowballs.len()));
+            for ball in &self.snowballs {
+                s.push_str(&ball.encode());
+                s.push('\n');
+            }
+        }
         if with_powder
             || !self.furnaces.is_empty()
             || self.falling.active()
@@ -3174,10 +3206,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_weather = matches!(
+        let with_projectiles = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 74") | Some("XYO_VOXEL_WORLD 75")
+            Some("XYO_VOXEL_WORLD 76") | Some("XYO_VOXEL_WORLD 77")
         );
+        let with_weather = with_projectiles
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 74") | Some("XYO_VOXEL_WORLD 75")
+            );
         let with_clock = with_weather
             || matches!(
                 raw_header,
@@ -3257,7 +3294,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 68")
             | Some("XYO_VOXEL_WORLD 70")
             | Some("XYO_VOXEL_WORLD 72")
-            | Some("XYO_VOXEL_WORLD 74") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 74")
+            | Some("XYO_VOXEL_WORLD 76") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -3274,7 +3312,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 69")
             | Some("XYO_VOXEL_WORLD 71")
             | Some("XYO_VOXEL_WORLD 73")
-            | Some("XYO_VOXEL_WORLD 75") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 75")
+            | Some("XYO_VOXEL_WORLD 77") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -4257,6 +4296,26 @@ impl World {
             for _ in 0..count {
                 w.drops.push(
                     crate::drops::DropEntity::decode(it.next().ok_or_else(invalid)?)
+                        .ok_or_else(invalid)?,
+                );
+            }
+        }
+        if with_projectiles {
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 2 || row[0] != "snowballs" {
+                return Err(invalid());
+            }
+            let count = row[1].parse::<usize>().map_err(|_| invalid())?;
+            if count > 100000 {
+                return Err(invalid());
+            }
+            for _ in 0..count {
+                w.snowballs.push(
+                    crate::snowball::Snowball::decode(it.next().ok_or_else(invalid)?)
                         .ok_or_else(invalid)?,
                 );
             }

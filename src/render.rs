@@ -501,6 +501,7 @@ pub struct Renderer {
     cracks: Option<[u32; 10]>,
     crack_stage: Option<(Pos, u8)>,
     flat_models: BTreeMap<u8, (u32, Vec<crate::flat::Quad>, [f32; 3])>,
+    flat_ground: BTreeMap<u8, [f32; 3]>,
     proof_lighting: Option<crate::lightblocks::ProofLighting>,
     proof_sky: Option<crate::environment::SkyAttributes>,
     celestial_textures: Option<[u32; 9]>,
@@ -604,6 +605,7 @@ impl Renderer {
                 cracks: None,
                 crack_stage: None,
                 flat_models: BTreeMap::new(),
+                flat_ground: BTreeMap::new(),
                 proof_lighting: None,
                 proof_sky: None,
                 celestial_textures: None,
@@ -1145,6 +1147,7 @@ impl Renderer {
             for a in assets {
                 self.flat_models
                     .insert(a.id, (upload(&a.image), a.quads.clone(), a.ground_scale));
+                self.flat_ground.insert(a.id, a.ground_translation);
             }
         }
     }
@@ -1525,6 +1528,49 @@ impl Renderer {
                     glPopMatrix();
                 }
                 glPopMatrix();
+            }
+            // Source ThrownItemRenderer: camera-facing ground display transform.
+            if let Some((tex, quads, scale)) = self.flat_models.get(&SNOWBALL) {
+                if let Some(translation) = self.flat_ground.get(&SNOWBALL) {
+                    let eye = p.eye();
+                    for ball in &w.snowballs {
+                        let d2 = (0..3).map(|i| (ball.pos[i] - eye[i] as f64).powi(2)).sum();
+                        if !ball.visible(d2) {
+                            continue;
+                        }
+                        let color = self
+                            .proof_lighting
+                            .as_ref()
+                            .map(|l| {
+                                let (b, s) = l.levels(ball.light_probe());
+                                l.sample_color(crate::lightdata::pack(b as u32, s as u32), 1., 1.)
+                            })
+                            .unwrap_or([1.; 3]);
+                        glPushMatrix();
+                        glTranslatef(ball.pos[0] as f32, ball.pos[1] as f32, ball.pos[2] as f32);
+                        glRotatef(-p.yaw, 0., 1., 0.);
+                        glRotatef(p.pitch, 1., 0., 0.);
+                        glTranslatef(translation[0], translation[1], translation[2]);
+                        glScalef(scale[0], scale[1], scale[2]);
+                        glTranslatef(-0.5, -0.5, -0.5);
+                        glBindTexture(GL_TEXTURE_2D, *tex);
+                        glEnable(GL_TEXTURE_2D);
+                        glEnable(GL_ALPHA_TEST);
+                        glAlphaFunc(GL_GEQUAL, 0.1);
+                        glColor3f(color[0], color[1], color[2]);
+                        for q in quads {
+                            glBegin(GL_QUADS);
+                            for v in q.v {
+                                glTexCoord2f(v[3], v[4]);
+                                glVertex3f(v[0], v[1], v[2]);
+                            }
+                            glEnd();
+                        }
+                        glAlphaFunc(GL_GREATER, 0.5);
+                        glBindTexture(GL_TEXTURE_2D, self.tex);
+                        glPopMatrix();
+                    }
+                }
             }
             glDisable(GL_ALPHA_TEST);
             glDisable(GL_TEXTURE_2D);
