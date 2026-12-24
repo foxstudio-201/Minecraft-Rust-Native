@@ -1263,6 +1263,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_FERN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            fern_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("fern-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_TALL_GRASS_WORLDGEN_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -12072,6 +12084,7 @@ unsafe fn pointed_gen_world_proof(
         Ok(())
     }
 }
+mod fern;
 mod freeze_surface;
 mod grass_gen;
 mod precipitation_tick;
@@ -13051,6 +13064,139 @@ unsafe fn tall_grass_worldgen_proof(
         )
         .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-tall-grass-worldgen-proof.txt"),format!("normal_source_world=true generator_v22=true actual_natural_tall_grass_pairs={} no_manual_placement=true original_two_placed_features=true support_removal_pair=true save_reopen_exact=true target={target:?} preserved={preserved:?}\n",points.len())).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn fern_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::fern as f;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original fern reference missing")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        assert!(f::source_loot(&mut r) && f::source_small_loot(&mut r));
+        let loot = mining::Loot::load(&mut r);
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 8, -93 * 16 + 8);
+        let a = (x, 111, z);
+        let b = (x, 112, z);
+        let support = (x, 110, z);
+        let small = (x + 2, 111, z);
+        let mut p = w.spawn();
+        p.x = x as f32 + 0.5;
+        p.y = 113.;
+        p.z = z as f32 + 0.5;
+        p.yaw = 0.;
+        p.pitch = -89.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        for dx in -3..=3 {
+            for dz in -2..=5 {
+                for y in 110..=116 {
+                    w.set((x + dx, y, z + dz), AIR);
+                }
+                w.set((x + dx, 110, z + dz), GRASS);
+            }
+        }
+        w.set(b, STONE);
+        assert!(!f::place(&mut w, support, (0, 1, 0)));
+        assert_eq!(w.get(x, 111, z), AIR);
+        w.set(b, AIR);
+        p.selected = 0;
+        p.hotbar[0] = f::ITEM;
+        p.hotbar_counts[0] = 2;
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.hotbar_counts[0], 1);
+        assert!(f::paired(&w, a, f::LOWER));
+        assert_eq!(w.get(x, 112, z), f::UPPER);
+        p.x = small.0 as f32 + 0.5;
+        p.hotbar[0] = f::FERN_ITEM;
+        p.hotbar_counts[0] = 2;
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.hotbar_counts[0], 1);
+        assert_eq!(w.get(small.0, small.1, small.2), f::FERN);
+        p.x = x as f32 + 1.5;
+        p.z = z as f32 + 5.;
+        p.y = 112.5 - 1.62;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fern-pair-and-small.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("fern-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.load_chunk((x.div_euclid(16), z.div_euclid(16)));
+        assert!(f::paired(&w, a, f::LOWER));
+        assert_eq!(w.get(small.0, small.1, small.2), f::FERN);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fern-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.x = x as f32 + 0.5;
+        p.z = z as f32 + 4.;
+        p.y = 112.5 - 1.62;
+        p.set_inventory_stack(27, ItemStack::new(crate::lichen::SHEARS, 1));
+        p.selected = 0;
+        let mut mining = mining::Controller::default();
+        assert!(mining.tick(&mut w, &mut p, true, &loot));
+        assert_eq!(p.inventory_stack(27).damage, 1);
+        assert_eq!(w.get(x, 111, z), AIR);
+        assert_eq!(w.get(x, 112, z), AIR);
+        assert_eq!(w.get(small.0, small.1, small.2), f::FERN);
+        assert_eq!(
+            w.drops
+                .iter()
+                .map(|d| {
+                    assert_eq!(d.stack.id, f::FERN_ITEM);
+                    d.stack.count as usize
+                })
+                .sum::<usize>(),
+            2
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-large-fern-sheared.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.x = small.0 as f32 + 0.5;
+        p.y = 111.4 - 1.62;
+        assert!(mining.tick(&mut w, &mut p, true, &loot));
+        assert_eq!(p.inventory_stack(27).damage, 2);
+        assert_eq!(w.get(small.0, small.1, small.2), AIR);
+        assert_eq!(
+            w.drops
+                .iter()
+                .map(|d| {
+                    assert_eq!(d.stack.id, f::FERN_ITEM);
+                    d.stack.count as usize
+                })
+                .sum::<usize>(),
+            3
+        );
+        fs::write(dir.join("native-fern-proof.txt"),"normal_source_world=true diagnostic_placement=true source_fern_and_large_fern=true vertical_seam=111_112 blocked_upper_no_half=true actual_right_click_both_items=true save_reopen_exact=true large_fern_shears_yield=2 small_fern_shears_yield=1 shears_damage_total=2 natural_generation_not_in_scope=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }

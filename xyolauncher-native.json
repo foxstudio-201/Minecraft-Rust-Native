@@ -2645,5 +2645,26 @@
       "Two original tall-grass placed-feature profiles integrated. Other vegetation and structures remain in development.",
       "Existing v21 and earlier generator saves retain prior feature set."
     ]
+  },
+  "sourceFernLifecycle": {
+    "checkpoint": "15.3-dev",
+    "verifiedExeSha256": "B80E5CD3A0B14A5383AA9E9C71F54043E8894B0510464994B44EC26DD9335584",
+    "nativeTests": 182,
+    "sourceFernPlacementCases": 9,
+    "sourceLargeFernPlacementCases": 18,
+    "unsupportedSubstrateCases": 3,
+    "sourceFernLootRows": 1536,
+    "sourceLargeFernLootRows": 6144,
+    "sourceSupportRemovalRows": 512,
+    "sourceFernSupportSeeds": 19,
+    "sourceLargeFernSupportSeeds": 15,
+    "sourceProfiles": 476,
+    "sourceLightPairs": 1359456,
+    "verticalSeam": "111/112",
+    "runtimeProof": "normal_source_world=true diagnostic_placement=true source_fern_and_large_fern=true vertical_seam=111_112 blocked_upper_no_half=true actual_right_click_both_items=true save_reopen_exact=true large_fern_shears_yield=2 small_fern_shears_yield=1 shears_damage_total=2 natural_generation_not_in_scope=true\n",
+    "limitations": [
+      "Fern and large fern exact direct placement and shears/drop lifecycle verified. Natural fern-bearing stage9 generation remains for next checkpoint.",
+      "Three placement cases use unsupported original substrate, no fabricated mapping."
+    ]
   }
 }

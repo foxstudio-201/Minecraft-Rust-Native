@@ -52,6 +52,8 @@ pub fn is_flat(id: NativeId) -> bool {
             id,
             SHORT_GRASS
                 | crate::tall_grass::ITEM
+                | crate::fern::FERN_ITEM
+                | crate::fern::ITEM
                 | crate::lichen::LICHEN_ITEM
                 | crate::lichen::SHEARS
                 | crate::lichen_interactions::BONE_MEAL
@@ -210,6 +212,8 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
             (crate::pointed::ITEM, "pointed_dripstone"),
             (SHORT_GRASS, "short_grass"),
             (crate::tall_grass::ITEM, "tall_grass"),
+            (crate::fern::FERN_ITEM, "fern"),
+            (crate::fern::ITEM, "large_fern"),
         ])
     {
         let initial: Value =
@@ -253,7 +257,10 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
         }
         let layer = layer.ok_or("Missing layer0")?;
         let mut image = assets::png(r.read(&asset_path("textures", &layer, "png"))?)?;
-        if id == SHORT_GRASS || id == crate::tall_grass::ITEM {
+        if matches!(
+            id,
+            SHORT_GRASS | crate::tall_grass::ITEM | crate::fern::FERN_ITEM | crate::fern::ITEM
+        ) {
             if initial["model"]["tints"]
                 != serde_json::json!([{"type":"minecraft:grass","temperature":0.5,"downfall":1.0}])
             {

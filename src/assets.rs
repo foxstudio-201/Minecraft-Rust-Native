@@ -928,6 +928,17 @@ fn build_model_examples(
         }
     }
     cases.push(("short_grass".into(), "short_grass", BTreeMap::new()));
+    cases.push(("fern".into(), "fern", BTreeMap::new()));
+    cases.push((
+        "large_fern/lower".into(),
+        "large_fern",
+        props(&[("half", "lower")]),
+    ));
+    cases.push((
+        "large_fern/upper".into(),
+        "large_fern",
+        props(&[("half", "upper")]),
+    ));
     cases.push((
         "tall_grass/lower".into(),
         "tall_grass",

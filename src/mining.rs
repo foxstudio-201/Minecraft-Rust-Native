@@ -47,7 +47,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "oak_slab" => Some((2.00000000f32, true)),
         "oak_stairs" => Some((2.00000000f32, true)),
         "oak_fence" => Some((2.00000000f32, true)),
-        "short_grass" | "tall_grass" => Some((0.00000000f32, true)),
+        "short_grass" | "tall_grass" | "fern" | "large_fern" => Some((0.00000000f32, true)),
         "oak_sapling" => Some((0., true)),
         "wheat" => Some((0., true)),
         "farmland" => Some((0.6, true)),
@@ -131,6 +131,8 @@ pub struct Loot {
     copper: bool,
     leaf: bool,
     tall_grass: bool,
+    fern: bool,
+    large_fern: bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
     by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
@@ -251,6 +253,8 @@ pub fn random_key(b: NativeId) -> Option<&'static str> {
         GLOWSTONE => Some("minecraft:blocks/glowstone"),
         SHORT_GRASS => Some("minecraft:blocks/short_grass"),
         crate::tall_grass::LOWER => Some("minecraft:blocks/tall_grass"),
+        crate::fern::LOWER => Some("minecraft:blocks/large_fern"),
+        crate::fern::FERN => Some("minecraft:blocks/fern"),
         _ => None,
     }
 }
@@ -281,14 +285,17 @@ pub fn random_roll(b: NativeId, rng: &mut crate::worldgen::Xoroshiro) -> ItemSta
             rng.next_int(1);
             ItemStack::new(GLOWSTONE_DUST, n as u8)
         }
-        crate::tall_grass::LOWER | crate::tall_grass::UPPER => {
+        crate::tall_grass::LOWER
+        | crate::tall_grass::UPPER
+        | crate::fern::LOWER
+        | crate::fern::UPPER => {
             if rng.next_float() < 0.125 {
                 ItemStack::new(WHEAT_SEEDS, 1)
             } else {
                 ItemStack::EMPTY
             }
         }
-        SHORT_GRASS => {
+        SHORT_GRASS | crate::fern::FERN => {
             if rng.next_float() < 0.125 {
                 rng.next_int(1);
                 ItemStack::new(WHEAT_SEEDS, 1)
@@ -590,6 +597,8 @@ impl Loot {
         Self {
             leaf: leaf_schema(r) == Some(true),
             tall_grass: crate::tall_grass::source_loot(r),
+            fern: crate::fern::source_small_loot(r),
+            large_fern: crate::fern::source_loot(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
@@ -899,7 +908,9 @@ impl Controller {
             return false;
         };
         let tall = crate::tall_grass::is_tall(state);
-        if tall && !loot.tall_grass {
+        let large_fern = crate::fern::is_large(state);
+        let fern = state == crate::fern::FERN;
+        if tall && !loot.tall_grass || large_fern && !loot.large_fern || fern && !loot.fern {
             self.abort();
             return false;
         }
@@ -921,7 +932,7 @@ impl Controller {
             } else {
                 state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
             });
-        let Some(items) = (if tall || copper || random || leaf || wheat {
+        let Some(items) = (if tall || large_fern || fern || copper || random || leaf || wheat {
             Some(&[][..])
         } else if tool_item(selected.id) {
             loot.tool_drops_for(state, selected.id)
@@ -954,6 +965,10 @@ impl Controller {
         let items = items.to_vec();
         let tall_items = if tall {
             crate::tall_grass::drop_for_pair(w, pos, state, selected.id == crate::lichen::SHEARS)
+        } else if large_fern {
+            crate::fern::drop_for_pair(w, pos, state, selected.id == crate::lichen::SHEARS)
+        } else if fern {
+            crate::fern::small_drop(w, selected.id == crate::lichen::SHEARS)
         } else {
             ItemStack::EMPTY
         };
@@ -992,7 +1007,7 @@ impl Controller {
                     27 + p.selected,
                     crate::tool::after_mining(
                         selected,
-                        if tall && selected.id == crate::lichen::SHEARS {
+                        if (tall || large_fern || fern) && selected.id == crate::lichen::SHEARS {
                             1.
                         } else {
                             hardness(name).unwrap().0

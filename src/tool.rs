@@ -283,7 +283,7 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: NativeId) -> Resu
 
 pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
-    if local == "tall_grass" {
+    if matches!(local, "tall_grass" | "fern" | "large_fern") {
         return Some((1.0, false));
     }
     if local == "ice" {
