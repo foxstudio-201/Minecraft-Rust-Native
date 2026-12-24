@@ -764,14 +764,14 @@ pub type Pos = (i32, i32, i32);
 #[derive(Clone)]
 pub struct Chunk {
     sections: Vec<crate::palette::Section>,
-    ice_counts: Vec<u16>,
+    frozen_counts: Vec<u16>,
     min_y: i32,
 }
 impl Chunk {
     fn new(min_y: i32, max_y: i32) -> Self {
         Self {
             min_y,
-            ice_counts: vec![0; ((max_y - min_y) / 16) as usize],
+            frozen_counts: vec![0; ((max_y - min_y) / 16) as usize],
             sections: (0..(max_y - min_y) / 16)
                 .map(|_| crate::palette::Section::new(crate::palette::game_state(AIR)))
                 .collect(),
@@ -788,13 +788,14 @@ impl Chunk {
     fn set(&mut self, x: i32, y: i32, z: i32, b: NativeId) {
         let sec = y.div_euclid(16).wrapping_sub(self.min_y.div_euclid(16)) as usize;
         let index = Self::index(x, y, z);
-        let was = self.ice_counts[sec] != 0
-            && self.sections[sec].projected(index) == Some(crate::ice_block::BLOCK);
-        let now = b == crate::ice_block::BLOCK;
+        let tickable = |b| b == crate::ice_block::BLOCK || snow_layer(b).is_some();
+        let was = self.frozen_counts[sec] != 0
+            && self.sections[sec].projected(index).is_some_and(tickable);
+        let now = tickable(b);
         if was && !now {
-            self.ice_counts[sec] -= 1;
+            self.frozen_counts[sec] -= 1;
         } else if !was && now {
-            self.ice_counts[sec] += 1;
+            self.frozen_counts[sec] += 1;
         }
         self.sections[sec]
             .set(index, crate::palette::game_state(b))
@@ -3092,12 +3093,12 @@ impl World {
         self.farm_random = Some(rng);
         changes
     }
-    pub fn has_ice_random_sections(&self) -> bool {
+    pub fn has_frozen_random_sections(&self) -> bool {
         self.chunks
             .values()
-            .any(|c| c.ice_counts.iter().any(|&n| n != 0))
+            .any(|c| c.frozen_counts.iter().any(|&n| n != 0))
     }
-    pub fn advance_ice_random_tick(
+    pub fn advance_frozen_random_tick(
         &mut self,
         light: &crate::lightblocks::LocalBlockLight,
     ) -> Result<(usize, usize, usize), String> {
@@ -3122,7 +3123,7 @@ impl World {
             {
                 continue;
             }
-            for (i, &n) in c.ice_counts.iter().enumerate() {
+            for (i, &n) in c.frozen_counts.iter().enumerate() {
                 if n != 0 {
                     sections.insert((k.0 * 16, c.min_y + i as i32 * 16, k.1 * 16));
                 }
@@ -3138,15 +3139,28 @@ impl World {
         for (x, y, z) in sections {
             for _ in 0..3 {
                 let p = rng.position(x, y, z);
-                if self.get(p.0, p.1, p.2) == crate::ice_block::BLOCK {
+                let state = self.get(p.0, p.1, p.2);
+                if state == crate::ice_block::BLOCK || snow_layer(state).is_some() {
                     match light.level(self, p)? {
-                        Some(level) if crate::ice_block::random_melt(level) => {
-                            if self.set(p, WATER_START) {
-                                changes += 1;
-                                melts += 1
+                        Some(level) => {
+                            let next = if state == crate::ice_block::BLOCK
+                                && crate::ice_block::random_melt(level)
+                            {
+                                Some(WATER_START)
+                            } else if snow_layer(state).is_some()
+                                && crate::snowy::random_melt(level)
+                            {
+                                Some(AIR)
+                            } else {
+                                None
+                            };
+                            if let Some(next) = next {
+                                if self.set(p, next) {
+                                    changes += 1;
+                                    melts += 1
+                                }
                             }
                         }
-                        Some(_) => {}
                         None => deferred += 1,
                     }
                 } else if let Some(b) = crate::farm::cell_tick(self, p, &mut rng) {
@@ -7215,8 +7229,8 @@ fn source_ice_random_tick_actual_when_supplied() {
     w.set((a.0 - 1, a.1, a.2), GLOWSTONE);
     assert!(light.level(&w, a).unwrap().unwrap() > 10);
     assert!(light.level(&w, b).unwrap().unwrap() <= 10);
-    assert!(w.has_ice_random_sections());
-    let r = w.advance_ice_random_tick(&light).unwrap();
+    assert!(w.has_frozen_random_sections());
+    let r = w.advance_frozen_random_tick(&light).unwrap();
     assert_eq!(r, (1, 1, 0));
     assert_eq!(w.get(a.0, a.1, a.2), WATER_START);
     assert_eq!(w.get(b.0, b.1, b.2), crate::ice_block::BLOCK);
@@ -7231,7 +7245,7 @@ fn source_ice_random_tick_actual_when_supplied() {
     w.save(&path, &p).unwrap();
     let (mut w, _) = World::restore(&path).unwrap();
     w.stream(8., 8., 3);
-    assert!(w.has_ice_random_sections());
+    assert!(w.has_frozen_random_sections());
     assert_eq!(w.get(a.0, a.1, a.2), WATER_START);
     assert_eq!(w.get(b.0, b.1, b.2), crate::ice_block::BLOCK);
     let rng = w.farm_random.unwrap();
@@ -7242,5 +7256,87 @@ fn source_ice_random_tick_actual_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "source_actual_random_tick_levels=16 native_scheduled_positions=3 melt=1 dark_preserved=1 source_rng_unchanged=true save_reopen_exact=true"
+    );
+}
+
+#[test]
+fn source_snow_random_tick_actual_when_supplied() {
+    let Ok(d) = std::env::var("XYO_SNOW_RANDOM_REFERENCE") else {
+        return;
+    };
+    let text =
+        std::fs::read_to_string(std::path::Path::new(&d).join("source-snow-random-tick.tsv"))
+            .unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut rng = None;
+    for l in text.lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        let layer = v[0].parse::<u8>().unwrap();
+        let level = v[1].parse::<u8>().unwrap();
+        assert!((1..=8).contains(&layer) && level <= 15 && seen.insert((layer, level)));
+        assert_eq!(v[2].parse::<u8>().unwrap(), level);
+        assert_eq!(
+            v[3],
+            if crate::snowy::random_melt(level) {
+                "minecraft:air"
+            } else {
+                "minecraft:snow"
+            }
+        );
+        let r = v[4].parse::<i64>().unwrap();
+        if let Some(prev) = rng {
+            assert_eq!(r, prev)
+        }
+        rng = Some(r);
+    }
+    assert_eq!(seen.len(), 128);
+    let dir = std::path::PathBuf::from(std::env::var("XYO_RUNTIME_LIGHT_PROFILES").unwrap());
+    let light = crate::lightblocks::LocalBlockLight::load(&dir).unwrap();
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.stream(8., 8., 3);
+    let mut expected = crate::farm::FarmRandom::new(2641);
+    let a = expected.position(0, 16, 0);
+    let b = expected.position(0, 16, 0);
+    expected.position(0, 16, 0);
+    for p in [a, b] {
+        w.set((p.0, p.1 - 1, p.2), GRASS);
+        assert!(w.set(p, if p == a { SNOW_START } else { SNOW_END }));
+        assert_eq!(w.get(p.0, p.1 - 1, p.2), crate::snowy::GRASS_SNOWY);
+    }
+    w.set((a.0 - 1, a.1, a.2), GLOWSTONE);
+    assert!(light.level(&w, a).unwrap().unwrap() > 11);
+    assert!(light.level(&w, b).unwrap().unwrap() <= 11);
+    assert_eq!(w.advance_frozen_random_tick(&light).unwrap(), (1, 1, 0));
+    assert_eq!(w.drops.len(), 0);
+    assert_eq!(w.get(a.0, a.1, a.2), AIR);
+    assert_eq!(w.get(a.0, a.1 - 1, a.2), GRASS);
+    assert_eq!(w.get(b.0, b.1, b.2), SNOW_END);
+    assert_eq!(w.get(b.0, b.1 - 1, b.2), crate::snowy::GRASS_SNOWY);
+    let r = w.farm_random.unwrap();
+    assert_eq!((r.selector, r.random), (expected.selector, expected.random));
+    let p = w.spawn();
+    let path = std::env::temp_dir().join(format!(
+        "source-snow-random-tick-{}.xyo",
+        std::process::id()
+    ));
+    w.save(&path, &p).unwrap();
+    let (mut w, _) = World::restore(&path).unwrap();
+    w.stream(8., 8., 3);
+    assert!(w.has_frozen_random_sections());
+    assert_eq!(w.get(a.0, a.1, a.2), AIR);
+    assert_eq!(w.get(a.0, a.1 - 1, a.2), GRASS);
+    assert_eq!(w.get(b.0, b.1, b.2), SNOW_END);
+    assert_eq!(w.get(b.0, b.1 - 1, b.2), crate::snowy::GRASS_SNOWY);
+    assert!(w.drops.is_empty());
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_snow_random_layers_and_levels=128 native_scheduled_positions=3 melt=1 dark_preserved=1 snowy_neighbor_updated=true no_drop=true save_reopen_exact=true"
     );
 }

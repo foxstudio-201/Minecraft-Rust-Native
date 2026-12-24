@@ -2561,5 +2561,17 @@
       "Source ICE random tick in loaded supported sections and complete light halos. Unsupported random-tick block types remain in development.",
       "Local block-light graph uses exact source profiles independently of renderer. Not full vanilla scheduling parity."
     ]
+  },
+  "sourceSnowRandom": {
+    "checkpoint": "14.8-dev",
+    "verifiedExeSha256": "50E7715CC1BD11675DFACEE578F7D2E19360484BC4D8A908ABC205FC51C00591",
+    "nativeTests": 168,
+    "sourceRandomTickLayersAndLevels": 128,
+    "sourceSnowMeltThreshold": 11,
+    "runtimeProof": "normal_source_world=true diagnostic_snow=true actual_block_light_hot=14 actual_block_light_dark=0 exact_scheduler_positions=3 source_snow_random_melt=1 snowy_neighbor_updated=true no_item_drop=true dark_preserved=true loaded_halo_deferred=0 save_reopen_exact=true no_renderer_light_dependency=true\n",
+    "limitations": [
+      "Original snow layer random melt on supported loaded sections; all other random-tick block types remain in development.",
+      "Full snow blocks and powder snow unchanged. Source precipitation accumulation is a separate checkpoint."
+    ]
   }
 }

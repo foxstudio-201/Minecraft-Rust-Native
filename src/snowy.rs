@@ -95,3 +95,6 @@ fn source_snowy_neighbor_and_save_when_supplied() {
         "source_snowy_states=3 exact_snow_tag=true upper_neighbor_only=true wide_save_reopen=true"
     );
 }
+pub fn random_melt(level: u8) -> bool {
+    level > 11
+}

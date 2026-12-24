@@ -1208,6 +1208,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_SNOW_RANDOM_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            snow_random_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("snow-random-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -8521,13 +8534,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
 
                             w.tick_environment();
                             w.advance_water_tick();
-                            if w.has_ice_random_sections() {
+                            if w.has_frozen_random_sections() {
                                 if ice_light_sampler.is_none() {
                                     ice_light_sampler = Some(lightblocks::LocalBlockLight::load(
                                         &lightblocks::installed_profiles()?,
                                     )?);
                                 }
-                                w.advance_ice_random_tick(ice_light_sampler.as_ref().unwrap())?;
+                                w.advance_frozen_random_tick(ice_light_sampler.as_ref().unwrap())?;
                             } else {
                                 w.advance_farm_tick();
                             }
@@ -12371,7 +12384,7 @@ unsafe fn ice_random_world_proof(
         p.grounded = false;
         w.stream(p.x, p.z, 3);
         assert!(
-            !w.has_ice_random_sections(),
+            !w.has_frozen_random_sections(),
             "Warm diagnostic region contains natural ICE, choose another source warm biome"
         );
         for q in [a, b] {
@@ -12403,7 +12416,7 @@ unsafe fn ice_random_world_proof(
         renderer.draw(&w, &p, 1280, 720);
         Renderer::capture(&dir.join("native-ice-random-before.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
-        let report = w.advance_ice_random_tick(&light)?;
+        let report = w.advance_frozen_random_tick(&light)?;
         assert_eq!(report, (1, 1, 0));
         assert_eq!(w.get(a.0, a.1, a.2), WATER_START);
         assert_eq!(w.get(b.0, b.1, b.2), ice_block::BLOCK);
@@ -12430,6 +12443,103 @@ unsafe fn ice_random_world_proof(
         Renderer::capture(&dir.join("native-ice-random-dark-reopened.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-ice-random-proof.txt"),format!("normal_source_world=true diagnostic_ice=true actual_block_light_hot={hot} actual_block_light_dark={cold} exact_scheduler_positions=3 source_ice_random_melt=1 dark_preserved=true loaded_halo_deferred=0 save_reopen_exact=true no_renderer_light_dependency=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+#[inline(never)]
+unsafe fn snow_random_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        let ox = -889;
+        let oz = -570;
+        let sy = 176;
+        let mut expected = farm::FarmRandom::new(2641);
+        let a = expected.position(ox * 16, sy, oz * 16);
+        let b = expected.position(ox * 16, sy, oz * 16);
+        expected.position(ox * 16, sy, oz * 16);
+        let mut p = w.spawn();
+        p.x = a.0 as f32 + 0.5;
+        p.y = a.1 as f32 - 1.2;
+        p.z = a.2 as f32 + 3.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 3);
+        assert!(
+            !w.has_frozen_random_sections(),
+            "Warm diagnostic region contains natural frozen random ticks, choose another source warm biome"
+        );
+        for q in [a, b] {
+            for dx in -2..=2 {
+                for dz in -2..=4 {
+                    for dy in -1..=2 {
+                        w.set((q.0 + dx, q.1 + dy, q.2 + dz), AIR);
+                    }
+                }
+            }
+            w.set((q.0, q.1 - 1, q.2), GRASS);
+            w.set(q, if q == a { SNOW_START } else { SNOW_END });
+        }
+        w.set((a.0 - 1, a.1, a.2), GLOWSTONE);
+        let light = lightblocks::LocalBlockLight::load(&lightblocks::installed_profiles()?)?;
+        let hot = light
+            .level(&w, a)?
+            .ok_or("Warm snow outside actual light halo")?;
+        let cold = light
+            .level(&w, b)?
+            .ok_or("Dark snow outside actual light halo")?;
+        assert!(hot > 11 && cold <= 11, "{hot} {cold}");
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-snow-random-before.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let report = w.advance_frozen_random_tick(&light)?;
+        assert_eq!(report, (1, 1, 0));
+        assert_eq!(w.get(a.0, a.1, a.2), AIR);
+        assert_eq!(w.get(b.0, b.1, b.2), crate::world::SNOW_END);
+        assert_eq!(w.get(a.0, a.1 - 1, a.2), GRASS);
+        assert_eq!(w.get(b.0, b.1 - 1, b.2), snowy::GRASS_SNOWY);
+        assert!(w.drops.is_empty());
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-snow-random-after.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("snow-random-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(w.get(a.0, a.1, a.2), AIR);
+        assert_eq!(w.get(b.0, b.1, b.2), crate::world::SNOW_END);
+        assert_eq!(w.get(a.0, a.1 - 1, a.2), GRASS);
+        assert_eq!(w.get(b.0, b.1 - 1, b.2), snowy::GRASS_SNOWY);
+        assert!(w.drops.is_empty());
+        p.x = b.0 as f32 + 0.5;
+        p.y = b.1 as f32 - 1.2;
+        p.z = b.2 as f32 + 3.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-snow-random-dark-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-snow-random-proof.txt"),format!("normal_source_world=true diagnostic_snow=true actual_block_light_hot={hot} actual_block_light_dark={cold} exact_scheduler_positions=3 source_snow_random_melt=1 snowy_neighbor_updated=true no_item_drop=true dark_preserved=true loaded_halo_deferred=0 save_reopen_exact=true no_renderer_light_dependency=true\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }
