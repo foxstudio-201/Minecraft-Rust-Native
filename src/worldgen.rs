@@ -2857,6 +2857,7 @@ pub struct SourceTerrain {
     biomes: NativeBiomeResolver,
     chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<u8>>>,
     source_biome_masks: std::collections::HashMap<(i32, i32), u16>,
+    source_post: std::collections::HashMap<(i32, i32), Vec<[i32; 3]>>,
     order: std::collections::VecDeque<(i32, i32)>,
     pub error: Option<String>,
     iron_enabled: bool,
@@ -2866,6 +2867,8 @@ pub struct SourceTerrain {
     iceberg: Option<([Normal; 3], IcebergTemperature)>,
     caves: Option<crate::carver::CaveCarvers>,
     canyon_enabled: bool,
+    post_enabled: bool,
+    processed_post: std::collections::BTreeSet<(i32, i32)>,
     decorated_origins: std::collections::BTreeSet<(i32, i32)>,
     decoration_cells: std::collections::BTreeMap<
         (i32, i32),
@@ -2901,6 +2904,7 @@ impl SourceTerrain {
             biomes,
             chunks: Default::default(),
             source_biome_masks: Default::default(),
+            source_post: Default::default(),
             order: Default::default(),
             error: None,
             iron_enabled: false,
@@ -2910,6 +2914,8 @@ impl SourceTerrain {
             iceberg: None,
             caves: None,
             canyon_enabled: false,
+            post_enabled: false,
+            processed_post: Default::default(),
             decorated_origins: Default::default(),
             decoration_cells: Default::default(),
             iron_origins: Default::default(),
@@ -3044,6 +3050,25 @@ impl SourceTerrain {
         }
         Ok(self)
     }
+    pub fn enable_postprocessing(mut self, enabled: bool) -> Result<Self> {
+        if enabled && !self.canyon_enabled {
+            return Err("Source post-processing requires all source carvers".into());
+        }
+        self.post_enabled = enabled;
+        Ok(self)
+    }
+    pub fn postprocessing_enabled(&self) -> bool {
+        self.post_enabled
+    }
+    pub fn post_processed(&self, k: (i32, i32)) -> bool {
+        self.processed_post.contains(&k)
+    }
+    pub fn mark_post_processed(&mut self, k: (i32, i32)) {
+        self.processed_post.insert(k);
+    }
+    pub fn post_processed_count(&self) -> usize {
+        self.processed_post.len()
+    }
     pub fn enable_latest(self) -> Result<Self> {
         self.enable_iron(true)?
             .enable_copper(true)?
@@ -3051,10 +3076,13 @@ impl SourceTerrain {
             .enable_badlands(true)?
             .enable_iceberg(true)?
             .enable_caves(true)?
-            .enable_canyon(true)
+            .enable_canyon(true)?
+            .enable_postprocessing(true)
     }
     pub fn generator_marker(&self) -> &'static str {
-        if self.canyon_enabled && self.ordered_enabled {
+        if self.post_enabled && self.ordered_enabled {
+            "overworld_source_all_carvers_ore_post_v9"
+        } else if self.canyon_enabled && self.ordered_enabled {
             "overworld_source_all_carvers_ore_v8"
         } else if self.caves.is_some() && self.ordered_enabled {
             "overworld_source_cave_ore_v7"
@@ -3084,6 +3112,8 @@ impl SourceTerrain {
         let mut aq = AquiferNative::new(&mut self.reference, self.seed, x0, z0)?;
         let mut raw = vec![0u8; 16 * 16 * 384];
         let mut out = raw.clone();
+        let mut schedule = vec![false; raw.len()];
+        let mut post: [Vec<[i32; 3]>; 24] = std::array::from_fn(|_| Vec::new());
         let mut tops = [-1i32; 256];
         let at = |x: usize, z: usize, y: usize| (x * 16 + z) * 384 + y;
         for x in 0..16 {
@@ -3091,8 +3121,9 @@ impl SourceTerrain {
                 for y in 0..384 {
                     let p = [x0 + x as i32, y as i32 - 64, z0 + z as i32];
                     let density = self.router.sample(1, p[0], p[1], p[2]);
-                    let (kind, _) = aq.sample(p, density);
+                    let (kind, mark) = aq.sample(p, density);
                     raw[at(x, z, y)] = kind;
+                    schedule[at(x, z, y)] = mark;
                     if kind != 0 {
                         tops[x * 16 + z] = y as i32;
                     }
@@ -3183,6 +3214,9 @@ impl SourceTerrain {
                             "minecraft:air"
                         }
                         2 | 3 => {
+                            if schedule[idx] {
+                                post[iy / 16].push(p);
+                            }
                             surface_carved &= carved;
                             if water == i32::MIN {
                                 water = y + 1;
@@ -3221,11 +3255,15 @@ impl SourceTerrain {
                                 .surface
                                 .apply(&self.surface.rule, &ctx)
                                 .unwrap_or("minecraft:stone");
-                            let carve_kind = if carved && material != "minecraft:bedrock" {
-                                aq.sample(p, 0.).0
+                            let (carve_kind, mark) = if carved && material != "minecraft:bedrock" {
+                                aq.sample(p, 0.)
                             } else {
-                                1
+                                (1, false)
                             };
+                            if (carve_kind == 2 || carve_kind == 3) && mark {
+                                post[iy / 16].push(p);
+                            }
+
                             if carve_kind != 1 {
                                 surface_carved |= above == 1;
                                 match carve_kind {
@@ -3327,6 +3365,8 @@ impl SourceTerrain {
         if self.ordered_enabled {
             self.source_biome_masks.insert((cx, cz), source_mask);
         }
+        self.source_post
+            .insert((cx, cz), post.into_iter().flatten().collect());
         Ok(out)
     }
     fn raw_chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
@@ -3349,9 +3389,86 @@ impl SourceTerrain {
             if let Some(c) = self.order.pop_front() {
                 self.chunks.remove(&c);
                 self.source_biome_masks.remove(&c);
+                self.source_post.remove(&c);
             }
         }
         Ok(v)
+    }
+    pub fn source_postprocessing(&mut self, k: (i32, i32)) -> Result<Vec<[i32; 3]>> {
+        self.raw_chunk(k)?;
+        self.source_post
+            .get(&k)
+            .cloned()
+            .ok_or("Missing source post-processing record".into())
+    }
+    pub fn verify_source_post(&mut self, dir: &Path) -> Result<String> {
+        let mut count = 0;
+        let chunks = if dir.file_name().and_then(|n| n.to_str()) == Some("extra-post") {
+            &[
+                (-1, 0),
+                (-12, -15),
+                (-13, -15),
+                (-29, 27),
+                (-30, 27),
+                (0, 1),
+                (20, -34),
+                (21, -34),
+                (6, 7),
+                (7, 7),
+            ][..]
+        } else {
+            &[
+                (0, 0),
+                (1, 0),
+                (64, 176),
+                (88, 144),
+                (-184, 432),
+                (-5, 4),
+                (7, -11),
+                (-24, -17),
+                (-24, -10),
+                (-23, -10),
+            ][..]
+        };
+        for &(cx, cz) in chunks {
+            let state = self.raw_chunk((cx, cz))?;
+            let positions = self.source_postprocessing((cx, cz))?;
+            let expected = std::fs::read_to_string(dir.join(format!("post_{cx}_{cz}.tsv")))
+                .map_err(|e| e.to_string())?;
+            if expected.lines().count() != positions.len() {
+                return Err(format!(
+                    "Source post-processing length {cx},{cz}: {}/{}",
+                    positions.len(),
+                    expected.lines().count()
+                ));
+            }
+            for (i, (expected, p)) in expected.lines().zip(positions).enumerate() {
+                let v = expected.split_whitespace().collect::<Vec<_>>();
+                let ep = [
+                    v[0].parse::<i32>().unwrap(),
+                    v[1].parse::<i32>().unwrap(),
+                    v[2].parse::<i32>().unwrap(),
+                ];
+                if p != ep {
+                    return Err(format!(
+                        "Source post-processing order {cx},{cz} {i}: {p:?}/{ep:?}"
+                    ));
+                }
+                let id = state[((p[0] - cx * 16) * 16 + (p[2] - cz * 16)) as usize * 384
+                    + (p[1] + 64) as usize];
+                let gs = crate::palette::game_state(id);
+                if gs.name.strip_prefix("minecraft:").unwrap_or(&gs.name) != v[3] {
+                    return Err(format!(
+                        "Source post-processing material {expected} {}",
+                        gs.name
+                    ));
+                }
+                count += 1;
+            }
+        }
+        Ok(format!(
+            "source_generation_postprocessing_rows={count}\nsource_generation_postprocessing_mismatches=0\n"
+        ))
     }
     // The three vanilla ordinary iron features have discard-on-air=0. They do not
     // consume random draws when a previous iron feature has already replaced a host.
@@ -3586,6 +3703,12 @@ impl SourceTerrain {
                 s += &format!("source_ore {x} {y} {z} {b}\n");
             }
         }
+        if self.post_enabled {
+            s += &format!("source_postprocessed {}\n", self.processed_post.len());
+            for &(x, z) in &self.processed_post {
+                s += &format!("source_postchunk {x} {z}\n");
+            }
+        }
         s
     }
     pub fn decode_decoration(&mut self, it: &mut std::str::Lines<'_>) -> Result<()> {
@@ -3671,6 +3794,29 @@ impl SourceTerrain {
                     .is_some()
             {
                 return Err("Unowned or duplicate generated ore".into());
+            }
+        }
+        if self.post_enabled {
+            let n = parse_count(it.next(), "source_postprocessed ", 1_000_000)?;
+            for _ in 0..n {
+                let v = it
+                    .next()
+                    .ok_or("Missing source processed chunk")?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if v.len() != 3 || v[0] != "source_postchunk" {
+                    return Err("Invalid source post-processed chunk".into());
+                }
+                let k = (
+                    coord(v[1]).ok_or("Source post x")?,
+                    coord(v[2]).ok_or("Source post z")?,
+                );
+                if k.0.unsigned_abs() > 1_875_001
+                    || k.1.unsigned_abs() > 1_875_001
+                    || !self.processed_post.insert(k)
+                {
+                    return Err("Invalid source post chunk coordinate or duplicate".into());
+                }
             }
         }
         Ok(())
@@ -4338,4 +4484,85 @@ fn source_canyon_materials_if_supplied() {
         .enable_canyon(true)
         .unwrap();
     println!("{}", full.verify_cave_materials(&dir).unwrap());
+}
+
+#[test]
+fn source_generation_post_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_SOURCE_GENERATION_POST") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir
+        .parent()
+        .unwrap()
+        .with_file_name("milestone-39dev-biome-reference");
+    let mut full = SourceTerrain::open(&jar, None, &table, 2641)
+        .unwrap()
+        .enable_badlands(true)
+        .unwrap()
+        .enable_iceberg(true)
+        .unwrap()
+        .enable_caves(true)
+        .unwrap()
+        .enable_canyon(true)
+        .unwrap();
+    println!("{}", full.verify_source_post(&dir).unwrap());
+    println!(
+        "{}",
+        full.verify_source_post(&dir.with_file_name("extra-post"))
+            .unwrap()
+    );
+}
+
+#[test]
+fn actual_source_generation_post_live_if_supplied() {
+    use crate::world::*;
+    let Ok(dir) = std::env::var("XYO_SOURCE_GENERATION_POST") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir
+        .parent()
+        .unwrap()
+        .with_file_name("milestone-39dev-biome-reference");
+    let mut w = World::new_source(
+        SourceTerrain::open(&jar, None, &table, 2641)
+            .unwrap()
+            .enable_latest()
+            .unwrap(),
+    );
+    assert_eq!(w.get(-74, 32, 70), WATER_START);
+    assert_eq!(w.source_post_processed_count(), 0);
+    w.stream(-72., 72., 1);
+    assert!(w.source_error().is_none(), "{:?}", w.source_error());
+    assert_eq!(w.source_post_processed_count(), 1);
+    assert_eq!(w.get(-74, 32, 70), WATER_START);
+    assert_eq!(w.water_deferred, 0);
+    let initial = w.pending_water_ticks();
+    let edits = w.edits.clone();
+    let mut p = w.spawn();
+    p.x = -72.5;
+    p.y = 29.;
+    p.z = 70.5;
+    p.motion_position = None;
+    let file = std::env::temp_dir().join(format!(
+        "xyocraft-postprocessing-{}.xyo",
+        std::process::id()
+    ));
+    w.save(&file, &p).unwrap();
+    let (mut restored, _) =
+        World::restore_with_source(&file, |seed| SourceTerrain::open(&jar, None, &table, seed))
+            .unwrap();
+    assert_eq!(restored.source_post_processed_count(), 1);
+    restored.stream(-72., 72., 1);
+    assert_eq!(restored.source_post_processed_count(), 1);
+    assert_eq!(restored.pending_water_ticks(), initial);
+    assert_eq!(restored.edits, edits);
+    assert_eq!(restored.water_deferred, 0);
+    std::fs::remove_file(file).unwrap();
+    println!(
+        "source_postprocessing_live_chunks=1\nsource_postprocessing_live_save_reopen=true\nsource_postprocessing_no_duplicate=true\n"
+    );
 }

@@ -1892,5 +1892,29 @@
     "saveReopen": true,
     "sourceTravelMaxError": 8.542835594482767E-08,
     "normalNewWorldGenerator": "overworld_source_all_carvers_ore_v8"
+  },
+  "sourceGenerationPost": {
+    "checkpoint": "11.6-dev",
+    "verifiedExeSha256": "6E8B79BDD2D36B2E211BA453E2425FEBCA67F19C8A7B8D2230D4855E21E80F02",
+    "sourceMarks": 1220,
+    "sourceChunks": 20,
+    "sourceImmediateCases": 22,
+    "sourceCells": 14872,
+    "sourceWrites": 8,
+    "sourceQueue": 26,
+    "sourceMismatches": 0,
+    "nativeTests": 75,
+    "normalNewWorldGenerator": "overworld_source_all_carvers_ore_post_v9",
+    "saveReopen": true,
+    "legacyV1V8Preserved": true,
+    "sourceNaturalLavaMarks": 0,
+    "liveLoadedProcessedChunks": 25,
+    "liveDeferred": 0,
+    "baselinePixelsChanged": 0,
+    "notComplete": [
+      "natural generated lava mark fixture",
+      "remaining underground/surface features",
+      "full visual/graphics parity"
+    ]
   }
 }

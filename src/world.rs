@@ -1166,9 +1166,73 @@ impl World {
                 }
             }
         }
+        self.process_ready_source_postprocessing(k, radius);
         self.chunks
             .retain(|&(a, b), _| (a - k.0).abs() <= radius + 1 && (b - k.1).abs() <= radius + 1);
         self.dirty.retain(|k| self.chunks.contains_key(k));
+    }
+    fn process_ready_source_postprocessing(&mut self, center: Key, radius: i32) {
+        let enabled = self
+            .source
+            .as_ref()
+            .is_some_and(|s| s.borrow().postprocessing_enabled());
+        if !enabled {
+            return;
+        }
+        for x in center.0 - radius..=center.0 + radius {
+            for z in center.1 - radius..=center.1 + radius {
+                let k = (x, z);
+                if !(-1..=1)
+                    .all(|dx| (-1..=1).all(|dz| self.chunks.contains_key(&(x + dx, z + dz))))
+                {
+                    continue;
+                }
+                let positions = {
+                    let mut source = self.source.as_ref().unwrap().borrow_mut();
+                    if source.post_processed(k) {
+                        continue;
+                    }
+                    match source.source_postprocessing(k) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            source.error = Some(e);
+                            return;
+                        }
+                    }
+                };
+                // The official LevelChunk.postProcessGeneration calls fluid.tick immediately,
+                // rather than scheduling its first event at +5/+30 ticks.
+                if !positions.is_empty() {
+                    self.begin_water_clock();
+                }
+                for pos in positions {
+                    let p = (pos[0], pos[1], pos[2]);
+                    if let Some((kind, _)) = contained_fluid(self.get(p.0, p.1, p.2)) {
+                        self.process_fluid_event(kind, p);
+                        if kind == crate::fluid::FluidKind::Lava {
+                            self.react_lava_at(p);
+                        }
+                    } else {
+                        // Source BlockColumn may mark blocks replaced by later decoration.
+                        // Preserve nonfluid source state until equivalent neighbour-shape function exists.
+                        self.water_deferred += 1;
+                    }
+                }
+                if self.source_error().is_some() {
+                    return;
+                }
+                self.source
+                    .as_ref()
+                    .unwrap()
+                    .borrow_mut()
+                    .mark_post_processed(k);
+            }
+        }
+    }
+    pub fn source_post_processed_count(&self) -> usize {
+        self.source
+            .as_ref()
+            .map_or(0, |s| s.borrow().post_processed_count())
     }
     pub fn get(&self, x: i32, y: i32, z: i32) -> u8 {
         if y < self.min_y() || y >= self.max_y() {
@@ -1339,7 +1403,7 @@ impl World {
     }
     /// Verified pure water/lava and waterlogged oak slab events. Other partial and mixed neighborhoods defer.
     pub fn advance_water_tick(&mut self) -> Vec<Pos> {
-        use crate::fluid::{Cell, FluidKind};
+        use crate::fluid::FluidKind;
         if !self.water_running {
             if !self.edits.values().any(|&b| contained_fluid(b).is_some()) {
                 return Vec::new();
@@ -1356,91 +1420,94 @@ impl World {
         });
         let mut due = Vec::new();
         for (kind, events) in [(FluidKind::Water, water), (FluidKind::Lava, lava)] {
-            let (_, drop) = crate::fluid::delay_and_drop(kind, self.fast_lava);
-            let slope = if kind == FluidKind::Lava && !self.fast_lava {
-                2
-            } else {
-                4
-            };
-            for (x, y, z) in events {
-                due.push((x, y, z));
-                if !contained_fluid(self.get(x, y, z)).is_some_and(|(k, _)| k == kind) {
-                    continue;
-                }
-                let mut shaped = false;
-                let valid = (-2..=1).all(|dy| {
-                    (-5..=5).all(|dz| {
-                        (-5..=5).all(|dx| {
-                            let b = self.get(x + dx, y + dy, z + dz);
-                            if kind == FluidKind::Water && slab_shape(b) != 0 {
-                                shaped = true;
-                                return true;
-                            }
-                            b == AIR
-                                || contained_fluid(b).is_some_and(|(k, _)| {
-                                    k == kind
-                                        || (kind == FluidKind::Lava
-                                            && k == FluidKind::Water
-                                            && dx == 0
-                                            && dz == 0
-                                            && dy == -1
-                                            && !wet_slab(b))
-                                })
-                                || (!plant(b)
-                                    && b != LEAVES
-                                    && b != FENCE
-                                    && slab_shape(b) == 0
-                                    && stair_state(b).is_none()
-                                    && contained_fluid(b).is_none())
-                        })
-                    })
-                });
-                if !valid {
-                    self.water_deferred += 1;
-                    self.schedule_fluid((x, y, z), kind);
-                    continue;
-                }
-                if shaped {
-                    let writes = crate::fluid::tick_slab_water(true, &|a, b, c| {
-                        self.get(x + a, y + b, z + c)
-                    });
-                    for ((a, b, c), id) in writes {
-                        self.set((x + a, y + b, z + c), id);
-                    }
-                    continue;
-                }
-                let get = |a, b, c| {
-                    let v = self.get(x + a, y + b, z + c);
-                    if let Some((k, l)) = fluid_state(v) {
-                        Cell::Fluid(k, l)
-                    } else if v == AIR {
-                        Cell::Air
-                    } else {
-                        Cell::Solid
-                    }
-                };
-                let writes =
-                    crate::fluid::tick_pure(kind, kind == FluidKind::Water, drop, slope, &get);
-                for ((a, b, c), cell) in writes {
-                    let q = (x + a, y + b, z + c);
-                    let id = match cell {
-                        Cell::Fluid(FluidKind::Lava, _)
-                            if (a, b, c) == (0, -1, 0)
-                                && contained_fluid(self.get(q.0, q.1, q.2))
-                                    .is_some_and(|(k, _)| k == FluidKind::Water) =>
-                        {
-                            STONE
-                        }
-                        Cell::Air => AIR,
-                        Cell::Fluid(k, l) => fluid_id(k, l),
-                        _ => continue,
-                    };
-                    self.set(q, id);
-                }
+            for p in events {
+                due.push(p);
+                self.process_fluid_event(kind, p);
             }
         }
         due
     }
+    pub(crate) fn process_fluid_event(&mut self, kind: crate::fluid::FluidKind, (x, y, z): Pos) {
+        use crate::fluid::{Cell, FluidKind};
+        let (_, drop) = crate::fluid::delay_and_drop(kind, self.fast_lava);
+        let slope = if kind == FluidKind::Lava && !self.fast_lava {
+            2
+        } else {
+            4
+        };
+        if !contained_fluid(self.get(x, y, z)).is_some_and(|(k, _)| k == kind) {
+            return;
+        }
+        let mut shaped = false;
+        let valid = (-2..=1).all(|dy| {
+            (-5..=5).all(|dz| {
+                (-5..=5).all(|dx| {
+                    let b = self.get(x + dx, y + dy, z + dz);
+                    if kind == FluidKind::Water && slab_shape(b) != 0 {
+                        shaped = true;
+                        return true;
+                    }
+                    b == AIR
+                        || contained_fluid(b).is_some_and(|(k, _)| {
+                            k == kind
+                                || (kind == FluidKind::Lava
+                                    && k == FluidKind::Water
+                                    && dx == 0
+                                    && dz == 0
+                                    && dy == -1
+                                    && !wet_slab(b))
+                        })
+                        || (!plant(b)
+                            && b != LEAVES
+                            && b != FENCE
+                            && slab_shape(b) == 0
+                            && stair_state(b).is_none()
+                            && contained_fluid(b).is_none())
+                })
+            })
+        });
+        if !valid {
+            self.water_deferred += 1;
+            self.schedule_fluid((x, y, z), kind);
+            return;
+        }
+        if shaped {
+            let writes =
+                crate::fluid::tick_slab_water(true, &|a, b, c| self.get(x + a, y + b, z + c));
+            for ((a, b, c), id) in writes {
+                self.set((x + a, y + b, z + c), id);
+            }
+            return;
+        }
+        let get = |a, b, c| {
+            let v = self.get(x + a, y + b, z + c);
+            if let Some((k, l)) = fluid_state(v) {
+                Cell::Fluid(k, l)
+            } else if v == AIR {
+                Cell::Air
+            } else {
+                Cell::Solid
+            }
+        };
+        let writes = crate::fluid::tick_pure(kind, kind == FluidKind::Water, drop, slope, &get);
+        for ((a, b, c), cell) in writes {
+            let q = (x + a, y + b, z + c);
+            let id = match cell {
+                Cell::Fluid(FluidKind::Lava, _)
+                    if (a, b, c) == (0, -1, 0)
+                        && contained_fluid(self.get(q.0, q.1, q.2))
+                            .is_some_and(|(k, _)| k == FluidKind::Water) =>
+                {
+                    STONE
+                }
+                Cell::Air => AIR,
+                Cell::Fluid(k, l) => fluid_id(k, l),
+                _ => continue,
+            };
+            self.set(q, id);
+        }
+    }
+
     pub fn spawn(&self) -> Player {
         for r in 0i32..24 {
             for x in -r..=r {
@@ -2986,6 +3053,7 @@ impl World {
                     | "overworld_source_surface_extensions_ore_v6"
                     | "overworld_source_cave_ore_v7"
                     | "overworld_source_all_carvers_ore_v8"
+                    | "overworld_source_all_carvers_ore_post_v9"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -2998,6 +3066,7 @@ impl World {
                                 | "overworld_source_surface_extensions_ore_v6"
                                 | "overworld_source_cave_ore_v7"
                                 | "overworld_source_all_carvers_ore_v8"
+                                | "overworld_source_all_carvers_ore_post_v9"
                         ))
                     })
                     .and_then(|t| {
@@ -3008,6 +3077,7 @@ impl World {
                                 | "overworld_source_surface_extensions_ore_v6"
                                 | "overworld_source_cave_ore_v7"
                                 | "overworld_source_all_carvers_ore_v8"
+                                | "overworld_source_all_carvers_ore_post_v9"
                         ))
                     })
                     .and_then(|t| {
@@ -3017,6 +3087,7 @@ impl World {
                                 | "overworld_source_surface_extensions_ore_v6"
                                 | "overworld_source_cave_ore_v7"
                                 | "overworld_source_all_carvers_ore_v8"
+                                | "overworld_source_all_carvers_ore_post_v9"
                         ))
                     })
                     .and_then(|t| {
@@ -3025,15 +3096,27 @@ impl World {
                             "overworld_source_surface_extensions_ore_v6"
                                 | "overworld_source_cave_ore_v7"
                                 | "overworld_source_all_carvers_ore_v8"
+                                | "overworld_source_all_carvers_ore_post_v9"
                         ))
                     })
                     .and_then(|t| {
                         t.enable_caves(matches!(
                             g,
-                            "overworld_source_cave_ore_v7" | "overworld_source_all_carvers_ore_v8"
+                            "overworld_source_cave_ore_v7"
+                                | "overworld_source_all_carvers_ore_v8"
+                                | "overworld_source_all_carvers_ore_post_v9"
                         ))
                     })
-                    .and_then(|t| t.enable_canyon(g == "overworld_source_all_carvers_ore_v8"))
+                    .and_then(|t| {
+                        t.enable_canyon(matches!(
+                            g,
+                            "overworld_source_all_carvers_ore_v8"
+                                | "overworld_source_all_carvers_ore_post_v9"
+                        ))
+                    })
+                    .and_then(|t| {
+                        t.enable_postprocessing(g == "overworld_source_all_carvers_ore_post_v9")
+                    })
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)
@@ -4942,4 +5025,127 @@ fn sapling_native_placement_and_stage() {
     w.set((0, 1, 1), STONE);
     assert_eq!(w.get(0, 2, 1), AIR);
     assert_eq!(w.drops[0].stack, ItemStack::new(OAK_SAPLING_ITEM, 1));
+}
+
+#[cfg(test)]
+#[test]
+fn source_generated_event_if_supplied() {
+    let Ok(p) = std::env::var("XYO_SOURCE_GENERATION_POST") else {
+        return;
+    };
+    println!(
+        "{}",
+        verify_generated_events(Path::new(&p).parent().unwrap()).unwrap()
+    );
+}
+pub fn verify_generated_events(dir: &std::path::Path) -> Result<String, String> {
+    let name = |b: u8| -> String {
+        let s = crate::palette::game_state(b);
+        let key = s.name.strip_prefix("minecraft:").unwrap_or(&s.name);
+        if let Some((_, l)) = fluid_state(b) {
+            format!("{key}:{l}")
+        } else {
+            key.into()
+        }
+    };
+    let mut cases = 0;
+    let mut cells = 0;
+    let mut queue_count = 0;
+    let mut actual_writes = 0;
+    for f in [
+        "source-generation-event.tsv",
+        "source-generation-event-controlled.tsv",
+    ] {
+        let text = std::fs::read_to_string(dir.join(f)).map_err(|e| e.to_string())?;
+        let rows = text.lines().collect::<Vec<_>>();
+        for batch in rows.chunks_exact(3) {
+            let c = batch[0].split_whitespace().collect::<Vec<_>>();
+            let a = batch[1].split_whitespace().collect::<Vec<_>>();
+            let q = batch[2].split_whitespace().collect::<Vec<_>>();
+            if c.len() != 680 || a.len() != 677 || c[0] != "C" || a[0] != "A" || q[0] != "Q" {
+                return Err("Generated event fixture columns".into());
+            }
+            let mut w = World::new_flat(
+                2641,
+                FlatSpec {
+                    min: -64,
+                    height: 384,
+                    layers: vec![AIR],
+                },
+            );
+            let mut idx = 4;
+            // Native coordinates map source-centered fixture to the same cross-chunk seam as Java.
+            for y in -2..=1 {
+                for z in -6..=6 {
+                    for x in -6..=6 {
+                        let key = c[idx];
+                        let b = if key == "air" {
+                            AIR
+                        } else if key == "water" {
+                            WATER_START
+                        } else if key == "lava" {
+                            LAVA_START
+                        } else {
+                            crate::craft::item_id(&format!("minecraft:{key}"))
+                                .ok_or_else(|| format!("Source event unsupported {key}"))?
+                        };
+                        w.edits.insert((15 + x, 100 + y, 8 + z), b);
+                        idx += 1;
+                    }
+                }
+            }
+            w.water_running = true;
+            let kind = fluid_state(w.get(15, 100, 8))
+                .ok_or("Source event center is not fluid")?
+                .0;
+            w.process_fluid_event(kind, (15, 100, 8));
+            idx = 1;
+            for y in -2..=1 {
+                for z in -6..=6 {
+                    for x in -6..=6 {
+                        let got = name(w.get(15 + x, 100 + y, 8 + z));
+                        if got != a[idx] {
+                            return Err(format!(
+                                "Source generated event {f} case {cases} {x}/{y}/{z}: {got}/{}",
+                                a[idx]
+                            ));
+                        }
+                        let old = c[idx + 3];
+                        let old = if old == "water" {
+                            "water:0"
+                        } else if old == "lava" {
+                            "lava:0"
+                        } else {
+                            old
+                        };
+                        actual_writes += usize::from(old != got);
+                        cells += 1;
+                        idx += 1;
+                    }
+                }
+            }
+            let got = w
+                .water_queue
+                .pending
+                .iter()
+                .map(|(&(due, _), &(x, y, z))| {
+                    format!("{},{},{},water,{due}", x - 15, y - 100, z - 8)
+                })
+                .chain(w.lava_queue.pending.iter().map(|(&(due, _), &(x, y, z))| {
+                    format!("{},{},{},lava,{due}", x - 15, y - 100, z - 8)
+                }))
+                .collect::<Vec<_>>();
+            if got.iter().map(String::as_str).collect::<Vec<_>>() != q[1..] {
+                return Err(format!(
+                    "Generated fluid queue {f} case {cases}: {got:?}/{:?}",
+                    &q[1..]
+                ));
+            }
+            queue_count += got.len();
+            cases += 1;
+        }
+    }
+    Ok(format!(
+        "source_generation_immediate_events={cases}\nsource_generation_immediate_cells={cells}\nsource_generation_immediate_writes={actual_writes}\nsource_generation_immediate_queue={queue_count}\nsource_generation_immediate_mismatches=0\n"
+    ))
 }

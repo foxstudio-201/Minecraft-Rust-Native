@@ -926,7 +926,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if live_form_source {
                         assert!(restored.has_source_terrain());
                         let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
-                        assert!(text.contains("generator overworld_source_all_carvers_ore_v8"));
+                        assert!(
+                            text.contains("generator overworld_source_all_carvers_ore_post_v9")
+                        );
                     }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
@@ -2408,7 +2410,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             .enable_iceberg(true)?
                             .enable_caves(true)?,
                     );
-                    let mut canyon_after = new_normal_world(&cfg, 2641)?;
+                    let mut canyon_after = World::new_source(
+                        open_source_terrain(&cfg, 2641)?
+                            .enable_iron(true)?
+                            .enable_copper(true)?
+                            .enable_ordered(true)?
+                            .enable_badlands(true)?
+                            .enable_iceberg(true)?
+                            .enable_caves(true)?
+                            .enable_canyon(true)?,
+                    );
                     assert_ne!(canyon_before.get(target[0], target[1], target[2]), AIR);
                     assert_eq!(canyon_after.get(target[0], target[1], target[2]), AIR);
                     let mut canyon_camera = bad_camera.clone();
@@ -2555,6 +2566,64 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     assert_eq!(frozen_reopen.hotbar[0], BUCKET);
                     assert_eq!(powder_scene.get(0, 102, 0), POWDER_SNOW);
                     fs::write(dir.join("native-powder-proof.txt"),powder_report+"actual_source_normal_powder=true\nsource_material_at_previous_blocker=true\nnative_frozen_ticks=140\nnative_frozen_health=19\nnative_powder_save_reopen=true\nnative_bucket_pickup_and_place=true\noriginal_powder_outline_and_hearts=true\n").map_err(|e|e.to_string())?;
+                    let source_post_dir =
+                        path.with_file_name("milestone-115dev-generation-fluid-reference");
+                    let mut source_post = open_source_terrain(&cfg, 2641)?
+                        .enable_badlands(true)?
+                        .enable_iceberg(true)?
+                        .enable_caves(true)?
+                        .enable_canyon(true)?;
+                    let post_report = source_post
+                        .verify_source_post(&source_post_dir.join("post"))?
+                        + &source_post.verify_source_post(&source_post_dir.join("extra-post"))?
+                        + &world::verify_generated_events(&source_post_dir)?;
+                    let mut post_world = new_normal_world(&cfg, 2641)?;
+                    assert_eq!(post_world.get(-74, 32, 70), WATER_START);
+                    assert_eq!(post_world.source_post_processed_count(), 0);
+                    post_world.stream(-72., 72., 1);
+                    if let Some(e) = post_world.source_error() {
+                        return Err(e);
+                    }
+                    assert_eq!(post_world.source_post_processed_count(), 1);
+                    assert_eq!(post_world.water_deferred, 0);
+                    assert_eq!(post_world.get(-74, 32, 70), WATER_START);
+                    let queue = post_world.pending_water_ticks();
+                    let saved_edits = post_world.edits.clone();
+                    let mut post_camera = bad_camera.clone();
+                    post_camera.x = -72.5;
+                    post_camera.y = 35.;
+                    post_camera.z = 70.5;
+                    post_camera.yaw = 90.;
+                    post_camera.pitch = 0.;
+                    post_camera.motion_position = None;
+                    assert_eq!(post_world.get(-73, 35, 70), WATER_START);
+                    let post_save = dir.join("native-postfluid-overworld.xyo");
+                    post_world
+                        .save(&post_save, &post_camera)
+                        .map_err(|e| e.to_string())?;
+                    let (mut post_reopened, _) = World::restore_with_source(&post_save, |seed| {
+                        open_source_terrain(&cfg, seed)
+                    })
+                    .map_err(|e| e.to_string())?;
+                    assert_eq!(post_reopened.source_post_processed_count(), 1);
+                    post_reopened.stream(-72., 72., 1);
+                    assert_eq!(post_reopened.source_post_processed_count(), 1);
+                    assert_eq!(post_reopened.pending_water_ticks(), queue);
+                    assert_eq!(post_reopened.edits, saved_edits);
+                    assert_eq!(post_reopened.water_deferred, 0);
+                    assert!(
+                        fs::read_to_string(&post_save)
+                            .map_err(|e| e.to_string())?
+                            .contains("generator overworld_source_all_carvers_ore_post_v9")
+                    );
+                    renderer.sync(&mut post_reopened, &post_camera);
+                    if let Some(e) = post_reopened.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&post_reopened, &post_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-source-postfluid.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    fs::write(dir.join("native-source-postfluid-proof.txt"),post_report+&format!("actual_source_normal_postprocessing=true\nsource_postprocessing_live_chunks=1\nsource_postprocessing_live_save_reopen=true\nsource_postprocessing_no_duplicate=true\nsource_postprocessing_live_queue={queue}\nsource_postprocessing_stream_chunks={}\nsource_postprocessing_stream_deferred={}\nlegacy_v1_v8_preserved=true\n",post_reopened.source_post_processed_count(),post_reopened.water_deferred)).map_err(|e|e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {
