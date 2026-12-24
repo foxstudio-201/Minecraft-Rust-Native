@@ -47,7 +47,7 @@ pub const NAMES: [&str; 37] = [
     "netherite_shovel",
 ];
 pub fn is_flat(id: NativeId) -> bool {
-    (200..=236).contains(&id)
+    (200..=236).contains(&id) || matches!(id, crate::lichen::LICHEN_ITEM | crate::lichen::SHEARS)
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -190,7 +190,15 @@ fn asset_path(kind: &str, name: &str, extension: &str) -> String {
 }
 pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
     let mut out = Vec::new();
-    for (i, name) in NAMES.into_iter().enumerate() {
+    for (id, name) in NAMES
+        .into_iter()
+        .enumerate()
+        .map(|(i, n)| (200 + i as NativeId, n))
+        .chain([
+            (crate::lichen::LICHEN_ITEM, "glow_lichen"),
+            (crate::lichen::SHEARS, "shears"),
+        ])
+    {
         let initial: Value =
             serde_json::from_slice(&r.read(&format!("assets/minecraft/items/{name}.json"))?)
                 .map_err(|e| e.to_string())?;
@@ -248,7 +256,7 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
         let e = edges(&image);
         let quads = quads(&image, &e);
         out.push(FlatAsset {
-            id: 200 + i as NativeId,
+            id,
             image,
             edges: e,
             quads,
@@ -299,6 +307,8 @@ fn seed(id: NativeId) -> Option<u64> {
         234 => Some(1064),
         235 => Some(1074),
         236 => Some(1079),
+        crate::lichen::LICHEN_ITEM => Some(501),
+        crate::lichen::SHEARS => Some(1279),
         _ => None,
     }
 }

@@ -1160,7 +1160,10 @@ impl ProofLighting {
             for z in v.min_z..v.min_z + v.d as i32 {
                 for x in v.min_x..v.min_x + v.w as i32 {
                     let b = w.get(x, y, z);
-                    let i = if b == world::FENCE || world::stair_state(b).is_some() {
+                    let i = if b == world::FENCE
+                        || world::stair_state(b).is_some()
+                        || crate::lichen::is_lichen(b)
+                    {
                         *by_state
                             .get(&palette::effective_state(w, (x, y, z), b).id)
                             .ok_or("Missing dynamic light profile")?
@@ -1263,7 +1266,10 @@ impl ProofLighting {
             for z in v.min_z..v.min_z + v.d as i32 {
                 for x in v.min_x..v.min_x + v.w as i32 {
                     let b = w.get(x, y, z);
-                    let i = if b == world::FENCE || world::stair_state(b).is_some() {
+                    let i = if b == world::FENCE
+                        || world::stair_state(b).is_some()
+                        || crate::lichen::is_lichen(b)
+                    {
                         *self
                             .by_state
                             .get(&palette::effective_state(w, (x, y, z), b).id)
@@ -1515,11 +1521,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "36337765f8447159f9468b3db6720a67b8198657070d48b2273866648c9324ce",
+            "c9a61e10bdc91bf136cf41c323493c95777b8ea790179864ee1b8e3ba90ff441",
         ),
         (
             "ao-states.tsv",
-            "3d3add1b15f43fd49eba175d544225641e44f6fb93d31d53d078f450453617d5",
+            "00d93050b6d139ad9986da0ae6e02a3174badfedca0debff1e3ff8861bc84e31",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))

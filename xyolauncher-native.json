@@ -2335,5 +2335,28 @@
       "New source-wide IDs are a foundation; actual glow lichen gameplay is separate next checkpoint.",
       "Original local Mojang metadata required, no bundled JAR."
     ]
+  },
+  "sourceGlowLichenGameplay": {
+    "checkpoint": "13.6-dev",
+    "verifiedExeSha256": "CF60B9FF9842E4529907EC9BE56DC329C986E5C4FF1877121F93351F5DC792CB",
+    "nativeTests": 135,
+    "lichenStates": 128,
+    "models": 64,
+    "quads": 396,
+    "sourceSurvival": 8192,
+    "sourceSupportRemoval": 768,
+    "sourceOrientation": 135,
+    "sourcePlacementContexts": 1920,
+    "sourceMining": 384,
+    "sourceShearsBars": 238,
+    "sourceLightingProfiles": 449,
+    "sourceLightPairs": 1209606,
+    "nativeWideSave": 79,
+    "runtimeProof": "normal_source_world=true diagnostic_cave=true actual_right_click_multiface=true source_item_ids_wide=true save_reopen_exact=true source_shears_two_drops=true durability_one=true\n",
+    "limitations": [
+      "Natural stage9 lichen generation separate next checkpoint.",
+      "Shears other blocks, fluid bucket and arbitrary flowing-water interactions still deferred.",
+      "No claim of all 37,840 states playable."
+    ]
   }
 }

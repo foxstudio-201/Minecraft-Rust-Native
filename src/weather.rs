@@ -470,7 +470,7 @@ impl WeatherAssets {
             .join("source-weather-height-states.tsv");
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "4a338fab55619800b6940a2f73276da22c541790a0bba18b3178d06c6f006a61"
+            != "0015da595d42554aa5f3dcf7f6a0e614be1f53cd66701be7ed436f86efecefb6"
         {
             return Err("Source weather motion-blocking cache hash mismatch".into());
         }
@@ -494,7 +494,7 @@ impl WeatherAssets {
                 return Err("Duplicate weather height profile".into());
             }
         }
-        if profiles.len() != 321 {
+        if profiles.len() != 321 && profiles.len() != 449 {
             return Err(format!(
                 "Incomplete 26.4.1 weather height profiles: {}",
                 profiles.len()
@@ -581,15 +581,17 @@ impl WeatherColumnCache {
                 let mut h = w.min_y();
                 for y in (w.min_y()..w.max_y()).rev() {
                     let id = w.get(x, y, z);
-                    let blocking =
-                        if id == crate::world::FENCE || crate::world::stair_state(id).is_some() {
-                            let state = crate::palette::effective_state(w, (x, y, z), id);
-                            *states
-                                .get(&state.id)
-                                .ok_or("Missing exact dynamic weather motion predicate")?
-                        } else {
-                            motion[id as usize]
-                        };
+                    let blocking = if id == crate::world::FENCE
+                        || crate::world::stair_state(id).is_some()
+                        || crate::lichen::is_lichen(id)
+                    {
+                        let state = crate::palette::effective_state(w, (x, y, z), id);
+                        *states
+                            .get(&state.id)
+                            .ok_or("Missing exact dynamic weather motion predicate")?
+                    } else {
+                        motion[id as usize]
+                    };
                     if blocking {
                         h = y + 1;
                         break;

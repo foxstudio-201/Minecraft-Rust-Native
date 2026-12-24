@@ -982,6 +982,16 @@ fn build_model_examples(
             props(&[("facing", f), ("waterlogged", "false")]),
         ));
     }
+    for mask in 0..64u8 {
+        let p = BTreeMap::from_iter(
+            ["north", "east", "south", "west", "up", "down"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, n)| (n.to_owned(), (mask & (1 << i) != 0).to_string()))
+                .chain(std::iter::once(("waterlogged".into(), "false".into()))),
+        );
+        cases.push((format!("glow_lichen/{mask}"), "glow_lichen", p));
+    }
     let mut models = BTreeMap::new();
     for (key, name, p) in cases {
         let state = r.json(&format!("assets/minecraft/blockstates/{name}.json"))?;

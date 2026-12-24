@@ -21,6 +21,7 @@ mod fog_shader_qa;
 mod furnace;
 mod ice_decor;
 mod ice_placement;
+mod lichen;
 mod lightblocks;
 mod lightdata;
 mod lighting;
@@ -697,6 +698,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let is_proof = cfg.proof.is_some();
         if !cfg.prototype {
             let catalog = source_catalog::installed()?;
+            lichen::valid_source()?;
             if let Some(dir) = cfg.proof.as_ref() {
                 fs::write(dir.join("native-source-wide-registry-proof.txt"),format!("source_block_states={} source_items={} native_id_bits={} legacy_ids_preserved=true source_registry_loaded=true\n",catalog.block_states().count(),catalog.item_names().count(),std::mem::size_of::<NativeId>()*8)).map_err(|e|e.to_string())?;
             }
@@ -1036,6 +1038,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let moon = moon_source.as_ref().ok_or("Source moon missing")?;
             snowball_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
             fs::write(dir.join("snowball-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_LICHEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            let loot = loot.as_ref().ok_or("Source loot missing")?;
+            lichen_world_proof(&cfg, &mut renderer, dir, env, sky, moon, loot)?;
+            fs::write(dir.join("lichen-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
@@ -10858,3 +10873,92 @@ unsafe fn snowball_world_proof(
 }
 
 use crate::world::NativeId;
+
+#[inline(never)]
+unsafe fn lichen_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+    loot: &mining::Loot,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        for x in -32..=-31 {
+            w.load_chunk((x, -120));
+        }
+        let base = (-512, -10, -1914);
+        let at = |x: i32, y: i32, z: i32| (base.0 + x, base.1 + y, base.2 + z);
+        for x in -2..=5 {
+            for z in -2..=5 {
+                w.set(at(x, -1, z), STONE);
+                for y in 0..=4 {
+                    w.set(at(x, y, z), AIR);
+                }
+            }
+        }
+        for x in -1..=4 {
+            for y in 0..=3 {
+                w.set(at(x, y, -1), STONE);
+            }
+        }
+        w.set(at(1, 1, 0), STONE);
+        w.set(at(3, 3, 2), GLOWSTONE);
+        let mut p = w.spawn();
+        p.x = base.0 as f32 + 0.5;
+        p.y = base.1 as f32;
+        p.z = base.2 as f32 + 3.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = true;
+        p.selected = 0;
+        for i in 0..37 {
+            p.set_inventory_stack(i, ItemStack::EMPTY)
+        }
+        p.set_inventory_stack(27, ItemStack::new(lichen::LICHEN_ITEM, 4));
+        p.set_inventory_stack(28, ItemStack::new(lichen::SHEARS, 1));
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(w.get(base.0, base.1 + 1, base.2), lichen::state(1, false));
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(w.get(base.0, base.1 + 1, base.2), lichen::state(3, false));
+        assert_eq!(p.hotbar_counts[0], 2);
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-lichen-placed.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("lichen-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(w.get(base.0, base.1 + 1, base.2), lichen::state(3, false));
+        assert_eq!(p.hotbar[0], lichen::LICHEN_ITEM);
+        assert_eq!(p.hotbar[1], lichen::SHEARS);
+        p.selected = 1;
+        let mut m = mining::Controller::default();
+        assert!((0..12).any(|_| m.tick(&mut w, &mut p, true, loot)));
+        assert_eq!(w.get(base.0, base.1 + 1, base.2), AIR);
+        assert_eq!(p.inventory_stack(28).damage, 1);
+        assert!(
+            w.drops
+                .iter()
+                .any(|d| d.stack.id == lichen::LICHEN_ITEM && d.stack.count == 2)
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-lichen-sheared.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-lichen-proof.txt"),"normal_source_world=true diagnostic_cave=true actual_right_click_multiface=true source_item_ids_wide=true save_reopen_exact=true source_shears_two_drops=true durability_one=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}

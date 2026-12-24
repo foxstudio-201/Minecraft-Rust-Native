@@ -119,6 +119,12 @@ static SOURCE: OnceLock<Result<SourceCatalog, String>> = OnceLock::new();
 pub fn installed() -> Result<&'static SourceCatalog, String> {
     SOURCE
         .get_or_init(|| {
+            #[cfg(test)]
+            if let Ok(d) = std::env::var("XYO_WIDE_ID_REFERENCE") {
+                return SourceCatalog::load(
+                    &std::path::PathBuf::from(d).join("source-native-state-ids.tsv"),
+                );
+            }
             let path = std::env::current_exe()
                 .map_err(|e| e.to_string())?
                 .parent()
@@ -163,7 +169,7 @@ fn complete_source_registry_when_supplied() {
         assert_eq!(restored.state(i + 1), *s);
         assert_eq!(cat.source_block_id(restored.state(i + 1)), Some(*id));
         assert!(*id > 255);
-        assert!(restored.projected(i + 1).is_none());
+        assert_eq!(restored.projected(i + 1), Some(*id));
     }
     // Legacy gameplay projections remain bit-exact and retain their original numerical IDs.
     for id in 0..=crate::world::MAX_STATE {

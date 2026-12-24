@@ -36,6 +36,8 @@ pub(crate) fn item_id(name: &str) -> Option<NativeId> {
         "clay_ball" => Some(CLAY_BALL),
         "emerald" => Some(EMERALD),
         "ice_crystal" => Some(ICE_CRYSTAL_ITEM),
+        "glow_lichen" => Some(crate::lichen::LICHEN_ITEM),
+        "shears" => Some(crate::lichen::SHEARS),
         "snow" => Some(SNOW_START),
         "snowball" => Some(SNOWBALL),
         "wooden_shovel" => Some(WOODEN_SHOVEL),
@@ -115,6 +117,7 @@ impl Recipes {
             "diamond_shovel",
             "snow_block",
             "snow",
+            "shears",
         ] {
             let data: Value =
                 serde_json::from_slice(&r.read(&format!("data/minecraft/recipe/{key}.json"))?)

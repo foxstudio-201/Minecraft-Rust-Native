@@ -282,6 +282,9 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: NativeId) -> Resu
 
 pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
+    if local == "glow_lichen" {
+        return Some((if id == crate::lichen::SHEARS { 2. } else { 1. }, true));
+    }
     if shovel(id) {
         let correct = matches!(
             local,
@@ -460,7 +463,7 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     }
 }
 pub fn bar_for(id: NativeId, damage: u16) -> (bool, u8, u32) {
-    if shovel(id) {
+    if shovel(id) || id == crate::lichen::SHEARS {
         let max = max_damage(id) as f32;
         let d = damage as f32;
         let width = (13. - d * 13. / max).round().clamp(0., 13.) as u8;

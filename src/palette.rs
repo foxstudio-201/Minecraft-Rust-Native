@@ -66,6 +66,12 @@ fn props(p: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 static GAME_STATES: OnceLock<Vec<State>> = OnceLock::new();
 pub fn game_state(b: NativeId) -> &'static State {
+    if crate::lichen::is_lichen(b) {
+        return crate::source_catalog::installed()
+            .expect("Lichen source registry")
+            .source_block(b)
+            .expect("Exact source state");
+    }
     &GAME_STATES.get_or_init(|| {
         (0..=MAX_STATE)
             .map(|b| {
@@ -216,6 +222,12 @@ pub fn game_state(b: NativeId) -> &'static State {
 }
 static GAME_IDS: OnceLock<BTreeMap<StateId, NativeId>> = OnceLock::new();
 pub fn gameplay(s: &State) -> Option<NativeId> {
+    if s.name == "minecraft:glow_lichen" {
+        return crate::source_catalog::installed()
+            .ok()?
+            .source_block_id(s)
+            .filter(|&b| crate::lichen::is_lichen(b));
+    }
     let ids = GAME_IDS.get_or_init(|| {
         let mut out = BTreeMap::new();
         for id in 0..=MAX_STATE {

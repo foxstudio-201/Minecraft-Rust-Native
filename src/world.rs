@@ -115,6 +115,9 @@ pub const SNOW_END: NativeId = 168;
 pub const CRYSTAL_START: NativeId = 169;
 pub const CRYSTAL_END: NativeId = 180;
 pub const MAX_STATE: NativeId = 180;
+pub fn block_valid(b: NativeId) -> bool {
+    b <= MAX_STATE || crate::lichen::is_lichen(b)
+}
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
     (SNOW_START..=SNOW_END)
@@ -250,7 +253,10 @@ pub fn slab_shape(b: NativeId) -> u8 {
     }
 }
 pub fn contained_fluid(b: NativeId) -> Option<(crate::fluid::FluidKind, u8)> {
-    if wet_slab(b) || crystal_state(b).is_some_and(|(_, wet)| wet) {
+    if wet_slab(b)
+        || crystal_state(b).is_some_and(|(_, wet)| wet)
+        || crate::lichen::profile(b).is_some_and(|p| p.wet)
+    {
         Some((crate::fluid::FluidKind::Water, 0))
     } else {
         fluid_state(b)
@@ -355,6 +361,7 @@ pub fn shovel(id: NativeId) -> bool {
 }
 pub fn tool_item(id: NativeId) -> bool {
     shovel(id)
+        || id == crate::lichen::SHEARS
         || matches!(
             id,
             WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE | IRON_PICKAXE
@@ -368,6 +375,7 @@ pub fn max_damage(id: NativeId) -> u16 {
         GOLDEN_SHOVEL => 32,
         DIAMOND_SHOVEL => 1561,
         NETHERITE_SHOVEL => 2031,
+        crate::lichen::SHEARS => 238,
         _ => 0,
     }
 }
@@ -377,7 +385,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 125] = [
+pub const CATALOG: [NativeId; 127] = [
     GRASS,
     DIRT,
     STONE,
@@ -503,6 +511,8 @@ pub const CATALOG: [NativeId; 125] = [
     GOLDEN_SHOVEL,
     DIAMOND_SHOVEL,
     NETHERITE_SHOVEL,
+    crate::lichen::LICHEN_ITEM,
+    crate::lichen::SHEARS,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -564,7 +574,7 @@ pub fn max_stack(id: NativeId) -> u8 {
     match id {
         AIR => 0,
         BUCKET | SNOWBALL => 16,
-        b if shovel(b) => 1,
+        b if shovel(b) || b == crate::lichen::SHEARS => 1,
         WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET | WOODEN_PICKAXE | STONE_PICKAXE
         | WOODEN_HOE | IRON_PICKAXE => 1,
         _ => 64,
@@ -679,6 +689,7 @@ pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
         || b == LEAVES
         || b == POWDER_SNOW
         || crystal_state(b).is_some()
+        || crate::lichen::is_lichen(b)
         || b == FENCE
         || plant(b)
         || stair_state(b).is_some()
@@ -1465,7 +1476,7 @@ impl World {
     pub fn set(&mut self, p: Pos, b: NativeId) -> bool {
         let (x, y, z) = p;
         if !((self.min_y() + 1)..self.max_y()).contains(&y)
-            || b > MAX_STATE
+            || !block_valid(b)
             || self.get(x, y, z) == b
         {
             return false;
@@ -1520,6 +1531,9 @@ impl World {
             let v = (x + dx, y + dy, z + dz);
             let id = self.get(v.0, v.1, v.2);
             if let Some(next) = crate::ice_placement::update_neighbor(self, v, id, p) {
+                self.set(v, next);
+            }
+            if let Some(next) = crate::lichen::neighbor(self, v, id, p) {
                 self.set(v, next);
             }
         }
@@ -1863,6 +1877,7 @@ impl World {
                     && fluid_state(b).is_none()
                     && b != LEAVES
                     && !plant(b)
+                    && !crate::lichen::is_lichen(b)
                     && slab_shape(b) == 0
                     && (stair_state(b).is_none() || {
                         let m = self.occupied_mask(q);
@@ -1876,6 +1891,9 @@ impl World {
         mask
     }
     pub fn model_key(&self, p: Pos, b: NativeId) -> Option<String> {
+        if let Some(l) = crate::lichen::profile(b) {
+            return Some(format!("glow_lichen/{}", l.mask));
+        }
         if let Some(k) = generic_cube_key(b) {
             return Some(k);
         }
@@ -1908,6 +1926,9 @@ impl World {
     }
     pub fn occupied_mask(&self, p: Pos) -> u8 {
         let b = self.get(p.0, p.1, p.2);
+        if crate::lichen::is_lichen(b) {
+            return 0;
+        }
         if let Some((f, top)) = stair_state(b) {
             stair_mask(f, top, self.stair_shape(p, f, top))
         } else {
@@ -1922,6 +1943,9 @@ impl World {
     }
     pub fn boxes(&self, p: Pos) -> [Option<Box3>; 8] {
         let b = self.get(p.0, p.1, p.2);
+        if let Some(l) = crate::lichen::profile(b) {
+            return l.boxes;
+        }
         let mut out = [None; 8];
         if b == FENCE {
             let m = self.fence_mask(p);
@@ -1970,6 +1994,9 @@ impl World {
     }
     pub fn collision_boxes(&self, p: Pos) -> [Option<Box3>; 8] {
         let b = self.get(p.0, p.1, p.2);
+        if crate::lichen::is_lichen(b) {
+            return [None; 8];
+        }
         if let Some(n) = snow_layer(b) {
             let mut out = [None; 8];
             if n > 1 {
@@ -2429,7 +2456,11 @@ impl World {
                     // Source useItemOn returns SUCCESS for non-BlockItem; valid block
                     // placement passes through to normal right-click placement.
                     if item == AIR
-                        || item >= 200 && !matches!(item, OAK_SAPLING_ITEM | ICE_CRYSTAL_ITEM)
+                        || item >= 200
+                            && !matches!(
+                                item,
+                                OAK_SAPLING_ITEM | ICE_CRYSTAL_ITEM | crate::lichen::LICHEN_ITEM
+                            )
                     {
                         return true;
                     }
@@ -2544,6 +2575,8 @@ impl World {
                 if wet_slab(self.get(h.block.0, h.block.1, h.block.2))
                     || crystal_state(self.get(h.block.0, h.block.1, h.block.2))
                         .is_some_and(|(_, wet)| wet)
+                    || crate::lichen::profile(self.get(h.block.0, h.block.1, h.block.2))
+                        .is_some_and(|p| p.wet)
                 {
                     WATER_START
                 } else {
@@ -2560,6 +2593,9 @@ impl World {
             || held == SNOWBALL
         {
             return false;
+        }
+        if held == crate::lichen::LICHEN_ITEM {
+            return crate::lichen::place(self, p, h.block, h.face);
         }
         if matches!(held, SNOW_START | ICE_CRYSTAL_ITEM) {
             let candidate = crate::ice_placement::placement(self, h.block, h.face, held);
@@ -2895,7 +2931,16 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_projectiles = !self.snowballs.is_empty();
+        let with_wide = self.edits.values().any(|&b| crate::lichen::is_lichen(b))
+            || (0..51)
+                .filter(|&i| i != 41)
+                .any(|i| p.inventory_stack(i).id >= crate::source_catalog::ITEM_BASE)
+            || p.carried.id >= crate::source_catalog::ITEM_BASE
+            || self
+                .drops
+                .iter()
+                .any(|d| d.stack.id >= crate::source_catalog::ITEM_BASE);
+        let with_projectiles = with_wide || !self.snowballs.is_empty();
         let with_weather = with_projectiles || self.weather != crate::weather::Weather::default();
         let with_clock = self.clock != crate::clock::Clock::default() || with_weather;
         let with_powder = p.snow.active() || with_clock;
@@ -2921,7 +2966,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_projectiles {
+            if with_wide {
+                if self.flat.is_some() { 79 } else { 78 }
+            } else if with_projectiles {
                 if self.flat.is_some() { 77 } else { 76 }
             } else if with_weather {
                 if self.flat.is_some() { 75 } else { 74 }
@@ -3207,10 +3254,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_projectiles = matches!(
+        let with_wide = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 76") | Some("XYO_VOXEL_WORLD 77")
+            Some("XYO_VOXEL_WORLD 78") | Some("XYO_VOXEL_WORLD 79")
         );
+        let with_projectiles = with_wide
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 76") | Some("XYO_VOXEL_WORLD 77")
+            );
         let with_weather = with_projectiles
             || matches!(
                 raw_header,
@@ -3296,7 +3348,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 70")
             | Some("XYO_VOXEL_WORLD 72")
             | Some("XYO_VOXEL_WORLD 74")
-            | Some("XYO_VOXEL_WORLD 76") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 76")
+            | Some("XYO_VOXEL_WORLD 78") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -3314,7 +3367,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 71")
             | Some("XYO_VOXEL_WORLD 73")
             | Some("XYO_VOXEL_WORLD 75")
-            | Some("XYO_VOXEL_WORLD 77") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 77")
+            | Some("XYO_VOXEL_WORLD 79") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -4533,7 +4587,9 @@ impl World {
                                 ),
                             )
                         })?;
-                    if projection > max_id || palette.iter().any(|(_, s)| s == &state) {
+                    if (projection > max_id && !(with_wide && crate::lichen::is_lichen(projection)))
+                        || palette.iter().any(|(_, s)| s == &state)
+                    {
                         return Err(invalid());
                     }
                     palette.push((projection, state));
@@ -4558,7 +4614,7 @@ impl World {
                 v[4].parse::<NativeId>().map_err(|_| invalid())?
             };
             if !((w.min_y() + 1)..w.max_y()).contains(&y)
-                || b > max_id
+                || (b > max_id && !(with_wide && crate::lichen::is_lichen(b)))
                 || x.unsigned_abs() > 30_000_000
                 || z.unsigned_abs() > 30_000_000
             {

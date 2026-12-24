@@ -27,6 +27,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "snow" => Some((0.1, false)),
+        "glow_lichen" => Some((0.2, true)),
         "ice_crystal" => Some((1.5, true)),
         "clay" => Some((0.6, true)),
         "magma_block" => Some((0.5, false)),
@@ -733,6 +734,16 @@ impl Loot {
         ))
     }
     pub fn tool_drops_for(&self, b: NativeId, id: NativeId) -> Option<&[ItemStack]> {
+        if let Some(p) = crate::lichen::profile(b) {
+            return Some(if id == crate::lichen::SHEARS {
+                crate::lichen::loot(p.mask)
+            } else {
+                &[]
+            });
+        }
+        if id == crate::lichen::SHEARS {
+            return None;
+        } // unverified source shears behavior on non-lichen is not silently replaced
         if shovel(id) {
             return self.by_shovel.get(&b)?.as_deref();
         }
@@ -746,6 +757,9 @@ impl Loot {
         }
     }
     pub fn drops(&self, b: NativeId) -> Option<&[ItemStack]> {
+        if crate::lichen::is_lichen(b) {
+            return Some(&[]);
+        }
         self.by_state.get(&b)?.as_deref()
     }
     pub fn verify(&self, path: &Path) -> Result<String, String> {
@@ -903,7 +917,10 @@ impl Controller {
         let items = items.to_vec();
         let done = w.set(
             pos,
-            if wet_slab(state) || crystal_state(state).is_some_and(|(_, wet)| wet) {
+            if wet_slab(state)
+                || crystal_state(state).is_some_and(|(_, wet)| wet)
+                || crate::lichen::profile(state).is_some_and(|p| p.wet)
+            {
                 WATER_START
             } else {
                 AIR
