@@ -2438,5 +2438,25 @@
       "Mixed icicle adjacency source verified; icicle itself not yet playable.",
       "No full source world parity."
     ]
+  },
+  "sourceLargeDripstoneGeneration": {
+    "checkpoint": "14.1-dev",
+    "verifiedExeSha256": "3DB8B0669BC9885C19BCAE2DA191A4B3FB697B289313A08585AE5FCD69BAF0B1",
+    "nativeTests": 151,
+    "generator": "overworld_source_large_dripstone_v17",
+    "sourceStage": 2,
+    "sourceFeatureIndex": 4,
+    "sourceDirectCases": 40,
+    "sourceDirectCells": 25732,
+    "sourceCombinedOriginTraces": 48,
+    "sourceCombinedCells": 48012,
+    "sourceLargeCells": 118,
+    "oldV16BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true generator_v17=true source_generated_dripstone_count=8 selected_pos=(-11679, 1, -6562) diagnostic_light=Some((-11680, 0, -6563)) no_manual_formation_edits=true save_reopen_exact=true\n",
+    "limitations": [
+      "Cluster and pointed natural stage7 separate.",
+      "Structure/mobs/complete vanilla parity not yet complete.",
+      "Diagnostic light placed only to illuminate original source formation."
+    ]
   }
 }
