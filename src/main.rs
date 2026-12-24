@@ -2,6 +2,7 @@
 mod anvil;
 mod ao;
 mod assets;
+mod atmosphere;
 mod biome_visual;
 mod carver;
 mod clock;
@@ -15,6 +16,8 @@ mod falling;
 mod farm;
 mod flat;
 mod fluid;
+mod fog_gl;
+mod fog_shader_qa;
 mod furnace;
 mod lightblocks;
 mod lightdata;
@@ -794,6 +797,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             }
             startup_ui = Some(ui);
             report = reference.inventory()?;
+            if let Some(dir) = cfg.proof.as_ref() {
+                fog_shader_qa::verify(&mut reference, dir)?;
+            }
             if runtime_profiles.is_some()
                 || (is_proof || cfg.live_source_lighting) && cfg.sky_reference.is_some()
             {
@@ -859,6 +865,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         renderer.set_fluid_visuals(fluid_visuals);
         if let Some(assets) = cloud_assets {
             renderer.load_clouds(assets)?;
+            renderer.load_source_fog()?;
         }
         if let Some(assets) = weather_assets {
             renderer.load_weather(assets);
@@ -879,6 +886,36 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut options = startup::NativeOptions::load(&cfg.world);
         let mut settings_tab = startup::SettingsTab::Main;
         renderer.fov = options.fov as f64;
+        renderer.set_cloud_settings(options.cloud_status, options.cloud_range);
+        renderer.set_improved_fog(options.improved_fog);
+        renderer.set_improved_fog(options.improved_fog);
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_FOG_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            let mut scene = new_normal_world(&cfg, 2641)?;
+            let mut camera = scene.spawn();
+            camera.x = 1417.5;
+            camera.z = 2350.5;
+            camera.y = 104.;
+            camera.yaw = 90.;
+            camera.pitch = -12.;
+            camera.motion_position = None;
+            scene.clock.total = 12000;
+            let mut live = LiveEnvironment::new(
+                lightblocks::installed_profiles()?,
+                lightblocks::installed_profiles()?,
+            );
+            live.refresh(&mut renderer, &mut scene, &camera, env, sky, moon)?;
+            renderer.sync(&mut scene, &camera);
+            atmosphere_gpu_proof(&mut renderer, dir, &scene, &camera)?;
+            fs::write(dir.join("fog-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -1063,6 +1100,17 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             if msg.message == WM_QUIT {
                                 break 'menu;
                             }
+                            if page == startup::Page::Options && msg.message == WM_MOUSEWHEEL {
+                                let mut r = RECT::default();
+                                GetClientRect(hwnd, &mut r);
+                                let delta = ((msg.wParam >> 16) as u16 as i16) as f64 / 120.;
+                                startup::settings_scroll(
+                                    &mut settings_tab,
+                                    r.bottom - r.top,
+                                    r.right - r.left,
+                                    delta,
+                                );
+                            }
                             if page == startup::Page::Create && msg.message == WM_CHAR {
                                 if let Some(c) = char::from_u32(msg.wParam as u32) {
                                     form.input(c);
@@ -1090,7 +1138,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     startup::SettingsTab::Mouse => {
                                         settings_tab = startup::SettingsTab::Controls
                                     }
-                                    startup::SettingsTab::Controls => {
+                                    startup::SettingsTab::Controls
+                                    | startup::SettingsTab::Video(_) => {
                                         settings_tab = startup::SettingsTab::Main
                                     }
                                     startup::SettingsTab::Main => page = startup::Page::Title,
@@ -1117,6 +1166,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 page = startup::Page::Title;
                             }
                             renderer.fov = options.fov as f64;
+                            renderer.set_cloud_settings(options.cloud_status, options.cloud_range);
+                            renderer.set_improved_fog(options.improved_fog);
                         } else if click && !last && page == startup::Page::Create {
                             match form.click(width, height, pt.x, pt.y) {
                                 startup::CreateClick::Back => page = startup::Page::Worlds,
@@ -6332,6 +6383,31 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .transpose()?
                         .unwrap_or(0);
                     fs::write(dir.join("scroll-proof.txt"),format!("source_oracle_rows={rows}\nslot_wrap_1_9_1=PASS\nscroll_settings_save_restore=PASS\noriginal_hotbar_unchanged={original_slot}\n")).map_err(|e|e.to_string())?;
+                    let mut video_opts = startup::NativeOptions::default();
+                    let mut video_tab = startup::SettingsTab::Main;
+                    startup::settings_input(
+                        &mut video_opts,
+                        &mut video_tab,
+                        1280,
+                        720,
+                        380,
+                        300,
+                        true,
+                        true,
+                    );
+                    assert_eq!(video_tab, startup::SettingsTab::Video(0));
+                    ui.draw_settings(video_opts, video_tab, 1280, 720, (380, 300), 0., false);
+                    Renderer::capture(&dir.join("native-video-display.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    startup::settings_scroll(&mut video_tab, 720, 1280, -100.);
+                    ui.draw_settings(video_opts, video_tab, 1280, 720, (380, 300), 0., false);
+                    Renderer::capture(&dir.join("native-video-quality.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    startup::test_video_controls(&mut video_opts, &mut video_tab)?;
+                    let vp = dir.join("video-test.xyo");
+                    video_opts.save(&vp)?;
+                    assert_eq!(startup::NativeOptions::load(&vp), video_opts);
+                    fs::write(dir.join("native-video-settings-proof.txt"),"source_option_order=true\nactual_gui_navigation=true\ncloud_status_range_and_improved_fog_input=true\nsettings_persisted=true\nunsupported_controls_disabled=true\n").map_err(|e|e.to_string())?;
                     let mut mouse_opts = startup::NativeOptions::default();
                     let mut tab = startup::SettingsTab::Main;
                     startup::settings_input(
@@ -7395,6 +7471,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         );
                         assert_eq!(renderer.stats(), count);
                         fs::write(dir.join("native-biome-visual-proof.txt"),format!("source_actual_normal_biome=true\noriginal_source_sky={:?}\nold_plains_sky={:?}\nsource_actual_fog={:?}\nsame_tick_same_geometry=true\nsource_visual_pixels_changed=true\nprobe_rebuilds={}\n",current.sky,old.sky,current.fog,live.biome_visual.rebuilds)).map_err(|e|e.to_string())?;
+                        // Same world, camera and tick for actual source fog branches.
+                        atmosphere_gpu_proof(&mut renderer, dir, &source_scene, &source_camera)?;
                         cloud_gpu_proof(
                             &mut renderer,
                             dir,
@@ -7778,7 +7856,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 startup::SettingsTab::Mouse => {
                                     settings_tab = startup::SettingsTab::Controls
                                 }
-                                startup::SettingsTab::Controls => {
+                                startup::SettingsTab::Controls | startup::SettingsTab::Video(_) => {
                                     settings_tab = startup::SettingsTab::Main
                                 }
                                 startup::SettingsTab::Main => options_open = false,
@@ -7836,6 +7914,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             captured = false;
                         }
                     }
+                    if paused && options_open {
+                        for &(_, y) in &wheel_events {
+                            startup::settings_scroll(&mut settings_tab, height, width, y);
+                        }
+                    }
                     if paused && options_open && l {
                         let mut mouse = POINT::default();
                         GetCursorPos(&mut mouse);
@@ -7854,6 +7937,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             options_open = false;
                         }
                         renderer.fov = options.fov as f64;
+                        renderer.set_cloud_settings(options.cloud_status, options.cloud_range);
+                        renderer.set_improved_fog(options.improved_fog);
                         last_left = l;
                         last_right = r;
                     } else if paused && l && !last_left {
@@ -8162,6 +8247,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             sky_source.as_ref().ok_or("Missing source sky")?,
                             moon_source.as_ref().ok_or("Missing source moon")?,
                             (water_accumulator / 0.05).clamp(0., 1.) as f32,
+                            (elapsed * 20.) as f32,
                         )?;
                     }
                     renderer.sync(&mut w, &p);
@@ -8982,6 +9068,7 @@ struct LiveEnvironment {
     biome_visual: biome_visual::BiomeVisualCache,
     visual_probe: biome_visual::BiomeVisualProbe,
     cloud_probe: cloud::CloudProbe,
+    rain_fog: atmosphere::RainFog,
     visual_clock_key: Option<(i64, i64)>,
 }
 impl LiveEnvironment {
@@ -8996,6 +9083,7 @@ impl LiveEnvironment {
             biome_visual: biome_visual::BiomeVisualCache::new(),
             visual_probe: biome_visual::BiomeVisualProbe::new(),
             cloud_probe: cloud::CloudProbe::new(),
+            rain_fog: atmosphere::RainFog { multiplier: 0. },
             visual_clock_key: None,
         }
     }
@@ -9020,7 +9108,7 @@ impl LiveEnvironment {
         moon: &stars::MoonTimeline,
         partial: f32,
     ) -> Result<(), String> {
-        self.refresh_camera_at(renderer, w, p, p, env, sky, moon, partial)
+        self.refresh_camera_at(renderer, w, p, p, env, sky, moon, partial, 1.)
     }
     fn refresh_camera_at(
         &mut self,
@@ -9032,6 +9120,7 @@ impl LiveEnvironment {
         sky: &environment::SkyEnvironment,
         moon: &stars::MoonTimeline,
         partial: f32,
+        frame_delta_ticks: f32,
     ) -> Result<(), String> {
         let t = w.clock.total;
         let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
@@ -9104,12 +9193,80 @@ impl LiveEnvironment {
         visual.sky = colors.sky;
         visual.fog = colors.fog;
         renderer.set_proof_sky(Some(visual), moon.phase(t), rain);
+        let eye = camera.eye();
+        let cell = eye.map(|v| v.floor() as i32);
+        let b = w.get(cell[0], cell[1], cell[2]);
+        let light = renderer
+            .proof_levels((cell[0], cell[1], cell[2]))
+            .map(|(_, s)| s)
+            .unwrap_or(15);
+        let precip = renderer.source_has_precipitation(w, cell)?;
+        self.rain_fog.update(rain, light, precip, frame_delta_ticks);
+        if world::fluid_state(b).is_none() && b != POWDER_SNOW {
+            let ranges =
+                self.rain_fog
+                    .ranges(3, renderer.cloud_range(), 0., 1024., 512., 2048., false);
+            let input = atmosphere::AtmosphericInput {
+                fog: visual.fog,
+                sky: visual.sky,
+                sunset: visual.sunset,
+                angle: visual.angles[0],
+                forward_x: camera.direction()[0],
+                sky_end: 512.,
+                render_chunks: 3,
+                rain,
+                thunder,
+            };
+            let color = input.world_color(eye[1], w.min_y(), !w.has_source_terrain(), 0.);
+            renderer.set_atmosphere(Some(atmosphere::AtmosphericFrame {
+                color,
+                ranges,
+                sky_occluder: if eye[1] < w.min_y() as f32 {
+                    [15., 10.]
+                } else {
+                    [-1., -8.]
+                },
+            }));
+        } else {
+            renderer.set_atmosphere(None);
+        }
+
         let cloud_environment = self
             .cloud_probe
             .sample(gt, partial, || sky.sample_clouds(t, r, t_h))?;
         renderer.prepare_clouds(camera.eye().map(f64::from), gt, partial, cloud_environment)?;
         Ok(())
     }
+}
+
+unsafe fn atmosphere_gpu_proof(
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    scene: &World,
+    camera: &Player,
+) -> Result<(), String> {
+    let frame = renderer
+        .atmosphere_info()
+        .ok_or("Source atmosphere not active")?;
+    let count = renderer.stats();
+    let clouds = renderer.cloud_info().ok_or("No cloud geometry")?;
+    renderer.set_improved_fog(false);
+    renderer.draw(scene, camera, 1280, 720);
+    Renderer::capture(&dir.join("native-fog-off.bmp"), 1280, 720).map_err(|e| e.to_string())?;
+    renderer.set_improved_fog(true);
+    renderer.draw(scene, camera, 1280, 720);
+    Renderer::capture(&dir.join("native-fog-sky-only.bmp"), 1280, 720)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(count, renderer.stats());
+    assert_eq!(clouds, renderer.cloud_info().unwrap());
+    let a = fs::read(dir.join("native-fog-off.bmp")).map_err(|e| e.to_string())?;
+    let b = fs::read(dir.join("native-fog-sky-only.bmp")).map_err(|e| e.to_string())?;
+    let changed = a.iter().zip(b.iter()).filter(|(a, b)| a != b).count();
+    if changed == 0 {
+        return Err("No visible sky-only fog branch effect in same-camera scene".into());
+    }
+    fs::write(dir.join("native-atmospheric-runtime-proof.txt"),format!("actual_normal_world=true\nimproved_fog_off_and_sky_only=true\nsame_camera_tick_geometry_clouds=true\nchanged_bytes={changed}\nsource_atmospheric_frame={frame:?}\noriginal_full_oit_not_done=true\n")).map_err(|e|e.to_string())?;
+    Ok(())
 }
 
 unsafe fn cloud_gpu_proof(
@@ -9212,6 +9369,45 @@ unsafe fn cloud_gpu_proof(
             source_sky,
             moon,
         )?;
+        let mut modes_camera = *source_camera;
+        modes_camera.pitch = 45.;
+        let modes_env = source_sky.sample_clouds(source_scene.clock.total, 0., 0.)?;
+        renderer.set_cloud_settings(1, 128);
+        renderer.prepare_clouds(
+            modes_camera.eye().map(f64::from),
+            source_scene.clock.game_time,
+            1.,
+            modes_env,
+        )?;
+        let fast = renderer.cloud_info().ok_or("Fast cloud mode missing")?;
+        assert!(fast.1 < below.1);
+        renderer.draw(source_scene, &modes_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-cloud-fast.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.set_cloud_settings(0, 128);
+        assert!(renderer.cloud_info().is_none());
+        renderer.draw(source_scene, &modes_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-cloud-off.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.set_cloud_settings(2, 2);
+        renderer.prepare_clouds(
+            modes_camera.eye().map(f64::from),
+            source_scene.clock.game_time,
+            1.,
+            modes_env,
+        )?;
+        let short = renderer.cloud_info().ok_or("Short cloud range missing")?;
+        assert!(short.0.radius < below.0.radius);
+        renderer.set_cloud_settings(2, 128);
+        live.refresh(
+            &mut renderer,
+            &mut source_scene,
+            &source_camera,
+            env,
+            source_sky,
+            moon,
+        )?;
+        fs::write(dir.join("native-cloud-settings-proof.txt"),format!("source_cloud_off=true\nsource_fast_faces={}\nsource_fancy_faces={}\nsource_range_2_radius={}\nsource_range_128_radius={}\n",fast.1,below.1,short.0.radius,below.0.radius)).map_err(|e|e.to_string())?;
         assert_eq!(renderer.stats(), count);
         fs::write(dir.join("native-cloud-runtime-proof.txt"),format!("actual_normal_world=true\nsource_cloud_mask_loaded=true\nsource_classic_cloud_pipeline=true\nsource_cloud_projection=true\nsource_cloud_pixels_changed=true\nsource_cloud_relative_below={:?}\nsource_cloud_relative_inside={:?}\nsource_cloud_relative_above={:?}\nsource_cloud_tick_boundary_continuity=true\nsource_cloud_scroll_same_mesh=true\nsource_cloud_tint={:?}\nworld_geometry_unchanged=true\noriginal_improved_translucency_not_done=true\n",below,inside,above,below.3)).map_err(|e|e.to_string())?;
         Ok(())

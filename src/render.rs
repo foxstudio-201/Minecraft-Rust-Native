@@ -387,6 +387,11 @@ pub struct Renderer {
     celestial_textures: Option<[u32; 9]>,
     weather_assets: Option<crate::weather::WeatherAssets>,
     clouds: Option<crate::cloud::CloudRuntime>,
+    fog_gl: Option<crate::fog_gl::FogGl>,
+    atmospheric: Option<crate::atmosphere::AtmosphericFrame>,
+    improved_fog: bool,
+    cloud_status: u8,
+    cloud_range: i32,
     cloud_gl: Option<crate::cloud_gl::CloudGl>,
     cloud_qa_hidden: bool,
     weather_textures: Option<[u32; 2]>,
@@ -476,6 +481,11 @@ impl Renderer {
                 celestial_textures: None,
                 weather_assets: None,
                 clouds: None,
+                fog_gl: None,
+                atmospheric: None,
+                improved_fog: true,
+                cloud_status: 2,
+                cloud_range: 128,
                 cloud_gl: None,
                 cloud_qa_hidden: false,
                 weather_textures: None,
@@ -491,6 +501,43 @@ impl Renderer {
             }
         }
     }
+    pub unsafe fn load_source_fog(&mut self) -> Result<(), String> {
+        self.fog_gl = Some(unsafe { crate::fog_gl::FogGl::new()? });
+        Ok(())
+    }
+    pub fn atmosphere_info(&self) -> Option<crate::atmosphere::AtmosphericFrame> {
+        self.atmospheric
+    }
+    pub fn set_atmosphere(&mut self, frame: Option<crate::atmosphere::AtmosphericFrame>) {
+        self.atmospheric = frame
+    }
+    pub fn set_cloud_settings(&mut self, status: u8, range: i32) {
+        self.cloud_status = status;
+        self.cloud_range = range;
+        if status == 0 {
+            if let Some(c) = self.clouds.as_mut() {
+                c.clear();
+            }
+        }
+    }
+    pub fn cloud_range(&self) -> i32 {
+        self.cloud_range
+    }
+    pub fn set_improved_fog(&mut self, on: bool) {
+        self.improved_fog = on
+    }
+    pub fn source_has_precipitation(&self, w: &World, p: [i32; 3]) -> Result<bool, String> {
+        let Some(a) = self.weather_assets.as_ref() else {
+            return Ok(false);
+        };
+        let name = w
+            .source_biome(p[0], p[1], p[2])
+            .unwrap_or_else(|| "minecraft:plains".to_owned());
+        Ok(!matches!(
+            a.profiles.sample(&name, p)?.1,
+            crate::worldgen::Precipitation::None
+        ))
+    }
     pub unsafe fn load_clouds(&mut self, assets: crate::cloud::CloudRuntime) -> Result<(), String> {
         self.cloud_gl = Some(unsafe { crate::cloud_gl::CloudGl::new()? });
         self.clouds = Some(assets);
@@ -504,7 +551,18 @@ impl Renderer {
         environment: [f32; 6],
     ) -> Result<(), String> {
         if let Some(c) = self.clouds.as_mut() {
-            c.prepare(camera, game_time, partial, environment, 128, true)?;
+            if self.cloud_status == 0 {
+                c.clear();
+            } else {
+                c.prepare(
+                    camera,
+                    game_time,
+                    partial,
+                    environment,
+                    self.cloud_range,
+                    self.cloud_status == 2,
+                )?;
+            }
         }
         Ok(())
     }
@@ -678,6 +736,7 @@ impl Renderer {
         rain: f32,
     ) {
         self.proof_sky = sky;
+        self.atmospheric = None;
         self.proof_moon = moon.min(7);
         self.proof_rain = rain;
     }
@@ -706,7 +765,8 @@ impl Renderer {
                         0.,
                         1.,
                     );
-                    glScalef(0.4, 0.4, 0.4 * sky.sunset[3]);
+                    let scale = if self.atmospheric.is_some() { 1. } else { 0.4 };
+                    glScalef(scale, scale, scale * sky.sunset[3]);
                     glBegin(GL_TRIANGLE_FAN);
                     for (i, v) in crate::stars::sunrise_fan().iter().enumerate() {
                         glColor4f(
@@ -732,8 +792,9 @@ impl Renderer {
                 ] {
                     glPushMatrix();
                     glRotatef(angle, 1., 0., 0.);
-                    glTranslatef(0., 40., 0.);
-                    glScalef(size, size, size);
+                    let scale = if self.atmospheric.is_some() { 2.5 } else { 1. };
+                    glTranslatef(0., 40. * scale, 0.);
+                    glScalef(size * scale, size * scale, size * scale);
                     glBindTexture(GL_TEXTURE_2D, tex);
                     glColor4f(1., 1., 1., 1. - self.proof_rain);
                     glBegin(GL_QUADS);
@@ -753,7 +814,8 @@ impl Renderer {
                     glDisable(GL_TEXTURE_2D);
                     glPushMatrix();
                     glRotatef(sky.angles[2], 1., 0., 0.);
-                    glScalef(0.4, 0.4, 0.4);
+                    let scale = if self.atmospheric.is_some() { 1. } else { 0.4 };
+                    glScalef(scale, scale, scale);
                     let b = sky.star_brightness;
                     glColor4f(b, b, b, b);
                     glBegin(GL_QUADS);
@@ -772,6 +834,7 @@ impl Renderer {
     }
     pub fn set_proof_lighting(&mut self, lights: Option<crate::lightblocks::ProofLighting>) {
         self.proof_lighting = lights;
+        self.atmospheric = None;
         self.weather_frame = None;
         self.weather_cache = None;
         if let Some(c) = self.clouds.as_mut() {
@@ -917,7 +980,11 @@ impl Renderer {
             glDepthMask(1);
             glDisable(GL_BLEND);
             glViewport(0, 0, width, height);
-            let bg = self.proof_sky.map(|s| s.sky).unwrap_or([0.51, 0.73, 0.94]);
+            let frame = self.atmospheric;
+            let bg = frame
+                .map(|f| [f.color[0], f.color[1], f.color[2]])
+                .or_else(|| self.proof_sky.map(|s| s.sky))
+                .unwrap_or([0.51, 0.73, 0.94]);
             glClearColor(bg[0], bg[1], bg[2], 1.);
             let fog = self
                 .proof_sky
@@ -929,11 +996,17 @@ impl Renderer {
             glLoadIdentity();
             let top = 0.1 * (self.fov.to_radians() / 2.0).tan();
             let right = top * width as f64 / height as f64;
-            if self.clouds.as_ref().is_some_and(|c| c.position.is_some()) {
+            let projection = crate::cloud::source_gl_projection(
+                3,
+                self.cloud_range,
+                self.fov as f32,
+                width,
+                height,
+            );
+            if frame.is_some() || self.clouds.as_ref().is_some_and(|c| c.position.is_some()) {
                 // Preserve original projection in the classic vanilla cloud path.
                 // RenderPearl reversed depth is complemented for the native GL convention.
-                let m = crate::cloud::source_gl_projection(3, 128, self.fov as f32, width, height);
-                glLoadMatrixf(m.as_ptr());
+                glLoadMatrixf(projection.as_ptr());
             } else {
                 glFrustum(-right, right, -top, top, 0.1, 64.0);
             }
@@ -942,7 +1015,16 @@ impl Renderer {
             glRotatef(-p.pitch, 1.0, 0.0, 0.0);
             glRotatef(p.yaw, 0.0, 1.0, 0.0);
             if let Some(sky) = self.proof_sky {
+                if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
+                    gl.sky_disc(f, sky.sky);
+                }
                 self.draw_celestials(sky);
+                if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
+                    gl.sky_occluder(f, projection, p.pitch, p.yaw);
+                    if self.improved_fog {
+                        gl.capture_sky(width, height);
+                    }
+                }
             }
             let eye = p.eye();
             glTranslatef(-eye[0], -eye[1], -eye[2]);
@@ -951,6 +1033,9 @@ impl Renderer {
             glAlphaFunc(GL_GREATER, 0.5);
             glEnable(GL_TEXTURE_2D);
             glBindTexture(GL_TEXTURE_2D, self.tex);
+            if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
+                gl.terrain_begin(f, eye, self.improved_fog);
+            }
             // Native terrain quads are wound clockwise as seen from the exterior.
             // Source terrain pipeline culls back faces, especially opposite coplanar cross faces.
             glEnable(GL_CULL_FACE);
@@ -994,6 +1079,10 @@ impl Renderer {
                         glEnd();
                     }
                 }
+            }
+            if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
+                gl.terrain_end();
+                glEnable(GL_FOG);
             }
             glDisableClientState(GL_VERTEX_ARRAY);
             glDisableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -1186,6 +1275,9 @@ impl Renderer {
             if let Some(visuals) = self.fluid_visuals.as_ref() {
                 let cells = Self::world_fluid_cells(w, p);
                 if !cells.is_empty() {
+                    if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
+                        gl.terrain_begin(f, eye, self.improved_fog);
+                    }
                     let _ = Self::render_fluid_cells(
                         visuals,
                         &cells,
@@ -1195,6 +1287,9 @@ impl Renderer {
                         }),
                         Some(w),
                     );
+                    if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
+                        gl.terrain_end();
+                    }
                 }
             }
             // Source executeClassicTransparency draws clouds after translucent

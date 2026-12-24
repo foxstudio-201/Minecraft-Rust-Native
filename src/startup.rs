@@ -384,6 +384,9 @@ pub struct NativeOptions {
     pub invert_y: bool,
     pub scroll_log: i16,
     pub discrete_scroll: bool,
+    pub improved_fog: bool,
+    pub cloud_status: u8,
+    pub cloud_range: i32,
 }
 impl Default for NativeOptions {
     fn default() -> Self {
@@ -394,6 +397,9 @@ impl Default for NativeOptions {
             invert_y: false,
             scroll_log: 0,
             discrete_scroll: false,
+            improved_fog: true,
+            cloud_status: 2,
+            cloud_range: 128,
         }
     }
 }
@@ -420,6 +426,12 @@ impl NativeOptions {
                 out.scroll_log = n as i16;
             }
             out.discrete_scroll = v["discrete_scroll"].as_bool().unwrap_or(false);
+            out.improved_fog = v["improved_fog"].as_bool().unwrap_or(true);
+            out.cloud_status = v["cloud_status"].as_u64().filter(|v| *v <= 2).unwrap_or(2) as u8;
+            out.cloud_range = v["cloud_range"]
+                .as_i64()
+                .filter(|v| (2..=128).contains(v))
+                .unwrap_or(128) as i32;
         }
         out
     }
@@ -444,7 +456,7 @@ impl NativeOptions {
         }
         std::fs::write(
             p,
-            serde_json::to_vec(&serde_json::json!({"fov":self.fov,"sensitivity":self.sensitivity,"invert_x":self.invert_x,"invert_y":self.invert_y,"scroll_log":self.scroll_log,"discrete_scroll":self.discrete_scroll})).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&serde_json::json!({"fov":self.fov,"sensitivity":self.sensitivity,"invert_x":self.invert_x,"invert_y":self.invert_y,"scroll_log":self.scroll_log,"discrete_scroll":self.discrete_scroll,"improved_fog":self.improved_fog,"cloud_status":self.cloud_status,"cloud_range":self.cloud_range})).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())
     }
@@ -490,6 +502,7 @@ pub enum SettingsTab {
     Main,
     Controls,
     Mouse,
+    Video(i32),
 }
 pub fn settings_input(
     opt: &mut NativeOptions,
@@ -506,7 +519,7 @@ pub fn settings_input(
     if edge && option_done(w, h).contains(mx, my) {
         match tab {
             SettingsTab::Main => return true,
-            SettingsTab::Controls => *tab = SettingsTab::Main,
+            SettingsTab::Controls | SettingsTab::Video(_) => *tab = SettingsTab::Main,
             SettingsTab::Mouse => *tab = SettingsTab::Controls,
         }
         return false;
@@ -523,6 +536,16 @@ pub fn settings_input(
                 .contains(mx, my)
             {
                 *tab = SettingsTab::Controls;
+            } else if edge
+                && (Rect {
+                    i: w / 2 - 154,
+                    j: 90,
+                    w: 150,
+                    h: 20,
+                })
+                .contains(mx, my)
+            {
+                *tab = SettingsTab::Video(0);
             } else if held {
                 option_input(opt, width, height, x, y, true);
             }
@@ -538,6 +561,28 @@ pub fn settings_input(
                 .contains(mx, my)
             {
                 *tab = SettingsTab::Mouse;
+            }
+        }
+        SettingsTab::Video(scroll) => {
+            let bottom = h - 33;
+            if my >= 33 && my < bottom {
+                for (r, key, _header) in video_rows(w, *scroll) {
+                    if !r.contains(mx, my) {
+                        continue;
+                    }
+                    match key {
+                        "options.improvedFog" if edge => opt.improved_fog = !opt.improved_fog,
+                        "options.renderClouds" if edge => {
+                            opt.cloud_status = (opt.cloud_status + 1) % 3
+                        }
+                        "options.renderCloudsDistance" if held => {
+                            opt.cloud_range = 2
+                                + (((mx - r.i - 4) as f32 / (r.w - 8) as f32).clamp(0., 1.) * 126.)
+                                    .round() as i32
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
         SettingsTab::Mouse => {
@@ -598,6 +643,181 @@ pub fn settings_input(
         }
     }
     false
+}
+// Source OptionsList rows, 25px item height; unsupported controls stay disabled.
+const VIDEO_ROWS: [(&str, &str); 20] = [
+    ("options.video.display.header", ""),
+    ("options.fullscreen.exclusive.mode", ""),
+    ("options.framerateLimit", "options.vsync"),
+    ("options.inactivityFpsLimit", "options.guiScale"),
+    ("options.fullscreen", "options.exclusiveFullscreen"),
+    ("options.gamma", "options.graphicsApi"),
+    ("options.preferDXGIPresent.experimental", ""),
+    ("options.video.quality.header", ""),
+    ("options.graphics.preset", ""),
+    ("options.biomeBlendRadius", "options.renderDistance"),
+    (
+        "options.prioritizeChunkUpdates",
+        "options.simulationDistance",
+    ),
+    ("options.ao", "options.renderClouds"),
+    ("options.particles", "options.mipmapLevels"),
+    ("options.entityShadows", "options.entityDistanceScaling"),
+    (
+        "options.accessibility.menu_background_blurriness",
+        "options.renderCloudsDistance",
+    ),
+    ("options.cutoutLeaves", "options.weatherRadius"),
+    ("options.textureFiltering", "options.maxAnisotropy"),
+    ("options.improvedFog", "options.improvedTransparency"),
+    ("options.video.preferences.header", ""),
+    ("options.autosaveIndicator", "options.vignette"),
+];
+fn video_rows(w: i32, scroll: i32) -> Vec<(Rect, &'static str, bool)> {
+    let mut rows = Vec::new();
+    for (i, (a, b)) in VIDEO_ROWS
+        .into_iter()
+        .chain([("options.attackIndicator", "options.chunkFade")])
+        .enumerate()
+    {
+        let j = 37 + i as i32 * 25 - scroll;
+        let header = a.ends_with(".header");
+        if header || b.is_empty() && [1usize, 8].contains(&i) {
+            rows.push((
+                Rect {
+                    i: w / 2 - 155,
+                    j,
+                    w: 310,
+                    h: 20,
+                },
+                a,
+                header,
+            ));
+        } else {
+            rows.push((
+                Rect {
+                    i: w / 2 - 155,
+                    j,
+                    w: 150,
+                    h: 20,
+                },
+                a,
+                false,
+            ));
+            if !b.is_empty() {
+                rows.push((
+                    Rect {
+                        i: w / 2 + 5,
+                        j,
+                        w: 150,
+                        h: 20,
+                    },
+                    b,
+                    false,
+                ));
+            }
+        }
+    }
+    rows
+}
+pub fn settings_scroll(tab: &mut SettingsTab, height: i32, width: i32, delta: f64) {
+    if let SettingsTab::Video(scroll) = tab {
+        let (_, h) = render::gui_dimensions(width, height);
+        let max = (21 * 25 + 8 - (h - 66)).max(0);
+        *scroll = (*scroll - (delta * 12.5).round() as i32).clamp(0, max);
+    }
+}
+pub(crate) fn test_video_controls(o: &mut NativeOptions, tab: &mut SettingsTab) -> Result<()> {
+    let (w, h) = render::gui_dimensions(1280, 720);
+    let SettingsTab::Video(scroll) = *tab else {
+        return Err("Video screen absent".into());
+    };
+    let fog = video_rows(w, scroll)
+        .into_iter()
+        .find(|(_, k, _)| *k == "options.improvedFog")
+        .unwrap()
+        .0;
+    settings_input(
+        o,
+        tab,
+        1280,
+        720,
+        (fog.i + fog.w / 2) * 1280 / w,
+        (fog.j + 10) * 720 / h,
+        true,
+        true,
+    );
+    if o.improved_fog {
+        return Err("Improved fog control did not toggle".into());
+    }
+    settings_scroll(tab, 720, 1280, 10.);
+    let SettingsTab::Video(scroll) = *tab else {
+        unreachable!()
+    };
+    let rows = video_rows(w, scroll);
+    for key in ["options.renderClouds", "options.renderCloudsDistance"] {
+        let r = rows.iter().find(|(_, k, _)| *k == key).unwrap().0;
+        if !(33..h - 33).contains(&(r.j + 10)) {
+            return Err(format!(
+                "Cloud option not visible {key} scroll={scroll} row={}",
+                r.j
+            ));
+        }
+        let x = if key == "options.renderCloudsDistance" {
+            r.i + 20
+        } else {
+            r.i + r.w / 2
+        };
+        settings_input(
+            o,
+            tab,
+            1280,
+            720,
+            x * 1280 / w,
+            (r.j + 10) * 720 / h,
+            true,
+            true,
+        );
+    }
+    if o.cloud_status != 0 || o.cloud_range >= 128 {
+        return Err("Cloud controls did not update".into());
+    }
+    Ok(())
+}
+#[test]
+fn source_video_control_persistence_input() {
+    let mut o = NativeOptions::default();
+    let mut tab = SettingsTab::Video(0);
+    settings_scroll(&mut tab, 720, 1280, -100.);
+    test_video_controls(&mut o, &mut tab).unwrap();
+}
+#[test]
+fn source_video_options_connected_rows() {
+    let mut o = NativeOptions::default();
+    let mut tab = SettingsTab::Main;
+    assert!(!settings_input(
+        &mut o, &mut tab, 1280, 720, 380, 300, true, true
+    ));
+    assert_eq!(tab, SettingsTab::Video(0));
+    let (w, h) = render::gui_dimensions(1280, 720);
+    settings_scroll(&mut tab, 720, 1280, -100.);
+    let SettingsTab::Video(s) = tab else { panic!() };
+    let (r, _, _) = video_rows(w, s)
+        .into_iter()
+        .find(|(_, k, _)| *k == "options.improvedFog")
+        .unwrap();
+    assert!(r.j >= 33 && r.j + 20 < h - 33);
+    assert!(!settings_input(
+        &mut o,
+        &mut tab,
+        1280,
+        720,
+        (r.i + r.w / 2) * 1280 / w,
+        (r.j + 10) * 720 / h,
+        true,
+        true
+    ));
+    assert!(!o.improved_fog);
 }
 #[derive(Default)]
 pub struct WheelState {
@@ -2108,7 +2328,7 @@ impl StartupUi {
                     w: 150,
                     h: 20,
                 };
-                self.button(b, self.tr(k), i == 3, b.contains(mx, my));
+                self.button(b, self.tr(k), i == 2 || i == 3, b.contains(mx, my));
             }
             let done = option_done(w, h);
             self.button(done, self.tr("gui.done"), true, done.contains(mx, my));
@@ -2125,6 +2345,12 @@ impl StartupUi {
         spin: f32,
         in_game: bool,
     ) {
+        if let SettingsTab::Video(scroll) = tab {
+            unsafe {
+                self.draw_video_settings(opt, scroll, width, height, mouse, spin, in_game);
+            }
+            return;
+        }
         if tab == SettingsTab::Main {
             unsafe {
                 self.draw_options(opt, width, height, mouse, spin, in_game);
@@ -2273,6 +2499,95 @@ impl StartupUi {
                     self.button(b, &label, i == 2 || i == 3, b.contains(mx, my));
                 }
             }
+            let done = option_done(w, h);
+            self.button(done, self.tr("gui.done"), true, done.contains(mx, my));
+            glFinish();
+        }
+    }
+    unsafe fn draw_video_settings(
+        &self,
+        opt: NativeOptions,
+        scroll: i32,
+        width: i32,
+        height: i32,
+        mouse: (i32, i32),
+        spin: f32,
+        in_game: bool,
+    ) {
+        unsafe {
+            let (w, h) = render::gui_dimensions(width, height);
+            let (mx, my) = (mouse.0 * w / width.max(1), mouse.1 * h / height.max(1));
+            if !in_game {
+                self.panorama(width, height, spin)
+            } else {
+                ortho(w, h);
+                fill(Rect { i: 0, j: 0, w, h }, [0., 0., 0., 0.65]);
+            }
+            menu_tile(self.background, Rect { i: 0, j: 0, w, h });
+            self.font
+                .centered(self.tr("options.videoTitle"), w / 2, 16, WHITE);
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(0, 33 * height / h, width, ((h - 66) * height / h).max(1));
+            for (r, key, header) in video_rows(w, scroll) {
+                if header {
+                    self.font.centered(self.tr(key), w / 2, r.j + 6, WHITE);
+                    continue;
+                }
+                let enabled = matches!(
+                    key,
+                    "options.improvedFog" | "options.renderClouds" | "options.renderCloudsDistance"
+                );
+                let hover = r.contains(mx, my) && my >= 33 && my < h - 33;
+                if key == "options.renderCloudsDistance" {
+                    slice(self.sliders[usize::from(hover)], r, 3);
+                    let x = r.i
+                        + ((r.w - 8) as f32 * (opt.cloud_range - 2) as f32 / 126.).round() as i32;
+                    slice(
+                        self.sliders[2 + usize::from(hover)],
+                        Rect {
+                            i: x,
+                            j: r.j,
+                            w: 8,
+                            h: 20,
+                        },
+                        2,
+                    );
+                    self.font.centered(
+                        &format!("{}: {}", self.tr(key), opt.cloud_range),
+                        r.i + r.w / 2,
+                        r.j + 6,
+                        WHITE,
+                    );
+                    continue;
+                }
+                let label = match key {
+                    "options.improvedFog" => format!(
+                        "{}: {}",
+                        self.tr(key),
+                        self.tr(if opt.improved_fog {
+                            "options.on"
+                        } else {
+                            "options.off"
+                        })
+                    ),
+                    "options.renderClouds" => format!(
+                        "{}: {}",
+                        self.tr(key),
+                        self.tr(
+                            ["options.off", "options.clouds.fast", "options.clouds.fancy"]
+                                [opt.cloud_status as usize]
+                        )
+                    ),
+                    "options.improvedTransparency" => {
+                        format!("{}: {}", self.tr(key), self.tr("options.off"))
+                    }
+                    _ => self.tr(key).to_owned(),
+                };
+                self.button(r, &label, enabled, hover);
+            }
+            glDisable(GL_SCISSOR_TEST);
+            whole(self.header, 0., 31., w as f32, 2.);
+            whole(self.footer, 0., (h - 33) as f32, w as f32, 2.);
             let done = option_done(w, h);
             self.button(done, self.tr("gui.done"), true, done.contains(mx, my));
             glFinish();

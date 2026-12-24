@@ -2113,5 +2113,29 @@
       "Source original Improved Fog and Improved Transparency/OIT branches, cloud depth blend targets, actual Java horizon image comparison",
       "Full source sky, original shaders and GUI setting controls, complete graphics and gameplay"
     ]
+  },
+  "sourceAtmosphericFogRenderer": {
+    "checkpoint": "12.5-dev",
+    "verifiedExeSha256": "A7AD2F3BEA39C5930AE363D62D06D599E452ACC86501AEEABB76F0418734693A",
+    "nativeTests": 106,
+    "sourceAtmosphericColors": 21600,
+    "sourceRangeSequenceSteps": 5760,
+    "sourceMaxError": 0,
+    "sourceSkyDiscVertices": 20,
+    "sourceOriginalGlslTerrainFogCases": 126,
+    "nativeOriginalGpuMax8bitError": 0,
+    "cpuMax8bitError": 1,
+    "liveImprovedFogOffAndSkyOnly": true,
+    "defaultFancyFogEnabled": true,
+    "liveCloudSettings": true,
+    "actualVideoSettingsAndPersistence": true,
+    "runtimeProof": "actual_normal_world=true\nimproved_fog_off_and_sky_only=true\nsame_camera_tick_geometry_clouds=true\nchanged_bytes=7738\nsource_atmospheric_frame=AtmosphericFrame { color: [0.67329, 0.80917597, 1.0, 1.0], ranges: FogRanges { environmental_start: 0.0, environmental_end: 1024.0, distance_start: 43.2, distance_end: 48.0, sky_end: 48.0, cloud_end: 2048.0 }, sky_occluder: [-1.0, -8.0] }\noriginal_full_oit_not_done=true\n",
+    "shaderProof": "actual_original_glsl_terrain_fog_cases=126\nnative_original_rgb_max_8bit_error=0\ncpu_original_rgb_max_8bit_error=1\nall_three_source_math_branches=true\ncloud_depth_complement_test=true\nsource_glsl_local_jar_only=true\nsynthetic_pixel_fixture_not_live_oit=true\n",
+    "guiProof": "source_option_order=true\nactual_gui_navigation=true\ncloud_status_range_and_improved_fog_input=true\nsettings_persisted=true\nunsupported_controls_disabled=true\n",
+    "cloudSettingsProof": "source_cloud_off=true\nsource_fast_faces=25773\nsource_fancy_faces=37625\nsource_range_2_radius=3\nsource_range_128_radius=171\n",
+    "notComplete": [
+      "Original Improved Transparency OIT and sky+cloud background blend live, Java full horizon pixel comparison, underwater/lava/potion fog",
+      "Complete original Video Settings, all graphics/gameplay, full render distance, actual entity and particle fog/lighting"
+    ]
   }
 }
