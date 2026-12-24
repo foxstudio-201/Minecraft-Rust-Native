@@ -50,7 +50,9 @@ pub fn is_flat(id: NativeId) -> bool {
     (200..=236).contains(&id)
         || matches!(
             id,
-            crate::lichen::LICHEN_ITEM
+            SHORT_GRASS
+                | crate::tall_grass::ITEM
+                | crate::lichen::LICHEN_ITEM
                 | crate::lichen::SHEARS
                 | crate::lichen_interactions::BONE_MEAL
                 | crate::pointed::ITEM
@@ -206,6 +208,8 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
             (crate::lichen::SHEARS, "shears"),
             (crate::lichen_interactions::BONE_MEAL, "bone_meal"),
             (crate::pointed::ITEM, "pointed_dripstone"),
+            (SHORT_GRASS, "short_grass"),
+            (crate::tall_grass::ITEM, "tall_grass"),
         ])
     {
         let initial: Value =
@@ -248,7 +252,21 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
             return Err(format!("Not a generated sprite model: {name}"));
         }
         let layer = layer.ok_or("Missing layer0")?;
-        let image = assets::png(r.read(&asset_path("textures", &layer, "png"))?)?;
+        let mut image = assets::png(r.read(&asset_path("textures", &layer, "png"))?)?;
+        if id == SHORT_GRASS || id == crate::tall_grass::ITEM {
+            if initial["model"]["tints"]
+                != serde_json::json!([{"type":"minecraft:grass","temperature":0.5,"downfall":1.0}])
+            {
+                return Err("Unexpected original grass item tint".into());
+            }
+            let tint =
+                assets::tint_map(r, "assets/minecraft/textures/colormap/grass.png", 0.5, 1.0)?;
+            for p in image.rgba.chunks_exact_mut(4) {
+                for i in 0..3 {
+                    p[i] = (p[i] as u16 * tint[i] as u16 / 255) as u8;
+                }
+            }
+        }
         let g = ground.ok_or("Missing source ground transform")?;
         let scale = g["scale"].as_array().ok_or("Missing ground scale")?;
         let ground_scale = [

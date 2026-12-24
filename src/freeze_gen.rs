@@ -48,7 +48,8 @@ impl FreezeGen {
             }
         }
         #[cfg(test)]
-        let d = std::env::var("XYO_FREEZE_SURFACE_REFERENCE")
+        let d = std::env::var("XYO_TALL_GRASS_REFERENCE")
+            .or_else(|_| std::env::var("XYO_FREEZE_SURFACE_REFERENCE"))
             .ok()
             .map(PathBuf::from);
         #[cfg(not(test))]
@@ -69,11 +70,11 @@ impl FreezeGen {
         };
         let a = source(
             motion_path,
-            "0edd872fac4dd1ffa5fb72ce1a4c2dcaa1ec42e11a11b54df6c05aa3d225e490",
+            "9cd392a67c62a7fc2a9d5c1572d7787d7f333b563a42c0ef8a5b25d1624e30ad",
         )?;
         let b = source(
             snow_path,
-            "86e36dda6d7b2c6daa2acf09ce1d196176a5b30391f4bd379a39460c62515e05",
+            "a9a01dce82d420c5fc3ab55415240208aae02b49d77846f9123c17545f0153ed",
         )?;
         let mut motion = BTreeMap::new();
         let mut snow = BTreeMap::new();
@@ -103,7 +104,7 @@ impl FreezeGen {
                 return Err("Source snow row".into());
             }
         }
-        if motion.len() != 471 || snow.len() != 471 {
+        if motion.len() != 473 || snow.len() != 473 {
             return Err("Source freeze profiles incomplete".into());
         }
         Ok(Self {

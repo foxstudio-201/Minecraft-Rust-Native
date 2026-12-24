@@ -2606,5 +2606,23 @@
       "Six exact short-grass placed-feature profiles in source stage9. Tall grass, ferns, trees, flowers and other missing stage9 features remain in development.",
       "v21 corrects Overworld lichen feature index to 0; old generator v20 and earlier preserved for existing saves."
     ]
+  },
+  "sourceTallGrassLifecycle": {
+    "checkpoint": "15.1-dev",
+    "verifiedExeSha256": "8E3EE6C62A66FA48877095D614079A62AFFF42EA0D8BCA44318EFFABD99DEEED",
+    "nativeTests": 176,
+    "sourcePlacementCases": 18,
+    "unsupportedSubstrateCases": 2,
+    "sourceLootRows": 6144,
+    "sourceSupportRemovalRows": 384,
+    "sourceSupportLossSeeds": 17,
+    "sourceProfiles": 473,
+    "sourceLightPairs": 1342374,
+    "verticalSeam": "111/112",
+    "runtimeProof": "normal_source_world=true diagnostic_placement=true vertical_seam=111_112 blocked_upper_no_half=true actual_right_click_pair=true save_reopen_both=true source_shears_yield=2 source_shears_damage=1 both_removed=true natural_generation_not_in_scope=true\n",
+    "limitations": [
+      "Tall grass paired lifecycle and direct placement verified. Natural tall grass stage9 generation remains for next checkpoint.",
+      "Two unsupported source substrate cases correspond to blocks not yet implemented; no fabricated mapping."
+    ]
   }
 }

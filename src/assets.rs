@@ -572,7 +572,7 @@ fn sample(image: &Image, x: usize, y: usize, n: usize) -> [u8; 4] {
     let i = (y * image.width + x) * 4;
     image.rgba[i..i + 4].try_into().unwrap()
 }
-fn tint_map(r: &mut Reference, path: &str, t: f64, h: f64) -> Result<[u8; 3]> {
+pub(crate) fn tint_map(r: &mut Reference, path: &str, t: f64, h: f64) -> Result<[u8; 3]> {
     let i = png(r.read(path)?)?;
     let x = ((1.0 - t.clamp(0., 1.)) * (i.width - 1) as f64) as usize;
     let y = ((1.0 - (h.clamp(0., 1.) * t.clamp(0., 1.))) * (i.height - 1) as f64) as usize;
@@ -928,6 +928,16 @@ fn build_model_examples(
         }
     }
     cases.push(("short_grass".into(), "short_grass", BTreeMap::new()));
+    cases.push((
+        "tall_grass/lower".into(),
+        "tall_grass",
+        props(&[("half", "lower")]),
+    ));
+    cases.push((
+        "tall_grass/upper".into(),
+        "tall_grass",
+        props(&[("half", "upper")]),
+    ));
     cases.push(("dandelion".into(), "dandelion", BTreeMap::new()));
     cases.push((
         "oak_sapling".into(),

@@ -41,6 +41,7 @@ pub(crate) fn item_id(name: &str) -> Option<NativeId> {
         "bone_meal" => Some(crate::lichen_interactions::BONE_MEAL),
         "dripstone_block" => Some(crate::dripstone::ITEM),
         "ice" => Some(crate::ice_block::ITEM),
+        "tall_grass" => Some(crate::tall_grass::ITEM),
         "pointed_dripstone" => Some(crate::pointed::ITEM),
         "snow" => Some(SNOW_START),
         "snowball" => Some(SNOWBALL),

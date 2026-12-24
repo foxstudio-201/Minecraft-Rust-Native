@@ -1247,6 +1247,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_TALL_GRASS_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            tall_grass_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("tall-grass-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -12049,6 +12062,7 @@ unsafe fn pointed_gen_world_proof(
 mod freeze_surface;
 mod grass_gen;
 mod precipitation_tick;
+mod tall_grass;
 
 mod snowy;
 
@@ -12814,6 +12828,114 @@ unsafe fn grass_worldgen_proof(
         )
         .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-grass-worldgen-proof.txt"),format!("normal_source_world=true generator_v21=true natural_plains_savanna_meadow_grass=true no_manual_grass_placement=true source_support_removal=true save_reopen_exact=true targets={targets:?} bounded_source_stage9_scope=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn tall_grass_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::tall_grass as tg;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original tall grass reference missing")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        assert!(tg::source_loot(&mut r));
+        let loot = mining::Loot::load(&mut r);
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 8, -93 * 16 + 8);
+        let a = (x, 111, z);
+        let b = (x, 112, z);
+        let support = (x, 110, z);
+        let mut p = w.spawn();
+        p.x = x as f32 + 0.5;
+        p.y = 113.;
+        p.z = z as f32 + 0.5;
+        p.yaw = 0.;
+        p.pitch = -89.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        for dx in -2..=2 {
+            for dz in -2..=5 {
+                for y in 110..=116 {
+                    w.set((x + dx, y, z + dz), AIR);
+                }
+                w.set((x + dx, 110, z + dz), GRASS);
+            }
+        }
+        w.set(b, STONE);
+        assert!(!tg::place(&mut w, support, (0, 1, 0)));
+        assert_eq!(w.get(x, 111, z), AIR);
+        assert_eq!(w.get(x, 112, z), STONE);
+        w.set(b, AIR);
+        p.selected = 0;
+        p.hotbar[0] = tg::ITEM;
+        p.hotbar_counts[0] = 2;
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.hotbar_counts[0], 1);
+        assert!(tg::paired(&w, a, tg::LOWER));
+        assert_eq!(w.get(x, 112, z), tg::UPPER);
+        p.x = x as f32 + 0.5;
+        p.z = z as f32 + 4.;
+        p.y = 112.5 - 1.62;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-tall-grass-seam.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("tall-grass-v21-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.load_chunk((x.div_euclid(16), z.div_euclid(16)));
+        assert!(tg::paired(&w, a, tg::LOWER));
+        assert_eq!(w.get(x, 112, z), tg::UPPER);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-tall-grass-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.set_inventory_stack(27, ItemStack::new(crate::lichen::SHEARS, 1));
+        p.selected = 0;
+        let mut mining = mining::Controller::default();
+        assert!(mining.tick(&mut w, &mut p, true, &loot));
+        assert_eq!(p.inventory_stack(27).damage, 1);
+        assert_eq!(w.get(x, 111, z), AIR);
+        assert_eq!(w.get(x, 112, z), AIR);
+        assert_eq!(
+            w.drops
+                .iter()
+                .map(|d| {
+                    assert_eq!(d.stack.id, SHORT_GRASS);
+                    d.stack.count as usize
+                })
+                .sum::<usize>(),
+            2
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-tall-grass-sheared.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-tall-grass-proof.txt"),"normal_source_world=true diagnostic_placement=true vertical_seam=111_112 blocked_upper_no_half=true actual_right_click_pair=true save_reopen_both=true source_shears_yield=2 source_shears_damage=1 both_removed=true natural_generation_not_in_scope=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }

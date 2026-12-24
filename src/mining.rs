@@ -47,7 +47,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "oak_slab" => Some((2.00000000f32, true)),
         "oak_stairs" => Some((2.00000000f32, true)),
         "oak_fence" => Some((2.00000000f32, true)),
-        "short_grass" => Some((0.00000000f32, true)),
+        "short_grass" | "tall_grass" => Some((0.00000000f32, true)),
         "oak_sapling" => Some((0., true)),
         "wheat" => Some((0., true)),
         "farmland" => Some((0.6, true)),
@@ -130,6 +130,7 @@ pub fn consume_placement(count: u8, success: bool) -> u8 {
 pub struct Loot {
     copper: bool,
     leaf: bool,
+    tall_grass: bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
     by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
@@ -249,6 +250,7 @@ pub fn random_key(b: NativeId) -> Option<&'static str> {
         DEEPSLATE_EMERALD_ORE => Some("minecraft:blocks/deepslate_emerald_ore"),
         GLOWSTONE => Some("minecraft:blocks/glowstone"),
         SHORT_GRASS => Some("minecraft:blocks/short_grass"),
+        crate::tall_grass::LOWER => Some("minecraft:blocks/tall_grass"),
         _ => None,
     }
 }
@@ -278,6 +280,13 @@ pub fn random_roll(b: NativeId, rng: &mut crate::worldgen::Xoroshiro) -> ItemSta
             let n = rng.next_int(3) + 2;
             rng.next_int(1);
             ItemStack::new(GLOWSTONE_DUST, n as u8)
+        }
+        crate::tall_grass::LOWER | crate::tall_grass::UPPER => {
+            if rng.next_float() < 0.125 {
+                ItemStack::new(WHEAT_SEEDS, 1)
+            } else {
+                ItemStack::EMPTY
+            }
         }
         SHORT_GRASS => {
             if rng.next_float() < 0.125 {
@@ -580,6 +589,7 @@ impl Loot {
             .collect();
         Self {
             leaf: leaf_schema(r) == Some(true),
+            tall_grass: crate::tall_grass::source_loot(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
@@ -888,6 +898,11 @@ impl Controller {
             self.abort();
             return false;
         };
+        let tall = crate::tall_grass::is_tall(state);
+        if tall && !loot.tall_grass {
+            self.abort();
+            return false;
+        }
         let copper = loot.copper
             && name == "minecraft:copper_ore"
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
@@ -906,7 +921,7 @@ impl Controller {
             } else {
                 state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
             });
-        let Some(items) = (if copper || random || leaf || wheat {
+        let Some(items) = (if tall || copper || random || leaf || wheat {
             Some(&[][..])
         } else if tool_item(selected.id) {
             loot.tool_drops_for(state, selected.id)
@@ -937,6 +952,11 @@ impl Controller {
             }
         }
         let items = items.to_vec();
+        let tall_items = if tall {
+            crate::tall_grass::drop_for_pair(w, pos, state, selected.id == crate::lichen::SHEARS)
+        } else {
+            ItemStack::EMPTY
+        };
         let ice_out = if state == crate::ice_block::BLOCK {
             match crate::ice_block::break_result(w, pos) {
                 Ok(x) => Some(x),
@@ -964,10 +984,20 @@ impl Controller {
             },
         );
         if done {
+            if tall_items.id != AIR {
+                w.spawn_drop(pos, tall_items);
+            }
             if tool_item(selected.id) {
                 p.set_inventory_stack(
                     27 + p.selected,
-                    crate::tool::after_mining(selected, hardness(name).unwrap().0),
+                    crate::tool::after_mining(
+                        selected,
+                        if tall && selected.id == crate::lichen::SHEARS {
+                            1.
+                        } else {
+                            hardness(name).unwrap().0
+                        },
+                    ),
                 );
             }
             if wheat {

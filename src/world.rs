@@ -122,6 +122,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::pointed::profile(b).is_some()
         || crate::snowy::STATES.contains(&b)
         || b == crate::ice_block::BLOCK
+        || crate::tall_grass::is_tall(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -132,7 +133,11 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain([crate::dripstone::BLOCK])
         .chain(crate::pointed::START..=crate::pointed::END)
         .chain(crate::snowy::STATES)
-        .chain([crate::ice_block::BLOCK])
+        .chain([
+            crate::ice_block::BLOCK,
+            crate::tall_grass::LOWER,
+            crate::tall_grass::UPPER,
+        ])
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -407,7 +412,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 131] = [
+pub const CATALOG: [NativeId; 132] = [
     GRASS,
     DIRT,
     STONE,
@@ -539,6 +544,7 @@ pub const CATALOG: [NativeId; 131] = [
     crate::dripstone::ITEM,
     crate::pointed::ITEM,
     crate::ice_block::ITEM,
+    crate::tall_grass::ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -556,7 +562,7 @@ pub fn wheat(b: NativeId) -> bool {
     (WHEAT_START..=WHEAT_END).contains(&b)
 }
 pub fn plant(b: NativeId) -> bool {
-    b == SHORT_GRASS || b == DANDELION || sapling(b) || wheat(b)
+    b == SHORT_GRASS || b == DANDELION || sapling(b) || wheat(b) || crate::tall_grass::is_tall(b)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemStack {
@@ -1609,6 +1615,16 @@ impl World {
         for (dx, dy, dz) in crate::ice_placement::DIRS {
             let v = (x + dx, y + dy, z + dz);
             let id = self.get(v.0, v.1, v.2);
+            if let Some(drop) = crate::tall_grass::neighbor(self, v, id, p) {
+                let stack = if drop {
+                    crate::tall_grass::drop_for_pair(self, v, id, false)
+                } else {
+                    ItemStack::EMPTY
+                };
+                if self.set(v, AIR) && stack.id != AIR {
+                    self.spawn_drop(v, stack);
+                }
+            }
             if let Some(next) = crate::ice_placement::update_neighbor(self, v, id, p) {
                 self.set(v, next);
             }
@@ -1634,6 +1650,7 @@ impl World {
         }
         let above = self.get(x, y + 1, z);
         if plant(above)
+            && !crate::tall_grass::is_tall(above)
             && !(if above == SHORT_GRASS {
                 crate::grass_gen::supports_short_grass(b)
             } else if wheat(above) {
@@ -1989,6 +2006,9 @@ impl World {
         mask
     }
     pub fn model_key(&self, p: Pos, b: NativeId) -> Option<String> {
+        if let Some(key) = crate::tall_grass::model_key(b) {
+            return Some(key);
+        }
         if let Some(l) = crate::lichen::profile(b) {
             return Some(format!("glow_lichen/{}", l.mask));
         }
@@ -2072,7 +2092,9 @@ impl World {
             return out;
         }
         if plant(b) {
-            out[0] = Some(if b == SHORT_GRASS {
+            out[0] = Some(if crate::tall_grass::is_tall(b) {
+                ([0.; 3], [1.; 3])
+            } else if b == SHORT_GRASS {
                 ([0.125, 0., 0.125], [0.875, 0.8125, 0.875])
             } else if wheat(b) {
                 ([0.; 3], [1., (b - WHEAT_START + 1) as f32 / 8., 1.])
@@ -2571,6 +2593,7 @@ impl World {
                                     | crate::dripstone::ITEM
                                     | crate::pointed::ITEM
                                     | crate::ice_block::ITEM
+                                    | crate::tall_grass::ITEM
                             )
                     {
                         return true;
@@ -2746,6 +2769,9 @@ impl World {
         if held == crate::ice_block::ITEM {
             return crate::ice_block::place(self, p, h.block, h.face);
         }
+        if held == crate::tall_grass::ITEM {
+            return crate::tall_grass::place(self, h.block, h.face);
+        }
         if held == crate::dripstone::ITEM {
             return crate::dripstone::place(self, p, h.block, h.face);
         }
@@ -2913,7 +2939,11 @@ impl World {
         crate::mining::leaf_roll(rng)
     }
     pub fn random_loot(&mut self, b: NativeId) -> ItemStack {
-        let b = redstone_unlit(b);
+        let b = if crate::tall_grass::is_tall(b) {
+            crate::tall_grass::LOWER
+        } else {
+            redstone_unlit(b)
+        };
         let seed = self.seed;
         let name = crate::mining::random_key(b).expect("unsupported loot");
         let rng = self
@@ -7605,5 +7635,289 @@ fn source_short_grass_support_gameplay() {
     assert_eq!(w.get(target.0, target.1, target.2), AIR);
     println!(
         "source_short_grass_placed_on_farmland=true dirt_and_podzol_retained=true stone_rejected=true support_loss_removed=true"
+    );
+}
+
+#[test]
+fn source_tall_grass_seam_lifecycle_when_supplied() {
+    let Ok(d) = std::env::var("XYO_TALL_GRASS_REFERENCE") else {
+        return;
+    };
+    use crate::tall_grass as tg;
+    let text =
+        std::fs::read_to_string(std::path::Path::new(&d).join("source-tall-grass-life-v6.tsv"))
+            .unwrap();
+    let mut world = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    world.load_chunk((0, 0));
+    let lower = (8, 111, 8);
+    let upper = (8, 112, 8);
+    let support = (8, 110, 8);
+    let state_name = |b| match b {
+        tg::LOWER => "Block{minecraft:tall_grass}[half=lower]".into(),
+        tg::UPPER => "Block{minecraft:tall_grass}[half=upper]".into(),
+        _ => crate::palette::game_state(b).name.clone(),
+    };
+    let native = |n: &str| match n {
+        "minecraft:air" => Some(AIR),
+        "minecraft:dirt" => Some(DIRT),
+        "minecraft:grass_block" => Some(GRASS),
+        "minecraft:farmland" => Some(FARMLAND_START),
+        "minecraft:sand" => Some(SAND),
+        "minecraft:stone" => Some(STONE),
+        _ => terrain_id(n.trim_start_matches("minecraft:")),
+    };
+    let (mut placement, mut unsupported, mut cleanup, mut drop_rows, mut loot_rows, mut tool_rows) =
+        (0, 0, 0, 0, 0, 0);
+    let mut rng = None;
+    let mut support_drop_count = 0;
+    for l in text.lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "P" => {
+                let Some(b) = native(v[1]) else {
+                    unsupported += 1;
+                    continue;
+                };
+                world.set(lower, AIR);
+                world.set(upper, if v[2] == "true" { STONE } else { AIR });
+                world.set(support, b);
+                assert_eq!(
+                    tg::valid_lower(&world, lower),
+                    v[3].parse::<bool>().unwrap(),
+                    "{l}"
+                );
+                assert_eq!(
+                    tg::place(&mut world, support, (0, 1, 0)),
+                    v[4].parse::<bool>().unwrap(),
+                    "{l}"
+                );
+                assert_eq!(state_name(world.get(lower.0, lower.1, lower.2)), v[5]);
+                assert_eq!(state_name(world.get(upper.0, upper.1, upper.2)), v[6]);
+                placement += 1;
+            }
+            "R" => {
+                world.set(lower, AIR);
+                world.set(upper, AIR);
+                world.set(support, DIRT);
+                assert!(tg::place(&mut world, support, (0, 1, 0)));
+                let q = match v[1] {
+                    "0" => support,
+                    "1" => lower,
+                    _ => upper,
+                };
+                world.set(q, AIR);
+                assert_eq!(state_name(world.get(lower.0, lower.1, lower.2)), v[2]);
+                assert_eq!(state_name(world.get(upper.0, upper.1, upper.2)), v[3]);
+                cleanup += 1;
+            }
+            "T" => {
+                assert_eq!(
+                    crate::mining::hardness("minecraft:tall_grass").unwrap().0,
+                    v[3].parse::<f32>().unwrap()
+                );
+                assert_eq!(v[4].parse::<f32>().unwrap(), 1.);
+                assert_eq!(v[5], "false");
+                if v[2] == "minecraft:shears" {
+                    assert_eq!(
+                        crate::tool::profile_for(crate::lichen::SHEARS, "minecraft:tall_grass"),
+                        Some((1., false))
+                    );
+                }
+                tool_rows += 1;
+            }
+            "D" => {
+                if v[2] == "0" {
+                    world.random_loot.clear()
+                }
+                world.set(lower, AIR);
+                world.set(upper, AIR);
+                world.set(support, DIRT);
+                assert!(tg::place(&mut world, support, (0, 1, 0)));
+                world.drops.clear();
+                let q = match v[1] {
+                    "0" => support,
+                    "1" => lower,
+                    _ => upper,
+                };
+                world.set(q, AIR);
+                let count = world
+                    .drops
+                    .iter()
+                    .map(|d| {
+                        assert_eq!(d.stack.id, WHEAT_SEEDS);
+                        usize::from(d.stack.count)
+                    })
+                    .sum::<usize>();
+                assert_eq!(count, v[3].parse::<usize>().unwrap(), "{l}");
+                assert_eq!(state_name(world.get(lower.0, lower.1, lower.2)), v[4]);
+                assert_eq!(state_name(world.get(upper.0, upper.1, upper.2)), v[5]);
+                let initial =
+                    crate::worldgen::Xoroshiro::keyed_sequence(2641, "minecraft:blocks/tall_grass");
+                let got = world
+                    .random_loot
+                    .get(&tg::LOWER)
+                    .unwrap_or(&initial)
+                    .words();
+                assert_eq!(
+                    got,
+                    [
+                        v[6].parse::<i64>().unwrap() as u64,
+                        v[7].parse::<i64>().unwrap() as u64
+                    ],
+                    "{l}"
+                );
+                if v[1] == "0" {
+                    support_drop_count += count;
+                }
+                drop_rows += 1;
+            }
+            "L" => {
+                if v[5] == "0" {
+                    rng = Some(crate::worldgen::Xoroshiro::keyed_sequence(
+                        v[1].parse::<i64>().unwrap() as u64,
+                        "minecraft:blocks/tall_grass",
+                    ));
+                }
+                let r = rng.as_mut().unwrap();
+                let out = if v[4] == "false" {
+                    ItemStack::EMPTY
+                } else if v[3] == "true" {
+                    ItemStack::new(SHORT_GRASS, 2)
+                } else {
+                    crate::mining::random_roll(
+                        if v[2] == "true" { tg::UPPER } else { tg::LOWER },
+                        r,
+                    )
+                };
+                let n = match out.id {
+                    AIR => "air",
+                    SHORT_GRASS => "short_grass",
+                    WHEAT_SEEDS => "wheat_seeds",
+                    _ => panic!("Unexpected native tall grass loot"),
+                };
+                assert_eq!(n, v[6]);
+                assert_eq!(out.count, v[7].parse::<u8>().unwrap());
+                assert_eq!(
+                    r.words(),
+                    [
+                        v[10].parse::<i64>().unwrap() as u64,
+                        v[11].parse::<i64>().unwrap() as u64
+                    ],
+                    "{l}"
+                );
+                loot_rows += 1;
+            }
+            _ => panic!("{l}"),
+        }
+    }
+    assert_eq!(placement + unsupported, 20);
+    assert_eq!(
+        (cleanup, drop_rows, loot_rows, tool_rows, support_drop_count),
+        (3, 384, 6144, 4, 17)
+    );
+    println!(
+        "native_source_tall_grass_placement={placement} unsupported_source_substrate_cases={unsupported} vertical_seam=111_112 direct_cleanup={cleanup} support_loss_rolls={drop_rows} support_seeds={support_drop_count} paired_loot_rows={loot_rows} exact_rng_state=true"
+    );
+}
+#[test]
+fn source_tall_grass_seam_save_when_supplied() {
+    let Ok(_) = std::env::var("XYO_TALL_GRASS_REFERENCE") else {
+        return;
+    };
+    use crate::tall_grass as tg;
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    assert!(tg::source_loot(&mut r));
+    let loot = crate::mining::Loot::load(&mut r);
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    let mut p = w.spawn();
+    let a = (8, 111, 8);
+    let b = (8, 112, 8);
+    let s = (8, 110, 8);
+    w.set(s, GRASS);
+    w.set(b, STONE);
+    assert!(!tg::place(&mut w, s, (0, 1, 0)));
+    assert_eq!(w.get(a.0, a.1, a.2), AIR);
+    assert_eq!(w.get(b.0, b.1, b.2), STONE);
+    w.set(b, AIR);
+    p.selected = 0;
+    p.hotbar[0] = tg::ITEM;
+    p.hotbar_counts[0] = 2;
+    p.x = 8.5;
+    p.y = 113.;
+    p.z = 8.5;
+    p.yaw = 0.;
+    p.pitch = -89.;
+    assert!(w.interact_item(&mut p, true));
+    assert_eq!(p.hotbar_counts[0], 1);
+    assert!(tg::paired(&w, a, tg::LOWER));
+    assert_eq!(w.get(b.0, b.1, b.2), tg::UPPER);
+    let path =
+        std::env::temp_dir().join(format!("source-tall-grass-seam-{}.xyo", std::process::id()));
+    w.save(&path, &p).unwrap();
+    for remove in [a, b, s] {
+        let (mut w, _) = World::restore(&path).unwrap();
+        w.load_chunk((0, 0));
+        assert!(tg::paired(&w, a, tg::LOWER));
+        assert_eq!(
+            crate::palette::gameplay(crate::palette::game_state(tg::UPPER)),
+            Some(tg::UPPER)
+        );
+        assert!(w.set(remove, AIR));
+        assert_eq!(w.get(a.0, a.1, a.2), AIR);
+        assert_eq!(w.get(b.0, b.1, b.2), AIR);
+    }
+    let (mut w, mut p) = World::restore(&path).unwrap();
+    w.load_chunk((0, 0));
+    p.x = 8.5;
+    p.z = 12.;
+    p.y = 112.5 - 1.62;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    p.set_inventory_stack(27, ItemStack::new(crate::lichen::SHEARS, 1));
+    p.selected = 0;
+    let mut mining = crate::mining::Controller::default();
+    assert!(mining.tick(&mut w, &mut p, true, &loot));
+    assert_eq!(p.inventory_stack(27).damage, 1);
+    assert_eq!(w.get(a.0, a.1, a.2), AIR);
+    assert_eq!(w.get(b.0, b.1, b.2), AIR);
+    assert_eq!(
+        w.drops
+            .iter()
+            .map(|d| {
+                assert_eq!(d.stack.id, SHORT_GRASS);
+                d.stack.count as usize
+            })
+            .sum::<usize>(),
+        2
+    );
+    assert!(w.random_loot.get(&tg::LOWER).is_none());
+    let (mut loss, lp) = World::restore(&path).unwrap();
+    loss.load_chunk((0, 0));
+    assert!(loss.set(s, AIR));
+    let words = loss.random_loot.get(&tg::LOWER).unwrap().words();
+    loss.save(&path, &lp).unwrap();
+    let (restored, _) = World::restore(&path).unwrap();
+    assert_eq!(restored.random_loot.get(&tg::LOWER).unwrap().words(), words);
+    assert_eq!(restored.get(a.0, a.1, a.2), AIR);
+    assert_eq!(restored.get(b.0, b.1, b.2), AIR);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_vertical_seam=111_112 actual_right_click_pair=true blocked_upper_no_half=true save_reopen_both=true lower_upper_support_cleanup=true source_shears_yield=2 source_shears_damage=1 no_duplicate_rng=true"
     );
 }
