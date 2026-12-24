@@ -2093,5 +2093,25 @@
       "Final source AtmosphericFogEnvironment/FogRenderer color and distance uniforms, water/lava/darkness fog, complete source camera tick timing",
       "clouds, original improved transparency/OIT, original full graphics and gameplay"
     ]
+  },
+  "sourceClassicCloudRenderer": {
+    "checkpoint": "12.4-dev",
+    "verifiedExeSha256": "38E0982A9B6D4EDDFDAEA3448B14D6D7317B497F231D3B975ECB0B0661E05838",
+    "nativeTests": 101,
+    "sourceOccupiedCloudCells": 18103,
+    "sourceMeshCases": 180,
+    "sourceMeshFaces": 1275623,
+    "sourcePrepareCases": 120,
+    "sourcePrepareFaces": 5058165,
+    "sourceProjectionCases": 240,
+    "sourceProjectionMaxError": 2.3841858E-07,
+    "sourceEnvironmentSamples": 120002,
+    "sourcePartialColorSamples": 4960,
+    "actualClassicCloudPipeline": true,
+    "runtimeProof": "actual_normal_world=true\nsource_cloud_mask_loaded=true\nsource_classic_cloud_pipeline=true\nsource_cloud_projection=true\nsource_cloud_pixels_changed=true\nsource_cloud_relative_below=(CloudPosition { center: [118, 196], offset: [-1.53, 86.71, -2.46], relative: Below, radius: 171, cell: [12.0, 4.0, 12.0] }, 37625, 1, [1.0, 1.0, 1.0, 0.8])\nsource_cloud_relative_inside=(CloudPosition { center: [118, 196], offset: [-1.53, -1.2899933, -2.46], relative: Inside, radius: 171, cell: [12.0, 4.0, 12.0] }, 63398, 2, [1.0, 1.0, 1.0, 0.8])\nsource_cloud_relative_above=(CloudPosition { center: [118, 196], offset: [-1.53, -10.289993, -2.46], relative: Above, radius: 171, cell: [12.0, 4.0, 12.0] }, 37625, 3, [1.0, 1.0, 1.0, 0.8])\nsource_cloud_tick_boundary_continuity=true\nsource_cloud_scroll_same_mesh=true\nsource_cloud_tint=[1.0, 1.0, 1.0, 0.8]\nworld_geometry_unchanged=true\noriginal_improved_translucency_not_done=true\n",
+    "notComplete": [
+      "Source original Improved Fog and Improved Transparency/OIT branches, cloud depth blend targets, actual Java horizon image comparison",
+      "Full source sky, original shaders and GUI setting controls, complete graphics and gameplay"
+    ]
   }
 }

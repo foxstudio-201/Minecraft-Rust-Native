@@ -5,6 +5,8 @@ mod assets;
 mod biome_visual;
 mod carver;
 mod clock;
+mod cloud;
+mod cloud_gl;
 mod collision;
 mod craft;
 mod drops;
@@ -742,6 +744,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut moon_source = None;
         let mut celestial_images = None;
         let mut weather_assets = None;
+        let mut cloud_assets = None;
         let mut startup_ui = None;
         let mut recipes = None;
         let mut smelt_recipes = None;
@@ -842,6 +845,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             }
             fluid_visuals = Some(render::FluidVisuals::load(&mut reference)?);
             if runtime_profiles.is_some() || is_proof {
+                cloud_assets = Some(cloud::CloudRuntime::from_reference(&mut reference)?);
                 weather_assets = Some(weather::WeatherAssets::load(
                     &mut reference,
                     &weather::WeatherAssets::source_file()?,
@@ -853,6 +857,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         };
         let mut renderer = Renderer::new(atlas);
         renderer.set_fluid_visuals(fluid_visuals);
+        if let Some(assets) = cloud_assets {
+            renderer.load_clouds(assets)?;
+        }
         if let Some(assets) = weather_assets {
             renderer.load_weather(assets);
         }
@@ -872,6 +879,45 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut options = startup::NativeOptions::load(&cfg.world);
         let mut settings_tab = startup::SettingsTab::Main;
         renderer.fov = options.fov as f64;
+        // Focused source cloud GPU proof uses the same real runtime helper as full regression.
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_CLOUD_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            let mut scene = new_normal_world(&cfg, 2641)?;
+            let mut camera = scene.spawn();
+            camera.x = 1417.5;
+            camera.z = 2350.5;
+            camera.y = 104.;
+            camera.yaw = 0.;
+            camera.pitch = -12.;
+            camera.motion_position = None;
+            scene.clock.total = 6000;
+            let mut live = LiveEnvironment::new(
+                lightblocks::installed_profiles()?,
+                lightblocks::installed_profiles()?,
+            );
+            live.refresh(&mut renderer, &mut scene, &camera, env, sky, moon)?;
+            renderer.sync(&mut scene, &camera);
+            let count = renderer.stats();
+            cloud_gpu_proof(
+                &mut renderer,
+                dir,
+                env,
+                sky,
+                moon,
+                &mut scene,
+                &camera,
+                &mut live,
+                count,
+            )?;
+            fs::write(dir.join("cloud-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Internal QA-only entry uses the same proof function as the complete GPU regression.
         if let Some(dir) = cfg
             .proof
@@ -7349,6 +7395,17 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         );
                         assert_eq!(renderer.stats(), count);
                         fs::write(dir.join("native-biome-visual-proof.txt"),format!("source_actual_normal_biome=true\noriginal_source_sky={:?}\nold_plains_sky={:?}\nsource_actual_fog={:?}\nsame_tick_same_geometry=true\nsource_visual_pixels_changed=true\nprobe_rebuilds={}\n",current.sky,old.sky,current.fog,live.biome_visual.rebuilds)).map_err(|e|e.to_string())?;
+                        cloud_gpu_proof(
+                            &mut renderer,
+                            dir,
+                            env,
+                            source_sky,
+                            moon,
+                            &mut source_scene,
+                            &source_camera,
+                            &mut live,
+                            count,
+                        )?;
                         source_scene.clock.total = 18000;
                         let t = Instant::now();
                         live.refresh(
@@ -8076,21 +8133,6 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                     }
                     renderer.set_crack_stage(mining_control.stage());
-                    if let Some(runtime) = live_environment.as_mut() {
-                        runtime.refresh_at(
-                            &mut renderer,
-                            &mut w,
-                            &p,
-                            env_source.as_ref().ok_or("Missing source environment")?,
-                            sky_source.as_ref().ok_or("Missing source sky")?,
-                            moon_source.as_ref().ok_or("Missing source moon")?,
-                            (water_accumulator / 0.05).clamp(0., 1.) as f32,
-                        )?;
-                    }
-                    renderer.sync(&mut w, &p);
-                    if let Some(e) = w.source_error() {
-                        return Err(e);
-                    }
                     let curr = p.physical_position();
                     let t = (water_accumulator / 0.05).clamp(0., 1.);
                     let interp = if paused {
@@ -8110,6 +8152,22 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: interp[2] as f32,
                         ..p
                     };
+                    if let Some(runtime) = live_environment.as_mut() {
+                        runtime.refresh_camera_at(
+                            &mut renderer,
+                            &mut w,
+                            &p,
+                            &render_player,
+                            env_source.as_ref().ok_or("Missing source environment")?,
+                            sky_source.as_ref().ok_or("Missing source sky")?,
+                            moon_source.as_ref().ok_or("Missing source moon")?,
+                            (water_accumulator / 0.05).clamp(0., 1.) as f32,
+                        )?;
+                    }
+                    renderer.sync(&mut w, &p);
+                    if let Some(e) = w.source_error() {
+                        return Err(e);
+                    }
                     renderer.prepare_weather(&w, &render_player, t as f32)?;
                     renderer.draw(&w, &render_player, width, height);
                     if let Some(ui) = startup_ui.as_ref() {
@@ -8923,6 +8981,7 @@ struct LiveEnvironment {
     last_weather: Option<(u32, u32)>,
     biome_visual: biome_visual::BiomeVisualCache,
     visual_probe: biome_visual::BiomeVisualProbe,
+    cloud_probe: cloud::CloudProbe,
     visual_clock_key: Option<(i64, i64)>,
 }
 impl LiveEnvironment {
@@ -8936,6 +8995,7 @@ impl LiveEnvironment {
             last_weather: None,
             biome_visual: biome_visual::BiomeVisualCache::new(),
             visual_probe: biome_visual::BiomeVisualProbe::new(),
+            cloud_probe: cloud::CloudProbe::new(),
             visual_clock_key: None,
         }
     }
@@ -8955,6 +9015,19 @@ impl LiveEnvironment {
         renderer: &mut Renderer,
         w: &mut World,
         p: &Player,
+        env: &environment::Environment,
+        sky: &environment::SkyEnvironment,
+        moon: &stars::MoonTimeline,
+        partial: f32,
+    ) -> Result<(), String> {
+        self.refresh_camera_at(renderer, w, p, p, env, sky, moon, partial)
+    }
+    fn refresh_camera_at(
+        &mut self,
+        renderer: &mut Renderer,
+        w: &mut World,
+        p: &Player,
+        camera: &Player,
         env: &environment::Environment,
         sky: &environment::SkyEnvironment,
         moon: &stars::MoonTimeline,
@@ -9009,12 +9082,19 @@ impl LiveEnvironment {
             .is_some_and(|(old_game, old_day)| old_game == gt && old_day != t)
         {
             self.visual_probe = biome_visual::BiomeVisualProbe::new();
+            self.cloud_probe = cloud::CloudProbe::new();
         }
         self.visual_clock_key = Some((gt, t));
         let (r, t_h) = w.weather.sample(1.);
         let colors = self.visual_probe.sample(gt, partial, || {
-            let a =
-                sky.sample_world(w, &mut self.biome_visual, p.eye().map(f64::from), t, r, t_h)?;
+            let a = sky.sample_world(
+                w,
+                &mut self.biome_visual,
+                camera.eye().map(f64::from),
+                t,
+                r,
+                t_h,
+            )?;
             Ok(biome_visual::BiomeVisual {
                 sky: a.sky,
                 fog: a.fog,
@@ -9024,6 +9104,116 @@ impl LiveEnvironment {
         visual.sky = colors.sky;
         visual.fog = colors.fog;
         renderer.set_proof_sky(Some(visual), moon.phase(t), rain);
+        let cloud_environment = self
+            .cloud_probe
+            .sample(gt, partial, || sky.sample_clouds(t, r, t_h))?;
+        renderer.prepare_clouds(camera.eye().map(f64::from), gt, partial, cloud_environment)?;
+        Ok(())
+    }
+}
+
+unsafe fn cloud_gpu_proof(
+    mut renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    source_sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+    mut source_scene: &mut World,
+    source_camera: &Player,
+    live: &mut LiveEnvironment,
+    count: (usize, usize),
+) -> Result<(), String> {
+    unsafe {
+        // Actual cloud pass in the same native Normal world, with
+        // no authored cloud textures or world edits. Compare same-tick
+        // pixels while suppressing geometry only in isolated QA.
+        let mut cloud_camera = *source_camera;
+        cloud_camera.pitch = 45.; // Native pitch positive looks upward.
+        live.refresh(
+            &mut renderer,
+            &mut source_scene,
+            &cloud_camera,
+            env,
+            source_sky,
+            moon,
+        )?;
+        let below = renderer.cloud_info().ok_or("Source cloud frame absent")?;
+        assert_eq!(below.0.relative, cloud::Relative::Below);
+        assert!(below.1 > 0);
+        renderer.draw(&source_scene, &cloud_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-cloud-below.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.set_cloud_qa_hidden(true);
+        renderer.draw(&source_scene, &cloud_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-cloud-no-geometry.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.set_cloud_qa_hidden(false);
+        assert!(
+            fs::read(dir.join("native-cloud-below.bmp")).map_err(|e| e.to_string())?
+                != fs::read(dir.join("native-cloud-no-geometry.bmp")).map_err(|e| e.to_string())?,
+            "Cloud A/B did not change framebuffer at the actual sky-facing camera"
+        );
+        let cloud_env = source_sky.sample_clouds(6000, 0., 0.)?;
+        renderer.prepare_clouds(
+            cloud_camera.eye().map(f64::from),
+            source_scene.clock.game_time + 1,
+            0.,
+            cloud_env,
+        )?;
+        let boundary = renderer.cloud_info().unwrap();
+        // Original gameTime+partial is continuous: 0+1 equals 1+0.
+        assert_eq!(below.0, boundary.0);
+        assert_eq!(below.2, boundary.2);
+        renderer.prepare_clouds(
+            cloud_camera.eye().map(f64::from),
+            source_scene.clock.game_time + 2,
+            0.,
+            cloud_env,
+        )?;
+        let moved = renderer.cloud_info().unwrap();
+        assert_eq!(below.0.center, moved.0.center);
+        assert_eq!(below.2, moved.2);
+        assert_ne!(below.0.offset, moved.0.offset);
+        cloud_camera.y = 192.;
+        cloud_camera.pitch = 0.;
+        live.refresh(
+            &mut renderer,
+            &mut source_scene,
+            &cloud_camera,
+            env,
+            source_sky,
+            moon,
+        )?;
+        let inside = renderer.cloud_info().unwrap();
+        assert_eq!(inside.0.relative, cloud::Relative::Inside);
+        renderer.draw(&source_scene, &cloud_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-cloud-inside.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        cloud_camera.y = 201.;
+        cloud_camera.pitch = -35.; // Native pitch negative looks downward.
+        live.refresh(
+            &mut renderer,
+            &mut source_scene,
+            &cloud_camera,
+            env,
+            source_sky,
+            moon,
+        )?;
+        let above = renderer.cloud_info().unwrap();
+        assert_eq!(above.0.relative, cloud::Relative::Above);
+        renderer.draw(&source_scene, &cloud_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-cloud-above.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        live.refresh(
+            &mut renderer,
+            &mut source_scene,
+            &source_camera,
+            env,
+            source_sky,
+            moon,
+        )?;
+        assert_eq!(renderer.stats(), count);
+        fs::write(dir.join("native-cloud-runtime-proof.txt"),format!("actual_normal_world=true\nsource_cloud_mask_loaded=true\nsource_classic_cloud_pipeline=true\nsource_cloud_projection=true\nsource_cloud_pixels_changed=true\nsource_cloud_relative_below={:?}\nsource_cloud_relative_inside={:?}\nsource_cloud_relative_above={:?}\nsource_cloud_tick_boundary_continuity=true\nsource_cloud_scroll_same_mesh=true\nsource_cloud_tint={:?}\nworld_geometry_unchanged=true\noriginal_improved_translucency_not_done=true\n",below,inside,above,below.3)).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

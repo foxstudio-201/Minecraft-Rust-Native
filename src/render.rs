@@ -386,6 +386,9 @@ pub struct Renderer {
     proof_sky: Option<crate::environment::SkyAttributes>,
     celestial_textures: Option<[u32; 9]>,
     weather_assets: Option<crate::weather::WeatherAssets>,
+    clouds: Option<crate::cloud::CloudRuntime>,
+    cloud_gl: Option<crate::cloud_gl::CloudGl>,
+    cloud_qa_hidden: bool,
     weather_textures: Option<[u32; 2]>,
     weather_frame: Option<crate::weather::WeatherFrame>,
     weather_cache: Option<crate::weather::WeatherColumnCache>,
@@ -472,6 +475,9 @@ impl Renderer {
                 proof_sky: None,
                 celestial_textures: None,
                 weather_assets: None,
+                clouds: None,
+                cloud_gl: None,
+                cloud_qa_hidden: false,
                 weather_textures: None,
                 weather_frame: None,
                 weather_cache: None,
@@ -484,6 +490,30 @@ impl Renderer {
                 tiles: (atlas.width / atlas.height) as usize,
             }
         }
+    }
+    pub unsafe fn load_clouds(&mut self, assets: crate::cloud::CloudRuntime) -> Result<(), String> {
+        self.cloud_gl = Some(unsafe { crate::cloud_gl::CloudGl::new()? });
+        self.clouds = Some(assets);
+        Ok(())
+    }
+    pub fn prepare_clouds(
+        &mut self,
+        camera: [f64; 3],
+        game_time: i64,
+        partial: f32,
+        environment: [f32; 6],
+    ) -> Result<(), String> {
+        if let Some(c) = self.clouds.as_mut() {
+            c.prepare(camera, game_time, partial, environment, 128, true)?;
+        }
+        Ok(())
+    }
+    pub fn cloud_info(&self) -> Option<(crate::cloud::CloudPosition, usize, usize, [f32; 4])> {
+        let c = self.clouds.as_ref()?;
+        Some((c.position?, c.encoded_faces, c.rebuilds, c.color))
+    }
+    pub fn set_cloud_qa_hidden(&mut self, hide: bool) {
+        self.cloud_qa_hidden = hide
     }
     pub unsafe fn load_weather(&mut self, assets: crate::weather::WeatherAssets) {
         unsafe {
@@ -744,6 +774,9 @@ impl Renderer {
         self.proof_lighting = lights;
         self.weather_frame = None;
         self.weather_cache = None;
+        if let Some(c) = self.clouds.as_mut() {
+            c.clear();
+        }
         self.mesh.clear();
         self.last = None;
     }
@@ -896,7 +929,14 @@ impl Renderer {
             glLoadIdentity();
             let top = 0.1 * (self.fov.to_radians() / 2.0).tan();
             let right = top * width as f64 / height as f64;
-            glFrustum(-right, right, -top, top, 0.1, 64.0);
+            if self.clouds.as_ref().is_some_and(|c| c.position.is_some()) {
+                // Preserve original projection in the classic vanilla cloud path.
+                // RenderPearl reversed depth is complemented for the native GL convention.
+                let m = crate::cloud::source_gl_projection(3, 128, self.fov as f32, width, height);
+                glLoadMatrixf(m.as_ptr());
+            } else {
+                glFrustum(-right, right, -top, top, 0.1, 64.0);
+            }
             glMatrixMode(GL_MODELVIEW);
             glLoadIdentity();
             glRotatef(-p.pitch, 1.0, 0.0, 0.0);
@@ -1155,6 +1195,13 @@ impl Renderer {
                         }),
                         Some(w),
                     );
+                }
+            }
+            // Source executeClassicTransparency draws clouds after translucent
+            // terrain/features and before weather, with opaque depth intact.
+            if !self.cloud_qa_hidden {
+                if let (Some(c), Some(gl)) = (&self.clouds, &self.cloud_gl) {
+                    gl.render(c, p.pitch, p.yaw);
                 }
             }
             self.draw_weather(eye);

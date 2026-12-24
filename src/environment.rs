@@ -467,6 +467,7 @@ fn rgba(v: &Value) -> Result<[f32; 4]> {
 pub struct SkyEnvironment {
     base: [SkyAttributes; 3],
     biome_profiles: crate::biome_visual::BiomeVisualProfiles,
+    cloud_environment: CloudEnvironment,
     sky: Track<3>,
     fog: Track<3>,
     star: Track<1>,
@@ -498,6 +499,7 @@ impl SkyEnvironment {
         Ok(Self {
             base: base.try_into().map_err(|_| "Sky dimension count")?,
             biome_profiles: crate::biome_visual::BiomeVisualProfiles::load(r)?,
+            cloud_environment: CloudEnvironment::from_reference(r)?,
             sky: Track::read(&tracks[SKY_BACK], period, color_value)?,
             fog: Track::read(&tracks[FOG_BACK], period, color_value)?,
             star: Track::read(&tracks[STAR_B], period, |v| Ok([f32_value(v)?]))?,
@@ -514,6 +516,9 @@ impl SkyEnvironment {
         self.sample_base(dim, a, tick, rain, thunder)
     }
     /// Original static dimension+biome spatial layer before day/timeline and weather.
+    pub fn sample_clouds(&self, tick: i64, rain: f32, thunder: f32) -> Result<[f32; 6]> {
+        self.cloud_environment.sample(0, tick, rain, thunder)
+    }
     pub fn sample_world(
         &self,
         w: &crate::world::World,
@@ -617,4 +622,107 @@ pub fn verify_sky(r: &mut Reference, dir: &Path) -> Result<String> {
         "actual_source=EnvironmentAttributeSystem_AttributeTrackSampler_WeatherAttributes\nrows={rows}\nfloat_components={}\nmax_absolute_color_error={max_color:.8}\nmax_absolute_celestial_angle_error_degrees={max_angle:.8}\nsource_plains_constant_biome=true\n",
         rows * 14
     ))
+}
+
+/// Original Overworld cloud attributes, local reference JSON with exact defaults
+/// from EnvironmentAttributes and WeatherAttributes, not an embedded proprietary asset.
+pub struct CloudEnvironment {
+    base: [[f32; 6]; 3],
+    track: Track<4>,
+}
+impl CloudEnvironment {
+    pub fn from_reference(r: &mut Reference) -> Result<Self> {
+        let mut b = Vec::new();
+        for name in DIMENSIONS {
+            let d = r.base_json(&format!("data/minecraft/dimension_type/{name}.json"))?;
+            let a = &d["attributes"];
+            let c = a
+                .get("minecraft:visual/cloud_color")
+                .map(rgba)
+                .transpose()?
+                .unwrap_or([0.; 4]);
+            let height = a
+                .get("minecraft:visual/cloud_height")
+                .map(f32_value)
+                .transpose()?
+                .unwrap_or(192.33);
+            let fog = a
+                .get("minecraft:visual/cloud_fog_end_distance")
+                .map(f32_value)
+                .transpose()?
+                .unwrap_or(2048.);
+            b.push([c[0], c[1], c[2], c[3], height, fog]);
+        }
+        let day = r.base_json("data/minecraft/timeline/day.json")?;
+        let period = day["period_ticks"]
+            .as_i64()
+            .ok_or("Missing source day period")?;
+        Ok(Self {
+            base: b.try_into().map_err(|_| "Cloud dimension count")?,
+            track: Track::read(&day["tracks"]["minecraft:visual/cloud_color"], period, rgba)?,
+        })
+    }
+    pub fn sample(&self, dim: usize, tick: i64, rain: f32, thunder: f32) -> Result<[f32; 6]> {
+        let mut a = *self.base.get(dim).ok_or("Unknown cloud dimension")?;
+        if dim == 0 {
+            let c = self.track.at(tick);
+            for i in 0..4 {
+                a[i] *= c[i]
+            }
+            for (amount, brightness, factor) in
+                [(rain - thunder, 0.24, 0.5), (thunder, 0.095, 0.94)]
+            {
+                if amount > 0. {
+                    let grey = (a[0] * 0.3 + a[1] * 0.59 + a[2] * 0.11) * brightness;
+                    for i in 0..3 {
+                        a[i] = mix(a[i], mix(a[i], grey, factor), amount)
+                    }
+                }
+            }
+        }
+        Ok(a)
+    }
+}
+#[test]
+fn source_cloud_environment_json_when_supplied() {
+    let Ok(q) = std::env::var("XYO_CLOUD_REFERENCE") else {
+        return;
+    };
+    let q = std::path::PathBuf::from(q);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = Reference::open(&jar, None, &[]).unwrap();
+    let env = CloudEnvironment::from_reference(&mut r).unwrap();
+    let data = std::fs::read(q.join("cloud-values.bin")).unwrap();
+    let mut offset = 0;
+    let mut read = || {
+        let n = u32::from_be_bytes(data[offset..offset + 4].try_into().unwrap());
+        offset += 4;
+        n
+    };
+    assert_eq!(read(), 3);
+    let mut rows = 0;
+    let mut max = 0f32;
+    for d in 0..3 {
+        let cases = read();
+        for _ in 0..cases {
+            let rain = f32::from_bits(read());
+            let thunder = f32::from_bits(read());
+            let n = read();
+            for tick in 0..n {
+                for a in env.sample(d, tick as i64, rain, thunder).unwrap() {
+                    let b = f32::from_bits(read());
+                    let e = (a - b).abs();
+                    assert!(
+                        e <= 0.000002,
+                        "Cloud environment JSON {d}/{tick}/{rain}/{thunder} {a} {b}"
+                    );
+                    max = max.max(e)
+                }
+                rows += 1;
+            }
+        }
+    }
+    assert_eq!(rows, 120002);
+    assert_eq!(offset, data.len());
+    println!("Original cloud environment from local JSON sampled {rows} cases, max error {max}");
 }
