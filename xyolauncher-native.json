@@ -2588,5 +2588,23 @@
       "Source per-chunk precipitation plus supported native random-ticking block sections in loaded Normal worlds; all original random tick callbacks and full server RNG ordering not yet implemented.",
       "Default cap1 only in live gameplay; other source cap values tested, no GUI/gamerule support yet, other precipitation callbacks pending."
     ]
+  },
+  "sourceGrassGeneration": {
+    "checkpoint": "15.0-dev",
+    "verifiedExeSha256": "E0C90564321C37C175CE3BA0F123EE1CA7B5E561CFD9EBB71D9383B611CEE91B",
+    "nativeTests": 174,
+    "generator": "overworld_source_grass_v21",
+    "sourceGrassDirectRuns": 192,
+    "sourceDirectWrites": 7031,
+    "sourceGrassCombinedTraces": 120,
+    "sourceGrassCombinedStates": 594,
+    "sourceCombinedChangedCells": 59120,
+    "sourceLichenOverworldIndex": 0,
+    "legacyV20BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true generator_v21=true natural_plains_savanna_meadow_grass=true no_manual_grass_placement=true source_support_removal=true save_reopen_exact=true targets=[(\"plains\", (-6081, 78, -1478), 116), (\"savanna\", (-2527, 67, 1917), 114), (\"meadow\", (12703, 118, 7642), 67)] bounded_source_stage9_scope=true\n",
+    "limitations": [
+      "Six exact short-grass placed-feature profiles in source stage9. Tall grass, ferns, trees, flowers and other missing stage9 features remain in development.",
+      "v21 corrects Overworld lichen feature index to 0; old generator v20 and earlier preserved for existing saves."
+    ]
   }
 }

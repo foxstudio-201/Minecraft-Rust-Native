@@ -1234,6 +1234,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_GRASS_WORLDGEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            grass_worldgen_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("grass-worldgen-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -12034,6 +12047,7 @@ unsafe fn pointed_gen_world_proof(
     }
 }
 mod freeze_surface;
+mod grass_gen;
 mod precipitation_tick;
 
 mod snowy;
@@ -12325,7 +12339,7 @@ unsafe fn freeze_worldgen_proof(
     moon: &stars::MoonTimeline,
 ) -> Result<(), String> {
     unsafe {
-        let mut w = new_normal_world(cfg, 2641)?;
+        let mut w = World::new_source(open_source_terrain(cfg, 2641)?.enable_v20()?);
         assert_eq!(
             w.source_generator_marker(),
             Some("overworld_source_freeze_v20")
@@ -12706,6 +12720,100 @@ unsafe fn precipitation_tick_world_proof(
         )
         .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-precipitation-proof.txt"),format!("normal_source_world=true actual_snowy_plains=true diagnostic_selected_columns=true original_per_chunk_selector=true runtime_snow_accumulated=true runtime_edge_water_frozen=true snowy_neighbor_updated=true source_default_cap=1 save_reopen_exact=true scheduler_rng_reopen_exact=true source_selector_hits={hits:?} report={report:?}\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn grass_worldgen_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_grass_v21")
+        );
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let mut targets = Vec::new();
+        for (region, ox, oz) in [
+            ("plains", -381, -93),
+            ("savanna", -159, 119),
+            ("meadow", 793, 477),
+        ] {
+            for x in ox..=ox + 1 {
+                w.load_chunk((x, oz));
+            }
+            let mut points = Vec::new();
+            for x in ox * 16..(ox + 2) * 16 {
+                for z in oz * 16..(oz + 1) * 16 {
+                    for y in (-64..320).rev() {
+                        if w.get(x, y, z) == SHORT_GRASS {
+                            points.push((x, y, z));
+                            break;
+                        }
+                    }
+                }
+            }
+            assert!(!points.is_empty(), "Missing source grass {region}");
+            let target = points[points.len() / 2];
+            assert!(grass_gen::supports_short_grass(w.get(
+                target.0,
+                target.1 - 1,
+                target.2
+            )));
+            p.x = target.0 as f32 + 0.5;
+            p.y = target.1 as f32 + 3.;
+            p.z = target.2 as f32 + 5.;
+            p.yaw = 0.;
+            p.pitch = -35.;
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            assert_eq!(w.get(target.0, target.1, target.2), SHORT_GRASS);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(&dir.join(format!("native-grass-{region}.bmp")), 1280, 720)
+                .map_err(|e| e.to_string())?;
+            targets.push((region, target, points.len()));
+        }
+        let target = targets[2].1;
+        let below = (target.0, target.1 - 1, target.2);
+        assert!(w.set(below, AIR));
+        assert_eq!(w.get(target.0, target.1, target.2), AIR);
+        let path = dir.join("grass-v21-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_grass_v21")
+        );
+        for (_, target, _) in &targets[..2] {
+            assert_eq!(w.get(target.0, target.1, target.2), SHORT_GRASS)
+        }
+        assert_eq!(w.get(target.0, target.1, target.2), AIR);
+        assert_eq!(w.get(below.0, below.1, below.2), AIR);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-grass-support-removed-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-grass-worldgen-proof.txt"),format!("normal_source_world=true generator_v21=true natural_plains_savanna_meadow_grass=true no_manual_grass_placement=true source_support_removal=true save_reopen_exact=true targets={targets:?} bounded_source_stage9_scope=true\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }
