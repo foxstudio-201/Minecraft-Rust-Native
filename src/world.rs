@@ -116,7 +116,7 @@ pub const CRYSTAL_START: NativeId = 169;
 pub const CRYSTAL_END: NativeId = 180;
 pub const MAX_STATE: NativeId = 180;
 pub fn block_valid(b: NativeId) -> bool {
-    b <= MAX_STATE || crate::lichen::is_lichen(b)
+    b <= MAX_STATE || crate::lichen::is_lichen(b) || b == crate::dripstone::BLOCK
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -292,6 +292,7 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
     match b {
+        crate::dripstone::BLOCK | crate::dripstone::ITEM => Some("cube/dripstone_block".into()),
         LOG_X => Some("cube/oak_log/axis=x".into()),
         LOG_Z => Some("cube/oak_log/axis=z".into()),
         DEEPSLATE => Some("cube/deepslate/axis=y".into()),
@@ -385,7 +386,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 128] = [
+pub const CATALOG: [NativeId; 129] = [
     GRASS,
     DIRT,
     STONE,
@@ -514,6 +515,7 @@ pub const CATALOG: [NativeId; 128] = [
     crate::lichen::LICHEN_ITEM,
     crate::lichen::SHEARS,
     crate::lichen_interactions::BONE_MEAL,
+    crate::dripstone::ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -2491,7 +2493,10 @@ impl World {
                         || item >= 200
                             && !matches!(
                                 item,
-                                OAK_SAPLING_ITEM | ICE_CRYSTAL_ITEM | crate::lichen::LICHEN_ITEM
+                                OAK_SAPLING_ITEM
+                                    | ICE_CRYSTAL_ITEM
+                                    | crate::lichen::LICHEN_ITEM
+                                    | crate::dripstone::ITEM
                             )
                     {
                         return true;
@@ -2657,6 +2662,9 @@ impl World {
             || held == crate::lichen_interactions::BONE_MEAL
         {
             return false;
+        }
+        if held == crate::dripstone::ITEM {
+            return crate::dripstone::place(self, p, h.block, h.face);
         }
         if held == crate::lichen::LICHEN_ITEM {
             return crate::lichen::place(self, p, h.block, h.face);
@@ -2999,7 +3007,10 @@ impl World {
             .source
             .as_ref()
             .is_some_and(|s| s.borrow().generator_marker() == "overworld_source_lichen_v16")
-            || self.edits.values().any(|&b| crate::lichen::is_lichen(b))
+            || self
+                .edits
+                .values()
+                .any(|&b| b > MAX_STATE && block_valid(b))
             || (0..51)
                 .filter(|&i| i != 41)
                 .any(|i| p.inventory_stack(i).id >= crate::source_catalog::ITEM_BASE)
@@ -4681,7 +4692,7 @@ impl World {
                                 ),
                             )
                         })?;
-                    if (projection > max_id && !(with_wide && crate::lichen::is_lichen(projection)))
+                    if (projection > max_id && !(with_wide && block_valid(projection)))
                         || palette.iter().any(|(_, s)| s == &state)
                     {
                         return Err(invalid());
@@ -4708,7 +4719,7 @@ impl World {
                 v[4].parse::<NativeId>().map_err(|_| invalid())?
             };
             if !((w.min_y() + 1)..w.max_y()).contains(&y)
-                || (b > max_id && !(with_wide && crate::lichen::is_lichen(b)))
+                || (b > max_id && !(with_wide && block_valid(b)))
                 || x.unsigned_abs() > 30_000_000
                 || z.unsigned_abs() > 30_000_000
             {
@@ -6385,5 +6396,103 @@ fn source_v15_border_preserved_v16_lichen_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "old_v15_cells={old_cells} old_border_save_preserved=true fresh_v16_natural_lichen={natural} v16_reopen_exact=true"
+    );
+}
+
+#[test]
+fn actual_pre_wide_134_save_migration_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_WIDE_MIGRATION_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let file = dir.join("source-13.4-u8-world.xyo");
+    let original = std::fs::read(&file).unwrap();
+    let mut w = World::restore_with_source(&file, open).unwrap().0;
+    assert_eq!(std::mem::size_of::<NativeId>(), 4);
+    let k = (-32, -120);
+    let next = (-31, -120);
+    assert!(w.chunks.is_empty());
+    assert_eq!(
+        w.source.as_ref().unwrap().borrow().generator_marker(),
+        "overworld_source_ice_decor_v15"
+    );
+    let mut ids = Vec::new();
+    for l in std::fs::read_to_string(dir.join("source-13.4-u8-edits.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let f = l.split('\t').collect::<Vec<_>>();
+        let p = (
+            f[0].parse::<i32>().unwrap(),
+            f[1].parse::<i32>().unwrap(),
+            f[2].parse::<i32>().unwrap(),
+        );
+        let b = f[3].parse::<NativeId>().unwrap();
+        assert_eq!(w.get(p.0, p.1, p.2), b);
+        let s = crate::palette::game_state(b);
+        assert_eq!(crate::registry::key(&s.name, &s.properties), f[4]);
+        ids.push((p, b));
+    }
+    w.load_chunk(k);
+    assert!(!w.chunks.contains_key(&next));
+    w.load_chunk(next);
+    let old = std::fs::read(dir.join("source-13.4-u8-unexplored-neighbor.bin")).unwrap();
+    assert_eq!(old.len(), 98304);
+    let mut i = 0;
+    for x in next.0 * 16..next.0 * 16 + 16 {
+        for z in next.1 * 16..next.1 * 16 + 16 {
+            for y in -64..320 {
+                assert_eq!(
+                    w.get(x, y, z),
+                    old[i] as NativeId,
+                    "old unexplored neighbor {x},{y},{z}"
+                );
+                i += 1;
+            }
+        }
+    }
+    for (p, b) in ids {
+        assert_eq!(w.get(p.0, p.1, p.2), b)
+    }
+    // Unknown but genuinely registered source state must fail the playable save load explicitly.
+    let cat = crate::source_catalog::installed().unwrap();
+    let (_, unsupported) = cat
+        .block_states()
+        .find(|(_, s)| s.name == "minecraft:oak_door")
+        .unwrap();
+    assert!(crate::palette::native_projection(unsupported).is_none());
+    let text = String::from_utf8(original.clone()).unwrap();
+    let changed = text
+        .lines()
+        .map(|l| {
+            if l.starts_with("state 0 ") {
+                format!("state 0 {}", unsupported.json())
+            } else {
+                l.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_ne!(changed, text);
+    let tmp = std::env::temp_dir().join(format!(
+        "xyocraft-unsupported-wide-{}.xyo",
+        std::process::id()
+    ));
+    std::fs::write(&tmp, changed).unwrap();
+    let err = World::restore_with_source(&tmp, open)
+        .err()
+        .expect("Unsupported playable state must reject save");
+    assert!(
+        err.to_string()
+            .contains("Unimplemented playable block state"),
+        "{err}"
+    );
+    std::fs::remove_file(tmp).unwrap();
+    assert_eq!(std::fs::read(file).unwrap(), original);
+    println!(
+        "prewide_134_save_exact=true native_id_bits=32 old_snow_crystals_exact=true old_generator_v15_preserved=true old_unexplored_neighbor_cells={i} unsupported_source_state_explicit_error=true original_save_unchanged=true"
     );
 }

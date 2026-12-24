@@ -1162,7 +1162,7 @@ impl ProofLighting {
                     let b = w.get(x, y, z);
                     let i = if b == world::FENCE
                         || world::stair_state(b).is_some()
-                        || crate::lichen::is_lichen(b)
+                        || (b > world::MAX_STATE && world::block_valid(b))
                     {
                         *by_state
                             .get(&palette::effective_state(w, (x, y, z), b).id)
@@ -1268,7 +1268,7 @@ impl ProofLighting {
                     let b = w.get(x, y, z);
                     let i = if b == world::FENCE
                         || world::stair_state(b).is_some()
-                        || crate::lichen::is_lichen(b)
+                        || (b > world::MAX_STATE && world::block_valid(b))
                     {
                         *self
                             .by_state
@@ -1521,11 +1521,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "c9a61e10bdc91bf136cf41c323493c95777b8ea790179864ee1b8e3ba90ff441",
+            "6a61425b59314ca70263403210084a23adb198b9d6d9925f85379efa279d1569",
         ),
         (
             "ao-states.tsv",
-            "00d93050b6d139ad9986da0ae6e02a3174badfedca0debff1e3ff8861bc84e31",
+            "c23fc3a1b2f35fe8a5737288d7c08e7d5292e420fd274babb8bf4fc87dee1703",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))

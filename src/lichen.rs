@@ -48,11 +48,17 @@ fn profile_path() -> Result<PathBuf, String> {
 fn load() -> Result<Data, String> {
     let path = profile_path()?;
     let shapes = std::fs::read(path.join("source-lichen-shapes.tsv")).map_err(|e| e.to_string())?;
-    let support = std::fs::read(path.join("source-lichen-tools.tsv")).map_err(|e| e.to_string())?;
+    let support_path = path.clone();
+    #[cfg(test)]
+    let support_path = std::env::var("XYO_DRIPSTONE_REFERENCE")
+        .map(PathBuf::from)
+        .unwrap_or(support_path);
+    let support =
+        std::fs::read(support_path.join("source-lichen-tools.tsv")).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&shapes))
         != "361a87efc72f7e2bf8c7365dbee1be10a16393f3b9c4c67ce5ed48a3fcdc79b1"
         || format!("{:x}", Sha256::digest(&support))
-            != "277cfc0242766b80d487eab568fe-a63fe3c4fba414cab17e4deeb842d513bed2".replace("-", "")
+            != "30447eb53e827230d2d562a3b8fe8e9b0f65be5b8bd61903b68a235d0c873895"
     {
         return Err("Lichen source fixture hash mismatch".into());
     }
@@ -153,7 +159,7 @@ fn load() -> Result<Data, String> {
     }
     if d.by_mask.iter().any(Option::is_none)
         || d.by_id.iter().any(Option::is_none)
-        || d.support.len() != 449
+        || d.support.len() != 450
     {
         return Err("Incomplete lichen source data".into());
     }

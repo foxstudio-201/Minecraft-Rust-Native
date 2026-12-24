@@ -66,7 +66,7 @@ fn props(p: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 static GAME_STATES: OnceLock<Vec<State>> = OnceLock::new();
 pub fn game_state(b: NativeId) -> &'static State {
-    if crate::lichen::is_lichen(b) {
+    if crate::lichen::is_lichen(b) || b == crate::dripstone::BLOCK {
         return crate::source_catalog::installed()
             .expect("Lichen source registry")
             .source_block(b)
@@ -222,11 +222,11 @@ pub fn game_state(b: NativeId) -> &'static State {
 }
 static GAME_IDS: OnceLock<BTreeMap<StateId, NativeId>> = OnceLock::new();
 pub fn gameplay(s: &State) -> Option<NativeId> {
-    if s.name == "minecraft:glow_lichen" {
+    if s.name == "minecraft:glow_lichen" || s.name == "minecraft:dripstone_block" {
         return crate::source_catalog::installed()
             .ok()?
             .source_block_id(s)
-            .filter(|&b| crate::lichen::is_lichen(b));
+            .filter(|&b| crate::lichen::is_lichen(b) || b == crate::dripstone::BLOCK);
     }
     let ids = GAME_IDS.get_or_init(|| {
         let mut out = BTreeMap::new();
@@ -449,3 +449,67 @@ mod tests {
 }
 
 use crate::world::NativeId;
+
+#[test]
+fn wide_palette_1025_order_and_widths_when_supplied() {
+    let Ok(_) = std::env::var("XYO_WIDE_ID_REFERENCE") else {
+        return;
+    };
+    let cat = crate::source_catalog::installed().unwrap();
+    let air = game_state(AIR);
+    let mut states = cat
+        .block_states()
+        .filter(|(_, s)| {
+            *s != air && s.name != "minecraft:glow_lichen" && s.name != "minecraft:dripstone_block"
+        })
+        .take(1024)
+        .map(|(_, s)| s)
+        .collect::<Vec<_>>();
+    states.extend(
+        cat.block_states()
+            .filter(|(_, s)| {
+                s.name == "minecraft:glow_lichen" || s.name == "minecraft:dripstone_block"
+            })
+            .map(|(_, s)| s),
+    );
+    assert_eq!(states.len(), 1153);
+    let mut a = Section::new(air);
+    let mut transitions = std::collections::BTreeSet::new();
+    transitions.insert(a.bits);
+    for (i, s) in states.iter().enumerate() {
+        let expected = cat.source_block_id(s).unwrap();
+        assert!(expected > 255);
+        a.set(i + 1, s).unwrap();
+        assert_eq!(a.state(i + 1), *s);
+        assert_eq!(cat.source_block_id(a.state(i + 1)), Some(expected));
+        let n = i + 1;
+        assert_eq!(a.bits, (usize::BITS - n.leading_zeros()) as usize);
+        transitions.insert(a.bits);
+    }
+    let a = Section::parse(&a.json()).unwrap();
+    let mut b = Section::new(air);
+    for (i, s) in states.iter().enumerate().rev() {
+        b.set(i + 1, s).unwrap();
+    }
+    let b = Section::parse(&b.json()).unwrap();
+    for i in 0..SECTION_SIZE {
+        assert_eq!(a.state(i), b.state(i));
+        assert_eq!(a.projected(i), b.projected(i));
+    }
+    assert_eq!(transitions, (0..=11).collect());
+    assert_eq!(a.bits, 11);
+    for (i, s) in states.iter().enumerate() {
+        if s.name == "minecraft:glow_lichen" || s.name == "minecraft:dripstone_block" {
+            assert_eq!(a.projected(i + 1), cat.source_block_id(s));
+        }
+    }
+    let unsupported = states
+        .iter()
+        .find(|s| native_projection(s).is_none())
+        .unwrap();
+    assert!(a.palette.iter().any(|s| s == *unsupported));
+    println!(
+        "wide_palette_distinct_states={} bit_widths=0..11 reverse_intern_order_semantic_equal=true unsupported_preserved_not_air=true wide_playable_projection_exact=true",
+        states.len() + 1
+    );
+}

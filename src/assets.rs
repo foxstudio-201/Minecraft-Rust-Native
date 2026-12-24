@@ -1302,6 +1302,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         ])
         .chain(crate::world::GOLD_ORE..=crate::world::DEEPSLATE_LAPIS_ORE)
         .chain(crate::world::CLAY..=crate::world::DEEPSLATE_EMERALD_ORE)
+        .chain([crate::dripstone::BLOCK])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;

@@ -10,6 +10,7 @@ mod cloud;
 mod cloud_gl;
 mod collision;
 mod craft;
+mod dripstone;
 mod drops;
 mod environment;
 mod falling;
@@ -1079,6 +1080,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             lichen_interaction_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
             fs::write(dir.join("lichen-interaction-focused-pass.txt"), "PASS")
                 .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_DRIPSTONE_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            let loot = loot.as_ref().ok_or("Source loot missing")?;
+            dripstone_world_proof(&cfg, &mut renderer, dir, env, sky, moon, loot)?;
+            fs::write(dir.join("dripstone-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
@@ -11196,6 +11210,106 @@ unsafe fn lichen_interaction_world_proof(
             w.get(target.0, target.1, target.2)
         );
         fs::write(dir.join("native-lichen-interaction-proof.txt"),"normal_source_world=true diagnostic_cave=true water_bucket_rightclick_wet=true empty_bucket_rightclick_dry=true bonemeal_rightclick_one_consumed=true one_new_source_face=true save_reopen_exact=true dynamic_flow_not_claimed=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn dripstone_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+    loot: &mining::Loot,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        for x in -32..=-31 {
+            w.load_chunk((x, -120));
+        }
+        let base = (-512, -10, -1914);
+        let at = |x: i32, y: i32, z: i32| (base.0 + x, base.1 + y, base.2 + z);
+        for x in -2..=5 {
+            for z in -2..=5 {
+                w.set(at(x, -1, z), STONE);
+                for y in 0..=4 {
+                    w.set(at(x, y, z), AIR);
+                }
+            }
+        }
+        w.set(at(0, 1, -1), STONE);
+        w.set(at(3, 3, 2), GLOWSTONE);
+        let mut p = w.spawn();
+        p.x = base.0 as f32 + 0.5;
+        p.y = base.1 as f32;
+        p.z = base.2 as f32 + 3.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = true;
+        p.selected = 0;
+        for i in 0..37 {
+            p.set_inventory_stack(i, ItemStack::EMPTY)
+        }
+        p.set_inventory_stack(27, ItemStack::new(dripstone::ITEM, 2));
+        p.set_inventory_stack(28, ItemStack::new(lichen::LICHEN_ITEM, 1));
+        p.set_inventory_stack(29, ItemStack::new(WOODEN_PICKAXE, 1));
+        assert!(w.interact_item(&mut p, true));
+        let block = at(0, 1, 0);
+        assert_eq!(w.get(block.0, block.1, block.2), dripstone::BLOCK);
+        assert_eq!(p.hotbar_counts[0], 1);
+        p.selected = 1;
+        assert!(w.interact_item(&mut p, true));
+        let l = at(0, 1, 1);
+        assert_eq!(w.get(l.0, l.1, l.2), lichen::state(1, false));
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-dripstone-lichen-host.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("dripstone-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(p.hotbar[0], dripstone::ITEM);
+        assert_eq!(w.get(block.0, block.1, block.2), dripstone::BLOCK);
+        p.x = base.0 as f32 + 3.5;
+        p.z = base.2 as f32 + 0.5;
+        p.yaw = -90.;
+        p.pitch = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.selected = 2;
+        p.grounded = true;
+        let h = w
+            .hit(p.eye(), p.direction(), 4.5)
+            .ok_or("Dripstone side not visible")?;
+        assert_eq!(h.block, block);
+        let mut m = mining::Controller::default();
+        assert!((0..60).any(|_| m.tick(&mut w, &mut p, true, loot)));
+        assert_eq!(w.get(block.0, block.1, block.2), AIR);
+        assert_eq!(w.get(l.0, l.1, l.2), AIR);
+        assert_eq!(p.inventory_stack(29).damage, 1);
+        assert!(
+            w.drops
+                .iter()
+                .any(|d| d.stack.id == dripstone::ITEM && d.stack.count == 1)
+        );
+        assert!(!w.drops.iter().any(|d| d.stack.id == lichen::LICHEN_ITEM));
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-dripstone-mined.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-dripstone-proof.txt"),"normal_source_world=true diagnostic_cave=true actual_source_wide_block_item=true source_lichen_host=true save_reopen_exact=true actual_pickaxe_drop=true no_wrong_lichen_drop=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }

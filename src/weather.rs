@@ -470,7 +470,7 @@ impl WeatherAssets {
             .join("source-weather-height-states.tsv");
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "0015da595d42554aa5f3dcf7f6a0e614be1f53cd66701be7ed436f86efecefb6"
+            != "cca97f9bc69a71f4a35407afed6b770963cdf6c3a9347ff2c1008553e8a6b2bd"
         {
             return Err("Source weather motion-blocking cache hash mismatch".into());
         }
@@ -494,7 +494,7 @@ impl WeatherAssets {
                 return Err("Duplicate weather height profile".into());
             }
         }
-        if profiles.len() != 321 && profiles.len() != 449 {
+        if profiles.len() != 321 && profiles.len() != 449 && profiles.len() != 450 {
             return Err(format!(
                 "Incomplete 26.4.1 weather height profiles: {}",
                 profiles.len()
@@ -583,7 +583,7 @@ impl WeatherColumnCache {
                     let id = w.get(x, y, z);
                     let blocking = if id == crate::world::FENCE
                         || crate::world::stair_state(id).is_some()
-                        || crate::lichen::is_lichen(id)
+                        || (id > crate::world::MAX_STATE && crate::world::block_valid(id))
                     {
                         let state = crate::palette::effective_state(w, (x, y, z), id);
                         *states

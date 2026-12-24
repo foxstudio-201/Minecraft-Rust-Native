@@ -114,12 +114,14 @@ impl LichenGen {
         let deferred = hosts
             .iter()
             .filter(|n| {
-                !(0..=MAX_STATE).any(|b| crate::palette::game_state(b).name.as_str() == n.as_str())
+                !cat.block_states().any(|(_, s)| {
+                    s.name.as_str() == n.as_str() && crate::palette::gameplay(s).is_some()
+                })
             })
             .cloned()
             .collect::<Vec<_>>();
-        if deferred != vec!["minecraft:dripstone_block".to_owned()] {
-            return Err(format!("Unexpected source host set deferred {deferred:?}"));
+        if !deferred.is_empty() {
+            return Err(format!("Unexpected unsupported source host {deferred:?}"));
         }
         let mut selected = BTreeSet::new();
         for b in biomes {

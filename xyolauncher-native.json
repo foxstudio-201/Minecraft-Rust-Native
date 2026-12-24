@@ -2399,5 +2399,22 @@
       "Bone meal available as supported item; crafting from bone and broader farming is separate.",
       "No full source world parity."
     ]
+  },
+  "sourceDripstoneBlock": {
+    "checkpoint": "13.9-dev",
+    "verifiedExeSha256": "5CF88EA251AE26015684FCF2C4EB6F38B3244036CC40B658D16BE30AA5A64626",
+    "nativeTests": 144,
+    "sourceLightProfiles": 450,
+    "sourceDripstoneMining": 12,
+    "sourceGlowLichenHosts": 10,
+    "legacySaveNeighborCells": 98304,
+    "widePaletteDistinctStates": 1154,
+    "widePaletteWidths": "0..11",
+    "runtimeProof": "normal_source_world=true diagnostic_cave=true actual_source_wide_block_item=true source_lichen_host=true save_reopen_exact=true actual_pickaxe_drop=true no_wrong_lichen_drop=true\n",
+    "limitations": [
+      "Natural dripstone features and pointed dripstone not yet supported.",
+      "37,840 registered states are not all playable.",
+      "No full source world parity."
+    ]
   }
 }

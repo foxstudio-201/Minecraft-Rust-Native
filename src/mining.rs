@@ -28,6 +28,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "snow" => Some((0.1, false)),
         "glow_lichen" => Some((0.2, true)),
+        "dripstone_block" => Some((1.5, false)),
         "ice_crystal" => Some((1.5, true)),
         "clay" => Some((0.6, true)),
         "magma_block" => Some((0.5, false)),
@@ -455,7 +456,7 @@ impl Loot {
         let mut by_tool = BTreeMap::new();
         let mut by_stone = BTreeMap::new();
         let mut by_shovel = BTreeMap::new();
-        for b in 1..=MAX_STATE {
+        for b in (1..=MAX_STATE).chain([crate::dripstone::BLOCK]) {
             let name = &crate::palette::game_state(b).name;
             let Some((hard, correct)) = hardness(name) else {
                 continue;
@@ -742,7 +743,11 @@ impl Loot {
             });
         }
         if id == crate::lichen::SHEARS {
-            return None;
+            return if b == crate::dripstone::BLOCK {
+                Some(&[])
+            } else {
+                None
+            };
         } // unverified source shears behavior on non-lichen is not silently replaced
         if shovel(id) {
             return self.by_shovel.get(&b)?.as_deref();
