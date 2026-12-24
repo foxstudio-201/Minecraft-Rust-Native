@@ -120,6 +120,7 @@ pub(crate) fn prototype_atlas() -> Atlas {
         }
     }
     Atlas {
+        animated: Vec::new(),
         image,
         width: 160,
         height: 16,
@@ -489,6 +490,9 @@ pub struct Renderer {
     fluid_clock: std::time::Instant,
     qa_fluid_frame: Option<u64>,
     tex: u32,
+    animated_atlas: Vec<assets::AnimationTile>,
+    atlas_tick: std::cell::Cell<Option<u64>>,
+    qa_atlas_tick: std::cell::Cell<Option<u64>>,
     hud: Option<HudTextures>,
     models: BTreeMap<String, Vec<ModelQuad>>,
     weights: BTreeMap<String, Vec<u32>>,
@@ -589,6 +593,9 @@ impl Renderer {
                 fluid_clock: std::time::Instant::now(),
                 qa_fluid_frame: None,
                 tex,
+                animated_atlas: atlas.animated,
+                atlas_tick: std::cell::Cell::new(Some(0)),
+                qa_atlas_tick: std::cell::Cell::new(None),
                 hud,
                 models: atlas.models,
                 weights: atlas.weights,
@@ -1158,8 +1165,39 @@ impl Renderer {
     pub fn set_drop_fixture(&mut self, body: Option<crate::drops::DropBody>) {
         self.drop_fixture = body;
     }
+    pub fn set_qa_atlas_tick(&self, tick: Option<u64>) {
+        self.qa_atlas_tick.set(tick);
+    }
+    pub fn source_animated_atlas_tiles(&self) -> usize {
+        self.animated_atlas.len()
+    }
+    unsafe fn update_atlas_tick(&self, tick: u64) {
+        if self.atlas_tick.get() == Some(tick) {
+            return;
+        }
+        self.atlas_tick.set(Some(tick));
+        unsafe {
+            glBindTexture(GL_TEXTURE_2D, self.tex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            for tile in &self.animated_atlas {
+                let rgba = tile.rgba(tick);
+                glTexSubImage2D(
+                    GL_TEXTURE_2D,
+                    0,
+                    (tile.tile * tile.size) as i32,
+                    0,
+                    tile.size as i32,
+                    tile.size as i32,
+                    GL_RGBA,
+                    GL_UNSIGNED_BYTE,
+                    rgba.as_ptr().cast(),
+                );
+            }
+        }
+    }
     pub unsafe fn draw_without_hud(&self, w: &World, p: &Player, width: i32, height: i32) {
         unsafe {
+            self.update_atlas_tick(self.qa_atlas_tick.get().unwrap_or(w.clock.game_time as u64));
             let (width, height) = (width.max(1), height.max(1));
             glEnable(GL_DEPTH_TEST);
             glDepthFunc(GL_LEQUAL);

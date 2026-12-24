@@ -2219,7 +2219,10 @@ pub struct Animation {
 impl Animation {
     pub fn load(r: &mut crate::assets::Reference, name: &str, animated: bool) -> Result<Self> {
         let path = format!("assets/minecraft/textures/block/{name}.png");
-        let data = r.read(&path)?;
+        Self::load_path(r, &path, animated)
+    }
+    pub fn load_path(r: &mut crate::assets::Reference, path: &str, animated: bool) -> Result<Self> {
+        let data = r.read(path)?;
         let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
@@ -2311,6 +2314,28 @@ impl Animation {
             interpolate: a["interpolate"].as_bool().unwrap_or(false),
             pixels,
         })
+    }
+    // Original SpriteContents animation state chooses a frame at each 20 Hz
+    // texture tick; original interpolation uses source subframe/time fraction,
+    // quantized to thousandths. CPU upload preserves the exact base-level pixels.
+    pub fn interpolated_rgba(&self, tick: u64) -> Vec<u8> {
+        let mut t = tick % self.cycle();
+        for (i, &(frame, duration)) in self.sequence.iter().enumerate() {
+            if t < duration as u64 {
+                if !self.interpolate || t == 0 {
+                    return self.pixels[frame].clone();
+                }
+                let next = self.sequence[(i + 1) % self.sequence.len()].0;
+                let mix = ((t as f32 / duration as f32) * 1000.) as i32 as f32 / 1000.;
+                return self.pixels[frame]
+                    .iter()
+                    .zip(&self.pixels[next])
+                    .map(|(&a, &b)| ((a as f32 * (1. - mix) + b as f32 * mix).round()) as u8)
+                    .collect();
+            }
+            t -= duration as u64;
+        }
+        unreachable!()
     }
     pub fn cycle(&self) -> u64 {
         self.sequence.iter().map(|(_, t)| *t as u64).sum()

@@ -451,7 +451,34 @@ impl Default for Face {
         }
     }
 }
+pub(crate) struct AnimationTile {
+    pub tile: usize,
+    pub size: usize,
+    pub source: std::sync::Arc<crate::fluid::Animation>,
+    pub tint: [u8; 3],
+}
+impl AnimationTile {
+    pub fn rgba(&self, tick: u64) -> Vec<u8> {
+        let img = Image {
+            width: self.source.width as usize,
+            height: self.source.height as usize,
+            rgba: self.source.interpolated_rgba(tick),
+        };
+        let mut out = Vec::with_capacity(self.size * self.size * 4);
+        for y in 0..self.size {
+            for x in 0..self.size {
+                let mut s = sample(&img, x, y, self.size);
+                for i in 0..3 {
+                    s[i] = ((s[i] as f32 * self.tint[i] as f32 / 255.).round()) as u8
+                }
+                out.extend_from_slice(&s);
+            }
+        }
+        out
+    }
+}
 pub(crate) struct Atlas {
+    pub(crate) animated: Vec<AnimationTile>,
     pub(crate) image: Vec<u8>,
     pub(crate) width: i32,
     pub(crate) height: i32,
@@ -1250,6 +1277,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             crate::world::POWDER_SNOW,
         ])
         .chain(crate::world::GOLD_ORE..=crate::world::DEEPSLATE_LAPIS_ORE)
+        .chain(crate::world::CLAY..=crate::world::DEEPSLATE_EMERALD_ORE)
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;
@@ -1276,14 +1304,32 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     );
     let _ = include_shape_proof;
     let mut images = BTreeMap::new();
+    let mut animated = BTreeMap::<String, std::sync::Arc<crate::fluid::Animation>>::new();
     let mut size = 16;
     for layers in &tile_keys {
         for l in layers {
             if !images.contains_key(&l.path) {
-                let p = png(r.read(&l.path)?)?;
+                let mut p = png(r.read(&l.path)?)?;
+                // Resourcepack precedence is handled by Reference for both PNG
+                // and optional metadata; source image must have square atlas frames.
+                let has_animation = r
+                    .read(&format!("{}.mcmeta", l.path))
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                    .is_some_and(|m| m["animation"].is_object());
+                if has_animation {
+                    let animation =
+                        std::sync::Arc::new(crate::fluid::Animation::load_path(r, &l.path, true)?);
+                    p = Image {
+                        width: animation.width as usize,
+                        height: animation.height as usize,
+                        rgba: animation.interpolated_rgba(0),
+                    };
+                    animated.insert(l.path.clone(), animation);
+                }
                 if p.width != p.height || p.width > 256 {
                     return Err(format!(
-                        "Animated or >256px texture unsupported in this cube milestone: {}",
+                        "Non-square or >256px atlas frame unsupported: {}",
                         l.path
                     ));
                 }
@@ -1292,6 +1338,26 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             }
         }
     }
+    let mut animated_tiles = Vec::new();
+    for (tile, layers) in tile_keys.iter().enumerate() {
+        if layers.iter().any(|l| animated.contains_key(&l.path)) {
+            if layers.len() != 1 {
+                return Err("Animated layered atlas tile pending source composite".into());
+            }
+            let l = &layers[0];
+            let source = animated.get(&l.path).unwrap().clone();
+            animated_tiles.push(AnimationTile {
+                tile,
+                size,
+                source,
+                tint: l.tint,
+            });
+        }
+    }
+    report.push_str(&format!(
+        "source_animated_atlas_tiles={}\n",
+        animated_tiles.len()
+    ));
     let width = tile_keys.len() * size;
     let mut rgba = vec![0; width * size * 4];
     for (tile, layers) in tile_keys.iter().enumerate() {
@@ -1350,6 +1416,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     };
     report.push_str(&format!("hud_hotbar_source=assets/minecraft/textures/gui/sprites/hud/hotbar.png {}x{}\nhud_selection_source=assets/minecraft/textures/gui/sprites/hud/hotbar_selection.png {}x{}\nhud_crosshair_source=assets/minecraft/textures/gui/sprites/hud/crosshair.png {}x{}\nhotbar_slots=9\n",hud.hotbar.width,hud.hotbar.height,hud.selection.width,hud.selection.height,hud.crosshair.width,hud.crosshair.height));
     Ok(Atlas {
+        animated: animated_tiles,
         image: rgba,
         width: width as i32,
         height: size as i32,
@@ -1416,4 +1483,49 @@ mod tests {
         assert!(texture_ref("#missing", &vars).is_err());
         assert!(path("minecraft:../x", "models", "json").is_err());
     }
+}
+
+#[test]
+fn original_magma_atlas_animation_when_supplied() {
+    let Ok(jar) = std::env::var("XYO_REFERENCE_JAR") else {
+        return;
+    };
+    let mut r = Reference::open(std::path::Path::new(&jar), None, &[]).unwrap();
+    let a = crate::fluid::Animation::load_path(
+        &mut r,
+        "assets/minecraft/textures/block/magma.png",
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        (a.width, a.height, a.cycle(), a.pixels.len(), a.interpolate),
+        (16, 16, 24, 3, true)
+    );
+    assert_eq!(a.sequence, vec![(0, 8), (1, 8), (2, 8)]);
+    let raw = png(r.read("assets/minecraft/textures/block/magma.png").unwrap()).unwrap();
+    assert_eq!((raw.width, raw.height), (16, 48));
+    for frame in 0..3 {
+        assert_eq!(
+            a.interpolated_rgba((frame * 8) as u64),
+            raw.rgba[frame * 1024..(frame + 1) * 1024]
+        );
+    }
+    for frame in 0..3 {
+        for sub in 0..8 {
+            let native = a.interpolated_rgba((frame * 8 + sub) as u64);
+            let t = sub as f32 / 8.;
+            for i in 0..1024 {
+                let aa = raw.rgba[frame * 1024 + i];
+                let bb = raw.rgba[((frame + 1) % 3) * 1024 + i];
+                assert_eq!(
+                    native[i],
+                    (aa as f32 * (1. - t) + bb as f32 * t).round() as u8
+                );
+            }
+        }
+    }
+    assert_eq!(a.interpolated_rgba(24), a.interpolated_rgba(0));
+    println!(
+        "source_magma_texture_frames=3 duration=8 tick_cycle=24 rgba_component_samples=24576 source_interpolation=true"
+    );
 }

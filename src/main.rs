@@ -38,6 +38,7 @@ mod stars;
 mod startup;
 mod tool;
 mod travel;
+mod underground;
 mod weather;
 mod world;
 mod worldgen;
@@ -935,6 +936,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             fs::write(dir.join("oit-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_UNDERGROUND_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            remaining_underground_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("underground-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -1087,7 +1101,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if live_form_source {
                         assert!(restored.has_source_terrain());
                         let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
-                        assert!(text.contains("generator overworld_source_ice_ores_post_v12"));
+                        assert!(text.contains("generator overworld_source_all_underground_v13"));
                     }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
@@ -2900,7 +2914,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     assert!(
                         fs::read_to_string(&ore_save)
                             .map_err(|e| e.to_string())?
-                            .contains("generator overworld_source_ice_ores_post_v12")
+                            .contains("generator overworld_source_all_underground_v13")
                     );
                     fs::write(dir.join("native-deep-ore-proof.txt"),"actual_normal_v11_deep_ores=true\nsource_natural_diamond_exposure=true\nsource_before_after_worlds=true\nsource_deep_ore_save_reopen=true\nlegacy_v1_v10_preserved=true\n").map_err(|e|e.to_string())?;
                     let ore_mining_dir =
@@ -7353,10 +7367,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         renderer.set_proof_sky(None, 0, 0.);
                         // A real Normal source cave and its original light/AO profiles at negative y.
                         // The single redstone block is an explicitly edited QA target.
-                        let redstone_dir = profiles
-                            .parent()
-                            .ok_or("Missing source light QA parent")?
-                            .with_file_name("milestone-120dev-light-profiles-reference");
+                        let redstone_dir = lightblocks::installed_profiles()?;
                         let mut red_scene = new_normal_world(&cfg, 2641)?;
                         let mut red_camera = red_scene.spawn();
                         red_camera.x = 17.5;
@@ -7421,7 +7432,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         renderer.draw(&red_scene, &red_camera, 1280, 720);
                         Renderer::capture(&dir.join("native-redstone-reset.bmp"), 1280, 720)
                             .map_err(|e| e.to_string())?;
-                        fs::write(dir.join("native-redstone-light-proof.txt"),format!("source_profiles=297\nsource_vertical_world_height=384\nsource_world_min_y=-64\nredstone_edited_native_normal_fixture=true\nsource_redstone_right_click_activation=true\nblocklight_before={red_before}\nredstone_emission=9\nneighbor_blocklight=8\nsource_incremental_equals_full=true\nsource_lit_save_reopen=true\nprevious_source_fixture_only=true\n")).map_err(|e|e.to_string())?;
+                        fs::write(dir.join("native-redstone-light-proof.txt"),format!("source_profiles=301\nsource_vertical_world_height=384\nsource_world_min_y=-64\nredstone_edited_native_normal_fixture=true\nsource_redstone_right_click_activation=true\nblocklight_before={red_before}\nredstone_emission=9\nneighbor_blocklight=8\nsource_incremental_equals_full=true\nsource_lit_save_reopen=true\nprevious_source_fixture_only=true\n")).map_err(|e|e.to_string())?;
 
                         // Use the very same default-runtime environment helper and verified local
                         // profile cache on the actual Normal source terrain.
@@ -7554,7 +7565,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         assert!(
                             fs::read_to_string(&file)
                                 .map_err(|e| e.to_string())?
-                                .contains("generator overworld_source_ice_ores_post_v12")
+                                .contains("generator overworld_source_all_underground_v13")
                         );
                         fs::write(dir.join("native-clock-runtime-proof.txt"),format!("actual_default_runtime_shared_helper=true\nlocal_profiles_hash_valid=true\nsource_real_normal_world=true\nsource_day_night_sky=true\nsource_clock_wrap=23995_to_24005\nclock_save_reopen=true\nlight_volume_initial_mesh_ms={initial}\nlight_table_refresh_us={recolor}\nterrain_mesh_count_unchanged=true\nclear_weather_only=true\n")).map_err(|e|e.to_string())?;
 
@@ -7573,7 +7584,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         // Actual Normal Ice Caves world, not a Flat fixture or copied Java mesh.
                         let mut old_ice =
                             World::new_source(open_source_terrain(&cfg, 2641)?.enable_v11()?);
-                        let mut new_ice = new_normal_world(&cfg, 2641)?;
+                        let mut new_ice =
+                            World::new_source(open_source_terrain(&cfg, 2641)?.enable_v12()?);
                         let seed_chunk = (-512, -88);
                         for x in seed_chunk.0..=seed_chunk.0 + 1 {
                             old_ice.load_chunk((x, seed_chunk.1));
@@ -9272,6 +9284,156 @@ impl LiveEnvironment {
 // Controlled actual Normal source world QA: original terrain/resources/camera; a
 // deliberately marked stone wall at the source fog transition provides cloud-depth overlap.
 // This does not claim an original Java world screenshot or natural mountain placement.
+
+// Actual source Normal terrain. Source features spawn before camera inspection;
+// optional labelled cutaway only clears surrounding blocks, never the target.
+unsafe fn remaining_underground_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut report = String::new();
+        for (label, cx, cz, target, lo, hi) in [
+            ("emerald", 64, 176, world::EMERALD_ORE, 90, 150),
+            ("clay", 508, 463, world::CLAY, 10, 60),
+            ("magma", 508, 463, world::MAGMA_BLOCK, 40, 70),
+        ] {
+            let mut w = new_normal_world(cfg, 2641)?;
+            for x in cx..=cx + 1 {
+                w.load_chunk((x, cz));
+            }
+            if let Some(e) = w.source_error() {
+                return Err(e);
+            }
+            let mut old = World::new_source(open_source_terrain(cfg, 2641)?.enable_v12()?);
+            for x in cx..=cx + 1 {
+                old.load_chunk((x, cz));
+            }
+            let mut pos = None;
+            let mut exposed = None;
+            for x in cx * 16..(cx + 2) * 16 {
+                for z in cz * 16..(cz + 1) * 16 {
+                    for y in lo..=hi {
+                        if w.get(x, y, z) == target && old.get(x, y, z) != target {
+                            let b = old.get(x, y, z);
+                            if pos.is_none() {
+                                pos = Some(((x, y, z), b));
+                            }
+                            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                                if (1..=3).all(|n| {
+                                    w.get(x + dx * n, y, z + dz * n) == AIR
+                                        && w.get(x + dx * n, y + 1, z + dz * n) == AIR
+                                }) {
+                                    exposed = Some(((x, y, z), b, dx, dz));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let (p, b, dx, dz, cut) = if let Some((p, b, dx, dz)) = exposed {
+                (p, b, dx, dz, false)
+            } else {
+                let (p, b) = pos.ok_or(format!("No actual generated {label}"))?;
+                // Inspection cutaway, isolated world only: preserve source feature itself.
+                for x in p.0 + 1..=p.0 + 3 {
+                    for y in p.1 - 1..=p.1 + 2 {
+                        for z in p.2 - 1..=p.2 + 1 {
+                            w.set((x, y, z), AIR);
+                        }
+                    }
+                }
+                (p, b, 1, 0, true)
+            };
+            let (x, y, z) = p;
+            assert_eq!(w.get(x, y, z), target);
+            assert!(!w.edits.contains_key(&p));
+            let mut cam = w.spawn();
+            cam.x = x as f32 + 0.5 + dx as f32 * 2.2;
+            cam.y = y as f32 - 1.12;
+            cam.z = z as f32 + 0.5 + dz as f32 * 2.2;
+            cam.yaw = (-(dx as f32)).atan2(dz as f32).to_degrees();
+            cam.pitch = 0.;
+            cam.motion_position = None;
+            w.set((x + dx * 2, y + 1, z + dz * 2), GLOWSTONE); // explicit inspection lamp
+            let mut live = LiveEnvironment::new(
+                lightblocks::installed_profiles()?,
+                lightblocks::installed_profiles()?,
+            );
+            live.refresh(renderer, &mut w, &cam, env, sky, moon)?;
+            renderer.sync(&mut w, &cam);
+            if let Some(e) = w.source_error() {
+                return Err(e);
+            }
+            renderer.set_qa_fluid_frame(Some(0));
+            renderer.set_qa_atlas_tick(Some(0));
+            renderer.draw(&w, &cam, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-underground-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            if label == "magma" {
+                assert!(renderer.source_animated_atlas_tiles() > 0);
+                renderer.set_qa_atlas_tick(Some(4));
+                renderer.draw(&w, &cam, 1280, 720);
+                Renderer::capture(
+                    &dir.join("native-underground-magma-interpolated.bmp"),
+                    1280,
+                    720,
+                )
+                .map_err(|e| e.to_string())?;
+                renderer.set_qa_atlas_tick(Some(8));
+                renderer.draw(&w, &cam, 1280, 720);
+                Renderer::capture(&dir.join("native-underground-magma-frame1.bmp"), 1280, 720)
+                    .map_err(|e| e.to_string())?;
+                let a = fs::read(dir.join("native-underground-magma.bmp"))
+                    .map_err(|e| e.to_string())?;
+                let b = fs::read(dir.join("native-underground-magma-interpolated.bmp"))
+                    .map_err(|e| e.to_string())?;
+                let c = fs::read(dir.join("native-underground-magma-frame1.bmp"))
+                    .map_err(|e| e.to_string())?;
+                let diff = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(x, y)| x != y).count();
+                assert!(diff(&a, &b) > 0 && diff(&b, &c) > 0);
+                report += &format!(
+                    "actual_source_magma_animated_tiles={} changed_bytes_0_4={} changed_bytes_4_8={}\n",
+                    renderer.source_animated_atlas_tiles(),
+                    diff(&a, &b),
+                    diff(&b, &c)
+                );
+            }
+            renderer.set_qa_atlas_tick(None);
+            renderer.set_qa_fluid_frame(None);
+            let file = dir.join(format!("native-underground-{label}.xyo"));
+            w.save(&file, &cam).map_err(|e| e.to_string())?;
+            let (reopened, _) =
+                World::restore_with_source(&file, |seed| open_source_terrain(cfg, seed))
+                    .map_err(|e| e.to_string())?;
+            assert_eq!(reopened.get(x, y, z), target);
+            assert!(!reopened.edits.contains_key(&p));
+            assert!(
+                fs::read_to_string(&file)
+                    .map_err(|e| e.to_string())?
+                    .contains("generator overworld_source_all_underground_v13")
+            );
+            report += &format!(
+                "{label}_actual_source_pos={p:?} prior_v12={} now_v13={} inspection_cutaway={cut} qa_lamp=true generated_target_unedited=true saved_reopened=true\n",
+                crate::palette::game_state(b).name,
+                crate::palette::game_state(target).name
+            );
+        }
+        fs::write(dir.join("native-remaining-underground-proof.txt"), report)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
 unsafe fn oit_horizon_proof(
     cfg: &Launch,
     renderer: &mut Renderer,

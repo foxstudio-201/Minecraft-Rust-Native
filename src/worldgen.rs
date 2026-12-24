@@ -2859,7 +2859,10 @@ pub struct SourceTerrain {
     blobs: Option<crate::ore_feature::BlobSet>,
     deep_ores: Option<crate::ore_feature::DeepSet>,
     ice_ores: Option<crate::ore_feature::IceSet>,
+    remaining: Option<crate::underground::RemainingSet>,
+    decoration_post: Vec<crate::ore_feature::Pos>,
     source_biome_masks: std::collections::HashMap<(i32, i32), u16>,
+    source_full_feature_masks: std::collections::HashMap<(i32, i32), u64>,
     source_post: std::collections::HashMap<(i32, i32), Vec<[i32; 3]>>,
     order: std::collections::VecDeque<(i32, i32)>,
     pub error: Option<String>,
@@ -2909,7 +2912,10 @@ impl SourceTerrain {
             blobs: None,
             deep_ores: None,
             ice_ores: None,
+            remaining: None,
+            decoration_post: Default::default(),
             source_biome_masks: Default::default(),
+            source_full_feature_masks: Default::default(),
             source_post: Default::default(),
             order: Default::default(),
             error: None,
@@ -3112,7 +3118,28 @@ impl SourceTerrain {
         Ok(self)
     }
     pub fn enable_latest(self) -> Result<Self> {
+        self.enable_v12()?.enable_remaining(true)
+    }
+    pub fn enable_v12(self) -> Result<Self> {
         self.enable_v11()?.enable_ice_ores(true)
+    }
+    pub fn enable_remaining(mut self, enabled: bool) -> Result<Self> {
+        if enabled {
+            if self.ice_ores.is_none() {
+                return Err("All underground requires existing v12".into());
+            }
+            let names = self
+                .biomes
+                .entries
+                .iter()
+                .map(|b| b.name.clone())
+                .collect::<std::collections::BTreeSet<_>>();
+            self.remaining = Some(crate::underground::RemainingSet::load(
+                &mut self.reference,
+                names,
+            )?);
+        }
+        Ok(self)
     }
     pub fn enable_v11(self) -> Result<Self> {
         self.enable_v10()?.enable_deep_ores(true)
@@ -3149,7 +3176,9 @@ impl SourceTerrain {
             .enable_postprocessing(true)
     }
     pub fn generator_marker(&self) -> &'static str {
-        if self.ice_ores.is_some() {
+        if self.remaining.is_some() {
+            "overworld_source_all_underground_v13"
+        } else if self.ice_ores.is_some() {
             "overworld_source_ice_ores_post_v12"
         } else if self.deep_ores.is_some() {
             "overworld_source_deep_ores_post_v11"
@@ -3262,6 +3291,8 @@ impl SourceTerrain {
             .map(|c| c.generate(self.seed, (cx, cz)).0);
         let mut projected = std::collections::HashMap::<String, u8>::new();
         let mut source_mask = 0u16;
+        let mut full_feature_mask = 0u64;
+        let mut full_feature_biomes = std::collections::HashSet::<String>::new();
         for x in 0..16usize {
             for z in 0..16usize {
                 let gx = tops[(x + 1).min(15) * 16 + z] - tops[x.saturating_sub(1) * 16 + z];
@@ -3277,6 +3308,14 @@ impl SourceTerrain {
                     let kind = raw[idx];
                     let carved = mask.as_ref().is_some_and(|m| m.get(x, z, y));
                     let biome = self.biomes.get(p);
+                    if let (Some(r), Some(i)) = (&self.remaining, &self.ice_ores) {
+                        if !full_feature_biomes.contains(biome) {
+                            full_feature_mask |=
+                                r.mask(biome).ok_or("Source full-block remaining biome")?
+                                    | i.mask(biome).ok_or("Source full-block ice biome")?;
+                            full_feature_biomes.insert(biome.to_owned());
+                        }
+                    }
                     if self.ordered_enabled {
                         source_mask |= crate::ore_feature::biome_ore_mask(biome)
                             .ok_or("Unknown source full-block biome feature mask")?;
@@ -3439,6 +3478,10 @@ impl SourceTerrain {
         }
         if self.ordered_enabled {
             self.source_biome_masks.insert((cx, cz), source_mask);
+            if self.remaining.is_some() {
+                self.source_full_feature_masks
+                    .insert((cx, cz), full_feature_mask);
+            }
         }
         self.source_post
             .insert((cx, cz), post.into_iter().flatten().collect());
@@ -3464,6 +3507,7 @@ impl SourceTerrain {
             if let Some(c) = self.order.pop_front() {
                 self.chunks.remove(&c);
                 self.source_biome_masks.remove(&c);
+                self.source_full_feature_masks.remove(&c);
                 self.source_post.remove(&c);
             }
         }
@@ -3471,10 +3515,22 @@ impl SourceTerrain {
     }
     pub fn source_postprocessing(&mut self, k: (i32, i32)) -> Result<Vec<[i32; 3]>> {
         self.raw_chunk(k)?;
-        self.source_post
+        let mut result = self
+            .source_post
             .get(&k)
             .cloned()
-            .ok_or("Missing source post-processing record".into())
+            .ok_or("Missing source post-processing record".to_string())?;
+        if self.remaining.is_some() {
+            for &(x, y, z) in &self.decoration_post {
+                if (x.div_euclid(16), z.div_euclid(16)) == k {
+                    result.push([x, y, z]);
+                }
+            }
+            // Original ProtoChunk stores marks per section, including duplicates;
+            // original LevelChunk processes sections in ascending Y, insertion order within section.
+            result.sort_by_key(|p| p[1].div_euclid(16));
+        }
+        Ok(result)
     }
     pub fn verify_source_post(&mut self, dir: &Path) -> Result<String> {
         let mut count = 0;
@@ -3564,6 +3620,7 @@ impl SourceTerrain {
         let blobs = self.blobs.clone();
         let deep = self.deep_ores.clone();
         let ice = self.ice_ores.clone();
+        let remaining = self.remaining.clone();
         let mut mask = 0u64;
         if !self.ordered_enabled {
             for x in (k.0 - 1) * 4..(k.0 + 2) * 4 {
@@ -3582,13 +3639,23 @@ impl SourceTerrain {
         for cx in k.0 - 1..=k.0 + 1 {
             for cz in k.1 - 1..=k.1 + 1 {
                 let c = self.raw_chunk((cx, cz))?;
-                if let Some(b) = &blobs {
-                    // Original FeatureSorter collects all biome IDs stored in nearby chunk sections.
+                if remaining.is_some() {
+                    // In 26.4.1, CachedChunkBiomeResolver upscales to actual block
+                    // biome palettes; raw quart-only selection misses border biomes.
+                    mask |= *self
+                        .source_full_feature_masks
+                        .get(&(cx, cz))
+                        .ok_or("Missing source full-block feature mask")?;
+                } else if let Some(b) = &blobs {
+                    // Older native generator versions keep their established raw quart selection.
                     for x in cx * 4..cx * 4 + 4 {
                         for z in cz * 4..cz * 4 + 4 {
                             for y in -16..80 {
                                 let q = self.biomes.quart([x, y, z]);
                                 let name = &self.biomes.entries[q].name;
+                                if let Some(r) = &remaining {
+                                    mask |= r.mask(name).ok_or("Unknown source remaining biome")?;
+                                }
                                 mask |= if let Some(i) = &ice {
                                     i.mask(name).ok_or("Unknown native ice ore biome")?
                                 } else if let Some(d) = &deep {
@@ -3647,7 +3714,9 @@ impl SourceTerrain {
         };
         if let Some(blobs) = &blobs {
             let mut writes = std::collections::BTreeMap::<crate::ore_feature::Pos, u8>::new();
-            let count = if ice.is_some() {
+            let count = if remaining.is_some() {
+                55
+            } else if ice.is_some() {
                 47
             } else if deep.is_some() {
                 DEEP_FULL_INDICES.len()
@@ -3666,6 +3735,32 @@ impl SourceTerrain {
                     FULL_ORE_INDICES[i]
                 };
                 r.feature_seed(d, index, 6);
+                if i >= 47 {
+                    let set = remaining.as_ref().expect("Remaining feature index");
+                    let base = |p: crate::ore_feature::Pos| {
+                        self.decoration_cells
+                            .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                            .and_then(|c| c.get(&p))
+                            .copied()
+                            .unwrap_or_else(|| base_cell(p))
+                    };
+                    let biome = |p: crate::ore_feature::Pos| {
+                        set.mask(self.biomes.get([p.0, p.1, p.2]))
+                            .is_some_and(|m| m & (1u64 << i) != 0)
+                    };
+                    set.place(
+                        i,
+                        k,
+                        &mut r,
+                        &heights,
+                        base,
+                        biome,
+                        &mut writes,
+                        &mut self.decoration_post,
+                    );
+                    self.iron_trace.insert((k.0, k.1, i), r.next_long());
+                    continue;
+                }
                 let IceSpec {
                     ore,
                     normalizer,
@@ -3927,6 +4022,12 @@ impl SourceTerrain {
                 s += &format!("source_ore {x} {y} {z} {b}\n");
             }
         }
+        if self.remaining.is_some() {
+            s += &format!("source_decoration_post {}\n", self.decoration_post.len());
+            for &(x, y, z) in &self.decoration_post {
+                s += &format!("source_disk_post {x} {y} {z}\n");
+            }
+        }
         if self.post_enabled {
             s += &format!("source_postprocessed {}\n", self.processed_post.len());
             for &(x, z) in &self.processed_post {
@@ -4007,6 +4108,16 @@ impl SourceTerrain {
                     ) || self.blobs.is_some() && matches!(*b, DIRT | GRAVEL | 27 | 29 | 31 | 127)
                         || self.deep_ores.is_some() && (GOLD_ORE..=DEEPSLATE_LAPIS_ORE).contains(b)
                         || self.ice_ores.is_some() && matches!(*b, STONE | DEEPSLATE)
+                        || self.remaining.is_some()
+                            && matches!(
+                                *b,
+                                CLAY | MAGMA_BLOCK
+                                    | EMERALD_ORE
+                                    | DEEPSLATE_EMERALD_ORE
+                                    | GRASS
+                                    | SAND
+                                    | 33
+                            )
                 })
                 .ok_or("Source ore state")?;
             let k = (pos.0.div_euclid(16), pos.2.div_euclid(16));
@@ -4020,6 +4131,28 @@ impl SourceTerrain {
                     .is_some()
             {
                 return Err("Unowned or duplicate generated ore".into());
+            }
+        }
+        if self.remaining.is_some() {
+            let n = parse_count(it.next(), "source_decoration_post ", 5_000_000)?;
+            for _ in 0..n {
+                let v = it
+                    .next()
+                    .ok_or("Missing disk post")?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if v.len() != 4 || v[0] != "source_disk_post" {
+                    return Err("Invalid disk post".into());
+                }
+                let p = (
+                    coord(v[1]).ok_or("disk post x")?,
+                    v[2].parse::<i32>()
+                        .ok()
+                        .filter(|y| (-64..320).contains(y))
+                        .ok_or("disk post y")?,
+                    coord(v[3]).ok_or("disk post z")?,
+                );
+                self.decoration_post.push(p);
             }
         }
         if self.post_enabled {
@@ -5207,7 +5340,7 @@ fn source_ice_cave_ore_when_supplied() {
     ] {
         let mut t = SourceTerrain::open(&jar, None, &table, 2641)
             .unwrap()
-            .enable_latest()
+            .enable_v12()
             .unwrap();
         let source =
             std::fs::read_to_string(dir.join(format!("source-ice-cave-{label}.tsv"))).unwrap();
@@ -5294,7 +5427,7 @@ fn source_ice_cave_ore_when_supplied() {
         let saved = t.encode_decoration();
         let mut restored = SourceTerrain::open(&jar, None, &table, 2641)
             .unwrap()
-            .enable_latest()
+            .enable_v12()
             .unwrap();
         restored.decode_decoration(&mut saved.lines()).unwrap();
         assert_eq!(restored.encode_decoration(), saved);
@@ -5316,4 +5449,154 @@ fn source_ice_cave_ore_when_supplied() {
         .chain(b.keys())
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(keys.iter().filter(|k| a.get(**k) != b.get(**k)).count(), 50);
+}
+#[test]
+fn source_remaining_underground_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_REMAINING_UNDERGROUND_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    let only = std::env::var("XYO_UNDERGROUND_REGION").ok();
+    use std::collections::BTreeMap;
+    for (region, ox, oz) in [
+        ("ocean", 0, 0),
+        ("ocean-disk", 2, -1),
+        ("badlands", 88, 146),
+        ("mountain", 64, 176),
+        ("mangrove", 508, 463),
+        ("lush", 444, 212),
+        ("mangrove-disk", 507, 462),
+    ] {
+        if only.as_deref().is_some_and(|v| v != region) {
+            continue;
+        }
+        for (label, order) in [("forward", [-1, 0, 1, 2]), ("reverse", [0, 1, 2, -1])] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_latest()
+                .unwrap();
+            let path = dir.join(format!("source-underground-{region}-{label}-post.tsv"));
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut traces = BTreeMap::new();
+            let mut expected = BTreeMap::new();
+            let mut expected_post = Vec::new();
+            for l in source.lines() {
+                let p = l.split_whitespace().collect::<Vec<_>>();
+                if p[0] == "F" {
+                    traces.insert(
+                        (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<usize>().unwrap(),
+                        ),
+                        p[5].parse::<i64>().unwrap() as u64,
+                    );
+                } else if p[0] == "B" {
+                    expected.insert(
+                        (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        ),
+                        (p[4].to_owned(), p[5].to_owned()),
+                    );
+                } else if p[0] == "P" {
+                    expected_post.push((
+                        p[1].parse::<i32>().unwrap(),
+                        p[2].parse::<i32>().unwrap(),
+                        p[3].parse::<i32>().unwrap(),
+                    ));
+                } else {
+                    panic!("Unknown source row {l}")
+                }
+            }
+            for dx in order {
+                for dz in -1..=1 {
+                    t.iron_origin((ox + dx, oz + dz)).unwrap();
+                }
+            }
+            let mismatch = traces
+                .iter()
+                .filter(|(k, v)| t.iron_trace.get(k) != Some(v))
+                .map(|(k, v)| (k, v, t.iron_trace.get(k)))
+                .take(20)
+                .collect::<Vec<_>>();
+            if t.iron_trace.len() != traces.len() || !mismatch.is_empty() {
+                panic!(
+                    "Feature RNG/selection {region} {label}: actual {} expected {} mismatch {mismatch:?}",
+                    t.iron_trace.len(),
+                    traces.len()
+                )
+            }
+            let name = |b| {
+                crate::palette::game_state(b)
+                    .name
+                    .trim_start_matches("minecraft:")
+                    .to_owned()
+            };
+            let mut actual = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                let raw = t.raw_chunk((cx, oz)).unwrap();
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        let old = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                            + p.1
+                            + 64) as usize];
+                        let a = name(old);
+                        let b = name(b);
+                        if a != b {
+                            actual.insert(p, (a, b));
+                        }
+                    }
+                }
+            }
+            if actual != expected {
+                panic!(
+                    "Source blocks {region} {label}, actual {}, expected {}, extras {:?}, missing {:?}",
+                    actual.len(),
+                    expected.len(),
+                    actual
+                        .iter()
+                        .filter(|(p, v)| expected.get(p) != Some(v))
+                        .take(20)
+                        .collect::<Vec<_>>(),
+                    expected
+                        .iter()
+                        .filter(|(p, v)| actual.get(p) != Some(v))
+                        .take(20)
+                        .collect::<Vec<_>>()
+                )
+            }
+            let mut actual_post = t
+                .decoration_post
+                .iter()
+                .copied()
+                .filter(|p| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .collect::<Vec<_>>();
+            actual_post.sort_by_key(|p| (p.0.div_euclid(16), p.1.div_euclid(16)));
+            assert_eq!(
+                actual_post, expected_post,
+                "Source post marks including duplicates/order {region} {label}"
+            );
+            let saved = t.encode_decoration();
+            let mut restored = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_latest()
+                .unwrap();
+            restored.decode_decoration(&mut saved.lines()).unwrap();
+            assert_eq!(saved, restored.encode_decoration());
+            println!(
+                "source_remaining_{region}_{label}_rng={} changed_cells={} disk_post={} save_reopen=true",
+                traces.len(),
+                expected.len(),
+                t.decoration_post.len()
+            );
+        }
+    }
 }

@@ -470,7 +470,7 @@ impl WeatherAssets {
             .join("source-weather-height-states.tsv");
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "fe2bc6dc07facaa283103affd8c4842e5695a4b3c7d9d9c7dc9a66dfd1f14f75"
+            != "3b1be73762d82e02c4d0080e4e2fbb733bfffee9f5494b2b923c3c053368d0b9"
         {
             return Err("Source weather motion-blocking cache hash mismatch".into());
         }
@@ -494,7 +494,7 @@ impl WeatherAssets {
                 return Err("Duplicate weather height profile".into());
             }
         }
-        if profiles.len() != 297 {
+        if profiles.len() != 301 {
             return Err(format!(
                 "Incomplete 26.4.1 weather height profiles: {}",
                 profiles.len()
@@ -720,7 +720,8 @@ fn source_weather_assets_when_supplied() {
     let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
     let a = WeatherAssets::load(
         &mut r,
-        &std::path::PathBuf::from(dir).join("source-weather-height-states.tsv"),
+        &std::path::PathBuf::from(std::env::var("XYO_WEATHER_HEIGHT_REFERENCE").unwrap_or(dir))
+            .join("source-weather-height-states.tsv"),
     )
     .unwrap();
     assert_eq!(
@@ -742,7 +743,7 @@ fn source_weather_assets_when_supplied() {
     .unwrap();
     assert_eq!(a.motion_states.get(&state.id), Some(&true));
     println!(
-        "Original rain/snow PNG 64x256, 297 source predicates mapped to {} current native states",
+        "Original rain/snow PNG 64x256, 301 source predicates mapped to {} current native states",
         a.motion_blocking.len()
     );
 }
