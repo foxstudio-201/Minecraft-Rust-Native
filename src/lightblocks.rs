@@ -1371,6 +1371,9 @@ impl ProofLighting {
                 },
             ))
     }
+    pub fn source_nonemissive(&self,p:world::Pos)->bool{
+        self.v.at(p.0,p.1,p.2).is_some_and(|i|self.emission[i]==0)
+    }
     pub fn smooth_sample(
         &self,
         p: world::Pos,
@@ -1425,7 +1428,7 @@ impl ProofLighting {
                 .map(|i| self.emission[i])
                 .unwrap_or(0),
         );
-        (crate::lightdata::pack(b as u32, s as u32), shade, 1.)
+        (crate::lightdata::pack(b as u32, s as u32),(shade*255.)as u8 as f32,255.)
     }
     pub fn flat(&self, p: world::Pos, neighbor: world::Pos, shade: f32) -> [f32; 3] {
         let (packed, num, den) = self.flat_sample(p, neighbor, shade);

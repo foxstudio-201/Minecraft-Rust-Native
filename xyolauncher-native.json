@@ -2716,7 +2716,7 @@
   },
   "sourceFancyOak": {
     "checkpoint": "15.6-dev",
-    "verifiedExeSha256": "8A4420579E2EA5F4D6EB3BF8DEFE5ACA0A6FB86E601A1B0AD40B83FC1B8D334A",
+    "verifiedExeSha256": "46E4C391A2821A689046AA451AFE1B992BD7AEB99A3E17ED1BC878DFB3F9B1A1",
     "nativeTests": 193,
     "originalFancyOakDirectRuns": 336,
     "originalFancyOakDirectWrites": 40793,
@@ -2726,6 +2726,28 @@
     "limitations": [
       "Original direct fancy oak feature; full natural tree selectors, beehive, fallen trees and other species remain ongoing.",
       "The leaf update order is source-verified; no change to old generator markers."
+    ],
+    "supersededVisualExeSha256": "8A4420579E2EA5F4D6EB3BF8DEFE5ACA0A6FB86E601A1B0AD40B83FC1B8D334A"
+  },
+  "visualLeafLightingFix": {
+    "checkpoint": "15.6.1-dev",
+    "verifiedExeSha256": "46E4C391A2821A689046AA451AFE1B992BD7AEB99A3E17ED1BC878DFB3F9B1A1",
+    "supersededExeSha256": "8A4420579E2EA5F4D6EB3BF8DEFE5ACA0A6FB86E601A1B0AD40B83FC1B8D334A",
+    "nativeTests": 196,
+    "sourceLeafColorRows": 204,
+    "sourceLeafMipRgbaLevels": 15,
+    "sourceLeafSamplerGpuCases": 96,
+    "sourceLeafSamplerComparedChannels": 4718592,
+    "sourceLeafSamplerMaxChannelError": 0,
+    "sourceRoomInteriorCells": 2535,
+    "sourceAOModelVertices": 15360,
+    "sourceClientFlickerBitCases": 1792,
+    "sourceRoomVisualScope": "Direct Java ModelBlockRenderer vertex records + original GPU lightmap, same native geometry and texture rasterizer",
+    "review": "Independent exact SHA visual/content gate",
+    "limitations": [
+      "Canonical 15.6 contains oak/fancy oak gameplay only; birch and spruce content remains in later checkpoints, not silently promoted.",
+      "Original vanilla default source derivative sampling is integrated for leaf world rendering; RGSS/anisotropic user settings, other material mip pipelines and full original client-frame parity remain open.",
+      "Same-view light reference is source-derived, not a full official Java client screenshot. No shaderpack/Iris, player save or launcher changes."
     ]
   }
 }

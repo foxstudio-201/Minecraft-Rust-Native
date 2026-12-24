@@ -174,18 +174,28 @@ varying vec2 uv;
 void main(){vec3 p=gl_Vertex.xyz-cameraPosition;gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex;sphericalDistance=length(p);cylindricalDistance=max(length(p.xz),abs(p.y));vertexTint=gl_Color;uv=gl_MultiTexCoord0.st;}
 "#;
 pub(crate) const TERRAIN_FS: &str = r#"#version 120
+#extension GL_ARB_shader_texture_lod : require
 uniform sampler2D colorTex, skyTex, cloudTex, cloudDepthTex;
 uniform vec2 viewportSize;
 uniform vec4 fogColor;
 uniform vec4 fogRanges;
 uniform float chunkVisible;
 uniform int mode;
+uniform int sourceLeafSampling;uniform vec2 sourcePixelSize;
 varying float sphericalDistance;
 varying float cylindricalDistance;
 varying vec4 vertexTint;
 varying vec2 uv;
 float ramp(float x,float s,float e){if(x<=s)return 0.0;if(x>=e)return 1.0;return (x-s)/(e-s);}
-void main(){vec4 c=texture2D(colorTex,uv)*vertexTint;float environment=ramp(sphericalDistance,fogRanges.x,fogRanges.y);float distanceFade=ramp(cylindricalDistance,fogRanges.z,fogRanges.w);float bgFade=max(smoothstep(0.9,1.0,environment),distanceFade);float amount=max(environment,distanceFade);vec3 result;
+vec4 leafNearest(sampler2D tex,vec2 coord,vec2 pixelSize){
+ vec2 dx=dFdx(coord),dy=dFdy(coord);
+ vec2 screenSize=sqrt(dx*dx+dy*dy);
+ vec2 texel=coord/pixelSize;
+ vec2 center=floor(texel+vec2(0.5))-vec2(0.5);
+ vec2 offset=clamp((texel-center-vec2(0.5))*pixelSize/screenSize+vec2(0.5),0.0,1.0);
+ return texture2DGradARB(tex,(center+offset)*pixelSize,dx,dy);
+}
+void main(){vec4 c=(sourceLeafSampling!=0?leafNearest(colorTex,uv,sourcePixelSize):texture2D(colorTex,uv))*vertexTint;float environment=ramp(sphericalDistance,fogRanges.x,fogRanges.y);float distanceFade=ramp(cylindricalDistance,fogRanges.z,fogRanges.w);float bgFade=max(smoothstep(0.9,1.0,environment),distanceFade);float amount=max(environment,distanceFade);vec3 result;
  if(bgFade>0.0||chunkVisible<1.0){vec3 background=fogColor.rgb;if(mode!=0){vec2 pixel=gl_FragCoord.xy/viewportSize;background=texture2D(skyTex,pixel).rgb;if(mode==2){vec4 cloud=texture2D(cloudTex,pixel);float depth=texture2D(cloudDepthTex,pixel).r;float behind=step(gl_FragCoord.z,depth);background=mix(background,cloud.rgb/(cloud.a>0.0?cloud.a:1.0),cloud.a*behind);}}vec3 target=mode==0?fogColor.rgb:mix(fogColor.rgb,background,bgFade);result=mix(background,mix(c.rgb,target,amount),chunkVisible);}else{result=mix(c.rgb,fogColor.rgb,amount);}gl_FragColor=vec4(result,c.a);}
 "#;
 const SKY_VS: &str = r#"#version 120
@@ -313,7 +323,7 @@ impl FogGl {
         cloud: Option<[u32; 2]>,
     ) {
         unsafe {
-            self.terrain.bind();
+            self.terrain.bind();self.terrain.i("sourceLeafSampling",0);
             let mode = if improved && cloud.is_some() {
                 ImprovedFogMode::SkyClouds
             } else if improved {
@@ -345,6 +355,9 @@ impl FogGl {
             }
             glDisable(GL_FOG);
         }
+    }
+    pub unsafe fn source_leaf_sampling(&self,pixel_size:Option<[f32;2]>){
+        unsafe{self.terrain.i("sourceLeafSampling",i32::from(pixel_size.is_some()));if let Some(size)=pixel_size{self.terrain.v2("sourcePixelSize",size);}}
     }
     pub unsafe fn terrain_end(&self) {
         unsafe { self.terrain.end() }

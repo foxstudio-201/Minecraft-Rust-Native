@@ -378,6 +378,8 @@ pub fn pause_action(width: i32, height: i32, x: i32, y: i32) -> PauseAction {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeOptions {
+    pub ambient_occlusion:bool,
+    pub gamma_bits:u64,
     pub fov: i32,
     pub sensitivity: u16,
     pub invert_x: bool,
@@ -392,6 +394,7 @@ pub struct NativeOptions {
 impl Default for NativeOptions {
     fn default() -> Self {
         Self {
+            ambient_occlusion:true,gamma_bits:0.5f64.to_bits(),
             fov: 70,
             sensitivity: 50,
             invert_x: false,
@@ -406,6 +409,7 @@ impl Default for NativeOptions {
     }
 }
 impl NativeOptions {
+    pub fn gamma(&self)->f64{f64::from_bits(self.gamma_bits)}
     pub fn load(world: &Path) -> Self {
         let p = world.with_extension("xyo-options.json");
         let mut out = Self::default();
@@ -428,6 +432,8 @@ impl NativeOptions {
                 out.scroll_log = n as i16;
             }
             out.discrete_scroll = v["discrete_scroll"].as_bool().unwrap_or(false);
+            out.ambient_occlusion=v["ambient_occlusion"].as_bool().unwrap_or(true);
+            if let Some(gamma)=v["gamma"].as_f64().filter(|&g|(0.0..=1.0).contains(&g)){out.gamma_bits=gamma.to_bits();}
             out.improved_fog = v["improved_fog"].as_bool().unwrap_or(true);
             out.improved_transparency = v["improved_transparency"].as_bool().unwrap_or(false);
             out.cloud_status = v["cloud_status"].as_u64().filter(|v| *v <= 2).unwrap_or(2) as u8;
@@ -459,7 +465,7 @@ impl NativeOptions {
         }
         std::fs::write(
             p,
-            serde_json::to_vec(&serde_json::json!({"fov":self.fov,"sensitivity":self.sensitivity,"invert_x":self.invert_x,"invert_y":self.invert_y,"scroll_log":self.scroll_log,"discrete_scroll":self.discrete_scroll,"improved_fog":self.improved_fog,"improved_transparency":self.improved_transparency,"cloud_status":self.cloud_status,"cloud_range":self.cloud_range})).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&serde_json::json!({"gamma":self.gamma(),"ambient_occlusion":self.ambient_occlusion,"fov":self.fov,"sensitivity":self.sensitivity,"invert_x":self.invert_x,"invert_y":self.invert_y,"scroll_log":self.scroll_log,"discrete_scroll":self.discrete_scroll,"improved_fog":self.improved_fog,"improved_transparency":self.improved_transparency,"cloud_status":self.cloud_status,"cloud_range":self.cloud_range})).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())
     }
@@ -575,6 +581,8 @@ pub fn settings_input(
                     }
                     match key {
                         "options.improvedFog" if edge => opt.improved_fog = !opt.improved_fog,
+                        "options.ao" if edge =>opt.ambient_occlusion=!opt.ambient_occlusion,
+                        "options.gamma" if held=>opt.gamma_bits=((mx-r.i-4)as f64/(r.w-8)as f64).clamp(0.,1.).to_bits(),
                         "options.improvedTransparency" if edge => {
                             opt.improved_transparency = !opt.improved_transparency
                         }
@@ -2565,6 +2573,15 @@ impl StartupUi {
                         | "options.improvedTransparency"
                 );
                 let hover = r.contains(mx, my) && my >= 33 && my < h - 33;
+                if key == "options.gamma" {
+                    slice(self.sliders[usize::from(hover)],r,3);
+                    let x=r.i+((r.w-8)as f64*opt.gamma()).round()as i32;
+                    slice(self.sliders[2+usize::from(hover)],Rect{i:x,j:r.j,w:8,h:20},2);
+                    let percent=(opt.gamma()*100.)as i32;
+                    let value=match percent{0=>self.tr("options.gamma.min").to_owned(),50=>self.tr("options.gamma.default").to_owned(),100=>self.tr("options.gamma.max").to_owned(),n=>format!("{n}%")};
+                    self.font.centered(&format!("{}: {}",self.tr(key),value),r.i+r.w/2,r.j+6,WHITE);
+                    continue;
+                }
                 if key == "options.renderCloudsDistance" {
                     slice(self.sliders[usize::from(hover)], r, 3);
                     let x = r.i
@@ -2588,6 +2605,7 @@ impl StartupUi {
                     continue;
                 }
                 let label = match key {
+                    "options.ao"=>format!("{}: {}",self.tr(key),self.tr(if opt.ambient_occlusion{"options.on"}else{"options.off"})),
                     "options.improvedFog" => format!(
                         "{}: {}",
                         self.tr(key),
@@ -2885,4 +2903,25 @@ pub fn verify_death_layout(path: &Path) -> Result<String> {
     Ok(format!(
         "source_confirmation_layout_cases={rows}\nsource_confirmation_layout_mismatches={errors}\n"
     ))
+}
+
+pub(crate) fn test_source_lighting_controls(o:&mut NativeOptions)->Result<(SettingsTab,SettingsTab)>{
+    let(w,h)=render::gui_dimensions(1280,720);
+    if !o.ambient_occlusion||o.gamma()!=0.5{return Err("Source visual defaults mismatch".into());}
+    let row=|key:&str,scroll:i32|video_rows(w,scroll).into_iter().find(|(_,k,_)|*k==key).unwrap().0;
+    let gamma_scroll=(row("options.gamma",0).j-50).max(0);
+    let mut gamma_tab=SettingsTab::Video(gamma_scroll);let r=row("options.gamma",gamma_scroll);
+    assert!((33..h-33).contains(&(r.j+10)));
+    settings_input(o,&mut gamma_tab,1280,720,(r.i+r.w-4)*1280/w,(r.j+10)*720/h,true,true);
+    assert!(o.gamma()>0.95,"Source gamma slider high");
+    settings_input(o,&mut gamma_tab,1280,720,(r.i+4)*1280/w,(r.j+10)*720/h,true,true);
+    assert!(o.gamma()<0.05,"Source gamma slider low");
+    let ao_scroll=(row("options.ao",0).j-50).max(0);
+    let mut ao_tab=SettingsTab::Video(ao_scroll);let r=row("options.ao",ao_scroll);
+    settings_input(o,&mut ao_tab,1280,720,(r.i+r.w/2)*1280/w,(r.j+10)*720/h,true,true);
+    assert!(!o.ambient_occlusion,"Source AO click toggle");
+    Ok((gamma_tab,ao_tab))
+}
+#[test]fn source_lighting_video_controls_default_and_input(){
+    let mut options=NativeOptions::default();test_source_lighting_controls(&mut options).unwrap();
 }

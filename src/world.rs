@@ -1382,6 +1382,9 @@ impl World {
     pub fn source_biome(&self, x: i32, y: i32, z: i32) -> Option<String> {
         Some(self.source.as_ref()?.borrow_mut().biome(x, y, z))
     }
+    pub fn visual_biome(&self,x:i32,y:i32,z:i32)->Option<String>{
+        Some(self.source.as_ref()?.borrow_mut().visual_biome(x,y,z))
+    }
     pub fn tick_environment(&mut self) {
         self.clock.tick();
         self.weather.tick(true, true, &mut self.weather_rng);
@@ -2063,6 +2066,7 @@ impl World {
         mask
     }
     pub fn model_key(&self, p: Pos, b: NativeId) -> Option<String> {
+        if crate::oak_leaves::is_leaf(b){return Some(format!("leaf/{b}"));}
         if let Some(key) = crate::tall_grass::model_key(b).or_else(|| crate::fern::model_key(b)) {
             return Some(key);
         }

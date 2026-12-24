@@ -3620,6 +3620,12 @@ impl SourceTerrain {
     pub fn biome(&mut self, x: i32, y: i32, z: i32) -> String {
         self.biomes.get([x, y, z]).to_owned()
     }
+    pub fn visual_biome(&mut self,x:i32,y:i32,z:i32)->String {
+        let last=self.biomes.source_index.as_ref().and_then(|i|i.last);
+        let name=self.biomes.get([x,y,z]).to_owned();
+        if let Some(index)=self.biomes.source_index.as_mut(){index.last=last;}
+        name
+    }
     fn generate(&mut self, cx: i32, cz: i32) -> Result<Vec<NativeId>> {
         let x0 = cx * 16;
         let z0 = cz * 16;

@@ -165,3 +165,36 @@ pub fn verify(dir: &Path) -> Result<String> {
         "actual_source=BlockModelLighter.prepareQuadAmbientOcclusion\nfull_cube_fixture_cases={cases}\noriginal_face_vertex_order=PASS\ncompared_vertices={count}\npacked_light_exact=PASS\nbrightness_exact=PASS\n"
     ))
 }
+
+#[test]fn source_full_cube_dispatch_vertices_when_supplied(){
+    let Ok(dir)=std::env::var("XYO_FULL_CUBE_AO_REFERENCE")else{return};
+    let dir=std::path::Path::new(&dir);
+    #[derive(Clone,Copy)]struct Raw{cell:Cell,block:u8,sky:u8,emission:u8,emissive:bool}
+    let mut scenes=std::collections::BTreeMap::<(usize,String),std::collections::BTreeMap<Pos,Raw>>::new();
+    let mut flags=std::collections::BTreeMap::new();
+    for l in std::fs::read_to_string(dir.join("source-full-cube-ao-models.tsv")).unwrap().lines().skip(1){
+        let a=l.split('\t').collect::<Vec<_>>();flags.insert(a[0].to_owned(),(a[2].parse::<bool>().unwrap(),a[3].parse::<u8>().unwrap()));
+    }
+    for l in std::fs::read_to_string(dir.join("source-full-cube-ao-cells.tsv")).unwrap().lines().skip(1){
+        let a=l.split('\t').collect::<Vec<_>>();let key=(a[0].parse::<usize>().unwrap(),a[1].to_owned());
+        let p=(a[2].parse::<i32>().unwrap(),a[3].parse::<i32>().unwrap(),a[4].parse::<i32>().unwrap());
+        let block=a[6].parse::<u8>().unwrap();let sky=a[7].parse::<u8>().unwrap();let emission=a[8].parse::<u8>().unwrap();let emissive=a[9].parse::<bool>().unwrap();
+        let packed=if emissive{lightdata::pack(15,15)}else{lightdata::pack(block.max(emission)as u32,sky as u32)};
+        scenes.entry(key).or_default().insert(p,Raw{cell:Cell{packed,shade:a[11].parse().unwrap(),permeable:a[10].parse().unwrap()},block,sky,emission,emissive});
+    }
+    let(mut count,mut smooth,mut flat)=(0,0,0);
+    for l in std::fs::read_to_string(dir.join("source-full-cube-ao-vertices.tsv")).unwrap().lines().skip(1){
+        let a=l.split('\t').collect::<Vec<_>>();let key=(a[0].parse::<usize>().unwrap(),a[1].to_owned());let cells=&scenes[&key];
+        let face=a[5].parse::<usize>().unwrap();let v=[a[7].parse::<f32>().unwrap(),a[8].parse::<f32>().unwrap(),a[9].parse::<f32>().unwrap()];
+        let option=a[2].parse::<bool>().unwrap();let (model_ao,emission)=flags[&key.1];let ao=option&&model_ao&&emission==0;
+        assert_eq!(model_ao,a[3].parse::<bool>().unwrap());assert_eq!(ao,a[4].parse::<bool>().unwrap());
+        let got=if ao{smooth+=1;full_cube(face,(0,0,0),v,|p|cells[&p].cell,true)}else{
+            flat+=1;let center=cells[&(0,0,0)];let neighbor=cells[&D[face]];
+            let packed=if center.emissive{lightdata::pack(15,15)}else{lightdata::pack(neighbor.block.max(center.emission)as u32,neighbor.sky as u32)};
+            Vertex{light:packed,brightness:(lightdata::CARDINAL[face]*255.)as u8}
+        };
+        let expected=Vertex{light:a[10].parse().unwrap(),brightness:a[11].parse::<u16>().unwrap()as u8};
+        assert_eq!(got,expected,"source AO dispatch vertex {l}");count+=1;
+    }
+    assert_eq!((count,smooth,flat),(15360,6912,8448));println!("source_model_dispatch_vertices={count} smooth={smooth} flat={flat} packed_light_brightness_exact=true");
+}

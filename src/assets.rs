@@ -392,6 +392,7 @@ fn path(id: &str, kind: &str, suffix: &str) -> Result<String> {
 }
 #[derive(Clone, Default)]
 struct Definition {
+    ambient_occlusion:Option<bool>,
     textures: BTreeMap<String, String>,
     elements: Vec<Value>,
 }
@@ -404,6 +405,7 @@ fn model(r: &mut Reference, id: &str, depth: usize) -> Result<Definition> {
         Some(p) => model(r, p, depth + 1)?,
         None => Definition::default(),
     };
+    if let Some(ao)=v["ambientocclusion"].as_bool(){result.ambient_occlusion=Some(ao);}
     if let Some(m) = v["textures"].as_object() {
         for (k, v) in m {
             result.textures.insert(
@@ -438,6 +440,7 @@ struct Layer {
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Face {
+    pub(crate) ambient_occlusion:bool,
     pub(crate) tile: usize,
     pub(crate) uv: [f32; 4],
     pub(crate) rotation: u16,
@@ -445,6 +448,7 @@ pub(crate) struct Face {
 impl Default for Face {
     fn default() -> Self {
         Self {
+            ambient_occlusion:false,
             tile: 0,
             uv: [0., 0., 16., 16.],
             rotation: 0,
@@ -478,6 +482,9 @@ impl AnimationTile {
     }
 }
 pub(crate) struct Atlas {
+    pub(crate) leaf_colors: crate::leaf_visual::Colors,
+    pub(crate) leaf_mips: Vec<Vec<u8>>,
+    pub(crate) leaf_mip_tiles: Vec<bool>,
     pub(crate) animated: Vec<AnimationTile>,
     pub(crate) image: Vec<u8>,
     pub(crate) width: i32,
@@ -522,10 +529,12 @@ pub(crate) struct HudAssets {
 }
 #[derive(Clone, Debug)]
 pub(crate) struct ModelQuad {
+    pub(crate) ambient_occlusion:bool,
     pub(crate) pos: [[f32; 3]; 4],
     pub(crate) uv: [[f32; 2]; 4],
     pub(crate) tile: usize,
     pub(crate) shade: f32,
+    pub(crate) tint_index: Option<u32>,
     pub(crate) cull_face: Option<usize>,
 }
 
@@ -881,10 +890,12 @@ fn bake_variant(
                 .and_then(|n| FACES.iter().position(|d| *d == n))
                 .map(|d| state_dir(d, x, y));
             out.push(ModelQuad {
+                ambient_occlusion:m.ambient_occlusion.unwrap_or(true),
                 pos,
                 uv: us,
                 tile,
                 shade,
+                tint_index: item["tintindex"].as_u64().map(|v|v as u32),
                 cull_face,
             });
         }
@@ -1143,7 +1154,7 @@ fn build_model_examples(
     Ok(models)
 }
 
-fn validated_cube(mesh: &[ModelQuad]) -> Result<()> {
+pub(crate) fn validated_cube(mesh: &[ModelQuad]) -> Result<()> {
     if mesh.len() != 6 {
         return Err("Expected six full cube faces".into());
     }
@@ -1235,7 +1246,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     let t = biome["temperature"].as_f64().unwrap_or(0.8);
     let h = biome["downfall"].as_f64().unwrap_or(0.4);
     let grass = tint_map(r, "assets/minecraft/textures/colormap/grass.png", t, h)?;
-    let foliage = tint_map(r, "assets/minecraft/textures/colormap/foliage.png", t, h)?;
+    let foliage = [72,181,24];
     let mut faces = [[Face::default(); 6]; 9];
     let mut tile_keys: Vec<Vec<Layer>> = Vec::new();
     let mut report = String::new();
@@ -1312,6 +1323,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 }
             };
             faces[i + 1][f] = Face {
+                ambient_occlusion:m.ambient_occlusion.unwrap_or(true),
                 tile,
                 uv: base_uv.unwrap(),
                 rotation: rot,
@@ -1321,6 +1333,39 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     let mut models = build_model_examples(r, &mut tile_keys, grass, &mut report)?;
     let mut weights = BTreeMap::new();
+    let leaf_colors=crate::leaf_visual::Colors::load(r)?;
+    for b in crate::world::playable_block_ids().filter(|&b|crate::oak_leaves::is_leaf(b)){
+        let key=format!("leaf/{b}");
+        let state=crate::palette::game_state(b);
+        let variants=source_cube(r,b,&mut tile_keys,[255;3])?;
+        if r.packs.is_empty(){
+            use sha2::{Sha256,Digest};
+            let (expected,opaque)=match state.name.as_str(){
+                "minecraft:oak_leaves"=>("576b9aa6e28e2bf4f017b2940914200e0d190677f16de4fd2942477f39184320",172),
+                "minecraft:birch_leaves"=>("62f406606290a55bff590aa3664e48a535c0350e57292041d73ba4783c2b7141",144),
+                "minecraft:spruce_leaves"=>("0f8bd311b8d310bbce764b595cc826cd9f152703df964d98aef59cb136849bdc",160),
+                _=>return Err(format!("No source visual oracle for {}",state.name)),
+            };
+            let name=state.name.strip_prefix("minecraft:").unwrap();
+            let path=format!("assets/minecraft/textures/block/{name}.png");
+            let img=png(r.read(&path)?)?;
+            let hash=format!("{:x}",Sha256::digest(&img.rgba));
+            if hash!=expected || img.rgba.chunks_exact(4).filter(|p|p[3]==255).count()!=opaque{
+                return Err(format!("Source leaf RGBA mismatch: {name} {hash}"));
+            }
+            for (_,mesh) in &variants{
+                if mesh.len()!=6||mesh.iter().any(|q|q.tint_index!=Some(0)||q.cull_face.is_none()||tile_keys[q.tile].len()!=1||tile_keys[q.tile][0].path!=path||tile_keys[q.tile][0].tint!=[255;3]||q.uv.iter().any(|uv|uv.iter().any(|&c|c!=0.&&c!=1.))){
+                    return Err(format!("Source leaf model/UV/cutout mismatch: {name}"));
+                }
+            }
+        }
+        report.push_str(&format!("source_leaf_visual={key} state={:?} model_source=blockstate_json alternatives={}\n",state,variants.len()));
+        if variants.len()>1{
+            weights.insert(key.clone(),variants.iter().map(|(w,_)|*w).collect());
+            for(i,(_,mesh)) in variants.iter().enumerate(){models.insert(format!("{key}/weighted/{i}"),mesh.clone());}
+        }
+        models.insert(key,variants.into_iter().next().unwrap().1);
+    }
     for b in (crate::world::LOG_X..=crate::world::MAX_BLOCK)
         .chain([
             crate::world::BASALT,
@@ -1452,7 +1497,58 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             }
         }
     }
-    report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nplains_tint_foliage={foliage:?}\n",images.len(),tile_keys.len(),width,size));
+    let mut leaf_mips=Vec::new();
+    let mut leaf_mip_tiles=vec![false;tile_keys.len()];
+    // Mips are a separate source leaf atlas, retaining original level0 RGB under alpha0.
+    // Other textures remain byte-identical, and overrides without supported metadata
+    // remain in their original level0 path rather than receiving invented filtering.
+    if size.is_power_of_two() && size>=16 {
+        for level in 0..=4{leaf_mips.push(vec![0;(width>>level)*(size>>level)*4]);}
+        for (key,mesh) in &models{
+            if !key.starts_with("leaf/"){continue;}
+            for quad in mesh{
+                let tile=quad.tile;
+                if leaf_mip_tiles[tile]{continue;}
+                let layers=&tile_keys[tile];
+                if layers.len()!=1 || layers[0].tint!=[255;3] || animated.contains_key(&layers[0].path){continue;}
+                let path=&layers[0].path;
+                let strategy=r.read(&format!("{path}.mcmeta")).ok().and_then(|raw|serde_json::from_slice::<Value>(&raw).ok())
+                    .and_then(|j|j["texture"]["mipmap_strategy"].as_str().map(str::to_owned));
+                let img=&images[path];
+                if strategy.as_deref()!=Some("dark_cutout")||!img.width.is_power_of_two()||img.width<16{
+                    report.push_str(&format!("source_leaf_mip_pending={path} strategy={strategy:?}\n"));
+                    continue;
+                }
+                let mip=crate::leaf_mipmap::dark_cutout(&img.rgba,img.width,img.height,4);
+                use sha2::{Sha256,Digest};
+                let expected=std::env::var("XYO_LEAF_MIP_REFERENCE").ok().map(|p|std::fs::read_to_string(p)).transpose().map_err(|e|e.to_string())?;
+                for (level,src) in mip.iter().enumerate(){
+                    if r.packs.is_empty() {
+                        if let Some(rows)=expected.as_ref(){
+                            let species=path.strip_prefix("assets/minecraft/textures/block/").and_then(|p|p.strip_suffix("_leaves.png")).ok_or("Unexpected source leaf mip texture")?;
+                            let expected=rows.lines().find_map(|row|{
+                                let f=row.split('\t').collect::<Vec<_>>();
+                                if f.len()==6&&f[0]==species&&f[1]==level.to_string(){Some(f[4])}else{None}
+                            }).ok_or("Missing Java source leaf mip row")?;
+                            let actual=format!("{:x}",Sha256::digest(src));
+                            if actual!=expected{return Err(format!("Leaf mip source mismatch {path} level {level}: {actual} {expected}"));}
+                        }
+                    }
+                    let src_size=img.width>>level;
+                    let dest_size=size>>level;
+                    let dest_width=width>>level;
+                    for y in 0..dest_size{for x in 0..dest_size{
+                        let src_at=((y*src_size/dest_size)*src_size+x*src_size/dest_size)*4;
+                        let dst_at=(y*dest_width+tile*dest_size+x)*4;
+                        leaf_mips[level][dst_at..dst_at+4].copy_from_slice(&src[src_at..src_at+4]);
+                    }}
+                    report.push_str(&format!("source_leaf_mip={path} level={level} sha256={:x}\n",Sha256::digest(src)));
+                }
+                leaf_mip_tiles[tile]=true;
+            }
+        }
+    }
+    report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nitem_default_foliage_tint={foliage:?}\n",images.len(),tile_keys.len(),width,size));
     let hud = HudAssets {
         table_gui:png(r.read("assets/minecraft/textures/gui/container/crafting_table.png")?)?,
  furnace_gui:png(r.read("assets/minecraft/textures/gui/container/furnace.png")?)?,
@@ -1482,6 +1578,9 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     };
     report.push_str(&format!("hud_hotbar_source=assets/minecraft/textures/gui/sprites/hud/hotbar.png {}x{}\nhud_selection_source=assets/minecraft/textures/gui/sprites/hud/hotbar_selection.png {}x{}\nhud_crosshair_source=assets/minecraft/textures/gui/sprites/hud/crosshair.png {}x{}\nhotbar_slots=9\n",hud.hotbar.width,hud.hotbar.height,hud.selection.width,hud.selection.height,hud.crosshair.width,hud.crosshair.height));
     Ok(Atlas {
+        leaf_colors,
+        leaf_mips,
+        leaf_mip_tiles,
         animated: animated_tiles,
         image: rgba,
         width: width as i32,
