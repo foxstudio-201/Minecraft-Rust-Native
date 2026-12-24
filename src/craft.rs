@@ -33,6 +33,8 @@ pub(crate) fn item_id(name: &str) -> Option<u8> {
         "redstone" => Some(REDSTONE_DUST),
         "diamond" => Some(DIAMOND),
         "lapis_lazuli" => Some(LAPIS_LAZULI),
+        "clay_ball" => Some(CLAY_BALL),
+        "emerald" => Some(EMERALD),
         "iron_ingot" => Some(IRON_INGOT),
         "iron_pickaxe" => Some(IRON_PICKAXE),
         "apple" => Some(APPLE),
@@ -97,6 +99,7 @@ impl Recipes {
             "iron_ingot_from_iron_block",
             "iron_block",
             "iron_pickaxe",
+            "clay",
         ] {
             let data: Value =
                 serde_json::from_slice(&r.read(&format!("data/minecraft/recipe/{key}.json"))?)

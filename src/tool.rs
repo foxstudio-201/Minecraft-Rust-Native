@@ -2,6 +2,12 @@
 use crate::world::*;
 use std::path::Path;
 pub fn profile(name: &str) -> Option<(f32, bool)> {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "clay" => return Some((1., true)),
+        "magma_block" => return Some((2., true)),
+        "emerald_ore" | "deepslate_emerald_ore" => return Some((2., false)),
+        _ => {}
+    }
     if let Some(id) = terrain_id(name) {
         return match terrain_extra(id).unwrap() {
             "tuff" => Some((2.0, true)),
@@ -273,6 +279,24 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: u8) -> Result<Str
 }
 
 pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
+    let local = name.strip_prefix("minecraft:").unwrap_or(name);
+    if matches!(
+        local,
+        "clay" | "magma_block" | "emerald_ore" | "deepslate_emerald_ore"
+    ) {
+        let speed = match id {
+            WOODEN_PICKAXE => 2.,
+            STONE_PICKAXE => 4.,
+            IRON_PICKAXE => 6.,
+            WOODEN_HOE => 1.,
+            _ => return None,
+        };
+        return Some(match local {
+            "clay" => (1., true),
+            "magma_block" => (speed, id != WOODEN_HOE),
+            _ => (speed, id == IRON_PICKAXE),
+        });
+    }
     if matches!(
         name.strip_prefix("minecraft:").unwrap_or(name),
         "gold_ore"

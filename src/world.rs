@@ -138,6 +138,12 @@ pub fn redstone_emission(b: u8) -> u8 {
 
 pub fn deep_ore_name(b: u8) -> Option<&'static str> {
     let b = redstone_unlit(b);
+    if b == EMERALD_ORE {
+        return Some("emerald_ore");
+    }
+    if b == DEEPSLATE_EMERALD_ORE {
+        return Some("deepslate_emerald_ore");
+    }
     (GOLD_ORE..=DEEPSLATE_LAPIS_ORE).contains(&b).then(|| {
         [
             "gold_ore",
@@ -298,6 +304,8 @@ pub const RAW_GOLD: u8 = 223;
 pub const REDSTONE_DUST: u8 = 224;
 pub const DIAMOND: u8 = 225;
 pub const LAPIS_LAZULI: u8 = 226;
+pub const CLAY_BALL: u8 = 227;
+pub const EMERALD: u8 = 228;
 pub fn tool_item(id: u8) -> bool {
     matches!(
         id,
@@ -318,7 +326,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [u8; 110] = [
+pub const CATALOG: [u8; 116] = [
     GRASS,
     DIRT,
     STONE,
@@ -429,6 +437,12 @@ pub const CATALOG: [u8; 110] = [
     REDSTONE_DUST,
     DIAMOND,
     LAPIS_LAZULI,
+    CLAY,
+    MAGMA_BLOCK,
+    EMERALD_ORE,
+    DEEPSLATE_EMERALD_ORE,
+    CLAY_BALL,
+    EMERALD,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)

@@ -2192,5 +2192,25 @@
       "All non-stage6 decoration, structures, entities, complete vanilla rendering and GUI/features still incomplete.",
       "Local 12.7 medium fog/tint patch deferred, not part of this checkpoint."
     ]
+  },
+  "sourceUndergroundMining": {
+    "checkpoint": "12.9-dev",
+    "verifiedExeSha256": "F209AC1B7ED6EAEF0CB26A45B1CC7458FF581EE85EF4017A2FC730697272810D",
+    "nativeTests": 111,
+    "sourceMiningProfiles": 4,
+    "sourceToolEligibility": 16,
+    "sourceLootCases": 3072,
+    "sourceItemSeeds": 4,
+    "sourceFlatItems": 2,
+    "sourceFlatEdges": 60,
+    "sourceFlatQuads": 64,
+    "sourceFlatClusterOffsets": 8,
+    "actualNativeMiningControllerCases": 6,
+    "clayRecipeActualConsumption": true,
+    "sourceGeneratedWorldProof": "clay_generated_target=(8158, 20, 7421) ticks=91 source_before=true mined_drop_item=227 count=4 save_reopen=true pickup=true\nmagma_generated_target=(8151, 56, 7418) ticks=39 source_before=true mined_drop_item=158 count=1 save_reopen=true pickup=true\nemerald_generated_target=(1026, 113, 2822) ticks=77 source_before=true mined_drop_item=228 count=1 save_reopen=true pickup=true\n",
+    "notComplete": [
+      "Magma hot-floor/bubbles, fortune, silk touch and non-supported tools/items remain incomplete.",
+      "Full vanilla gameplay/worldgen, entities and visuals not complete."
+    ]
   }
 }

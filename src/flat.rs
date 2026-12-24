@@ -7,7 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-pub const NAMES: [&str; 27] = [
+pub const NAMES: [&str; 29] = [
     "bucket",
     "water_bucket",
     "lava_bucket",
@@ -35,9 +35,11 @@ pub const NAMES: [&str; 27] = [
     "redstone",
     "diamond",
     "lapis_lazuli",
+    "clay_ball",
+    "emerald",
 ];
 pub fn is_flat(id: u8) -> bool {
-    (200..=226).contains(&id)
+    (200..=228).contains(&id)
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -275,6 +277,8 @@ fn seed(id: u8) -> Option<u64> {
         224 => Some(847),
         225 => Some(1035),
         226 => Some(1037),
+        227 => Some(1167),
+        228 => Some(1036),
         _ => None,
     }
 }
@@ -443,6 +447,7 @@ pub fn verify(dir: &Path, items: &[FlatAsset]) -> Result<String, String> {
         }
     }
     let expected = match source.len() {
+        2 => (60, 64, 8),
         4 => (134, 142, 16),
         10 => (368, 388, 40),
         13 => (480, 506, 52),

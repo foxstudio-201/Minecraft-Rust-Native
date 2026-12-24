@@ -26,6 +26,10 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "clay" => Some((0.6, true)),
+        "magma_block" => Some((0.5, false)),
+        "emerald_ore" => Some((3., false)),
+        "deepslate_emerald_ore" => Some((4.5, false)),
         "grass_block" => Some((0.600000024f32, true)),
         "dirt" => Some((0.500000000f32, true)),
         "stone" => Some((1.50000000f32, false)),
@@ -215,6 +219,8 @@ pub fn random_key(b: u8) -> Option<&'static str> {
         DEEPSLATE_DIAMOND_ORE => Some("minecraft:blocks/deepslate_diamond_ore"),
         LAPIS_ORE => Some("minecraft:blocks/lapis_ore"),
         DEEPSLATE_LAPIS_ORE => Some("minecraft:blocks/deepslate_lapis_ore"),
+        EMERALD_ORE => Some("minecraft:blocks/emerald_ore"),
+        DEEPSLATE_EMERALD_ORE => Some("minecraft:blocks/deepslate_emerald_ore"),
         GLOWSTONE => Some("minecraft:blocks/glowstone"),
         SHORT_GRASS => Some("minecraft:blocks/short_grass"),
         _ => None,
@@ -224,6 +230,7 @@ pub fn random_roll(b: u8, rng: &mut crate::worldgen::Xoroshiro) -> ItemStack {
     match b {
         DEEPSLATE_COPPER_ORE => ItemStack::new(RAW_COPPER, (rng.next_int(4) + 2) as u8),
         GOLD_ORE | DEEPSLATE_GOLD_ORE => ItemStack::new(RAW_GOLD, 1),
+        EMERALD_ORE | DEEPSLATE_EMERALD_ORE => ItemStack::new(EMERALD, 1),
         REDSTONE_ORE | DEEPSLATE_REDSTONE_ORE => {
             let count = 4 + rng.next_int(2);
             rng.next_int(1);
@@ -345,6 +352,9 @@ fn random_schema(r: &mut Reference, b: u8) -> Option<bool> {
                         GOLD_ORE | DEEPSLATE_GOLD_ORE => ("raw_gold", None, "minecraft:ore_drops"),
                         REDSTONE_ORE | DEEPSLATE_REDSTONE_ORE => {
                             ("redstone", Some((4, 5)), "minecraft:uniform_bonus_count")
+                        }
+                        EMERALD_ORE | DEEPSLATE_EMERALD_ORE => {
+                            ("emerald", None, "minecraft:ore_drops")
                         }
                         DIAMOND_ORE | DEEPSLATE_DIAMOND_ORE => {
                             ("diamond", None, "minecraft:ore_drops")
@@ -516,6 +526,7 @@ impl Loot {
         let random = [GRAVEL, GLOWSTONE, SHORT_GRASS, DEEPSLATE_COPPER_ORE]
             .into_iter()
             .chain(GOLD_ORE..=DEEPSLATE_LAPIS_ORE)
+            .chain([EMERALD_ORE, DEEPSLATE_EMERALD_ORE])
             .filter(|&b| random_schema(r, b) == Some(true))
             .collect();
         Self {
@@ -572,8 +583,11 @@ impl Loot {
         if ![GRAVEL, GLOWSTONE, SHORT_GRASS, DEEPSLATE_COPPER_ORE]
             .into_iter()
             .all(|b| self.random.contains(&b))
-            || self.random.len() != 12
+            || self.random.len() != 14
             || !(GOLD_ORE..=DEEPSLATE_LAPIS_ORE).all(|b| self.random.contains(&b))
+            || ![EMERALD_ORE, DEEPSLATE_EMERALD_ORE]
+                .into_iter()
+                .all(|b| self.random.contains(&b))
         {
             return Err(format!(
                 "Unsupported random source schemas {:?}",
@@ -1164,4 +1178,193 @@ fn original_deep_ore_mining_if_supplied() {
     let (restored, _) = World::restore(&path).unwrap();
     assert_eq!(world.drops.len(), restored.drops.len());
     std::fs::remove_file(path).unwrap();
+}
+#[test]
+fn source_underground_mining_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_UNDERGROUND_MINING_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut source = Reference::open(&jar, None, &[]).unwrap();
+    let loot = Loot::load(&mut source);
+    let text = std::fs::read_to_string(dir.join("UndergroundMiningOracle.tsv")).unwrap();
+    let mut lines = text.lines();
+    let mut totals = [0; 4];
+    let mut rngs = std::collections::BTreeMap::new();
+    while let Some(l) = lines.next() {
+        let v = l.split_whitespace().collect::<Vec<_>>();
+        let b = v[1].parse::<u8>().unwrap();
+        let name = &crate::palette::game_state(b).name;
+        match v[0] {
+            "H" => {
+                let correct = v[3] == "false";
+                assert_eq!(
+                    hardness(name),
+                    Some((v[2].parse().unwrap(), correct)),
+                    "{l}"
+                );
+                for (tool, i) in [(WOODEN_PICKAXE, 4), (STONE_PICKAXE, 6), (IRON_PICKAXE, 8)] {
+                    assert_eq!(
+                        crate::tool::profile_for(tool, name),
+                        Some((v[i].parse().unwrap(), correct || v[i + 1] == "true")),
+                        "{l}"
+                    )
+                }
+                if b == MAGMA_BLOCK {
+                    assert_eq!(v[10], "3")
+                } else {
+                    assert_eq!(v[10], "0")
+                };
+                totals[0] += 1;
+            }
+            "T" => {
+                let tool = [AIR, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE]
+                    [v[2].parse::<usize>().unwrap()];
+                let count = v[4].parse::<usize>().unwrap();
+                let mut expected = Vec::new();
+                for _ in 0..count {
+                    let d = lines.next().unwrap().split_whitespace().collect::<Vec<_>>();
+                    assert_eq!(d[0], "D");
+                    expected.push(ItemStack::new(
+                        crate::craft::item_id(&format!("minecraft:{}", d[1])).unwrap(),
+                        d[2].parse().unwrap(),
+                    ));
+                }
+                let result = if matches!(b, EMERALD_ORE | DEEPSLATE_EMERALD_ORE)
+                    && tool == IRON_PICKAXE
+                {
+                    let mut rng =
+                        crate::worldgen::Xoroshiro::keyed_sequence(2641, random_key(b).unwrap());
+                    vec![random_roll(b, &mut rng)]
+                } else if tool == AIR {
+                    loot.drops(b).unwrap().to_vec()
+                } else {
+                    loot.tool_drops_for(b, tool).unwrap().to_vec()
+                };
+                assert_eq!(result, expected, "{l}");
+                totals[1] += 1;
+            }
+            "L" => {
+                let expected = ItemStack::new(
+                    crate::craft::item_id(&format!("minecraft:{}", v[4])).unwrap(),
+                    v[5].parse().unwrap(),
+                );
+                let got = if matches!(b, EMERALD_ORE | DEEPSLATE_EMERALD_ORE) {
+                    let seed = v[2].parse::<i64>().unwrap() as u64;
+                    let r = rngs.entry((b, seed)).or_insert_with(|| {
+                        crate::worldgen::Xoroshiro::keyed_sequence(seed, random_key(b).unwrap())
+                    });
+                    random_roll(b, r)
+                } else {
+                    assert_eq!(loot.tool_drops_for(b, IRON_PICKAXE).unwrap().len(), 1);
+                    loot.tool_drops_for(b, IRON_PICKAXE).unwrap()[0]
+                };
+                assert_eq!(got, expected, "{l}");
+                totals[2] += 1;
+            }
+            "I" => {
+                assert_eq!(
+                    crate::drops::cluster_seed_for_check(b),
+                    Some(v[2].parse().unwrap())
+                );
+                totals[3] += 1;
+            }
+            _ => panic!("Unknown source row {l}"),
+        }
+    }
+    assert_eq!(totals, [4, 16, 3072, 4]);
+    let recipes = crate::craft::Recipes::load(&mut source).unwrap();
+    assert_eq!(
+        recipes.result(&[ItemStack::new(CLAY_BALL, 1); 4]),
+        ItemStack::new(CLAY, 1)
+    );
+    assert_eq!(
+        recipes.result(&[
+            ItemStack::new(CLAY_BALL, 1),
+            ItemStack::new(CLAY_BALL, 1),
+            ItemStack::new(CLAY_BALL, 1),
+            ItemStack::EMPTY
+        ]),
+        ItemStack::EMPTY
+    );
+    let flat = crate::flat::load(&mut source).unwrap();
+    println!("{}", crate::flat::verify(&dir, &flat).unwrap());
+    let mut world = World::new_flat(
+        2641,
+        crate::world::FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    let mut craft_player = world.spawn();
+    craft_player.crafting = [ItemStack::new(CLAY_BALL, 1); 4];
+    craft_player.carried = ItemStack::EMPTY;
+    assert!(recipes.take(&mut craft_player));
+    assert_eq!(craft_player.carried, ItemStack::new(CLAY, 1));
+    assert_eq!(craft_player.crafting, [ItemStack::EMPTY; 4]);
+    let mut p = world.spawn();
+    p.x = 0.5;
+    p.y = 1.;
+    p.z = 3.5;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    p.motion_position = None;
+    p.selected = 0;
+    for i in 0..37 {
+        p.set_inventory_stack(i, ItemStack::EMPTY);
+    }
+    for (b, tool, expected, n) in [
+        (CLAY, AIR, CLAY_BALL, 4),
+        (MAGMA_BLOCK, AIR, AIR, 0),
+        (MAGMA_BLOCK, WOODEN_PICKAXE, MAGMA_BLOCK, 1),
+        (EMERALD_ORE, STONE_PICKAXE, AIR, 0),
+        (EMERALD_ORE, IRON_PICKAXE, EMERALD, 1),
+        (DEEPSLATE_EMERALD_ORE, IRON_PICKAXE, EMERALD, 1),
+    ] {
+        assert!(world.set((0, 2, 0), b));
+        p.set_inventory_stack(27, ItemStack::new(tool, 1));
+        let drops = world.drops.len();
+        let mut c = Controller::default();
+        for _ in 0..1000 {
+            if c.tick(&mut world, &mut p, true, &loot) {
+                break;
+            }
+        }
+        assert_eq!(world.get(0, 2, 0), AIR, "Live new block {b}");
+        if tool != AIR {
+            assert_eq!(p.inventory_stack(27).damage, 1)
+        }
+        if expected == AIR {
+            assert_eq!(drops, world.drops.len())
+        } else {
+            assert_eq!(world.drops.len(), drops + 1);
+            assert_eq!(
+                world.drops.last().unwrap().stack,
+                ItemStack::new(expected, n)
+            );
+        }
+    }
+    let file = std::env::temp_dir().join(format!(
+        "xyocraft-underground-mining-{}.xyo",
+        std::process::id()
+    ));
+    world.save(&file, &p).unwrap();
+    let (mut w, mut reopened) = World::restore(&file).unwrap();
+    assert_eq!(w.drops.len(), world.drops.len());
+    for _ in 0..30 {
+        w.tick_drops(&mut reopened);
+    }
+    // Source fixture drops remain valid after save/reopen regardless of pickup range.
+    assert!(
+        w.drops
+            .iter()
+            .all(|d| crate::drops::supported_item(d.stack.id))
+    );
+    std::fs::remove_file(file).unwrap();
+    println!(
+        "source_underground_mining_profiles={} tool_eligibility={} loot_cases={} block_item_seeds={} actual_controller_cases=6 drop_save_reopen=true",
+        totals[0], totals[1], totals[2], totals[3]
+    );
 }
