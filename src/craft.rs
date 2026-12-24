@@ -35,6 +35,7 @@ pub(crate) fn item_id(name: &str) -> Option<u8> {
         "lapis_lazuli" => Some(LAPIS_LAZULI),
         "clay_ball" => Some(CLAY_BALL),
         "emerald" => Some(EMERALD),
+        "ice_crystal" => Some(ICE_CRYSTAL_ITEM),
         "iron_ingot" => Some(IRON_INGOT),
         "iron_pickaxe" => Some(IRON_PICKAXE),
         "apple" => Some(APPLE),

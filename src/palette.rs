@@ -131,6 +131,20 @@ pub fn game_state(b: u8) -> &'static State {
                     RAW_IRON_BLOCK => ("raw_iron_block", props(&[])),
                     DEEPSLATE_COPPER_ORE => ("deepslate_copper_ore", props(&[])),
                     POWDER_SNOW => ("powder_snow", props(&[])),
+                    b if snow_layer(b).is_some() => (
+                        "snow",
+                        BTreeMap::from([("layers".into(), snow_layer(b).unwrap().to_string())]),
+                    ),
+                    b if crystal_state(b).is_some() => {
+                        let (f, wet) = crystal_state(b).unwrap();
+                        (
+                            "ice_crystal",
+                            props(&[
+                                ("facing", CRYSTAL_FACING[f]),
+                                ("waterlogged", if wet { "true" } else { "false" }),
+                            ]),
+                        )
+                    }
                     b if remaining_name(b).is_some() => (remaining_name(b).unwrap(), props(&[])),
                     b if deep_ore_name(b).is_some() => (
                         deep_ore_name(b).unwrap(),

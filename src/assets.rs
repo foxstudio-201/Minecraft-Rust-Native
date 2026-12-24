@@ -968,6 +968,20 @@ fn build_model_examples(
             .collect();
         cases.push((format!("oak_fence/{m}"), "oak_fence", p));
     }
+    for layers in 1..=8 {
+        cases.push((
+            format!("snow/{layers}"),
+            "snow",
+            BTreeMap::from([("layers".into(), layers.to_string())]),
+        ));
+    }
+    for f in crate::world::CRYSTAL_FACING {
+        cases.push((
+            format!("ice_crystal/{f}"),
+            "ice_crystal",
+            props(&[("facing", f), ("waterlogged", "false")]),
+        ));
+    }
     let mut models = BTreeMap::new();
     for (key, name, p) in cases {
         let state = r.json(&format!("assets/minecraft/blockstates/{name}.json"))?;

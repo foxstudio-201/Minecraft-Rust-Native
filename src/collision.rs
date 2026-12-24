@@ -118,7 +118,7 @@ fn groups_snow(
                     continue;
                 }
                 let g = w
-                    .boxes((x, y, z))
+                    .collision_boxes((x, y, z))
                     .into_iter()
                     .flatten()
                     .map(|(a, mut c)| {

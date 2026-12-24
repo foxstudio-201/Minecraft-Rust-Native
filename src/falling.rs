@@ -67,7 +67,7 @@ pub fn support(w: &World, b: Body, from: f64, to: f64) -> Option<f64> {
         if plant(id) || fluid_state(id).is_some() || id == AIR {
             continue;
         }
-        for (_, mut hi) in w.boxes((b.x, y, b.z)).into_iter().flatten() {
+        for (_, mut hi) in w.collision_boxes((b.x, y, b.z)).into_iter().flatten() {
             if id == FENCE {
                 hi[1] = 1.5;
             } else if id == MUD {

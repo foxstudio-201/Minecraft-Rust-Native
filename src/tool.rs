@@ -3,6 +3,8 @@ use crate::world::*;
 use std::path::Path;
 pub fn profile(name: &str) -> Option<(f32, bool)> {
     match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "snow" => return Some((1., false)),
+        "ice_crystal" => return Some((2., true)),
         "clay" => return Some((1., true)),
         "magma_block" => return Some((2., true)),
         "emerald_ore" | "deepslate_emerald_ore" => return Some((2., false)),
@@ -280,6 +282,21 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: u8) -> Result<Str
 
 pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
+    if local == "snow" {
+        return Some((1., false));
+    }
+    if local == "ice_crystal" {
+        return Some((
+            match id {
+                WOODEN_PICKAXE => 2.,
+                STONE_PICKAXE => 4.,
+                IRON_PICKAXE => 6.,
+                WOODEN_HOE => 1.,
+                _ => return None,
+            },
+            true,
+        ));
+    }
     if matches!(
         local,
         "clay" | "magma_block" | "emerald_ore" | "deepslate_emerald_ore"

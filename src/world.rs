@@ -109,7 +109,42 @@ pub const CLAY: u8 = 157;
 pub const MAGMA_BLOCK: u8 = 158;
 pub const EMERALD_ORE: u8 = 159;
 pub const DEEPSLATE_EMERALD_ORE: u8 = 160;
-pub const MAX_STATE: u8 = 160;
+pub const SNOW_START: u8 = 161;
+pub const SNOW_END: u8 = 168;
+pub const CRYSTAL_START: u8 = 169;
+pub const CRYSTAL_END: u8 = 180;
+pub const MAX_STATE: u8 = 180;
+pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
+pub fn snow_layer(b: u8) -> Option<u8> {
+    (SNOW_START..=SNOW_END)
+        .contains(&b)
+        .then(|| b - SNOW_START + 1)
+}
+pub fn crystal_id(f: usize, wet: bool) -> u8 {
+    CRYSTAL_START + (f as u8) * 2 + u8::from(wet)
+}
+pub fn crystal_state(b: u8) -> Option<(usize, bool)> {
+    (CRYSTAL_START..=CRYSTAL_END).contains(&b).then(|| {
+        (
+            ((b - CRYSTAL_START) / 2) as usize,
+            (b - CRYSTAL_START) % 2 != 0,
+        )
+    })
+}
+pub fn ice_decor_state(b: u8) -> bool {
+    snow_layer(b).is_some() || crystal_state(b).is_some()
+}
+pub fn crystal_box(f: usize) -> Box3 {
+    match f {
+        0 => ([0.1875, 0.1875, 0.5625], [0.8125, 0.8125, 1.]),
+        1 => ([0., 0.1875, 0.1875], [0.4375, 0.8125, 0.8125]),
+        2 => ([0.1875, 0.1875, 0.], [0.8125, 0.8125, 0.4375]),
+        3 => ([0.5625, 0.1875, 0.1875], [1., 0.8125, 0.8125]),
+        4 => ([0.1875, 0., 0.1875], [0.8125, 0.4375, 0.8125]),
+        5 => ([0.1875, 0.5625, 0.1875], [0.8125, 1., 0.8125]),
+        _ => unreachable!(),
+    }
+}
 pub fn remaining_name(b: u8) -> Option<&'static str> {
     match b {
         CLAY => Some("clay"),
@@ -214,7 +249,7 @@ pub fn slab_shape(b: u8) -> u8 {
     }
 }
 pub fn contained_fluid(b: u8) -> Option<(crate::fluid::FluidKind, u8)> {
-    if wet_slab(b) {
+    if wet_slab(b) || crystal_state(b).is_some_and(|(_, wet)| wet) {
         Some((crate::fluid::FluidKind::Water, 0))
     } else {
         fluid_state(b)
@@ -306,6 +341,7 @@ pub const DIAMOND: u8 = 225;
 pub const LAPIS_LAZULI: u8 = 226;
 pub const CLAY_BALL: u8 = 227;
 pub const EMERALD: u8 = 228;
+pub const ICE_CRYSTAL_ITEM: u8 = 229;
 pub fn tool_item(id: u8) -> bool {
     matches!(
         id,
@@ -326,7 +362,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [u8; 116] = [
+pub const CATALOG: [u8; 117] = [
     GRASS,
     DIRT,
     STONE,
@@ -443,6 +479,7 @@ pub const CATALOG: [u8; 116] = [
     DEEPSLATE_EMERALD_ORE,
     CLAY_BALL,
     EMERALD,
+    ICE_CRYSTAL_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -603,6 +640,10 @@ pub fn bounds(b: u8) -> Option<([f32; 3], [f32; 3])> {
         AIR => None,
         b if fluid_state(b).is_some() => None,
         b if farmland(b) => Some(([0.; 3], [1., 0.9375, 1.])),
+        b if snow_layer(b).is_some() => {
+            Some(([0.; 3], [1., snow_layer(b).unwrap() as f32 / 8., 1.]))
+        }
+        b if crystal_state(b).is_some() => Some(crystal_box(crystal_state(b).unwrap().0)),
         SLAB_BOTTOM | SLAB_WET_BOTTOM => Some(([0.; 3], [1., 0.5, 1.])),
         SLAB_TOP | SLAB_WET_TOP => Some(([0., 0.5, 0.], [1.; 3])),
         _ => Some(([0.; 3], [1.; 3])),
@@ -613,6 +654,7 @@ pub fn occludes(b: u8, face: usize, range: (f32, f32)) -> bool {
         || fluid_state(b).is_some()
         || b == LEAVES
         || b == POWDER_SNOW
+        || crystal_state(b).is_some()
         || b == FENCE
         || plant(b)
         || stair_state(b).is_some()
@@ -620,6 +662,11 @@ pub fn occludes(b: u8, face: usize, range: (f32, f32)) -> bool {
         return false;
     }
     match b {
+        b if snow_layer(b).is_some() => match face {
+            2 => snow_layer(b) == Some(8),
+            3 => true,
+            _ => range.1 <= snow_layer(b).unwrap() as f32 / 8.,
+        },
         b if farmland(b) => match face {
             2 => false,
             3 => true,
@@ -1799,6 +1846,13 @@ impl World {
             return Some(k);
         }
         match b {
+            b if snow_layer(b).is_some() => {
+                return Some(format!("snow/{}", snow_layer(b).unwrap()));
+            }
+            b if crystal_state(b).is_some() => {
+                let (f, _) = crystal_state(b).unwrap();
+                return Some(format!("ice_crystal/{}", CRYSTAL_FACING[f]));
+            }
             FENCE => return Some(format!("oak_fence/{}", self.fence_mask(p))),
             SHORT_GRASS => return Some("short_grass".into()),
             DANDELION => return Some("dandelion".into()),
@@ -1880,6 +1934,18 @@ impl World {
         }
         out
     }
+    pub fn collision_boxes(&self, p: Pos) -> [Option<Box3>; 8] {
+        let b = self.get(p.0, p.1, p.2);
+        if let Some(n) = snow_layer(b) {
+            let mut out = [None; 8];
+            if n > 1 {
+                out[0] = Some(([0.; 3], [1., (n - 1) as f32 / 8., 1.]))
+            }
+            out
+        } else {
+            self.boxes(p)
+        }
+    }
     pub fn solid_body(&self, x: f32, y: f32, z: f32) -> bool {
         for bx in ((x - 0.3).floor() as i32)..=((x + 0.3).floor() as i32) {
             for by in ((y - 0.5).floor() as i32)..=((y + 1.8 - 0.001).floor() as i32) {
@@ -1888,7 +1954,7 @@ impl World {
                     if plant(block) || block == POWDER_SNOW {
                         continue;
                     }
-                    for (a, mut b) in self.boxes((bx, by, bz)).into_iter().flatten() {
+                    for (a, mut b) in self.collision_boxes((bx, by, bz)).into_iter().flatten() {
                         if block == FENCE {
                             b[1] = 1.5;
                         } else if block == MUD {
@@ -3278,6 +3344,7 @@ impl World {
                     | "overworld_source_ice_ores_post_v12"
                     | "overworld_source_all_underground_v13"
                     | "overworld_source_springs_v14"
+                    | "overworld_source_ice_decor_v15"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -3296,6 +3363,7 @@ impl World {
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
@@ -3312,6 +3380,7 @@ impl World {
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
@@ -3327,6 +3396,7 @@ impl World {
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
@@ -3341,6 +3411,7 @@ impl World {
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
@@ -3354,6 +3425,7 @@ impl World {
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
@@ -3366,6 +3438,7 @@ impl World {
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
@@ -3377,6 +3450,7 @@ impl World {
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
@@ -3387,6 +3461,7 @@ impl World {
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
@@ -3396,6 +3471,7 @@ impl World {
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
@@ -3404,15 +3480,24 @@ impl World {
                             "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
                     .and_then(|t| {
                         t.enable_remaining(matches!(
                             g,
-                            "overworld_source_all_underground_v13" | "overworld_source_springs_v14"
+                            "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
                         ))
                     })
-                    .and_then(|t| t.enable_springs(g == "overworld_source_springs_v14"))
+                    .and_then(|t| {
+                        t.enable_springs(matches!(
+                            g,
+                            "overworld_source_springs_v14" | "overworld_source_ice_decor_v15"
+                        ))
+                    })
+                    .and_then(|t| t.enable_ice_decor(g == "overworld_source_ice_decor_v15"))
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)
@@ -5861,7 +5946,7 @@ fn source_v13_save_border_preserved_v14_when_supplied() {
     };
     assert_eq!(snapshot(&old), snapshot(&reopened));
     assert!(reopened.source_error().is_none());
-    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v14().unwrap());
     fresh.load_chunk(k);
     fresh.load_chunk(neighbor);
     let changes = snapshot(&fresh)
@@ -5881,5 +5966,67 @@ fn source_v13_save_border_preserved_v14_when_supplied() {
     std::fs::remove_file(file).unwrap();
     println!(
         "source_v13_old_save_neighbor_cells=98304 border_edit_preserved=true old_generator_marker_preserved=true new_v14_cells_changed={changes}"
+    );
+}
+
+#[test]
+fn source_v14_save_border_preserved_v15_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_ICE_DECOR_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let mut old = World::new_source(open(2641).unwrap().enable_v14().unwrap());
+    let k = (-32, -120);
+    let neighbor = (-31, -120);
+    old.load_chunk(k);
+    let edit = (k.0 * 16 + 14, 151, k.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&neighbor));
+    let mut p = old.spawn();
+    p.x = edit.0 as f32 + 0.5;
+    p.z = edit.2 as f32 + 0.5;
+    p.y = 152.;
+    let file = std::env::temp_dir().join(format!("xyocraft-v14-border-{}.xyo", std::process::id()));
+    old.save(&file, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&file, |seed| open(seed)).unwrap();
+    assert_eq!(reopened.get(edit.0, edit.1, edit.2), PLANK);
+    assert!(!reopened.chunks.contains_key(&neighbor));
+    old.load_chunk(neighbor);
+    reopened.load_chunk(neighbor);
+    let snapshot = |w: &World| {
+        let mut b = Vec::with_capacity(98304);
+        for x in neighbor.0 * 16..(neighbor.0 + 1) * 16 {
+            for z in neighbor.1 * 16..(neighbor.1 + 1) * 16 {
+                for y in -64..320 {
+                    b.push(w.get(x, y, z));
+                }
+            }
+        }
+        b
+    };
+    assert_eq!(snapshot(&old), snapshot(&reopened));
+    assert!(reopened.source_error().is_none());
+    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    fresh.load_chunk(k);
+    fresh.load_chunk(neighbor);
+    let changes = snapshot(&fresh)
+        .iter()
+        .zip(snapshot(&old))
+        .filter(|(a, b)| **a != *b)
+        .count();
+    assert_eq!(old.get(-495, -7, -1905), AIR);
+    assert_eq!(fresh.get(-495, -7, -1905), crystal_id(4, false));
+    assert!(changes > 0, "New v15 source generator must actually differ");
+    reopened.save(&file, &p).unwrap();
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("generator overworld_source_springs_v14")
+    );
+    std::fs::remove_file(file).unwrap();
+    println!(
+        "source_v14_old_save_neighbor_cells=98304 border_edit_preserved=true old_generator_marker_preserved=true new_v15_cells_changed={changes}"
     );
 }

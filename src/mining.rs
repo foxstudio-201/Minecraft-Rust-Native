@@ -26,6 +26,8 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "snow" => Some((0.1, false)),
+        "ice_crystal" => Some((1.5, true)),
         "clay" => Some((0.6, true)),
         "magma_block" => Some((0.5, false)),
         "emerald_ore" => Some((3., false)),
@@ -864,7 +866,14 @@ impl Controller {
             }
         }
         let items = items.to_vec();
-        let done = w.set(pos, if wet_slab(state) { WATER_START } else { AIR });
+        let done = w.set(
+            pos,
+            if wet_slab(state) || crystal_state(state).is_some_and(|(_, wet)| wet) {
+                WATER_START
+            } else {
+                AIR
+            },
+        );
         if done {
             if tool_item(selected.id) {
                 p.set_inventory_stack(

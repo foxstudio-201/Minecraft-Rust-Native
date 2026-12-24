@@ -2239,5 +2239,30 @@
       "No claim all stage7/9/10, structures, mobs, complete GUI, rendering or mod/shaderpack parity.",
       "Frozen lava synthetic positive and region RNG verified; no naturally placed frozen lava source in tested regions."
     ]
+  },
+  "sourceIceDecoration": {
+    "checkpoint": "13.1-dev",
+    "verifiedExeSha256": "210AFE1F606AC88F6A0D7039D89D23A03F2973B11E6D998A95C8D8B6C4C042E6",
+    "nativeTests": 118,
+    "sourceRegions": 3,
+    "sourceRegionOrderCases": 6,
+    "sourceStage6RngChecks": 3600,
+    "sourceChangedCells": 55798,
+    "sourceStage7RngChecks": 144,
+    "sourcePositiveCalls": 32,
+    "sourceStage8ScheduleCalls": 6,
+    "sourceSnowCrystalStates": 20,
+    "sourceBlockProfiles": 321,
+    "sourceDirectionalPairs": 618246,
+    "sourceExistingToolCases": 100,
+    "sourceActualControllerCases": 3,
+    "sourceFlatItemEdges": 32,
+    "generator": "overworld_source_ice_decor_v15",
+    "previousGeneratorPreserved": "overworld_source_springs_v14",
+    "runtimeProof": "snow_generated_pos=(-512, -10, -1914) target_unedited=true save_reopen=true exact_outline_collision=true inspection_cutaway=false qa_lamp=true\ncrystal_generated_pos=(-495, -7, -1905) target_unedited=true save_reopen=true exact_outline_collision=true inspection_cutaway=false qa_lamp=true\ncrystal_mined_actual_controller=true source_drop_item=true\n",
+    "limitations": [
+      "Shovels, snowball, snow layer item and crystal placement pending.",
+      "Not all decoration structures, entities, UI, vanilla render, mod or shaderpack features implemented."
+    ]
   }
 }

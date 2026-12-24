@@ -1515,11 +1515,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "16a42c5ae03ce2a53a06d4727973a8300095aacb3e3f1a7cdc998d66dc5f14a1",
+            "36337765f8447159f9468b3db6720a67b8198657070d48b2273866648c9324ce",
         ),
         (
             "ao-states.tsv",
-            "9defd7d945a9d70dc8bad1aae5fea50da9f44ab88d96ef645d77a091ea7cf42e",
+            "3d3add1b15f43fd49eba175d544225641e44f6fb93d31d53d078f450453617d5",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
