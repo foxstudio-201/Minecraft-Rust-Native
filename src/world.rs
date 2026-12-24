@@ -3,33 +3,34 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+pub type NativeId = u32;
 pub const CHUNK: i32 = 16;
 pub const HEIGHT: i32 = 64;
-pub const AIR: u8 = 0;
-pub const GRASS: u8 = 1;
-pub const DIRT: u8 = 2;
-pub const STONE: u8 = 3;
-pub const LOG: u8 = 4;
-pub const LEAVES: u8 = 5;
-pub const SAND: u8 = 6;
-pub const PLANK: u8 = 7;
-pub const BEDROCK: u8 = 8;
-pub const SLAB_BOTTOM: u8 = 9;
-pub const SLAB_TOP: u8 = 10;
-pub const SLAB_DOUBLE: u8 = 11;
-pub const STAIR_START: u8 = 12;
-pub const STAIR_END: u8 = 19;
-pub const FENCE: u8 = 20;
-pub const SHORT_GRASS: u8 = 21;
-pub const DANDELION: u8 = 22;
-pub const LOG_X: u8 = 23;
-pub const LOG_Z: u8 = 24;
-pub const EXTRA_CUBE_START: u8 = 25;
-pub const GLOWSTONE: u8 = 52;
-pub const DEEPSLATE: u8 = 53;
-pub const GRAVEL: u8 = 54;
-pub const COPPER_ORE: u8 = 55;
-pub const RAW_COPPER_BLOCK: u8 = 56;
+pub const AIR: NativeId = 0;
+pub const GRASS: NativeId = 1;
+pub const DIRT: NativeId = 2;
+pub const STONE: NativeId = 3;
+pub const LOG: NativeId = 4;
+pub const LEAVES: NativeId = 5;
+pub const SAND: NativeId = 6;
+pub const PLANK: NativeId = 7;
+pub const BEDROCK: NativeId = 8;
+pub const SLAB_BOTTOM: NativeId = 9;
+pub const SLAB_TOP: NativeId = 10;
+pub const SLAB_DOUBLE: NativeId = 11;
+pub const STAIR_START: NativeId = 12;
+pub const STAIR_END: NativeId = 19;
+pub const FENCE: NativeId = 20;
+pub const SHORT_GRASS: NativeId = 21;
+pub const DANDELION: NativeId = 22;
+pub const LOG_X: NativeId = 23;
+pub const LOG_Z: NativeId = 24;
+pub const EXTRA_CUBE_START: NativeId = 25;
+pub const GLOWSTONE: NativeId = 52;
+pub const DEEPSLATE: NativeId = 53;
+pub const GRAVEL: NativeId = 54;
+pub const COPPER_ORE: NativeId = 55;
+pub const RAW_COPPER_BLOCK: NativeId = 56;
 pub const EXTRA_CUBES: [&str; 32] = [
     "cobblestone",
     "mossy_cobblestone",
@@ -64,66 +65,66 @@ pub const EXTRA_CUBES: [&str; 32] = [
     "copper_ore",
     "raw_copper_block",
 ];
-pub const MAX_BLOCK: u8 = EXTRA_CUBE_START + EXTRA_CUBES.len() as u8 - 1;
+pub const MAX_BLOCK: NativeId = EXTRA_CUBE_START + EXTRA_CUBES.len() as NativeId - 1;
 /// Native pure fluid state IDs are not item IDs. Keep the original solid IDs stable.
-pub const WATER_START: u8 = 57;
-pub const LAVA_START: u8 = 73;
-pub const BASALT: u8 = 89;
-pub const SOUL_SOIL: u8 = 90;
-pub const BLUE_ICE: u8 = 91;
-pub const SLAB_WET_BOTTOM: u8 = 92;
-pub const SLAB_WET_TOP: u8 = 93;
-pub const CRAFTING_TABLE: u8 = 94;
-pub const COBBLED_DEEPSLATE: u8 = 95;
-pub const SAPLING_STAGE0: u8 = 96;
-pub const SAPLING_STAGE1: u8 = 97;
-pub const FARMLAND_START: u8 = 98;
-pub const FARMLAND_END: u8 = 105;
-pub const WHEAT_START: u8 = 106;
-pub const WHEAT_END: u8 = 113;
-pub const FURNACE_START: u8 = 114;
-pub const FURNACE_END: u8 = 121;
-pub const COAL_ORE: u8 = 122;
-pub const DEEPSLATE_COAL_ORE: u8 = 123;
-pub const IRON_ORE: u8 = 124;
-pub const DEEPSLATE_IRON_ORE: u8 = 125;
-pub const RAW_IRON_BLOCK: u8 = 126;
-pub const TERRAIN_START: u8 = 127;
-pub const TERRAIN_END: u8 = 144;
-pub const MUD: u8 = 131;
-pub const PACKED_ICE: u8 = 133;
-pub const RED_SAND: u8 = 135;
-pub const DEEPSLATE_COPPER_ORE: u8 = 145;
-pub const POWDER_SNOW: u8 = 146;
-pub const GOLD_ORE: u8 = 147;
-pub const DEEPSLATE_GOLD_ORE: u8 = 148;
-pub const REDSTONE_ORE: u8 = 149;
-pub const DEEPSLATE_REDSTONE_ORE: u8 = 150;
-pub const DIAMOND_ORE: u8 = 151;
-pub const DEEPSLATE_DIAMOND_ORE: u8 = 152;
-pub const LAPIS_ORE: u8 = 153;
-pub const DEEPSLATE_LAPIS_ORE: u8 = 154;
-pub const REDSTONE_ORE_LIT: u8 = 155;
-pub const DEEPSLATE_REDSTONE_ORE_LIT: u8 = 156;
-pub const CLAY: u8 = 157;
-pub const MAGMA_BLOCK: u8 = 158;
-pub const EMERALD_ORE: u8 = 159;
-pub const DEEPSLATE_EMERALD_ORE: u8 = 160;
-pub const SNOW_START: u8 = 161;
-pub const SNOW_END: u8 = 168;
-pub const CRYSTAL_START: u8 = 169;
-pub const CRYSTAL_END: u8 = 180;
-pub const MAX_STATE: u8 = 180;
+pub const WATER_START: NativeId = 57;
+pub const LAVA_START: NativeId = 73;
+pub const BASALT: NativeId = 89;
+pub const SOUL_SOIL: NativeId = 90;
+pub const BLUE_ICE: NativeId = 91;
+pub const SLAB_WET_BOTTOM: NativeId = 92;
+pub const SLAB_WET_TOP: NativeId = 93;
+pub const CRAFTING_TABLE: NativeId = 94;
+pub const COBBLED_DEEPSLATE: NativeId = 95;
+pub const SAPLING_STAGE0: NativeId = 96;
+pub const SAPLING_STAGE1: NativeId = 97;
+pub const FARMLAND_START: NativeId = 98;
+pub const FARMLAND_END: NativeId = 105;
+pub const WHEAT_START: NativeId = 106;
+pub const WHEAT_END: NativeId = 113;
+pub const FURNACE_START: NativeId = 114;
+pub const FURNACE_END: NativeId = 121;
+pub const COAL_ORE: NativeId = 122;
+pub const DEEPSLATE_COAL_ORE: NativeId = 123;
+pub const IRON_ORE: NativeId = 124;
+pub const DEEPSLATE_IRON_ORE: NativeId = 125;
+pub const RAW_IRON_BLOCK: NativeId = 126;
+pub const TERRAIN_START: NativeId = 127;
+pub const TERRAIN_END: NativeId = 144;
+pub const MUD: NativeId = 131;
+pub const PACKED_ICE: NativeId = 133;
+pub const RED_SAND: NativeId = 135;
+pub const DEEPSLATE_COPPER_ORE: NativeId = 145;
+pub const POWDER_SNOW: NativeId = 146;
+pub const GOLD_ORE: NativeId = 147;
+pub const DEEPSLATE_GOLD_ORE: NativeId = 148;
+pub const REDSTONE_ORE: NativeId = 149;
+pub const DEEPSLATE_REDSTONE_ORE: NativeId = 150;
+pub const DIAMOND_ORE: NativeId = 151;
+pub const DEEPSLATE_DIAMOND_ORE: NativeId = 152;
+pub const LAPIS_ORE: NativeId = 153;
+pub const DEEPSLATE_LAPIS_ORE: NativeId = 154;
+pub const REDSTONE_ORE_LIT: NativeId = 155;
+pub const DEEPSLATE_REDSTONE_ORE_LIT: NativeId = 156;
+pub const CLAY: NativeId = 157;
+pub const MAGMA_BLOCK: NativeId = 158;
+pub const EMERALD_ORE: NativeId = 159;
+pub const DEEPSLATE_EMERALD_ORE: NativeId = 160;
+pub const SNOW_START: NativeId = 161;
+pub const SNOW_END: NativeId = 168;
+pub const CRYSTAL_START: NativeId = 169;
+pub const CRYSTAL_END: NativeId = 180;
+pub const MAX_STATE: NativeId = 180;
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
-pub fn snow_layer(b: u8) -> Option<u8> {
+pub fn snow_layer(b: NativeId) -> Option<u8> {
     (SNOW_START..=SNOW_END)
         .contains(&b)
-        .then(|| b - SNOW_START + 1)
+        .then(|| (b - SNOW_START + 1) as u8)
 }
-pub fn crystal_id(f: usize, wet: bool) -> u8 {
-    CRYSTAL_START + (f as u8) * 2 + u8::from(wet)
+pub fn crystal_id(f: usize, wet: bool) -> NativeId {
+    CRYSTAL_START + (f as NativeId) * 2 + NativeId::from(wet)
 }
-pub fn crystal_state(b: u8) -> Option<(usize, bool)> {
+pub fn crystal_state(b: NativeId) -> Option<(usize, bool)> {
     (CRYSTAL_START..=CRYSTAL_END).contains(&b).then(|| {
         (
             ((b - CRYSTAL_START) / 2) as usize,
@@ -131,7 +132,7 @@ pub fn crystal_state(b: u8) -> Option<(usize, bool)> {
         )
     })
 }
-pub fn ice_decor_state(b: u8) -> bool {
+pub fn ice_decor_state(b: NativeId) -> bool {
     snow_layer(b).is_some() || crystal_state(b).is_some()
 }
 pub fn crystal_box(f: usize) -> Box3 {
@@ -145,7 +146,7 @@ pub fn crystal_box(f: usize) -> Box3 {
         _ => unreachable!(),
     }
 }
-pub fn remaining_name(b: u8) -> Option<&'static str> {
+pub fn remaining_name(b: NativeId) -> Option<&'static str> {
     match b {
         CLAY => Some("clay"),
         MAGMA_BLOCK => Some("magma_block"),
@@ -154,24 +155,24 @@ pub fn remaining_name(b: u8) -> Option<&'static str> {
         _ => None,
     }
 }
-pub fn redstone_unlit(b: u8) -> u8 {
+pub fn redstone_unlit(b: NativeId) -> NativeId {
     match b {
         REDSTONE_ORE_LIT => REDSTONE_ORE,
         DEEPSLATE_REDSTONE_ORE_LIT => DEEPSLATE_REDSTONE_ORE,
         _ => b,
     }
 }
-pub fn redstone_lit(b: u8) -> bool {
+pub fn redstone_lit(b: NativeId) -> bool {
     matches!(b, REDSTONE_ORE_LIT | DEEPSLATE_REDSTONE_ORE_LIT)
 }
-pub fn redstone_state(b: u8) -> bool {
+pub fn redstone_state(b: NativeId) -> bool {
     matches!(redstone_unlit(b), REDSTONE_ORE | DEEPSLATE_REDSTONE_ORE)
 }
-pub fn redstone_emission(b: u8) -> u8 {
+pub fn redstone_emission(b: NativeId) -> u8 {
     if redstone_lit(b) { 9 } else { 0 }
 }
 
-pub fn deep_ore_name(b: u8) -> Option<&'static str> {
+pub fn deep_ore_name(b: NativeId) -> Option<&'static str> {
     let b = redstone_unlit(b);
     if b == EMERALD_ORE {
         return Some("emerald_ore");
@@ -212,18 +213,18 @@ pub const TERRAIN_MATERIALS: [&str; 18] = [
     "white_terracotta",
     "light_gray_terracotta",
 ];
-pub fn terrain_extra(b: u8) -> Option<&'static str> {
+pub fn terrain_extra(b: NativeId) -> Option<&'static str> {
     (TERRAIN_START..=TERRAIN_END)
         .contains(&b)
         .then(|| TERRAIN_MATERIALS[(b - TERRAIN_START) as usize])
 }
-pub fn terrain_id(name: &str) -> Option<u8> {
+pub fn terrain_id(name: &str) -> Option<NativeId> {
     TERRAIN_MATERIALS
         .iter()
         .position(|n| *n == name.strip_prefix("minecraft:").unwrap_or(name))
-        .map(|i| TERRAIN_START + i as u8)
+        .map(|i| TERRAIN_START + i as NativeId)
 }
-pub fn block_friction(b: u8) -> f32 {
+pub fn block_friction(b: NativeId) -> f32 {
     match b {
         BLUE_ICE => 0.989,
         PACKED_ICE => 0.98,
@@ -231,59 +232,59 @@ pub fn block_friction(b: u8) -> f32 {
     }
 }
 
-pub fn wet_slab(b: u8) -> bool {
+pub fn wet_slab(b: NativeId) -> bool {
     matches!(b, SLAB_WET_BOTTOM | SLAB_WET_TOP)
 }
-pub fn dry_slab(b: u8) -> u8 {
+pub fn dry_slab(b: NativeId) -> NativeId {
     match b {
         SLAB_WET_BOTTOM => SLAB_BOTTOM,
         SLAB_WET_TOP => SLAB_TOP,
         _ => b,
     }
 }
-pub fn slab_shape(b: u8) -> u8 {
+pub fn slab_shape(b: NativeId) -> u8 {
     match dry_slab(b) {
         SLAB_BOTTOM => 1,
         SLAB_TOP => 2,
         _ => 0,
     }
 }
-pub fn contained_fluid(b: u8) -> Option<(crate::fluid::FluidKind, u8)> {
+pub fn contained_fluid(b: NativeId) -> Option<(crate::fluid::FluidKind, u8)> {
     if wet_slab(b) || crystal_state(b).is_some_and(|(_, wet)| wet) {
         Some((crate::fluid::FluidKind::Water, 0))
     } else {
         fluid_state(b)
     }
 }
-pub fn fluid_state(b: u8) -> Option<(crate::fluid::FluidKind, u8)> {
+pub fn fluid_state(b: NativeId) -> Option<(crate::fluid::FluidKind, u8)> {
     use crate::fluid::FluidKind;
     match b {
-        57..=72 => Some((FluidKind::Water, b - WATER_START)),
-        73..=88 => Some((FluidKind::Lava, b - LAVA_START)),
+        57..=72 => Some((FluidKind::Water, (b - WATER_START) as u8)),
+        73..=88 => Some((FluidKind::Lava, (b - LAVA_START) as u8)),
         _ => None,
     }
 }
-pub fn fluid_id(k: crate::fluid::FluidKind, level: u8) -> u8 {
+pub fn fluid_id(k: crate::fluid::FluidKind, level: u8) -> NativeId {
     assert!(level <= 15);
     match k {
-        crate::fluid::FluidKind::Water => WATER_START + level,
-        crate::fluid::FluidKind::Lava => LAVA_START + level,
+        crate::fluid::FluidKind::Water => WATER_START + level as NativeId,
+        crate::fluid::FluidKind::Lava => LAVA_START + level as NativeId,
     }
 }
-pub fn extra_cube(b: u8) -> Option<&'static str> {
+pub fn extra_cube(b: NativeId) -> Option<&'static str> {
     if (EXTRA_CUBE_START..=MAX_BLOCK).contains(&b) {
         Some(EXTRA_CUBES[(b - EXTRA_CUBE_START) as usize])
     } else {
         None
     }
 }
-pub fn furnace(b: u8) -> bool {
+pub fn furnace(b: NativeId) -> bool {
     (FURNACE_START..=FURNACE_END).contains(&b)
 }
-pub fn furnace_id(f: usize, lit: bool) -> u8 {
-    FURNACE_START + (f * 2) as u8 + u8::from(lit)
+pub fn furnace_id(f: usize, lit: bool) -> NativeId {
+    FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
-pub fn generic_cube_key(b: u8) -> Option<String> {
+pub fn generic_cube_key(b: NativeId) -> Option<String> {
     match b {
         LOG_X => Some("cube/oak_log/axis=x".into()),
         LOG_Z => Some("cube/oak_log/axis=z".into()),
@@ -312,54 +313,54 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
             .map(|n| format!("cube/{n}")),
     }
 }
-pub const BUCKET: u8 = 200;
-pub const WATER_BUCKET: u8 = 201;
-pub const LAVA_BUCKET: u8 = 202;
-pub const APPLE: u8 = 203;
-pub const BREAD: u8 = 204;
-pub const COOKED_BEEF: u8 = 205;
-pub const STICK: u8 = 206;
-pub const WOODEN_PICKAXE: u8 = 207;
-pub const STONE_PICKAXE: u8 = 208;
-pub const RAW_COPPER: u8 = 209;
-pub const FLINT: u8 = 210;
-pub const GLOWSTONE_DUST: u8 = 211;
-pub const WHEAT_SEEDS: u8 = 212;
-pub const OAK_SAPLING_ITEM: u8 = 213;
-pub const WOODEN_HOE: u8 = 214;
-pub const WHEAT_ITEM: u8 = 215;
-pub const COPPER_INGOT: u8 = 216;
-pub const COAL: u8 = 217;
-pub const CHARCOAL: u8 = 218;
-pub const RAW_IRON: u8 = 219;
-pub const IRON_INGOT: u8 = 220;
-pub const IRON_PICKAXE: u8 = 221;
-pub const POWDER_SNOW_BUCKET: u8 = 222;
-pub const RAW_GOLD: u8 = 223;
-pub const REDSTONE_DUST: u8 = 224;
-pub const DIAMOND: u8 = 225;
-pub const LAPIS_LAZULI: u8 = 226;
-pub const CLAY_BALL: u8 = 227;
-pub const EMERALD: u8 = 228;
-pub const ICE_CRYSTAL_ITEM: u8 = 229;
-pub const SNOWBALL: u8 = 230;
-pub const WOODEN_SHOVEL: u8 = 231;
-pub const STONE_SHOVEL: u8 = 232;
-pub const IRON_SHOVEL: u8 = 233;
-pub const GOLDEN_SHOVEL: u8 = 234;
-pub const DIAMOND_SHOVEL: u8 = 235;
-pub const NETHERITE_SHOVEL: u8 = 236;
-pub fn shovel(id: u8) -> bool {
+pub const BUCKET: NativeId = 200;
+pub const WATER_BUCKET: NativeId = 201;
+pub const LAVA_BUCKET: NativeId = 202;
+pub const APPLE: NativeId = 203;
+pub const BREAD: NativeId = 204;
+pub const COOKED_BEEF: NativeId = 205;
+pub const STICK: NativeId = 206;
+pub const WOODEN_PICKAXE: NativeId = 207;
+pub const STONE_PICKAXE: NativeId = 208;
+pub const RAW_COPPER: NativeId = 209;
+pub const FLINT: NativeId = 210;
+pub const GLOWSTONE_DUST: NativeId = 211;
+pub const WHEAT_SEEDS: NativeId = 212;
+pub const OAK_SAPLING_ITEM: NativeId = 213;
+pub const WOODEN_HOE: NativeId = 214;
+pub const WHEAT_ITEM: NativeId = 215;
+pub const COPPER_INGOT: NativeId = 216;
+pub const COAL: NativeId = 217;
+pub const CHARCOAL: NativeId = 218;
+pub const RAW_IRON: NativeId = 219;
+pub const IRON_INGOT: NativeId = 220;
+pub const IRON_PICKAXE: NativeId = 221;
+pub const POWDER_SNOW_BUCKET: NativeId = 222;
+pub const RAW_GOLD: NativeId = 223;
+pub const REDSTONE_DUST: NativeId = 224;
+pub const DIAMOND: NativeId = 225;
+pub const LAPIS_LAZULI: NativeId = 226;
+pub const CLAY_BALL: NativeId = 227;
+pub const EMERALD: NativeId = 228;
+pub const ICE_CRYSTAL_ITEM: NativeId = 229;
+pub const SNOWBALL: NativeId = 230;
+pub const WOODEN_SHOVEL: NativeId = 231;
+pub const STONE_SHOVEL: NativeId = 232;
+pub const IRON_SHOVEL: NativeId = 233;
+pub const GOLDEN_SHOVEL: NativeId = 234;
+pub const DIAMOND_SHOVEL: NativeId = 235;
+pub const NETHERITE_SHOVEL: NativeId = 236;
+pub fn shovel(id: NativeId) -> bool {
     (WOODEN_SHOVEL..=NETHERITE_SHOVEL).contains(&id)
 }
-pub fn tool_item(id: u8) -> bool {
+pub fn tool_item(id: NativeId) -> bool {
     shovel(id)
         || matches!(
             id,
             WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE | IRON_PICKAXE
         )
 }
-pub fn max_damage(id: u8) -> u16 {
+pub fn max_damage(id: NativeId) -> u16 {
     match id {
         WOODEN_PICKAXE | WOODEN_HOE | WOODEN_SHOVEL => 59,
         STONE_PICKAXE | STONE_SHOVEL => 131,
@@ -370,13 +371,13 @@ pub fn max_damage(id: u8) -> u16 {
         _ => 0,
     }
 }
-pub fn food_item(b: u8) -> bool {
+pub fn food_item(b: NativeId) -> bool {
     matches!(b, APPLE | BREAD | COOKED_BEEF)
 }
-pub fn bucket_item(b: u8) -> bool {
+pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [u8; 125] = [
+pub const CATALOG: [NativeId; 125] = [
     GRASS,
     DIRT,
     STONE,
@@ -506,24 +507,24 @@ pub const CATALOG: [u8; 125] = [
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
 }
-pub fn sapling(b: u8) -> bool {
+pub fn sapling(b: NativeId) -> bool {
     matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
 }
-pub fn sapling_soil(b: u8) -> bool {
+pub fn sapling_soil(b: NativeId) -> bool {
     matches!(b, GRASS | DIRT)
 }
-pub fn farmland(b: u8) -> bool {
+pub fn farmland(b: NativeId) -> bool {
     (FARMLAND_START..=FARMLAND_END).contains(&b)
 }
-pub fn wheat(b: u8) -> bool {
+pub fn wheat(b: NativeId) -> bool {
     (WHEAT_START..=WHEAT_END).contains(&b)
 }
-pub fn plant(b: u8) -> bool {
+pub fn plant(b: NativeId) -> bool {
     b == SHORT_GRASS || b == DANDELION || sapling(b) || wheat(b)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemStack {
-    pub id: u8,
+    pub id: NativeId,
     pub count: u8,
     pub damage: u16,
 }
@@ -533,7 +534,7 @@ impl ItemStack {
         count: 0,
         damage: 0,
     };
-    pub fn new(id: u8, count: u8) -> Self {
+    pub fn new(id: NativeId, count: u8) -> Self {
         if id == AIR || count == 0 {
             Self::EMPTY
         } else {
@@ -559,7 +560,7 @@ impl ItemStack {
         self.id == b.id && self.damage == b.damage
     }
 }
-pub fn max_stack(id: u8) -> u8 {
+pub fn max_stack(id: NativeId) -> u8 {
     match id {
         AIR => 0,
         BUCKET | SNOWBALL => 16,
@@ -587,7 +588,7 @@ pub fn pickup_stack(a: ItemStack, b: ItemStack, right: bool) -> (ItemStack, Item
     }
     (b, a)
 }
-pub fn item_valid(b: u8) -> bool {
+pub fn item_valid(b: NativeId) -> bool {
     b == AIR || CATALOG.contains(&b)
 }
 pub const DIRECTIONS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
@@ -599,7 +600,7 @@ pub const SHAPES: [&str; 5] = [
     "outer_left",
     "outer_right",
 ];
-pub fn stair_state(b: u8) -> Option<(usize, bool)> {
+pub fn stair_state(b: NativeId) -> Option<(usize, bool)> {
     if (STAIR_START..=STAIR_END).contains(&b) {
         let n = (b - STAIR_START) as usize;
         Some((n % 4, n >= 4))
@@ -607,8 +608,8 @@ pub fn stair_state(b: u8) -> Option<(usize, bool)> {
         None
     }
 }
-pub fn stair_id(facing: usize, top: bool) -> u8 {
-    STAIR_START + facing as u8 + if top { 4 } else { 0 }
+pub fn stair_id(facing: usize, top: bool) -> NativeId {
+    STAIR_START + facing as NativeId + if top { 4 } else { 0 }
 }
 pub fn stair_mask(f: usize, top: bool, shape: usize) -> u8 {
     let mut mask = 0;
@@ -639,7 +640,7 @@ pub fn stair_mask(f: usize, top: bool, shape: usize) -> u8 {
     mask
 }
 pub type Box3 = ([f32; 3], [f32; 3]);
-pub const HOTBAR: [u8; 9] = [
+pub const HOTBAR: [NativeId; 9] = [
     GRASS,
     DIRT,
     STONE,
@@ -650,7 +651,7 @@ pub const HOTBAR: [u8; 9] = [
     SLAB_BOTTOM,
     STAIR_START,
 ];
-pub fn slab_model(b: u8) -> Option<&'static str> {
+pub fn slab_model(b: NativeId) -> Option<&'static str> {
     match b {
         SLAB_BOTTOM | SLAB_WET_BOTTOM => Some("oak_slab/bottom"),
         SLAB_TOP | SLAB_WET_TOP => Some("oak_slab/top"),
@@ -658,7 +659,7 @@ pub fn slab_model(b: u8) -> Option<&'static str> {
         _ => None,
     }
 }
-pub fn bounds(b: u8) -> Option<([f32; 3], [f32; 3])> {
+pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
     match b {
         AIR => None,
         b if fluid_state(b).is_some() => None,
@@ -672,7 +673,7 @@ pub fn bounds(b: u8) -> Option<([f32; 3], [f32; 3])> {
         _ => Some(([0.; 3], [1.; 3])),
     }
 }
-pub fn occludes(b: u8, face: usize, range: (f32, f32)) -> bool {
+pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
     if b == AIR
         || fluid_state(b).is_some()
         || b == LEAVES
@@ -734,12 +735,12 @@ impl Chunk {
     fn index(x: i32, y: i32, z: i32) -> usize {
         ((y.rem_euclid(16) * CHUNK + z) * CHUNK + x) as usize
     }
-    fn get(&self, x: i32, y: i32, z: i32) -> u8 {
+    fn get(&self, x: i32, y: i32, z: i32) -> NativeId {
         self.sections[y.div_euclid(16).wrapping_sub(self.min_y.div_euclid(16)) as usize]
             .projected(Self::index(x, y, z))
             .expect("Playable state projection invariant")
     }
-    fn set(&mut self, x: i32, y: i32, z: i32, b: u8) {
+    fn set(&mut self, x: i32, y: i32, z: i32, b: NativeId) {
         self.sections[y.div_euclid(16).wrapping_sub(self.min_y.div_euclid(16)) as usize]
             .set(Self::index(x, y, z), crate::palette::game_state(b))
             .expect("Known state palette invariant");
@@ -837,7 +838,7 @@ pub struct Player {
     pub vy: f32,
     pub grounded: bool,
     pub selected: usize,
-    pub hotbar: [u8; 9],
+    pub hotbar: [NativeId; 9],
     pub hotbar_counts: [u8; 9],
     pub hotbar_damage: [u16; 9],
     pub backpack: [ItemStack; 27],
@@ -894,7 +895,7 @@ impl Player {
             .chain(0..27)
             .find(|&i| self.inventory_stack(i).id == AIR)
     }
-    pub fn exchange_bucket(&mut self, filled: u8, destination: usize) {
+    pub fn exchange_bucket(&mut self, filled: NativeId, destination: usize) {
         let selected = 27 + self.selected;
         if destination == selected {
             self.set_inventory_stack(selected, ItemStack::new(filled, 1));
@@ -1033,12 +1034,12 @@ pub struct World {
     source: Option<std::cell::RefCell<Box<crate::worldgen::SourceTerrain>>>,
     pub chunks: HashMap<Key, Chunk>,
     pub dirty: HashSet<Key>,
-    pub edits: BTreeMap<Pos, u8>,
+    pub edits: BTreeMap<Pos, NativeId>,
     pub drops: Vec<crate::drops::DropEntity>,
     pub snowballs: Vec<crate::snowball::Snowball>,
     drop_sequence: u64,
     copper_rng: Option<crate::worldgen::Xoroshiro>,
-    random_loot: BTreeMap<u8, crate::worldgen::Xoroshiro>,
+    random_loot: BTreeMap<NativeId, crate::worldgen::Xoroshiro>,
     pub farm_random: Option<crate::farm::FarmRandom>,
     pub falling: crate::falling::Falling,
     pub furnaces: BTreeMap<Pos, crate::furnace::Furnace>,
@@ -1053,7 +1054,7 @@ pub struct World {
 pub struct FlatSpec {
     pub min: i32,
     pub height: i32,
-    pub layers: Vec<u8>,
+    pub layers: Vec<NativeId>,
 }
 impl FlatSpec {
     pub fn source(r: &mut crate::assets::Reference) -> Result<Self, String> {
@@ -1103,7 +1104,7 @@ impl FlatSpec {
             && self.layers.len() <= 384
             && self.layers.iter().all(|b| *b <= MAX_BLOCK)
     }
-    fn base(&self, y: i32) -> u8 {
+    fn base(&self, y: i32) -> NativeId {
         if y < self.min || y >= self.min + self.height {
             AIR
         } else {
@@ -1120,7 +1121,7 @@ impl FlatSpec {
             self.height,
             self.layers
                 .iter()
-                .map(u8::to_string)
+                .map(NativeId::to_string)
                 .collect::<Vec<_>>()
                 .join(",")
         )
@@ -1135,7 +1136,7 @@ impl FlatSpec {
         let layers = p
             .next()?
             .split(',')
-            .map(str::parse::<u8>)
+            .map(str::parse::<NativeId>)
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
         let out = Self {
@@ -1194,7 +1195,7 @@ fn tree(seed: u64, x: i32, z: i32) -> Option<(i32, i32, i32, i32)> {
     }
     Some((px, py, pz, 4 + ((h >> 17) % 3) as i32))
 }
-pub fn generated(seed: u64, x: i32, y: i32, z: i32) -> u8 {
+pub fn generated(seed: u64, x: i32, y: i32, z: i32) -> NativeId {
     if y < 0 {
         return BEDROCK;
     }
@@ -1313,7 +1314,7 @@ impl World {
     pub fn mesh_min_y(&self) -> i32 {
         if self.flat.is_some() { self.min_y() } else { 1 }
     }
-    fn base(&self, x: i32, y: i32, z: i32) -> u8 {
+    fn base(&self, x: i32, y: i32, z: i32) -> NativeId {
         if let Some(source) = &self.source {
             return source.borrow_mut().block(x, y, z).unwrap_or(AIR);
         }
@@ -1449,7 +1450,7 @@ impl World {
             .as_ref()
             .map_or(0, |s| s.borrow().post_processed_count())
     }
-    pub fn get(&self, x: i32, y: i32, z: i32) -> u8 {
+    pub fn get(&self, x: i32, y: i32, z: i32) -> NativeId {
         if y < self.min_y() || y >= self.max_y() {
             return self.base(x, y, z);
         }
@@ -1461,7 +1462,7 @@ impl World {
             .copied()
             .unwrap_or_else(|| self.base(x, y, z))
     }
-    pub fn set(&mut self, p: Pos, b: u8) -> bool {
+    pub fn set(&mut self, p: Pos, b: NativeId) -> bool {
         let (x, y, z) = p;
         if !((self.min_y() + 1)..self.max_y()).contains(&y)
             || b > MAX_STATE
@@ -1590,7 +1591,7 @@ impl World {
             self.lava_queue.schedule(p, due);
         }
     }
-    fn notify_water_change(&mut self, p: Pos, b: u8) {
+    fn notify_water_change(&mut self, p: Pos, b: NativeId) {
         if let Some((k, _)) = contained_fluid(b) {
             self.schedule_fluid(p, k);
         }
@@ -1874,7 +1875,7 @@ impl World {
         }
         mask
     }
-    pub fn model_key(&self, p: Pos, b: u8) -> Option<String> {
+    pub fn model_key(&self, p: Pos, b: NativeId) -> Option<String> {
         if let Some(k) = generic_cube_key(b) {
             return Some(k);
         }
@@ -2680,7 +2681,7 @@ impl World {
         item.body.pos = crate::falling::drop_position(b);
         self.drops.push(item);
     }
-    pub fn wheat_loot(&mut self, b: u8) -> Vec<ItemStack> {
+    pub fn wheat_loot(&mut self, b: NativeId) -> Vec<ItemStack> {
         if b != WHEAT_END {
             return vec![ItemStack::new(WHEAT_SEEDS, 1)];
         }
@@ -2697,7 +2698,7 @@ impl World {
         });
         crate::mining::leaf_roll(rng)
     }
-    pub fn random_loot(&mut self, b: u8) -> ItemStack {
+    pub fn random_loot(&mut self, b: NativeId) -> ItemStack {
         let b = redstone_unlit(b);
         let seed = self.seed;
         let name = crate::mining::random_key(b).expect("unsupported loot");
@@ -3018,7 +3019,7 @@ impl World {
             "hotbar {}\n",
             p.hotbar
                 .iter()
-                .map(u8::to_string)
+                .map(NativeId::to_string)
                 .collect::<Vec<_>>()
                 .join(" ")
         ));
@@ -3921,7 +3922,7 @@ impl World {
                 .strip_prefix("hotbar ")
                 .ok_or_else(invalid)?
                 .split_whitespace()
-                .map(|x| x.parse::<u8>().map_err(|_| invalid()))
+                .map(|x| x.parse::<NativeId>().map_err(|_| invalid()))
                 .collect::<io::Result<Vec<_>>>()?;
             if slots.len() != 9
                 || !slots.iter().all(|b| {
@@ -3997,7 +3998,7 @@ impl World {
             hotbar_counts.copy_from_slice(&slots);
             if inventory_version {
                 let parse = |id: &str, count: &str| -> io::Result<ItemStack> {
-                    let id = id.parse::<u8>().map_err(|_| invalid())?;
+                    let id = id.parse::<NativeId>().map_err(|_| invalid())?;
                     let count = count.parse::<u8>().map_err(|_| invalid())?;
                     if !item_valid(id)
                         || ItemStack::new(id, count)
@@ -4342,7 +4343,7 @@ impl World {
                 if row.len() != 4 || row[0] != "loot_rng" {
                     return Err(invalid());
                 }
-                let id = row[1].parse::<u8>().map_err(|_| invalid())?;
+                let id = row[1].parse::<NativeId>().map_err(|_| invalid())?;
                 let rng = crate::worldgen::Xoroshiro::from_words(
                     row[2].parse().map_err(|_| invalid())?,
                     row[3].parse().map_err(|_| invalid())?,
@@ -4426,7 +4427,7 @@ impl World {
                     row[4].parse::<i32>().map_err(|_| invalid())?,
                     row[5].parse::<i32>().map_err(|_| invalid())?,
                 );
-                let b = row[6].parse::<u8>().map_err(|_| invalid())?;
+                let b = row[6].parse::<NativeId>().map_err(|_| invalid())?;
                 if !crate::falling::gravity_block(b)
                     || order == 0
                     || order > w.falling.sequence
@@ -4554,7 +4555,7 @@ impl World {
                 expected.insert((x, y, z), state.clone());
                 *projection
             } else {
-                v[4].parse::<u8>().map_err(|_| invalid())?
+                v[4].parse::<NativeId>().map_err(|_| invalid())?
             };
             if !((w.min_y() + 1)..w.max_y()).contains(&y)
                 || b > max_id
@@ -5552,7 +5553,7 @@ fn source_generated_event_if_supplied() {
     );
 }
 pub fn verify_generated_events(dir: &std::path::Path) -> Result<String, String> {
-    let name = |b: u8| -> String {
+    let name = |b: NativeId| -> String {
         let s = crate::palette::game_state(b);
         let key = s.name.strip_prefix("minecraft:").unwrap_or(&s.name);
         if let Some((_, l)) = fluid_state(b) {

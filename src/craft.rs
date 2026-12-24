@@ -7,12 +7,12 @@ struct Recipe {
     key: String,
     out: ItemStack,
     shape: Option<(usize, usize)>,
-    ingredients: Vec<BTreeSet<u8>>,
+    ingredients: Vec<BTreeSet<NativeId>>,
 }
 pub struct Recipes {
     recipes: Vec<Recipe>,
 }
-pub(crate) fn item_id(name: &str) -> Option<u8> {
+pub(crate) fn item_id(name: &str) -> Option<NativeId> {
     let key = name.strip_prefix("minecraft:")?;
     match key {
         "stick" => Some(STICK),
@@ -61,7 +61,7 @@ pub(crate) fn item_id(name: &str) -> Option<u8> {
             .find(|&id| crate::palette::game_state(id).name == name),
     }
 }
-pub(crate) fn ingredient(r: &mut Reference, v: &Value) -> Result<BTreeSet<u8>> {
+pub(crate) fn ingredient(r: &mut Reference, v: &Value) -> Result<BTreeSet<NativeId>> {
     let mut out = BTreeSet::new();
     if let Some(name) = v.as_str() {
         if let Some(tag) = name.strip_prefix("#minecraft:") {
@@ -212,7 +212,7 @@ impl Recipes {
                 .filter(|s| s.id != AIR)
                 .map(|s| s.id)
                 .collect::<Vec<_>>();
-            fn assign(ids: &[u8], sets: &[BTreeSet<u8>], used: u16) -> bool {
+            fn assign(ids: &[NativeId], sets: &[BTreeSet<NativeId>], used: u16) -> bool {
                 if ids.is_empty() {
                     return true;
                 }
@@ -353,3 +353,5 @@ pub fn table_slot_pos(slot: usize) -> Option<(i32, i32)> {
         _ => return None,
     })
 }
+
+use crate::world::NativeId;

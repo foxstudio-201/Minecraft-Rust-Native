@@ -527,7 +527,7 @@ fn source_snowball_current_when_supplied() {
                                 + if g == 1 {
                                     8
                                 } else {
-                                    (x - 3i32).clamp(0, 7) as u8
+                                    (x - 3i32).clamp(0, 7) as NativeId
                                 }
                         } else if g == 2 && y == 102 {
                             WATER_START

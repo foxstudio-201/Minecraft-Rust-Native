@@ -14,10 +14,10 @@ enum Height {
 }
 #[derive(Clone)]
 struct SpringSpec {
-    fluid: u8,
+    fluid: NativeId,
     count: u32,
     height: Height,
-    valid: [bool; 256],
+    valid: std::collections::BTreeSet<String>,
     requires_below: bool,
     rock_count: usize,
     hole_count: usize,
@@ -26,7 +26,7 @@ struct SpringSpec {
 pub struct Springs {
     specs: Vec<SpringSpec>,
     masks: BTreeMap<String, u64>,
-    ocean_floor: [bool; 256],
+    ocean_floor: std::collections::BTreeSet<String>,
 }
 fn int(v: &Value) -> Result<i32, String> {
     v.as_i64()
@@ -71,7 +71,9 @@ impl Height {
 }
 // OCEAN_FLOOR_WG uses BlockTags.BLOCKS_MOTION_IN_HEIGHTMAP, not non-air.
 // Resolve the installed 26.4.1 tag graph directly; source includes 76 nested tags.
-fn ocean_floor_profile(r: &mut crate::assets::Reference) -> Result<[bool; 256], String> {
+fn ocean_floor_profile(
+    r: &mut crate::assets::Reference,
+) -> Result<std::collections::BTreeSet<String>, String> {
     let mut todo = vec!["blocks_motion_in_heightmap".to_string()];
     let mut seen = std::collections::BTreeSet::new();
     let mut names = std::collections::BTreeSet::new();
@@ -98,14 +100,12 @@ fn ocean_floor_profile(r: &mut crate::assets::Reference) -> Result<[bool; 256], 
             names.len()
         ));
     }
-    let mut result = [false; 256];
-    for b in 0..=MAX_STATE {
-        result[b as usize] = names.contains(&crate::palette::game_state(b).name);
-    }
     assert!(
-        !result[POWDER_SNOW as usize] && result[STONE as usize] && !result[WATER_START as usize]
+        !names.contains("minecraft:powder_snow")
+            && names.contains("minecraft:stone")
+            && !names.contains("minecraft:water")
     );
-    Ok(result)
+    Ok(names)
 }
 impl Springs {
     pub fn load(
@@ -149,11 +149,15 @@ impl Springs {
                 _ => return Err("Unexpected spring fluid".into()),
             };
             let hosts = f["valid_blocks"].as_array().ok_or("Spring valid hosts")?;
-            let mut valid = [false; 256];
-            for id in 0..=MAX_STATE {
-                let name = &crate::palette::game_state(id).name;
-                valid[id as usize] = hosts.iter().any(|v| v == name)
-            }
+            let valid = hosts
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_owned)
+                        .ok_or("Invalid spring host")
+                        .map_err(str::to_owned)
+                })
+                .collect::<Result<std::collections::BTreeSet<_>, String>>()?;
             for host in hosts {
                 let name = host.as_str().ok_or("Invalid host id")?;
                 if !(0..=MAX_STATE).any(|b| crate::palette::game_state(b).name == name) {
@@ -199,8 +203,9 @@ impl Springs {
             ocean_floor: ocean_floor_profile(r)?,
         })
     }
-    pub fn ocean_floor(&self, b: u8) -> bool {
-        self.ocean_floor[b as usize]
+    pub fn ocean_floor(&self, b: NativeId) -> bool {
+        self.ocean_floor
+            .contains(&crate::palette::game_state(b).name)
     }
     pub fn mask(&self, biome: &str) -> Option<u64> {
         self.masks
@@ -212,13 +217,14 @@ impl Springs {
         index: usize,
         origin: (i32, i32),
         r: &mut impl OreRandom,
-        base: impl Fn(Pos) -> u8,
+        base: impl Fn(Pos) -> NativeId,
         mut biome: impl FnMut(Pos) -> bool,
-        writes: &mut BTreeMap<Pos, u8>,
-        scheduled: &mut Vec<(Pos, u8, u32)>,
+        writes: &mut BTreeMap<Pos, NativeId>,
+        scheduled: &mut Vec<(Pos, NativeId, u32)>,
     ) -> bool {
         let spec = &self.specs[index];
-        let read = |p: Pos, w: &BTreeMap<Pos, u8>| w.get(&p).copied().unwrap_or_else(|| base(p));
+        let read =
+            |p: Pos, w: &BTreeMap<Pos, NativeId>| w.get(&p).copied().unwrap_or_else(|| base(p));
         let mut placed = false;
         for _ in 0..spec.count {
             let x = origin.0 * 16 + r.next_int(16) as i32;
@@ -236,9 +242,9 @@ impl Springs {
         }
         placed
     }
-    fn attempt(spec: &SpringSpec, p: Pos, read: impl Fn(Pos) -> u8) -> bool {
+    fn attempt(spec: &SpringSpec, p: Pos, read: impl Fn(Pos) -> NativeId) -> bool {
         let (x, y, z) = p;
-        let valid = |b: u8| spec.valid[b as usize];
+        let valid = |b: NativeId| spec.valid.contains(&crate::palette::game_state(b).name);
         if !valid(read((x, y + 1, z))) {
             return false;
         }
@@ -325,3 +331,5 @@ fn source_spring_synthetic_when_supplied() {
     assert!(positive.iter().all(|&n| n > 0));
     println!("source_spring_synthetic_cases={counts:?} positive={positive:?}");
 }
+
+use crate::world::NativeId;

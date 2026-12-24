@@ -123,7 +123,7 @@ pub struct DropEntity {
     pub fire_ticks: u16,
     pub tick_count: u32,
 }
-pub fn supported_item(id: u8) -> bool {
+pub fn supported_item(id: NativeId) -> bool {
     // Source ground cube model only in this checkpoint. Other item model types must
     // not be silently replaced with a cube.
     item_valid(id)
@@ -239,7 +239,7 @@ impl DropEntity {
         if !matches!(v.len(), 14 | 16 | 17 | 18) || v[0] != "drop" {
             return None;
         }
-        let id = v[1].parse::<u8>().ok()?;
+        let id = v[1].parse::<NativeId>().ok()?;
         let count = v[2].parse::<u8>().ok()?;
         if !supported_item(id) || count == 0 || count > max_stack(id) {
             return None;
@@ -755,10 +755,10 @@ pub fn merge_pair(a: &mut DropEntity, b: &mut DropEntity, owner_equal: bool) {
 
 /// Source 26.4.1 ItemClusterRenderState seed for unmodified supported cube stacks.
 /// IDs independently queried through the source item registry, no model or texture copied.
-pub fn cluster_seed_for_check(id: u8) -> Option<u64> {
+pub fn cluster_seed_for_check(id: NativeId) -> Option<u64> {
     cluster_seed(id)
 }
-fn cluster_seed(id: u8) -> Option<u64> {
+fn cluster_seed(id: NativeId) -> Option<u64> {
     match id {
         1 => Some(66),
         2 => Some(67),
@@ -855,7 +855,7 @@ pub fn rendered_amount(count: u8) -> usize {
         _ => 5,
     }
 }
-pub fn cluster_offsets(id: u8, count: u8) -> Vec<[f32; 3]> {
+pub fn cluster_offsets(id: NativeId, count: u8) -> Vec<[f32; 3]> {
     let mut out = vec![[0.; 3]];
     let Some(seed) = cluster_seed(id) else {
         return out;
@@ -920,14 +920,14 @@ pub fn verify_cluster(dir: &Path) -> Result<String, String> {
         let n = |i: usize| f[i].parse::<f64>().map_err(|e| e.to_string());
         match f[0] {
             "I" => {
-                let id = n(1)? as u8;
+                let id = n(1)? as NativeId;
                 if cluster_seed(id) != Some(n(3)? as u64) {
                     return Err("Cluster seed mismatch".into());
                 }
                 ids += 1;
             }
             "V" => {
-                let a = cluster_offsets(n(1)? as u8, 64)[n(2)? as usize];
+                let a = cluster_offsets(n(1)? as NativeId, 64)[n(2)? as usize];
                 for i in 0..3 {
                     max_error = max_error.max((a[i] - n(3 + i)? as f32).abs());
                 }
@@ -1002,3 +1002,5 @@ pub fn verify_cluster(dir: &Path) -> Result<String, String> {
         "source_cluster_item_seeds={ids}\nsource_cluster_offsets={offsets}\nsource_cluster_count_cases={counts}\nmax_offset_error={max_error}\nsource_merge_cadence_ticks={checks}\nsource_cluster_mismatches=0\n"
     ))
 }
+
+use crate::world::NativeId;

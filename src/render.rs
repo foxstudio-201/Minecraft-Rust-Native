@@ -41,7 +41,7 @@ const COLORS: [[u8; 3]; 10] = [
     [84, 146, 56],
     [155, 116, 68],
 ];
-fn tile(b: u8, face: usize) -> usize {
+fn tile(b: NativeId, face: usize) -> usize {
     match b {
         GRASS => {
             if face == 2 {
@@ -116,7 +116,7 @@ pub(crate) fn prototype_atlas() -> Atlas {
     let mut faces = [[Face::default(); 6]; 9];
     for b in 1..=8 {
         for f in 0..6 {
-            faces[b][f].tile = tile(b as u8, f);
+            faces[b][f].tile = tile(b as NativeId, f);
         }
     }
     Atlas {
@@ -500,8 +500,8 @@ pub struct Renderer {
     drop_fixture: Option<crate::drops::DropBody>,
     cracks: Option<[u32; 10]>,
     crack_stage: Option<(Pos, u8)>,
-    flat_models: BTreeMap<u8, (u32, Vec<crate::flat::Quad>, [f32; 3])>,
-    flat_ground: BTreeMap<u8, [f32; 3]>,
+    flat_models: BTreeMap<NativeId, (u32, Vec<crate::flat::Quad>, [f32; 3])>,
+    flat_ground: BTreeMap<NativeId, [f32; 3]>,
     proof_lighting: Option<crate::lightblocks::ProofLighting>,
     proof_sky: Option<crate::environment::SkyAttributes>,
     celestial_textures: Option<[u32; 9]>,
@@ -1978,7 +1978,7 @@ impl Renderer {
             }
         }
     }
-    unsafe fn icon(&self, b: u8, anchor: [f32; 2]) {
+    unsafe fn icon(&self, b: NativeId, anchor: [f32; 2]) {
         unsafe {
             if b == AIR {
                 return;
@@ -2833,3 +2833,5 @@ fn generated_palette_fluid_surfaces_are_rendered_without_edits() {
             .any(|(_, pos, f, _, _)| *pos == (15, 2, 0) && f.normal == "EAST")
     );
 }
+
+use crate::world::NativeId;

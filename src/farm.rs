@@ -1,8 +1,8 @@
 use crate::world::*;
-pub fn can_till(b: u8, above: u8, face_y: i32) -> bool {
+pub fn can_till(b: NativeId, above: NativeId, face_y: i32) -> bool {
     matches!(b, GRASS | DIRT | 130) && above == AIR && face_y != -1
 }
-pub fn can_plant(b: u8, above: u8, face_y: i32) -> bool {
+pub fn can_plant(b: NativeId, above: NativeId, face_y: i32) -> bool {
     farmland(b)
         && face_y == 1
         && (above == AIR
@@ -10,7 +10,7 @@ pub fn can_plant(b: u8, above: u8, face_y: i32) -> bool {
             || fluid_state(above).is_some_and(|(k, _)| k == crate::fluid::FluidKind::Water))
 }
 
-fn block(n: &str) -> Option<u8> {
+fn block(n: &str) -> Option<NativeId> {
     match n {
         "air" => Some(AIR),
         "farmland" => Some(FARMLAND_START),
@@ -70,10 +70,10 @@ pub fn verify(path: &std::path::Path) -> Result<String, String> {
                 let age = v[1].parse::<u8>().map_err(|e| e.to_string())?;
                 let b = if v[0] == "F" {
                     f += 1;
-                    FARMLAND_START + age
+                    FARMLAND_START + age as NativeId
                 } else {
                     c += 1;
-                    WHEAT_START + age
+                    WHEAT_START + age as NativeId
                 };
                 w.set((0, 1, 0), b);
                 let (lo, hi) = w.boxes((0, 1, 0))[0].ok_or("no box")?;
@@ -156,7 +156,7 @@ pub fn verify(path: &std::path::Path) -> Result<String, String> {
 }
 
 /// Source wheat loot: immature one seed, mature wheat then base seed + 3 Bernoulli trials.
-pub fn wheat_roll(b: u8, rng: &mut crate::worldgen::Xoroshiro) -> Vec<ItemStack> {
+pub fn wheat_roll(b: NativeId, rng: &mut crate::worldgen::Xoroshiro) -> Vec<ItemStack> {
     if b != WHEAT_END {
         return vec![ItemStack::new(WHEAT_SEEDS, 1)];
     }
@@ -225,7 +225,7 @@ pub fn verify_wheat_cases(path: &std::path::Path) -> Result<String, String> {
             ));
         }
         let age = p[2].parse::<u8>().map_err(|e| e.to_string())?;
-        let items = wheat_roll(WHEAT_START + age, rng.as_mut().unwrap());
+        let items = wheat_roll(WHEAT_START + age as NativeId, rng.as_mut().unwrap());
         for (k, id) in [WHEAT_ITEM, WHEAT_SEEDS].into_iter().enumerate() {
             let n = items
                 .iter()
@@ -310,7 +310,7 @@ pub fn growth_age(age: u8, light: u8, speed: f32, rng: &mut FarmRandom) -> u8 {
         age
     }
 }
-pub fn hydrated_state(b: u8, water: bool, rain: bool, maintain: bool) -> u8 {
+pub fn hydrated_state(b: NativeId, water: bool, rain: bool, maintain: bool) -> NativeId {
     let m = b - FARMLAND_START;
     if water || rain {
         FARMLAND_END
@@ -322,7 +322,7 @@ pub fn hydrated_state(b: u8, water: bool, rain: bool, maintain: bool) -> u8 {
         DIRT
     }
 }
-pub fn cell_tick(w: &World, p: Pos, rng: &mut FarmRandom) -> Option<u8> {
+pub fn cell_tick(w: &World, p: Pos, rng: &mut FarmRandom) -> Option<NativeId> {
     let b = w.get(p.0, p.1, p.2);
     if redstone_lit(b) {
         return Some(redstone_unlit(b));
@@ -368,7 +368,13 @@ pub fn cell_tick(w: &World, p: Pos, rng: &mut FarmRandom) -> Option<u8> {
             }
         }
         return Some(
-            WHEAT_START + growth_age(b - WHEAT_START, 15, growth_speed(soil, wet, crop), rng),
+            WHEAT_START
+                + growth_age(
+                    (b - WHEAT_START) as u8,
+                    15,
+                    growth_speed(soil, wet, crop),
+                    rng,
+                ) as NativeId,
         );
     }
     None
@@ -402,7 +408,7 @@ pub fn verify_growth(path: &std::path::Path) -> Result<String, String> {
             }
             "F" => {
                 let b = hydrated_state(
-                    FARMLAND_START + n(1)? as u8,
+                    FARMLAND_START + n(1)? as NativeId,
                     matches!(n(2)?, 1 | 2),
                     false,
                     n(3)? != 0,
@@ -410,7 +416,7 @@ pub fn verify_growth(path: &std::path::Path) -> Result<String, String> {
                 let want = if v[4] == "dirt" {
                     DIRT
                 } else {
-                    FARMLAND_START + n(5)? as u8
+                    FARMLAND_START + n(5)? as NativeId
                 };
                 if b != want {
                     return Err(format!("moisture mismatch {l}"));
@@ -443,3 +449,5 @@ fn source_growth_if_supplied() {
         println!("{}", verify_growth(std::path::Path::new(&p)).unwrap());
     }
 }
+
+use crate::world::NativeId;

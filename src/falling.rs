@@ -1,14 +1,14 @@
 use crate::world::*;
 use std::collections::BTreeMap;
-pub fn gravity_block(b: u8) -> bool {
+pub fn gravity_block(b: NativeId) -> bool {
     matches!(b, SAND | GRAVEL | RED_SAND)
 }
-pub fn free(b: u8) -> bool {
+pub fn free(b: NativeId) -> bool {
     b == AIR || b == SHORT_GRASS || fluid_state(b).is_some()
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Body {
-    pub b: u8,
+    pub b: NativeId,
     pub x: i32,
     pub z: i32,
     pub y: f64,
@@ -16,7 +16,7 @@ pub struct Body {
     pub time: u16,
 }
 impl Body {
-    pub fn new(p: Pos, b: u8) -> Self {
+    pub fn new(p: Pos, b: NativeId) -> Self {
         Self {
             b,
             x: p.0,
@@ -45,11 +45,11 @@ impl Body {
 pub struct Falling {
     pub tick: u64,
     pub sequence: u64,
-    pub pending: BTreeMap<(u64, u64), (Pos, u8)>,
+    pub pending: BTreeMap<(u64, u64), (Pos, NativeId)>,
     pub bodies: Vec<Body>,
 }
 impl Falling {
-    pub fn schedule(&mut self, p: Pos, b: u8) {
+    pub fn schedule(&mut self, p: Pos, b: NativeId) {
         if !gravity_block(b) || self.pending.values().any(|e| *e == (p, b)) {
             return;
         }
@@ -156,7 +156,7 @@ fn source_falling_if_supplied() {
     }
 }
 
-pub const SHAPE_FLOORS: [u8; 6] = [
+pub const SHAPE_FLOORS: [NativeId; 6] = [
     STONE,
     SLAB_BOTTOM,
     SLAB_TOP,
@@ -256,3 +256,5 @@ fn source_falling_shapes_if_supplied() {
         println!("{}", verify_shapes(std::path::Path::new(&p)).unwrap());
     }
 }
+
+use crate::world::NativeId;

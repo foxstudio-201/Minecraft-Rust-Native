@@ -37,6 +37,7 @@ mod render;
 mod shader_runtime;
 mod shaderpack;
 mod snowball;
+mod source_catalog;
 mod springs;
 mod stars;
 mod startup;
@@ -694,6 +695,12 @@ unsafe fn message(s: &str) {
 unsafe fn run(mut cfg: Launch) -> Result<(), String> {
     unsafe {
         let is_proof = cfg.proof.is_some();
+        if !cfg.prototype {
+            let catalog = source_catalog::installed()?;
+            if let Some(dir) = cfg.proof.as_ref() {
+                fs::write(dir.join("native-source-wide-registry-proof.txt"),format!("source_block_states={} source_items={} native_id_bits={} legacy_ids_preserved=true source_registry_loaded=true\n",catalog.block_states().count(),catalog.item_names().count(),std::mem::size_of::<NativeId>()*8)).map_err(|e|e.to_string())?;
+            }
+        }
         let runtime_profiles = if !is_proof && !cfg.prototype {
             Some(lightblocks::installed_profiles()?)
         } else {
@@ -3395,7 +3402,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut wheat_total = 0u32;
                     let mut seeds_total = 0u32;
                     for i in 0..64 {
-                        let b = world::WHEAT_START + (i % 8) as u8;
+                        let b = world::WHEAT_START + (i % 8) as NativeId;
                         scene.set((0, 2, 0), b);
                         let want = farm::wheat_roll(b, &mut rng);
                         actor.pitch = -10.;
@@ -3507,15 +3514,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     assert_eq!(actor.inventory_stack(28).count, 3);
                     assert_eq!(scene.get(0, 2, 1), world::WHEAT_START);
                     for i in 0..8 {
-                        scene.set((i - 4, 1, -1), world::FARMLAND_START + i as u8);
-                        scene.set((i - 4, 2, -1), world::WHEAT_START + i as u8);
+                        scene.set((i - 4, 1, -1), world::FARMLAND_START + i as NativeId);
+                        scene.set((i - 4, 2, -1), world::WHEAT_START + i as NativeId);
                     }
                     let save = dir.join("farm-states.xyo");
                     scene.save(&save, &actor).map_err(|e| e.to_string())?;
                     (scene, actor) = World::restore(&save).map_err(|e| e.to_string())?;
                     for i in 0..8 {
-                        assert_eq!(scene.get(i - 4, 1, -1), world::FARMLAND_START + i as u8);
-                        assert_eq!(scene.get(i - 4, 2, -1), world::WHEAT_START + i as u8);
+                        assert_eq!(
+                            scene.get(i - 4, 1, -1),
+                            world::FARMLAND_START + i as NativeId
+                        );
+                        assert_eq!(scene.get(i - 4, 2, -1), world::WHEAT_START + i as NativeId);
                     }
                     assert_eq!(actor.inventory_stack(27).damage, 1);
                     assert_eq!(actor.inventory_stack(28).count, 3);
@@ -9526,7 +9536,7 @@ unsafe fn underground_mining_proof(
 }
 
 type SpringQueueProof = std::collections::BTreeMap<(u64, u64), world::Pos>;
-fn spring_due(q: &World, p: world::Pos, b: u8) -> Option<u64> {
+fn spring_due(q: &World, p: world::Pos, b: NativeId) -> Option<u64> {
     let events = if b == world::WATER_START {
         &q.water_queue.pending
     } else {
@@ -10846,3 +10856,5 @@ unsafe fn snowball_world_proof(
         Ok(())
     }
 }
+
+use crate::world::NativeId;

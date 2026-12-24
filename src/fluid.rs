@@ -644,13 +644,13 @@ pub fn tick_pure(
 /// Flowing water cannot enter a dry slab; a newly converted source can.
 pub fn tick_slab_water(
     convert: bool,
-    get: &impl Fn(i32, i32, i32) -> u8,
-) -> Vec<((i32, i32, i32), u8)> {
+    get: &impl Fn(i32, i32, i32) -> NativeId,
+) -> Vec<((i32, i32, i32), NativeId)> {
     use crate::world::*;
-    fn is_water(b: u8) -> Option<u8> {
+    fn is_water(b: NativeId) -> Option<u8> {
         contained_fluid(b).and_then(|(k, l)| (k == FluidKind::Water).then_some(l))
     }
-    fn mask(b: u8) -> u8 {
+    fn mask(b: NativeId) -> u8 {
         match slab_shape(b) {
             1 => 15,
             2 => 240,
@@ -663,13 +663,13 @@ pub fn tick_slab_water(
             }
         }
     }
-    fn pass(a: u8, b: u8, axis: usize, positive: bool) -> bool {
+    fn pass(a: NativeId, b: NativeId, axis: usize, positive: bool) -> bool {
         pass_wall(mask(a), mask(b), axis, positive)
     }
-    fn may_hold(b: u8) -> bool {
+    fn may_hold(b: NativeId) -> bool {
         b == AIR || is_water(b).is_some() || slab_shape(b) != 0 || b == SLAB_DOUBLE
     }
-    fn specific(b: u8, n: u8) -> bool {
+    fn specific(b: NativeId, n: NativeId) -> bool {
         if b == SLAB_DOUBLE {
             return false;
         }
@@ -678,14 +678,14 @@ pub fn tick_slab_water(
         }
         true
     }
-    fn may_pass(a: u8, b: u8, axis: usize, pos: bool) -> bool {
+    fn may_pass(a: NativeId, b: NativeId, axis: usize, pos: bool) -> bool {
         is_water(b) != Some(0) && may_hold(b) && pass(a, b, axis, pos)
     }
-    fn hole(a: u8, b: u8) -> bool {
+    fn hole(a: NativeId, b: NativeId) -> bool {
         pass(a, b, 1, false)
             && (is_water(b).is_some() || may_hold(b) && specific(b, WATER_START + 1))
     }
-    fn update(old: u8, new: u8) -> u8 {
+    fn update(old: NativeId, new: NativeId) -> NativeId {
         if slab_shape(old) == 1 && new == WATER_START {
             SLAB_WET_BOTTOM
         } else if slab_shape(old) == 2 && new == WATER_START {
@@ -694,7 +694,11 @@ pub fn tick_slab_water(
             new
         }
     }
-    fn new_at(pos: (i32, i32, i32), convert: bool, g: &dyn Fn(i32, i32, i32) -> u8) -> u8 {
+    fn new_at(
+        pos: (i32, i32, i32),
+        convert: bool,
+        g: &dyn Fn(i32, i32, i32) -> NativeId,
+    ) -> NativeId {
         let (x, y, z) = pos;
         let c = g(x, y, z);
         let mut max = 0;
@@ -724,10 +728,16 @@ pub fn tick_slab_water(
         if max <= 1 {
             AIR
         } else {
-            WATER_START + 8 - (max - 1)
+            WATER_START + 8 - (max - 1) as NativeId
         }
     }
-    fn distance(g: &dyn Fn(i32, i32, i32) -> u8, x: i32, z: i32, depth: u8, ignore: usize) -> u16 {
+    fn distance(
+        g: &dyn Fn(i32, i32, i32) -> NativeId,
+        x: i32,
+        z: i32,
+        depth: u8,
+        ignore: usize,
+    ) -> u16 {
         let here = g(x, 0, z);
         let mut best = 1000;
         for (i, (dx, dz)) in HORIZONTAL.iter().copied().enumerate() {
@@ -841,7 +851,7 @@ pub fn verify_slab_tick(path: &Path) -> Result<String> {
     let decode = |n: u8| match n {
         0 => Ok(AIR),
         1 | 2 => Ok(STONE),
-        3..=18 => Ok(WATER_START + n - 3),
+        3..=18 => Ok(WATER_START + n as NativeId - 3),
         35 => Ok(SLAB_BOTTOM),
         36 => Ok(SLAB_WET_BOTTOM),
         37 => Ok(SLAB_TOP),
@@ -939,7 +949,7 @@ pub fn verify_slab_scheduler(dir: &Path, out: &Path) -> Result<String> {
         let decode = |n: u8| match n {
             0 => Ok(AIR),
             1 => Ok(STONE),
-            3..=18 => Ok(WATER_START + n - 3),
+            3..=18 => Ok(WATER_START + n as NativeId - 3),
             35 => Ok(SLAB_BOTTOM),
             36 => Ok(SLAB_WET_BOTTOM),
             37 => Ok(SLAB_TOP),
@@ -1721,7 +1731,7 @@ pub fn verify_new_liquid(path: &Path) -> Result<String> {
 }
 /// Source LiquidBlock reaction checks neighbours in exactly UP, NORTH, SOUTH, WEST, EAST order.
 /// A water neighbour produces obsidian at source level or cobblestone otherwise, unless an earlier blue-ice/soul-soil test wins.
-pub fn contact_reaction(lava: u8, adj: [u8; 6]) -> Option<u8> {
+pub fn contact_reaction(lava: NativeId, adj: [NativeId; 6]) -> Option<NativeId> {
     use crate::world::*;
     let Some((FluidKind::Lava, l)) = fluid_state(lava) else {
         return None;
@@ -1736,7 +1746,7 @@ pub fn contact_reaction(lava: u8, adj: [u8; 6]) -> Option<u8> {
     }
     None
 }
-fn reaction_native(c: u8) -> Result<u8> {
+fn reaction_native(c: u8) -> Result<NativeId> {
     use crate::world::*;
     Ok(match c {
         0 => AIR,
@@ -1751,7 +1761,7 @@ fn reaction_native(c: u8) -> Result<u8> {
         _ => return Err("Invalid reaction fixture".into()),
     })
 }
-pub fn bucket_pickup(block: u8) -> Option<u8> {
+pub fn bucket_pickup(block: NativeId) -> Option<NativeId> {
     use crate::world::*;
     if block == POWDER_SNOW {
         return Some(POWDER_SNOW_BUCKET);
@@ -1762,7 +1772,7 @@ pub fn bucket_pickup(block: u8) -> Option<u8> {
         _ => None,
     }
 }
-pub fn bucket_empty(item: u8, block: u8, water_evaporates: bool) -> Option<u8> {
+pub fn bucket_empty(item: NativeId, block: NativeId, water_evaporates: bool) -> Option<NativeId> {
     use crate::world::*;
     if slab_shape(block) != 0 {
         if item != WATER_BUCKET {
@@ -2483,3 +2493,5 @@ mod tests {
         assert_eq!(corners(cells, FluidKind::Water), [1.; 4]);
     }
 }
+
+use crate::world::NativeId;

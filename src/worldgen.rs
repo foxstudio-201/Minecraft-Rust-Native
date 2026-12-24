@@ -2855,7 +2855,7 @@ pub struct SourceTerrain {
     router: ClimateRouter,
     surface: SurfaceSystem,
     biomes: NativeBiomeResolver,
-    chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<u8>>>,
+    chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<NativeId>>>,
     blobs: Option<crate::ore_feature::BlobSet>,
     deep_ores: Option<crate::ore_feature::DeepSet>,
     ice_ores: Option<crate::ore_feature::IceSet>,
@@ -2863,7 +2863,7 @@ pub struct SourceTerrain {
     springs: Option<crate::springs::Springs>,
     ice_decor: Option<crate::ice_decor::IceDecor>,
     ice_decor_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
-    spring_ticks: Vec<(crate::ore_feature::Pos, u8, u32)>,
+    spring_ticks: Vec<(crate::ore_feature::Pos, NativeId, u32)>,
     spring_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
     decoration_post: Vec<crate::ore_feature::Pos>,
     source_biome_masks: std::collections::HashMap<(i32, i32), u16>,
@@ -2883,12 +2883,14 @@ pub struct SourceTerrain {
     decorated_origins: std::collections::BTreeSet<(i32, i32)>,
     decoration_cells: std::collections::BTreeMap<
         (i32, i32),
-        std::collections::BTreeMap<crate::ore_feature::Pos, u8>,
+        std::collections::BTreeMap<crate::ore_feature::Pos, NativeId>,
     >,
-    iron_origins:
-        std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>>>,
+    iron_origins: std::collections::HashMap<
+        (i32, i32),
+        std::sync::Arc<Vec<(crate::ore_feature::Pos, NativeId)>>,
+    >,
     iron_order: std::collections::VecDeque<(i32, i32)>,
-    iron_chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<u8>>>,
+    iron_chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<NativeId>>>,
     iron_chunk_order: std::collections::VecDeque<(i32, i32)>,
     iron_trace: std::collections::BTreeMap<(i32, i32, usize), u64>,
 }
@@ -3264,12 +3266,12 @@ impl SourceTerrain {
     pub fn biome(&mut self, x: i32, y: i32, z: i32) -> String {
         self.biomes.get([x, y, z]).to_owned()
     }
-    fn generate(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>> {
+    fn generate(&mut self, cx: i32, cz: i32) -> Result<Vec<NativeId>> {
         let x0 = cx * 16;
         let z0 = cz * 16;
         let mut aq = AquiferNative::new(&mut self.reference, self.seed, x0, z0)?;
         let mut raw = vec![0u8; 16 * 16 * 384];
-        let mut out = raw.clone();
+        let mut out: Vec<NativeId> = raw.iter().copied().map(NativeId::from).collect();
         let mut schedule = vec![false; raw.len()];
         let mut post: [Vec<[i32; 3]>; 24] = std::array::from_fn(|_| Vec::new());
         let mut tops = [-1i32; 256];
@@ -3343,7 +3345,7 @@ impl SourceTerrain {
             .caves
             .as_ref()
             .map(|c| c.generate(self.seed, (cx, cz)).0);
-        let mut projected = std::collections::HashMap::<String, u8>::new();
+        let mut projected = std::collections::HashMap::<String, NativeId>::new();
         let mut source_mask = 0u16;
         let mut full_feature_mask = 0u64;
         let mut full_feature_biomes = std::collections::HashSet::<String>::new();
@@ -3548,7 +3550,7 @@ impl SourceTerrain {
             .insert((cx, cz), post.into_iter().flatten().collect());
         Ok(out)
     }
-    fn raw_chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
+    fn raw_chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<NativeId>>> {
         if let Some(c) = self.chunks.get(&k) {
             return Ok(c.clone());
         }
@@ -3669,7 +3671,7 @@ impl SourceTerrain {
     fn iron_origin(
         &mut self,
         k: (i32, i32),
-    ) -> Result<std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>>> {
+    ) -> Result<std::sync::Arc<Vec<(crate::ore_feature::Pos, NativeId)>>> {
         use crate::ore_feature::*;
         use crate::world::*;
         if self.ordered_enabled && self.decorated_origins.contains(&k) {
@@ -3755,7 +3757,7 @@ impl SourceTerrain {
                 raw.insert((cx, cz), c);
             }
         }
-        let base_cell = |p: crate::ore_feature::Pos| -> u8 {
+        let base_cell = |p: crate::ore_feature::Pos| -> NativeId {
             if !(-64..320).contains(&p.1) {
                 return 0;
             }
@@ -3781,7 +3783,7 @@ impl SourceTerrain {
             &[2, 3, 4]
         };
         if let Some(blobs) = &blobs {
-            let mut writes = std::collections::BTreeMap::<crate::ore_feature::Pos, u8>::new();
+            let mut writes = std::collections::BTreeMap::<crate::ore_feature::Pos, NativeId>::new();
             let count = if remaining.is_some() {
                 55
             } else if ice.is_some() {
@@ -4036,7 +4038,7 @@ impl SourceTerrain {
             });
             self.iron_trace.insert((k.0, k.1, trace), r.next_long());
         }
-        let v: std::sync::Arc<Vec<(crate::ore_feature::Pos, u8)>> = std::sync::Arc::new(
+        let v: std::sync::Arc<Vec<(crate::ore_feature::Pos, NativeId)>> = std::sync::Arc::new(
             result
                 .into_iter()
                 .map(|(p, n)| {
@@ -4075,7 +4077,7 @@ impl SourceTerrain {
         }
         Ok(v)
     }
-    pub fn chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
+    pub fn chunk(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<NativeId>>> {
         if let Some(e) = &self.error {
             return Err(e.clone());
         }
@@ -4084,7 +4086,7 @@ impl SourceTerrain {
             e
         })
     }
-    fn chunk_inner(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<u8>>> {
+    fn chunk_inner(&mut self, k: (i32, i32)) -> Result<std::sync::Arc<Vec<NativeId>>> {
         use crate::world::*;
         if !self.iron_enabled {
             return self.raw_chunk(k);
@@ -4133,7 +4135,10 @@ impl SourceTerrain {
         }
         Ok(v)
     }
-    pub fn source_spring_ticks(&self, k: (i32, i32)) -> Vec<(crate::ore_feature::Pos, u8, u32)> {
+    pub fn source_spring_ticks(
+        &self,
+        k: (i32, i32),
+    ) -> Vec<(crate::ore_feature::Pos, NativeId, u32)> {
         self.spring_ticks
             .iter()
             .copied()
@@ -4233,7 +4238,7 @@ impl SourceTerrain {
                 coord(v[3]).ok_or("Source ore Z")?,
             );
             let b = v[4]
-                .parse::<u8>()
+                .parse::<NativeId>()
                 .ok()
                 .filter(|b| {
                     matches!(
@@ -4316,7 +4321,7 @@ impl SourceTerrain {
                     coord(v[3]).ok_or("Spring z")?,
                 );
                 let b = v[4]
-                    .parse::<u8>()
+                    .parse::<NativeId>()
                     .ok()
                     .filter(|b| matches!(*b, WATER_START | LAVA_START))
                     .ok_or("Spring fluid")?;
@@ -4510,7 +4515,7 @@ impl SourceTerrain {
             for (i, row) in tr.lines().enumerate() {
                 let r = row.split_whitespace().collect::<Vec<_>>();
                 let start = i * 384;
-                let top = |c: &Vec<u8>| {
+                let top = |c: &Vec<NativeId>| {
                     c[start..start + 384]
                         .iter()
                         .rposition(|&b| b != crate::world::AIR)
@@ -4762,7 +4767,7 @@ impl SourceTerrain {
                 "source_iceberg_pre_post_cells={cells}\nsource_iceberg_changed_cells={changed}\nsource_iceberg_packed_ice={ice}\nsource_iceberg_snow={snow}\nsource_iceberg_columns={tops}\nsource_iceberg_mismatches=0\n"
             ))
     }
-    pub fn block(&mut self, x: i32, y: i32, z: i32) -> Result<u8> {
+    pub fn block(&mut self, x: i32, y: i32, z: i32) -> Result<NativeId> {
         if !(-64..320).contains(&y) {
             return Ok(crate::world::AIR);
         }
@@ -4783,7 +4788,7 @@ pub fn verify_material_profiles(path: &Path, count: usize) -> Result<String> {
         .lines()
     {
         let v = line.split_whitespace().collect::<Vec<_>>();
-        let id = v[1].parse::<u8>().map_err(|e| e.to_string())?;
+        let id = v[1].parse::<NativeId>().map_err(|e| e.to_string())?;
         match v[0] {
             "H" => {
                 let state = crate::palette::game_state(id);
@@ -6125,7 +6130,7 @@ fn source_ice_decor_when_supplied() {
                     traces.len()
                 )
             }
-            let name = |b: u8| {
+            let name = |b: NativeId| {
                 let state = crate::palette::game_state(b);
                 if crate::world::ice_decor_state(b) {
                     format!(
@@ -6216,3 +6221,5 @@ fn source_ice_decor_when_supplied() {
         }
     }
 }
+
+use crate::world::NativeId;

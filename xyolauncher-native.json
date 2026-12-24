@@ -2318,5 +2318,22 @@
       "Mob impact, particles/sound and held right-click repetition not yet implemented.",
       "Original renderer components verified only for current snowball path, not full entity-render parity."
     ]
+  },
+  "sourceWideStateRegistry": {
+    "checkpoint": "13.5-dev",
+    "verifiedExeSha256": "0161A6BCA7AC3007F25EDDF766B8E44E9ACE38276BAEE5174314004FB679B9EC",
+    "nativeTests": 130,
+    "sourceRegistrySha256": "C7EAC9F74DE811CA8F01E9A8D5B46430EB74B616E3116FD087ACE19810FEFBF0",
+    "nativeIdBits": 32,
+    "sourceBlocks": 37840,
+    "sourceItems": 1686,
+    "legacyIdsPreserved": true,
+    "glowLichenAll128PackedRoundtrip": true,
+    "runtimeProof": "source_block_states=37840 source_items=1686 native_id_bits=32 legacy_ids_preserved=true source_registry_loaded=true\n",
+    "limitations": [
+      "37,840 states indexed exactly, not universally playable.",
+      "New source-wide IDs are a foundation; actual glow lichen gameplay is separate next checkpoint.",
+      "Original local Mojang metadata required, no bundled JAR."
+    ]
   }
 }

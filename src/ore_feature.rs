@@ -134,7 +134,7 @@ pub const ORES: [Ore; 6] = [
         deep: "deepslate_copper_ore",
     },
 ];
-pub fn fixture_base(p: Pos, mode: u8) -> u8 {
+pub fn fixture_base(p: Pos, mode: u8) -> NativeId {
     let (x, y, z) = (p.0 - 15, p.1 - 101, p.2 - 15);
     if mode == 1 && x >= 1 && z <= 1 {
         return 0;
@@ -154,7 +154,7 @@ pub fn ore_spans(
     r: &mut (impl OreRandom + ?Sized),
     y_range: (i32, i32),
     height_matches: impl Fn(i32, i32, i32, i32, i32) -> bool,
-    base_at: impl Fn(Pos) -> u8,
+    base_at: impl Fn(Pos) -> NativeId,
     can_write: impl Fn(Pos) -> bool,
 ) -> BTreeMap<Pos, &'static str> {
     let n = kind.size;
@@ -719,7 +719,7 @@ pub fn verify_biomes(path: &Path) -> Result<String, String> {
         "source_ore_biomes={biomes}\nsource_ore_feature_indices={ids}\nsource_ore_membership_checks={memberships}\nsource_ore_biome_mismatches=0\n"
     ))
 }
-pub fn combined_base((x, y, z): Pos, mode: u8) -> u8 {
+pub fn combined_base((x, y, z): Pos, mode: u8) -> NativeId {
     if !(0..=80).contains(&y)
         || mode == 1 && x >= 8 && z <= 8
         || mode == 2 && (x * 17 + y * 13 + z * 11) & 7 == 0
@@ -1034,7 +1034,7 @@ impl BlobSet {
     }
 }
 
-pub fn blob_output(name: &str) -> Option<u8> {
+pub fn blob_output(name: &str) -> Option<NativeId> {
     use crate::world::*;
     Some(match name {
         "stone" => STONE,
@@ -1605,3 +1605,5 @@ impl IceSet {
         }
     }
 }
+
+use crate::world::NativeId;

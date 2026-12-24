@@ -86,7 +86,7 @@ fn add(a: Pos, b: Pos) -> Pos {
 fn sub(a: Pos, b: Pos) -> Pos {
     (a.0 - b.0, a.1 - b.1, a.2 - b.2)
 }
-fn replaceable(w: &World, p: Pos, held: u8, face: Pos, clicked: bool) -> bool {
+fn replaceable(w: &World, p: Pos, held: NativeId, face: Pos, clicked: bool) -> bool {
     let b = w.get(p.0, p.1, p.2);
     if let Some(n) = snow_layer(b) {
         if held == SNOW_START && n < 8 {
@@ -96,7 +96,7 @@ fn replaceable(w: &World, p: Pos, held: u8, face: Pos, clicked: bool) -> bool {
     }
     support(w, p).is_some_and(|v| v.replace)
 }
-pub fn survive(w: &World, p: Pos, b: u8) -> bool {
+pub fn survive(w: &World, p: Pos, b: NativeId) -> bool {
     if snow_layer(b).is_some() {
         return support(w, (p.0, p.1 - 1, p.2)).is_some_and(|v| v.snow);
     }
@@ -110,9 +110,9 @@ pub struct Placement {
     pub p: Pos,
     pub replacing: bool,
     pub can_place: bool,
-    pub block: Option<u8>,
+    pub block: Option<NativeId>,
 }
-pub fn placement(w: &World, clicked: Pos, face: Pos, held: u8) -> Placement {
+pub fn placement(w: &World, clicked: Pos, face: Pos, held: NativeId) -> Placement {
     let replacing = replaceable(w, clicked, held, face, true);
     let p = if replacing {
         clicked
@@ -131,7 +131,7 @@ pub fn placement(w: &World, clicked: Pos, face: Pos, held: u8) -> Placement {
     }
     let before = w.get(p.0, p.1, p.2);
     let b = if held == SNOW_START {
-        SNOW_START + snow_layer(before).unwrap_or(0).min(7)
+        SNOW_START + snow_layer(before).unwrap_or(0).min(7) as NativeId
     } else if held == ICE_CRYSTAL_ITEM {
         let Some(f) = DIRS.iter().position(|&d| d == face) else {
             return result;
@@ -169,7 +169,7 @@ fn source_ice_placement_when_supplied() {
     for l in data.lines() {
         let v = l.split_whitespace().collect::<Vec<_>>();
         assert_eq!(v.len(), 9);
-        let i = v[1].parse::<u8>().unwrap();
+        let i = v[1].parse::<NativeId>().unwrap();
         let f = CRYSTAL_FACING.iter().position(|&x| x == v[2]).unwrap();
         let face = DIRS[f];
         for x in -2..=2 {
@@ -284,7 +284,7 @@ fn source_ice_shovel_mining_when_supplied() {
         match v[0] {
             "H" => {}
             "T" => {
-                let b = v[1].parse::<u8>().unwrap();
+                let b = v[1].parse::<NativeId>().unwrap();
                 let t = tools[v[2].parse::<usize>().unwrap()];
                 let expected = (v[3].parse::<f32>().unwrap(), v[5] == "true");
                 let c = v[6].parse::<usize>().unwrap();
@@ -324,7 +324,7 @@ fn source_ice_shovel_mining_when_supplied() {
         .lines()
     {
         let f = l.split_whitespace().collect::<Vec<_>>();
-        let t = f[0].parse::<u8>().unwrap();
+        let t = f[0].parse::<NativeId>().unwrap();
         let damage = f[2].parse::<u16>().unwrap();
         assert_eq!(max_damage(t), f[1].parse::<u16>().unwrap());
         assert_eq!(
@@ -400,7 +400,7 @@ fn source_ice_actual_shovel_placement_when_supplied() {
         aim(&mut p, [0.5, 1. + n as f32 / 8. - 0.001, 0.5]);
         assert!(w.interact_item(&mut p, true), "snow layer {n}");
         assert_eq!(w.get(0, 1, 0), SNOW_START + n);
-        assert_eq!(p.hotbar_counts[0], 7 - n);
+        assert_eq!(p.hotbar_counts[0], (7 - n) as u8);
     }
     w.set((2, 0, 0), STONE);
     p.set_inventory_stack(27, ItemStack::new(ICE_CRYSTAL_ITEM, 2));
@@ -433,7 +433,7 @@ fn source_ice_actual_shovel_placement_when_supplied() {
         "source_ice_native_actual_layers=8 native_crystal_placement=true shovel_durability=true saved_item_drops=true"
     );
 }
-pub fn update_neighbor(w: &World, p: Pos, b: u8, changed: Pos) -> Option<u8> {
+pub fn update_neighbor(w: &World, p: Pos, b: NativeId, changed: Pos) -> Option<NativeId> {
     // Minecraft SnowLayerBlock.updateShape checks canSurvive on ANY neighbor update.
     if snow_layer(b).is_some() {
         let s = support(w, (p.0, p.1 - 1, p.2))?;
@@ -469,7 +469,7 @@ fn source_ice_neighbor_when_supplied() {
     let p = (0, 101, 0);
     let mut n = 0;
     let mut deferred = 0;
-    let native = |k: &str| -> Option<u8> {
+    let native = |k: &str| -> Option<NativeId> {
         (0..=MAX_STATE).find(|&b| {
             let s = crate::palette::game_state(b);
             registry::key(&s.name, &s.properties) == k
@@ -516,6 +516,8 @@ fn source_ice_neighbor_when_supplied() {
         "source_ice_neighbor_actual_cases={n} unsupported_ice={deferred} wet_restore_source_water=true"
     );
 }
+
+use crate::world::NativeId;
 #[test]
 fn source_ice_neighbor_cross_chunk_light_when_supplied() {
     let Ok(d) = std::env::var("XYO_ICE_NEIGHBOR_REFERENCE") else {

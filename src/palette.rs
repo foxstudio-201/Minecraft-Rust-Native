@@ -65,7 +65,7 @@ fn props(p: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 static GAME_STATES: OnceLock<Vec<State>> = OnceLock::new();
-pub fn game_state(b: u8) -> &'static State {
+pub fn game_state(b: NativeId) -> &'static State {
     &GAME_STATES.get_or_init(|| {
         (0..=MAX_STATE)
             .map(|b| {
@@ -214,11 +214,23 @@ pub fn game_state(b: u8) -> &'static State {
             .collect()
     })[b as usize]
 }
-pub fn gameplay(s: &State) -> Option<u8> {
-    (0..=MAX_STATE).find(|&b| game_state(b) == s)
+static GAME_IDS: OnceLock<BTreeMap<StateId, NativeId>> = OnceLock::new();
+pub fn gameplay(s: &State) -> Option<NativeId> {
+    let ids = GAME_IDS.get_or_init(|| {
+        let mut out = BTreeMap::new();
+        for id in 0..=MAX_STATE {
+            let k = game_state(id).id;
+            assert!(
+                out.insert(k, id).is_none(),
+                "Legacy gameplay state collision"
+            );
+        }
+        out
+    });
+    ids.get(&s.id).copied().filter(|&id| game_state(id) == s)
 }
 
-pub fn effective_state(w: &World, p: Pos, b: u8) -> State {
+pub fn effective_state(w: &World, p: Pos, b: NativeId) -> State {
     let mut props = game_state(b).properties.clone();
     if let Some((f, top)) = stair_state(b) {
         props.insert("shape".into(), SHAPES[w.stair_shape(p, f, top)].into());
@@ -239,7 +251,7 @@ pub fn effective_state(w: &World, p: Pos, b: u8) -> State {
     }
     State::new(&game_state(b).name, props).unwrap()
 }
-pub fn native_projection(state: &State) -> Option<u8> {
+pub fn native_projection(state: &State) -> Option<NativeId> {
     if let Some(b) = gameplay(state) {
         return Some(b);
     }
@@ -266,7 +278,7 @@ pub fn native_projection(state: &State) -> Option<u8> {
 #[derive(Clone, Debug)]
 pub struct Section {
     pub palette: Vec<State>,
-    projections: Vec<Option<u8>>,
+    projections: Vec<Option<NativeId>>,
     bits: usize,
     words: Vec<u64>,
 }
@@ -334,7 +346,7 @@ impl Section {
     pub fn state(&self, cell: usize) -> &State {
         &self.palette[self.index(cell)]
     }
-    pub fn projected(&self, cell: usize) -> Option<u8> {
+    pub fn projected(&self, cell: usize) -> Option<NativeId> {
         self.projections[self.index(cell)]
     }
     pub fn json(&self) -> Value {
@@ -423,3 +435,5 @@ mod tests {
         assert!(Section::parse(&bad).is_err());
     }
 }
+
+use crate::world::NativeId;

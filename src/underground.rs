@@ -299,12 +299,13 @@ impl RemainingSet {
         k: (i32, i32),
         r: &mut DecorationRandom,
         heights: &std::collections::HashMap<(i32, i32), i32>,
-        base: impl Fn(Pos) -> u8,
+        base: impl Fn(Pos) -> NativeId,
         mut biome: impl FnMut(Pos) -> bool,
-        writes: &mut BTreeMap<Pos, u8>,
+        writes: &mut BTreeMap<Pos, NativeId>,
         post: &mut Vec<Pos>,
     ) {
-        let read = |p: Pos, w: &BTreeMap<Pos, u8>| w.get(&p).copied().unwrap_or_else(|| base(p));
+        let read =
+            |p: Pos, w: &BTreeMap<Pos, NativeId>| w.get(&p).copied().unwrap_or_else(|| base(p));
         let can_write = |p: Pos| {
             (-64..320).contains(&p.1)
                 && (p.0.div_euclid(16) - k.0).abs() <= 1
@@ -485,3 +486,5 @@ impl RemainingSet {
         }
     }
 }
+
+use crate::world::NativeId;

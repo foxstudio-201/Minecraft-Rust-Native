@@ -184,7 +184,7 @@ pub struct Immersion {
     pub lava_height: f64,
     pub impulse: [f64; 3],
 }
-fn motion_cell(b: u8) -> crate::fluid::Cell {
+fn motion_cell(b: NativeId) -> crate::fluid::Cell {
     use crate::fluid::Cell;
     if let Some((k, l)) = contained_fluid(b) {
         Cell::Fluid(k, l)
@@ -458,9 +458,9 @@ pub fn verify_fluid_travel(path: &Path) -> Result<String, String> {
                                 0
                             };
                             if k >= 6 {
-                                LAVA_START + level
+                                LAVA_START + level as NativeId
                             } else {
-                                WATER_START + level
+                                WATER_START + level as NativeId
                             }
                         } else {
                             AIR
@@ -727,8 +727,8 @@ pub fn verify_immersion(path: &Path) -> Result<String, String> {
                         let b = match v {
                             0 => AIR,
                             1 => STONE,
-                            2..=17 => WATER_START + v - 2,
-                            18..=33 => LAVA_START + v - 18,
+                            2..=17 => WATER_START + v as NativeId - 2,
+                            18..=33 => LAVA_START + v as NativeId - 18,
                             34 => SLAB_BOTTOM,
                             35 => SLAB_WET_BOTTOM,
                             36 => SLAB_TOP,
@@ -1393,7 +1393,7 @@ pub fn verify_food(path: &Path) -> Result<String, String> {
     ))
 }
 
-pub fn food_info(id: u8) -> Option<(u8, f32, u8, u8)> {
+pub fn food_info(id: NativeId) -> Option<(u8, f32, u8, u8)> {
     match id {
         crate::world::APPLE => Some((4, 2.4, 64, 32)),
         crate::world::BREAD => Some((5, 6., 64, 32)),
@@ -1411,7 +1411,7 @@ pub fn stack_split(count: u8, amount: u8) -> (u8, u8) {
 }
 #[derive(Default, Debug)]
 pub struct FoodUse {
-    slot: Option<(usize, u8)>,
+    slot: Option<(usize, NativeId)>,
     pub ticks: u8,
 }
 impl FoodUse {
@@ -1457,7 +1457,7 @@ pub fn verify_food_stack(path: &Path) -> Result<String, String> {
         match p[0] {
             "H" => {
                 defs += 1;
-                let id = crate::world::APPLE + n(1)? as u8;
+                let id = crate::world::APPLE + n(1)? as NativeId;
                 let (a, b, c, d) = food_info(id).ok_or("Unknown food")?;
                 mismatches += (a != n(2)? as u8
                     || b != n(3)?
@@ -1468,7 +1468,7 @@ pub fn verify_food_stack(path: &Path) -> Result<String, String> {
             }
             "F" => {
                 eating += 1;
-                let (a, b, _, _) = food_info(crate::world::APPLE + n(1)? as u8).unwrap();
+                let (a, b, _, _) = food_info(crate::world::APPLE + n(1)? as NativeId).unwrap();
                 mismatches += (food_eat(n(2)? as u8, n(3)?, a, b) != (n(4)? as u8, n(5)?)) as usize;
             }
             "S" => {
@@ -1488,3 +1488,5 @@ pub fn verify_food_stack(path: &Path) -> Result<String, String> {
         "source_food_components={defs}\nsource_food_eat_cases={eating}\nsource_stack_split_cases={split}\nsource_food_stack_mismatches={mismatches}\n"
     ))
 }
+
+use crate::world::NativeId;

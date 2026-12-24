@@ -174,7 +174,7 @@ pub fn after_mining(stack: ItemStack, hardness: f32) -> ItemStack {
 pub fn progress(name: &str, ground: bool, water: bool) -> Option<f32> {
     progress_for(WOODEN_PICKAXE, name, ground, water)
 }
-pub fn progress_for(id: u8, name: &str, ground: bool, water: bool) -> Option<f32> {
+pub fn progress_for(id: NativeId, name: &str, ground: bool, water: bool) -> Option<f32> {
     let (hardness, _) = crate::mining::hardness(name)?;
     let (mut speed, correct) = profile_for(id, name)?;
     if hardness == -1. {
@@ -191,7 +191,7 @@ pub fn progress_for(id: u8, name: &str, ground: bool, water: bool) -> Option<f32
 pub fn verify(path: &Path, loot: &crate::mining::Loot) -> Result<String, String> {
     verify_for(path, loot, WOODEN_PICKAXE)
 }
-pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: u8) -> Result<String, String> {
+pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: NativeId) -> Result<String, String> {
     let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (mut speeds, mut drops, mut bars, mut durability, deferred) = (0, 0, 0, 0, 0);
     for line in source.lines() {
@@ -280,7 +280,7 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: u8) -> Result<Str
     ))
 }
 
-pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
+pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
     if shovel(id) {
         let correct = matches!(
@@ -459,7 +459,7 @@ pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
         _ => None,
     }
 }
-pub fn bar_for(id: u8, damage: u16) -> (bool, u8, u32) {
+pub fn bar_for(id: NativeId, damage: u16) -> (bool, u8, u32) {
     if shovel(id) {
         let max = max_damage(id) as f32;
         let d = damage as f32;
@@ -875,3 +875,5 @@ pub fn bar_for(id: u8, damage: u16) -> (bool, u8, u32) {
     ];
     BAR[damage.min(130) as usize]
 }
+
+use crate::world::NativeId;

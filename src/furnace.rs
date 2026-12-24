@@ -11,8 +11,8 @@ pub struct SmeltRecipe {
     pub index: usize,
 }
 pub struct Recipes {
-    map: BTreeMap<u8, SmeltRecipe>,
-    accepted: BTreeSet<u8>,
+    map: BTreeMap<NativeId, SmeltRecipe>,
+    accepted: BTreeSet<NativeId>,
 }
 impl Recipes {
     pub fn load(r: &mut Reference) -> Result<Self, String> {
@@ -64,11 +64,11 @@ impl Recipes {
         }
         Ok(Self { map, accepted })
     }
-    pub fn get(&self, id: u8) -> Option<SmeltRecipe> {
+    pub fn get(&self, id: NativeId) -> Option<SmeltRecipe> {
         self.map.get(&id).copied()
     }
 }
-pub fn fuel(b: u8) -> u16 {
+pub fn fuel(b: NativeId) -> u16 {
     match b {
         PLANK | LOG | STAIR_START | FENCE | CRAFTING_TABLE => 300,
         SLAB_BOTTOM => 150,
@@ -197,7 +197,7 @@ impl Furnace {
             return None;
         }
         for i in 0..3 {
-            let id = v[6 + 3 * i].parse::<u8>().ok()?;
+            let id = v[6 + 3 * i].parse::<NativeId>().ok()?;
             let count = v[7 + 3 * i].parse::<u8>().ok()?;
             let damage = v[8 + 3 * i].parse::<u16>().ok()?;
             if !item_valid(id)
@@ -933,3 +933,5 @@ fn source_charcoal_if_supplied() {
         );
     }
 }
+
+use crate::world::NativeId;

@@ -46,7 +46,7 @@ pub const NAMES: [&str; 37] = [
     "diamond_shovel",
     "netherite_shovel",
 ];
-pub fn is_flat(id: u8) -> bool {
+pub fn is_flat(id: NativeId) -> bool {
     (200..=236).contains(&id)
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -63,7 +63,7 @@ pub struct Quad {
     pub v: [[f32; 5]; 4],
 }
 pub struct FlatAsset {
-    pub id: u8,
+    pub id: NativeId,
     pub image: Image,
     pub edges: Vec<Edge>,
     pub quads: Vec<Quad>,
@@ -248,7 +248,7 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
         let e = edges(&image);
         let quads = quads(&image, &e);
         out.push(FlatAsset {
-            id: 200 + i as u8,
+            id: 200 + i as NativeId,
             image,
             edges: e,
             quads,
@@ -260,7 +260,7 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
     }
     Ok(out)
 }
-fn seed(id: u8) -> Option<u64> {
+fn seed(id: NativeId) -> Option<u64> {
     match id {
         200 => Some(1151),
         201 => Some(1152),
@@ -321,7 +321,7 @@ pub fn offsets(stack: ItemStack, depth: f32) -> Vec<[f32; 3]> {
     ret
 }
 pub fn verify(dir: &Path, items: &[FlatAsset]) -> Result<String, String> {
-    let mut source = BTreeMap::<u8, BTreeSet<Edge>>::new();
+    let mut source = BTreeMap::<NativeId, BTreeSet<Edge>>::new();
     let mut id = 0;
     for l in std::fs::read_to_string(dir.join("source-flat.tsv"))
         .map_err(|e| e.to_string())?
@@ -559,3 +559,5 @@ pub fn verify_throw(dir: &Path) -> Result<String, String> {
         "source_player_throw_cases={count}\nsource_throw_max_error={max_error}\nsource_throw_mismatches=0\n"
     ))
 }
+
+use crate::world::NativeId;

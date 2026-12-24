@@ -1127,7 +1127,7 @@ fn validated_cube(mesh: &[ModelQuad]) -> Result<()> {
 }
 fn source_cube(
     r: &mut Reference,
-    b: u8,
+    b: NativeId,
     tiles: &mut Vec<Vec<Layer>>,
     grass: [u8; 3],
 ) -> Result<Vec<(u32, Vec<ModelQuad>)>> {
@@ -1543,3 +1543,5 @@ fn original_magma_atlas_animation_when_supplied() {
         "source_magma_texture_frames=3 duration=8 tick_cycle=24 rgba_component_samples=24576 source_interpolation=true"
     );
 }
+
+use crate::world::NativeId;

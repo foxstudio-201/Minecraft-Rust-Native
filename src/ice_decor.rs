@@ -14,15 +14,15 @@ struct Spec {
     subcount: i32,
     offset: i32,
     scan: i32,
-    output: u8,
+    output: NativeId,
 }
 #[derive(Clone)]
 pub struct IceDecor {
     specs: Vec<Spec>,
     masks: BTreeMap<String, u64>,
-    solid: [bool; 256],
-    snow_support: [bool; 256],
-    crystal_support: [bool; 256],
+    solid: BTreeMap<NativeId, bool>,
+    snow_support: BTreeMap<NativeId, bool>,
+    crystal_support: BTreeMap<NativeId, bool>,
 }
 fn int(v: &Value) -> Result<i32, String> {
     v.as_i64()
@@ -192,18 +192,18 @@ impl IceDecor {
         if all.len() != 321 {
             return Err("Missing source ice decor profiles".into());
         }
-        let mut solid = [false; 256];
-        let mut snow_support = [false; 256];
-        let mut crystal_support = [false; 256];
+        let mut solid = BTreeMap::new();
+        let mut snow_support = BTreeMap::new();
+        let mut crystal_support = BTreeMap::new();
         for b in 0..=MAX_STATE {
             let state = crate::palette::game_state(b);
             let key = crate::registry::key(&state.name, &state.properties);
             let row = all
                 .get(key.as_str())
                 .ok_or(format!("Missing source decoration support {key}"))?;
-            solid[b as usize] = row[0];
-            snow_support[b as usize] = row[1];
-            crystal_support[b as usize] = row[2];
+            solid.insert(b, row[0]);
+            snow_support.insert(b, row[1]);
+            crystal_support.insert(b, row[2]);
         }
         Ok(Self {
             specs,
@@ -221,25 +221,31 @@ impl IceDecor {
         i: usize,
         k: (i32, i32),
         r: &mut impl OreRandom,
-        base: impl Fn(Pos) -> u8,
+        base: impl Fn(Pos) -> NativeId,
         mut biome: impl FnMut(Pos) -> bool,
-        writes: &mut BTreeMap<Pos, u8>,
+        writes: &mut BTreeMap<Pos, NativeId>,
     ) -> bool {
         let spec = &self.specs[i];
         let mut placed = false;
-        let read = |p, w: &BTreeMap<Pos, u8>| w.get(&p).copied().unwrap_or_else(|| base(p));
-        let target = |b: u8| {
+        let read = |p, w: &BTreeMap<Pos, NativeId>| w.get(&p).copied().unwrap_or_else(|| base(p));
+        let target = |b: NativeId| {
             if i == 0 {
-                self.solid[b as usize]
+                *self.solid.get(&b).expect("Verified solid state profile")
             } else {
                 b == PACKED_ICE
             }
         };
-        let support = |b: u8| {
+        let support = |b: NativeId| {
             if i == 0 {
-                self.snow_support[b as usize]
+                *self
+                    .snow_support
+                    .get(&b)
+                    .expect("Verified snow support state profile")
             } else {
-                self.crystal_support[b as usize]
+                *self
+                    .crystal_support
+                    .get(&b)
+                    .expect("Verified crystal support state profile")
             }
         };
         let count = between(r, spec.count.0, spec.count.1);
@@ -363,7 +369,7 @@ fn source_ice_decor_existing_tools_when_supplied() {
         let v = l.split_whitespace().collect::<Vec<_>>();
         match v[0] {
             "H" => {
-                let b = v[1].parse::<u8>().unwrap();
+                let b = v[1].parse::<NativeId>().unwrap();
                 let name = &crate::palette::game_state(b).name;
                 assert_eq!(
                     crate::mining::hardness(name),
@@ -372,7 +378,7 @@ fn source_ice_decor_existing_tools_when_supplied() {
                 hard_count += 1;
             }
             "T" => {
-                let b = v[1].parse::<u8>().unwrap();
+                let b = v[1].parse::<NativeId>().unwrap();
                 let j = v[2].parse::<usize>().unwrap();
                 let speed = v[3].parse::<f32>().unwrap();
                 let ok = v[5].parse::<bool>().unwrap();
@@ -464,3 +470,5 @@ fn source_ice_decor_existing_tools_when_supplied() {
         "source_ice_existing_tool_cases={n} hardness_states={hard_count} actual_controller_cases=3 wet_crystal_preserves_water=true"
     );
 }
+
+use crate::world::NativeId;

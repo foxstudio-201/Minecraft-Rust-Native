@@ -127,13 +127,13 @@ pub struct Loot {
     copper: bool,
     leaf: bool,
     wheat: bool,
-    random: std::collections::BTreeSet<u8>,
-    by_state: BTreeMap<u8, Option<Vec<ItemStack>>>,
-    by_tool: BTreeMap<u8, Option<Vec<ItemStack>>>,
-    by_stone: BTreeMap<u8, Option<Vec<ItemStack>>>,
-    by_shovel: BTreeMap<u8, Option<Vec<ItemStack>>>,
+    random: std::collections::BTreeSet<NativeId>,
+    by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
+    by_tool: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
+    by_stone: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
+    by_shovel: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
 }
-fn cond(v: &Value, block: u8) -> Option<bool> {
+fn cond(v: &Value, block: NativeId) -> Option<bool> {
     if v.is_null() {
         return Some(true);
     }
@@ -175,7 +175,7 @@ fn cond(v: &Value, block: u8) -> Option<bool> {
         _ => None,
     }
 }
-fn entry(v: &Value, b: u8) -> Option<(bool, Vec<ItemStack>)> {
+fn entry(v: &Value, b: NativeId) -> Option<(bool, Vec<ItemStack>)> {
     if !cond(&v["condition"], b)? {
         return Some((false, vec![]));
     }
@@ -227,7 +227,7 @@ fn entry(v: &Value, b: u8) -> Option<(bool, Vec<ItemStack>)> {
         _ => None,
     }
 }
-pub fn random_key(b: u8) -> Option<&'static str> {
+pub fn random_key(b: NativeId) -> Option<&'static str> {
     match b {
         LEAVES => Some("minecraft:blocks/oak_leaves"),
         WHEAT_END => Some("minecraft:blocks/wheat"),
@@ -248,7 +248,7 @@ pub fn random_key(b: u8) -> Option<&'static str> {
         _ => None,
     }
 }
-pub fn random_roll(b: u8, rng: &mut crate::worldgen::Xoroshiro) -> ItemStack {
+pub fn random_roll(b: NativeId, rng: &mut crate::worldgen::Xoroshiro) -> ItemStack {
     match b {
         DEEPSLATE_COPPER_ORE => ItemStack::new(RAW_COPPER, (rng.next_int(4) + 2) as u8),
         GOLD_ORE | DEEPSLATE_GOLD_ORE => ItemStack::new(RAW_GOLD, 1),
@@ -336,7 +336,7 @@ fn leaf_schema(r: &mut Reference) -> Option<bool> {
             && c["condition"]["terms"][1]["chances"][0] == 0.005,
     )
 }
-fn random_schema(r: &mut Reference, b: u8) -> Option<bool> {
+fn random_schema(r: &mut Reference, b: NativeId) -> Option<bool> {
     let key = random_key(b)?;
     let v: Value = serde_json::from_slice(
         &r.read(&format!(
@@ -732,7 +732,7 @@ impl Loot {
             "source_deep_copper_loot_cases={rows}\nsource_deep_copper_loot_mismatches=0\n"
         ))
     }
-    pub fn tool_drops_for(&self, b: u8, id: u8) -> Option<&[ItemStack]> {
+    pub fn tool_drops_for(&self, b: NativeId, id: NativeId) -> Option<&[ItemStack]> {
         if shovel(id) {
             return self.by_shovel.get(&b)?.as_deref();
         }
@@ -745,7 +745,7 @@ impl Loot {
             self.by_tool.get(&b)?.as_deref()
         }
     }
-    pub fn drops(&self, b: u8) -> Option<&[ItemStack]> {
+    pub fn drops(&self, b: NativeId) -> Option<&[ItemStack]> {
         self.by_state.get(&b)?.as_deref()
     }
     pub fn verify(&self, path: &Path) -> Result<String, String> {
@@ -812,7 +812,7 @@ impl Loot {
 /// Unsupported loot tables or item render models refuse the live action instead of deleting resources.
 #[derive(Default)]
 pub struct Controller {
-    pub target: Option<(Pos, u8, u8)>,
+    pub target: Option<(Pos, NativeId, NativeId)>,
     pub amount: f32,
     pub delay: u8,
 }
@@ -994,7 +994,7 @@ impl Loot {
             .lines()
         {
             let v = l.split_whitespace().collect::<Vec<_>>();
-            let id = v[1].parse::<u8>().map_err(|e| e.to_string())?;
+            let id = v[1].parse::<NativeId>().map_err(|e| e.to_string())?;
             let name = &crate::palette::game_state(id).name;
             match v[0] {
                 "H" => {
@@ -1042,7 +1042,7 @@ impl Loot {
             .lines()
         {
             let v = l.split_whitespace().collect::<Vec<_>>();
-            let id = v[1].parse::<u8>().map_err(|e| e.to_string())?;
+            let id = v[1].parse::<NativeId>().map_err(|e| e.to_string())?;
             let name = &crate::palette::game_state(id).name;
             match v[0] {
                 "H" => {
@@ -1102,7 +1102,7 @@ impl Loot {
             .lines()
         {
             let v = l.split_whitespace().collect::<Vec<_>>();
-            let id = v[1].parse::<u8>().map_err(|e| e.to_string())?;
+            let id = v[1].parse::<NativeId>().map_err(|e| e.to_string())?;
             let name = &crate::palette::game_state(id).name;
             if !self.random.contains(&id) {
                 return Err(format!("Unsupported original ore loot {name}"));
@@ -1238,7 +1238,7 @@ fn source_underground_mining_when_supplied() {
     let mut rngs = std::collections::BTreeMap::new();
     while let Some(l) = lines.next() {
         let v = l.split_whitespace().collect::<Vec<_>>();
-        let b = v[1].parse::<u8>().unwrap();
+        let b = v[1].parse::<NativeId>().unwrap();
         let name = &crate::palette::game_state(b).name;
         match v[0] {
             "H" => {
@@ -1412,3 +1412,5 @@ fn source_underground_mining_when_supplied() {
         totals[0], totals[1], totals[2], totals[3]
     );
 }
+
+use crate::world::NativeId;
