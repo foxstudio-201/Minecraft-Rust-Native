@@ -835,3 +835,220 @@ fn source_ore_combined_if_supplied() {
         );
     }
 }
+pub const BLOB_NAMES: [&str; 9] = [
+    "ore_dirt",
+    "ore_gravel",
+    "ore_granite_upper",
+    "ore_granite_lower",
+    "ore_diorite_upper",
+    "ore_diorite_lower",
+    "ore_andesite_upper",
+    "ore_andesite_lower",
+    "ore_tuff",
+];
+pub const FULL_ORE_NAMES: [&str; 16] = [
+    "ore_dirt",
+    "ore_gravel",
+    "ore_granite_upper",
+    "ore_granite_lower",
+    "ore_diorite_upper",
+    "ore_diorite_lower",
+    "ore_andesite_upper",
+    "ore_andesite_lower",
+    "ore_tuff",
+    "ore_coal_upper",
+    "ore_coal_lower",
+    "ore_iron_upper",
+    "ore_iron_middle",
+    "ore_iron_small",
+    "ore_copper_large",
+    "ore_copper",
+];
+pub const FULL_ORE_INDICES: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 30, 31, 32, 33, 34, 45, 46];
+#[derive(Clone)]
+pub struct BlobSet {
+    ores: [(Ore, PlacedOre, u32); 9],
+    masks: BTreeMap<String, u16>,
+}
+impl BlobSet {
+    pub fn load(
+        r: &mut crate::assets::Reference,
+        biomes: impl IntoIterator<Item = String>,
+    ) -> Result<Self, String> {
+        use serde_json::{Value, json};
+        let names = [
+            "dirt", "gravel", "granite", "granite", "diorite", "diorite", "andesite", "andesite",
+            "tuff",
+        ];
+        fn parse_anchor(v: &Value) -> Result<Anchor, String> {
+            for (key, f) in [
+                ("absolute", Anchor::Absolute as fn(i32) -> Anchor),
+                ("above_bottom", Anchor::Bottom),
+                ("below_top", Anchor::Top),
+            ] {
+                if let Some(y) = v
+                    .get(key)
+                    .and_then(Value::as_i64)
+                    .and_then(|v| i32::try_from(v).ok())
+                {
+                    return Ok(f(y));
+                }
+            }
+            Err("Unsupported source blob height".into())
+        }
+        let mut ores = Vec::new();
+        for (i, name) in BLOB_NAMES.into_iter().enumerate() {
+            let data: Value = serde_json::from_slice(&r.read(&format!(
+                "data/minecraft/worldgen/placed_feature/{name}.json"
+            ))?)
+            .map_err(|e| e.to_string())?;
+            let cfg = data["feature"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("minecraft:"))
+                .ok_or("Blob feature id")?;
+            let ore: Value = serde_json::from_slice(
+                &r.read(&format!("data/minecraft/worldgen/feature/{cfg}.json"))?,
+            )
+            .map_err(|e| e.to_string())?;
+            let p = data["placement"]
+                .as_array()
+                .filter(|a| a.len() == 4)
+                .ok_or("Source blob placement array")?;
+            if p[1]["type"] != "minecraft:in_square"
+                || p[2]["type"] != "minecraft:height_range"
+                || p[2]["height"]["type"] != "minecraft:uniform"
+                || p[3]["type"] != "minecraft:biome"
+                || ore["type"] != "minecraft:ore"
+                || ore["discard_chance_on_air_exposure"].as_f64() != Some(0.)
+                || ore["targets"]
+                    != json!([{"state":format!("minecraft:{}",names[i]),"target":{"predicate_type":"minecraft:tag_match","tag":"minecraft:base_stone_overworld"}}])
+            {
+                return Err(format!("Unsupported 26.4.1 blob {name}"));
+            }
+            let (count, chance) = match p[0]["type"].as_str() {
+                Some("minecraft:count") => (
+                    p[0]["count"]
+                        .as_u64()
+                        .filter(|&n| n <= 100)
+                        .ok_or("source blob count")? as u32,
+                    1,
+                ),
+                Some("minecraft:rarity_filter") => (
+                    1,
+                    p[0]["chance"]
+                        .as_u64()
+                        .filter(|&n| n > 0 && n <= 100)
+                        .ok_or("source blob rarity")? as u32,
+                ),
+                _ => return Err("Unknown blob filter".into()),
+            };
+            let min = parse_anchor(&p[2]["height"]["min_inclusive"])?;
+            let max = parse_anchor(&p[2]["height"]["max_inclusive"])?;
+            let size = ore["size"]
+                .as_u64()
+                .filter(|&n| n > 0 && n <= 64)
+                .ok_or("Blob size")? as usize;
+            ores.push((
+                Ore {
+                    name,
+                    size,
+                    discard: 0.,
+                    stone: names[i],
+                    deep: names[i],
+                },
+                PlacedOre {
+                    name,
+                    feature: i,
+                    count,
+                    min,
+                    max,
+                    triangle: false,
+                },
+                chance,
+            ));
+        }
+        let tag: Value =
+            serde_json::from_slice(&r.read("data/minecraft/tags/block/base_stone_overworld.json")?)
+                .map_err(|e| e.to_string())?;
+        let v = tag["values"].as_array().ok_or("Source base stone tag")?;
+        let set = v
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<std::collections::BTreeSet<_>>();
+        if set
+            != [
+                "minecraft:stone",
+                "minecraft:granite",
+                "minecraft:diorite",
+                "minecraft:andesite",
+                "minecraft:tuff",
+                "minecraft:deepslate",
+            ]
+            .into_iter()
+            .collect()
+        {
+            return Err("Unsupported base stone tag".into());
+        }
+        let mut masks = BTreeMap::new();
+        for full in biomes {
+            let biome = full.strip_prefix("minecraft:").unwrap_or(&full);
+            if masks.contains_key(biome) {
+                continue;
+            }
+            let data: Value = serde_json::from_slice(
+                &r.read(&format!("data/minecraft/worldgen/biome/{biome}.json"))?,
+            )
+            .map_err(|e| e.to_string())?;
+            let step = data["features"][6]
+                .as_array()
+                .ok_or("Missing source underground ore step")?;
+            let mask = FULL_ORE_NAMES.iter().enumerate().fold(0, |m, (i, n)| {
+                if step
+                    .iter()
+                    .any(|v| v.as_str() == Some(&format!("minecraft:{n}")))
+                {
+                    m | (1 << i)
+                } else {
+                    m
+                }
+            });
+            masks.insert(biome.to_string(), mask);
+        }
+        Ok(Self {
+            ores: ores.try_into().ok().ok_or("Missing blobs")?,
+            masks,
+        })
+    }
+    pub fn mask(&self, name: &str) -> Option<u16> {
+        self.masks
+            .get(name.strip_prefix("minecraft:").unwrap_or(name))
+            .copied()
+    }
+    pub fn spec(&self, i: usize) -> (Ore, PlacedOre, u32) {
+        if i < 9 {
+            self.ores[i]
+        } else {
+            let j = [0, 1, 2, 3, 4, 6, 5][i - 9];
+            (ORES[PLACED[j].feature], PLACED[j], 1)
+        }
+    }
+}
+
+pub fn blob_output(name: &str) -> Option<u8> {
+    use crate::world::*;
+    Some(match name {
+        "dirt" => DIRT,
+        "gravel" => GRAVEL,
+        "granite" => 27,
+        "diorite" => 29,
+        "andesite" => 31,
+        "tuff" => 127,
+        "iron_ore" => IRON_ORE,
+        "deepslate_iron_ore" => DEEPSLATE_IRON_ORE,
+        "copper_ore" => COPPER_ORE,
+        "deepslate_copper_ore" => DEEPSLATE_COPPER_ORE,
+        "coal_ore" => COAL_ORE,
+        "deepslate_coal_ore" => DEEPSLATE_COAL_ORE,
+        _ => return None,
+    })
+}

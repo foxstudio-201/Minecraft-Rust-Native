@@ -3054,6 +3054,7 @@ impl World {
                     | "overworld_source_cave_ore_v7"
                     | "overworld_source_all_carvers_ore_v8"
                     | "overworld_source_all_carvers_ore_post_v9"
+                    | "overworld_source_blobs_ore_post_v10"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -3067,6 +3068,7 @@ impl World {
                                 | "overworld_source_cave_ore_v7"
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
+                                | "overworld_source_blobs_ore_post_v10"
                         ))
                     })
                     .and_then(|t| {
@@ -3078,6 +3080,7 @@ impl World {
                                 | "overworld_source_cave_ore_v7"
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
+                                | "overworld_source_blobs_ore_post_v10"
                         ))
                     })
                     .and_then(|t| {
@@ -3088,6 +3091,7 @@ impl World {
                                 | "overworld_source_cave_ore_v7"
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
+                                | "overworld_source_blobs_ore_post_v10"
                         ))
                     })
                     .and_then(|t| {
@@ -3097,6 +3101,7 @@ impl World {
                                 | "overworld_source_cave_ore_v7"
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
+                                | "overworld_source_blobs_ore_post_v10"
                         ))
                     })
                     .and_then(|t| {
@@ -3105,6 +3110,7 @@ impl World {
                             "overworld_source_cave_ore_v7"
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
+                                | "overworld_source_blobs_ore_post_v10"
                         ))
                     })
                     .and_then(|t| {
@@ -3112,11 +3118,17 @@ impl World {
                             g,
                             "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
+                                | "overworld_source_blobs_ore_post_v10"
                         ))
                     })
                     .and_then(|t| {
-                        t.enable_postprocessing(g == "overworld_source_all_carvers_ore_post_v9")
+                        t.enable_postprocessing(matches!(
+                            g,
+                            "overworld_source_all_carvers_ore_post_v9"
+                                | "overworld_source_blobs_ore_post_v10"
+                        ))
                     })
+                    .and_then(|t| t.enable_blobs(g == "overworld_source_blobs_ore_post_v10"))
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)

@@ -926,9 +926,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if live_form_source {
                         assert!(restored.has_source_terrain());
                         let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
-                        assert!(
-                            text.contains("generator overworld_source_all_carvers_ore_post_v9")
-                        );
+                        assert!(text.contains("generator overworld_source_blobs_ore_post_v10"));
                     }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
@@ -2577,7 +2575,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .verify_source_post(&source_post_dir.join("post"))?
                         + &source_post.verify_source_post(&source_post_dir.join("extra-post"))?
                         + &world::verify_generated_events(&source_post_dir)?;
-                    let mut post_world = new_normal_world(&cfg, 2641)?;
+                    let mut post_world =
+                        World::new_source(open_source_terrain(&cfg, 2641)?.enable_v9()?);
                     assert_eq!(post_world.get(-74, 32, 70), WATER_START);
                     assert_eq!(post_world.source_post_processed_count(), 0);
                     post_world.stream(-72., 72., 1);
@@ -2624,6 +2623,52 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     Renderer::capture(&dir.join("native-source-postfluid.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     fs::write(dir.join("native-source-postfluid-proof.txt"),post_report+&format!("actual_source_normal_postprocessing=true\nsource_postprocessing_live_chunks=1\nsource_postprocessing_live_save_reopen=true\nsource_postprocessing_no_duplicate=true\nsource_postprocessing_live_queue={queue}\nsource_postprocessing_stream_chunks={}\nsource_postprocessing_stream_deferred={}\nlegacy_v1_v8_preserved=true\n",post_reopened.source_post_processed_count(),post_reopened.water_deferred)).map_err(|e|e.to_string())?;
+                    // Source oracle finds a tuff exposure at (21,-5,11) in seed 2641.
+                    // Use the exact old v9 and new playable v10 worlds, not staged blocks.
+                    let mut blob_before =
+                        World::new_source(open_source_terrain(&cfg, 2641)?.enable_v9()?);
+                    let mut blob_after = new_normal_world(&cfg, 2641)?;
+                    let target = (21, -5, 11);
+                    assert_ne!(blob_before.get(target.0, target.1, target.2), TERRAIN_START);
+                    assert_eq!(blob_after.get(target.0, target.1, target.2), TERRAIN_START);
+                    assert_eq!(blob_after.get(17, -5, 11), AIR);
+                    let mut blob_camera = bad_camera.clone();
+                    blob_camera.x = 17.5;
+                    blob_camera.y = -6.0;
+                    blob_camera.z = 11.5;
+                    blob_camera.yaw = 90.;
+                    blob_camera.pitch = 0.;
+                    blob_camera.motion_position = None;
+                    renderer.sync(&mut blob_before, &blob_camera);
+                    if let Some(e) = blob_before.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&blob_before, &blob_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-blob-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.sync(&mut blob_after, &blob_camera);
+                    if let Some(e) = blob_after.source_error() {
+                        return Err(e);
+                    }
+                    assert_eq!(blob_after.get(target.0, target.1, target.2), TERRAIN_START);
+                    renderer.draw(&blob_after, &blob_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-blob-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let blob_save = dir.join("native-blob-overworld.xyo");
+                    blob_after
+                        .save(&blob_save, &blob_camera)
+                        .map_err(|e| e.to_string())?;
+                    let (reopened, _) = World::restore_with_source(&blob_save, |seed| {
+                        open_source_terrain(&cfg, seed)
+                    })
+                    .map_err(|e| e.to_string())?;
+                    assert_eq!(reopened.get(target.0, target.1, target.2), TERRAIN_START);
+                    assert!(
+                        fs::read_to_string(&blob_save)
+                            .map_err(|e| e.to_string())?
+                            .contains("generator overworld_source_blobs_ore_post_v10")
+                    );
+                    fs::write(dir.join("native-blob-proof.txt"),"actual_normal_v10_source_blobs=true\nsource_tuff_exposure=true\nsource_before_after_worlds=true\nsource_blob_save_reopen=true\nlegacy_v1_v9_preserved=true\n").map_err(|e|e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {

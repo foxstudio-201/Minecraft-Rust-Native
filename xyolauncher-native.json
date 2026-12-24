@@ -1916,5 +1916,25 @@
       "remaining underground/surface features",
       "full visual/graphics parity"
     ]
+  },
+  "sourceUndergroundBlobs": {
+    "checkpoint": "11.7-dev",
+    "verifiedExeSha256": "7489FC582A94AE63384A620425D5FEE33DBE16259E77FB79861278036B663ED6",
+    "sourceProfiles": 16,
+    "newBlobProfiles": 9,
+    "sourceChangedStatesPerOrder": 9763,
+    "sourceRngPerOrder": 180,
+    "sourceOrders": 2,
+    "sourceMismatches": 0,
+    "nativeTests": 76,
+    "normalNewWorldGenerator": "overworld_source_blobs_ore_post_v10",
+    "sourceTuffHeightTarget": true,
+    "actualNaturalTuffExposure": true,
+    "saveReopen": true,
+    "legacyV1V9Preserved": true,
+    "notComplete": [
+      "gold/redstone/diamond/lapis and ice cave ore profiles, later features",
+      "full original UI/graphics/gameplay parity"
+    ]
   }
 }
