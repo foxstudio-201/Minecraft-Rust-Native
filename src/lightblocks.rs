@@ -1371,8 +1371,10 @@ impl ProofLighting {
                 },
             ))
     }
-    pub fn source_nonemissive(&self,p:world::Pos)->bool{
-        self.v.at(p.0,p.1,p.2).is_some_and(|i|self.emission[i]==0)
+    pub fn source_nonemissive(&self, p: world::Pos) -> bool {
+        self.v
+            .at(p.0, p.1, p.2)
+            .is_some_and(|i| self.emission[i] == 0)
     }
     pub fn smooth_sample(
         &self,
@@ -1428,7 +1430,11 @@ impl ProofLighting {
                 .map(|i| self.emission[i])
                 .unwrap_or(0),
         );
-        (crate::lightdata::pack(b as u32, s as u32),(shade*255.)as u8 as f32,255.)
+        (
+            crate::lightdata::pack(b as u32, s as u32),
+            (shade * 255.) as u8 as f32,
+            255.,
+        )
     }
     pub fn flat(&self, p: world::Pos, neighbor: world::Pos, shade: f32) -> [f32; 3] {
         let (packed, num, den) = self.flat_sample(p, neighbor, shade);
@@ -1524,11 +1530,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "6470bc891ea86723ffcdbd60cfbd7537a166c13a9080dae93c057119e5ddebcb",
+            "e026b9863cc1975e539a6bde7ef0397031a07ef88fc3e7e9411889e3773dcfd5",
         ),
         (
             "ao-states.tsv",
-            "b4376e88af2e057c96a2988485f7810c8e33e98602bedbe8d3495fb1c7da8021",
+            "40482084abff54c4d556b0408ca48a6b65360918b805fcb6a7b66ff12926e83b",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
@@ -1553,7 +1559,7 @@ impl LocalBlockLight {
         use sha2::{Digest, Sha256};
         let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "6470bc891ea86723ffcdbd60cfbd7537a166c13a9080dae93c057119e5ddebcb"
+            != "e026b9863cc1975e539a6bde7ef0397031a07ef88fc3e7e9411889e3773dcfd5"
         {
             return Err("Source local block-light profile hash".into());
         }

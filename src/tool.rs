@@ -34,8 +34,7 @@ pub fn profile(name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
-        "ice" => Some((2.0, true)),
-        "grass_block" => Some((1.0f32, true)),
+        "ice"=>Some((2.0,true)),"grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((2.0f32, true)),
         "oak_log" => Some((1.0f32, true)),
@@ -283,64 +282,14 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: NativeId) -> Resu
 
 pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
-    if local == "oak_leaves" && id == crate::lichen::SHEARS {
-        return Some((15.0, true));
-    }
-    if local == "vine" && id == crate::lichen::SHEARS {
-        return Some((2.0, true));
-    }
-    if matches!(local, "vine" | "brown_mushroom" | "red_mushroom") {
-        return Some((1.0, true));
-    }
-    if matches!(local, "tall_grass" | "fern" | "large_fern") {
-        return Some((1.0, false));
-    }
-    if local == "ice" {
-        return Some((
-            match id {
-                WOODEN_PICKAXE => 2.,
-                STONE_PICKAXE => 4.,
-                IRON_PICKAXE => 6.,
-                _ => 1.,
-            },
-            true,
-        ));
-    }
-    if local == "glow_lichen" {
-        return Some((if id == crate::lichen::SHEARS { 2. } else { 1. }, true));
-    }
-    if local == "dripstone_block" || local == "pointed_dripstone" {
-        return Some(match id {
-            WOODEN_PICKAXE => (2., true),
-            STONE_PICKAXE => (4., true),
-            IRON_PICKAXE => (6., true),
-            _ => (1., false),
-        });
-    }
-    if shovel(id) {
-        let correct = matches!(
-            local,
-            "clay"
-                | "coarse_dirt"
-                | "dirt"
-                | "farmland"
-                | "grass_block"
-                | "gravel"
-                | "mud"
-                | "mycelium"
-                | "podzol"
-                | "red_sand"
-                | "sand"
-                | "snow"
-                | "snow_block"
-                | "soul_soil"
-        );
-        let speed = if correct {
-            [2., 4., 6., 12., 8., 9.][(id - WOODEN_SHOVEL) as usize]
-        } else {
-            1.
-        };
-        return crate::mining::hardness(name).map(|(_, c)| (speed, correct || c));
+ if local=="oak_leaves"&&id==crate::lichen::SHEARS{return Some((15.0,true))}if local=="vine"&&id==crate::lichen::SHEARS{return Some((2.0,true))}if matches!(local,"vine"|"brown_mushroom"|"red_mushroom"){return Some((1.0,true))}if matches!(local,"tall_grass"|"fern"|"large_fern"){return Some((1.0,false))}
+ if local=="ice"{return Some((match id{WOODEN_PICKAXE=>2.,STONE_PICKAXE=>4.,IRON_PICKAXE=>6.,_=>1.},true))}
+ if local=="glow_lichen"{return Some((if id==crate::lichen::SHEARS{2.}else{1.},true))}
+ if local=="dripstone_block"||local=="pointed_dripstone"{return Some(match id{WOODEN_PICKAXE=>(2.,true),STONE_PICKAXE=>(4.,true),IRON_PICKAXE=>(6.,true),_=>(1.,false)})}
+    if shovel(id){
+       let correct=matches!(local,"clay"|"coarse_dirt"|"dirt"|"farmland"|"grass_block"|"gravel"|"mud"|"mycelium"|"podzol"|"red_sand"|"sand"|"snow"|"snow_block"|"soul_soil");
+       let speed=if correct{[2.,4.,6.,12.,8.,9.][(id-WOODEN_SHOVEL)as usize]}else{1.};
+       return crate::mining::hardness(name).map(|(_,c)|(speed,correct||c));
     }
     if local == "snow" {
         return Some((1., false));
@@ -439,8 +388,7 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
-        "ice" => Some((4.0, true)),
-        "grass_block" => Some((1.0f32, true)),
+        "ice"=>Some((4.0,true)),"grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((4.0f32, true)),
         "oak_log" => Some((1.0f32, true)),
@@ -495,28 +443,15 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         _ => None,
     }
 }
-pub fn bar_for(id: NativeId, damage: u16) -> (bool, u8, u32) {
-    if shovel(id) || id == crate::lichen::SHEARS {
-        let max = max_damage(id) as f32;
-        let d = damage as f32;
-        let width = (13. - d * 13. / max).round().clamp(0., 13.) as u8;
-        let h = (max - d).max(0.) / max / 3.;
-        let sector = (h * 6.) as i32 % 6;
-        let f = h * 6. - sector as f32;
-        let p = 0.;
-        let q = 1. - f;
-        let t = 1. - (1. - f);
-        let (r, g, b) = match sector {
-            0 => (1., t, p),
-            1 => (q, 1., p),
-            2 => (p, 1., t),
-            3 => (p, q, 1.),
-            4 => (t, p, 1.),
-            _ => (1., p, q),
-        };
-        let channel = |x: f32| (x * 255.) as u32;
-        let color = (channel(r) << 16) | (channel(g) << 8) | channel(b);
-        return (damage != 0, width, color);
+pub fn bar_for(id:NativeId,damage:u16)->(bool,u8,u32){
+    if shovel(id)||id==crate::lichen::SHEARS{
+      let max=max_damage(id)as f32;let d=damage as f32;
+      let width=(13.-d*13./max).round().clamp(0.,13.)as u8;
+      let h=(max-d).max(0.)/max/3.;let sector=(h*6.)as i32%6;let f=h*6.-sector as f32;
+      let p=0.;let q=1.-f;let t=1.-(1.-f);
+      let (r,g,b)=match sector{0=>(1.,t,p),1=>(q,1.,p),2=>(p,1.,t),3=>(p,q,1.),4=>(t,p,1.),_=>(1.,p,q)};
+      let channel=|x:f32|(x*255.)as u32;let color=(channel(r)<<16)|(channel(g)<<8)|channel(b);
+      return(damage!=0,width,color)
     }
     if id == IRON_PICKAXE {
         const BAR: [(bool, u8, u32); 250] = [
@@ -913,3 +848,9 @@ pub fn bar_for(id: NativeId, damage: u16) -> (bool, u8, u32) {
 }
 
 use crate::world::NativeId;
+
+
+
+
+
+

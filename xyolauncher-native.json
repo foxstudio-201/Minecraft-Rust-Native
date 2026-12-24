@@ -2778,5 +2778,40 @@
       "Direct source fallen oak feature with actual vine/mushroom blocks; natural tree selector not enabled yet.",
       "Random spreading, climbing and giant mushroom bonemeal features are deferred; current source models, state shapes, placement, support updates, loot and save/reopen are verified."
     ]
+  },
+  "sourceBeehiveOak": {
+    "checkpoint": "15.8-dev",
+    "verifiedExeSha256": "92C038AE1CD3375F47FA539544485A978790137534E6DB4E48F00A497EBB8020",
+    "nativeTests": 207,
+    "sourceAtlasPaddingRows": 90,
+    "sourceAtlasGutterTexels": 365552,
+    "sourceAtlasPaddingLevels": [
+      16,
+      8,
+      4,
+      2,
+      1
+    ],
+    "sourceHiveFaceModelMatches": 288,
+    "sourceOpaqueMeanMipLevels": 540,
+    "sourceStaticCutoutMipLevels": 130,
+    "sourceWeatherUniformValues": 48,
+    "sourceWeatherOriginalGpuTableEntries": 512,
+    "sourceWeatherGpuMaxChannelError": 1,
+    "originalBeeDecoratedOakRuns": 1792,
+    "originalBeeDecoratedOakWrites": 150240,
+    "originalGeneratedNests": 71,
+    "originalPlainsSelectorRuns": 1920,
+    "originalPlainsSelectorWrites": 165201,
+    "originalPlainsPlacedRuns": 2560,
+    "originalPlainsPlacedWrites": 13527,
+    "sourceHiveStates": 48,
+    "sourceDecoratorProfiles": 558,
+    "sourceLightPairs": 1868184,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true direct_source_beehive_oak_feature=true source_seed=20 source_nest_state_south_honey0=true generated_occupant_timers=[(7, 600), (257, 600)] native_payload_save_reopen_exact=true occupied_block_removal_deferred=true active_bee_release_ai_not_enabled=true natural_selector_not_enabled=true\n",
+    "limitations": [
+      "Exact bee-decorated oak and Plains selector source data verified; natural worldgen selector not enabled at this checkpoint.",
+      "Original generated occupant NBT/timers preserved; active bee AI, release, honey production and occupied nest removal remain deferred and are not silently simulated."
+    ]
   }
 }

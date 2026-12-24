@@ -38,30 +38,10 @@ pub const NAMES: [&str; 37] = [
     "clay_ball",
     "emerald",
     "ice_crystal",
-    "snowball",
-    "wooden_shovel",
-    "stone_shovel",
-    "iron_shovel",
-    "golden_shovel",
-    "diamond_shovel",
-    "netherite_shovel",
+    "snowball","wooden_shovel","stone_shovel","iron_shovel","golden_shovel","diamond_shovel","netherite_shovel",
 ];
 pub fn is_flat(id: NativeId) -> bool {
-    (200..=236).contains(&id)
-        || matches!(
-            id,
-            SHORT_GRASS
-                | crate::tall_grass::ITEM
-                | crate::fern::FERN_ITEM
-                | crate::fern::ITEM
-                | crate::decorators::VINE_ITEM
-                | crate::decorators::BROWN_ITEM
-                | crate::decorators::RED_ITEM
-                | crate::lichen::LICHEN_ITEM
-                | crate::lichen::SHEARS
-                | crate::lichen_interactions::BONE_MEAL
-                | crate::pointed::ITEM
-        )
+    (200..=236).contains(&id)||matches!(id,SHORT_GRASS|crate::tall_grass::ITEM|crate::fern::FERN_ITEM|crate::fern::ITEM|crate::decorators::VINE_ITEM|crate::decorators::BROWN_ITEM|crate::decorators::RED_ITEM|crate::lichen::LICHEN_ITEM|crate::lichen::SHEARS|crate::lichen_interactions::BONE_MEAL|crate::pointed::ITEM)
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -82,7 +62,7 @@ pub struct FlatAsset {
     pub edges: Vec<Edge>,
     pub quads: Vec<Quad>,
     pub ground_scale: [f32; 3],
-    pub ground_translation: [f32; 3],
+    pub ground_translation:[f32;3],
 }
 pub fn edges(img: &Image) -> Vec<Edge> {
     let (w, h) = (img.width, img.height);
@@ -204,24 +184,7 @@ fn asset_path(kind: &str, name: &str, extension: &str) -> String {
 }
 pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
     let mut out = Vec::new();
-    for (id, name) in NAMES
-        .into_iter()
-        .enumerate()
-        .map(|(i, n)| (200 + i as NativeId, n))
-        .chain([
-            (crate::lichen::LICHEN_ITEM, "glow_lichen"),
-            (crate::lichen::SHEARS, "shears"),
-            (crate::lichen_interactions::BONE_MEAL, "bone_meal"),
-            (crate::pointed::ITEM, "pointed_dripstone"),
-            (SHORT_GRASS, "short_grass"),
-            (crate::tall_grass::ITEM, "tall_grass"),
-            (crate::fern::FERN_ITEM, "fern"),
-            (crate::fern::ITEM, "large_fern"),
-            (crate::decorators::VINE_ITEM, "vine"),
-            (crate::decorators::BROWN_ITEM, "brown_mushroom"),
-            (crate::decorators::RED_ITEM, "red_mushroom"),
-        ])
-    {
+    for (id, name) in NAMES.into_iter().enumerate().map(|(i,n)|(200+i as NativeId,n)).chain([(crate::lichen::LICHEN_ITEM,"glow_lichen"),(crate::lichen::SHEARS,"shears"),(crate::lichen_interactions::BONE_MEAL,"bone_meal"),(crate::pointed::ITEM,"pointed_dripstone"),(SHORT_GRASS,"short_grass"),(crate::tall_grass::ITEM,"tall_grass"),(crate::fern::FERN_ITEM,"fern"),(crate::fern::ITEM,"large_fern"),(crate::decorators::VINE_ITEM,"vine"),(crate::decorators::BROWN_ITEM,"brown_mushroom"),(crate::decorators::RED_ITEM,"red_mushroom")]) {
         let initial: Value =
             serde_json::from_slice(&r.read(&format!("assets/minecraft/items/{name}.json"))?)
                 .map_err(|e| e.to_string())?;
@@ -262,42 +225,8 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
             return Err(format!("Not a generated sprite model: {name}"));
         }
         let layer = layer.ok_or("Missing layer0")?;
-        let mut image = assets::png(r.read(&asset_path("textures", &layer, "png"))?)?;
-        if matches!(
-            id,
-            SHORT_GRASS | crate::tall_grass::ITEM | crate::fern::FERN_ITEM | crate::fern::ITEM
-        ) {
-            if initial["model"]["tints"]
-                != serde_json::json!([{"type":"minecraft:grass","temperature":0.5,"downfall":1.0}])
-            {
-                return Err("Unexpected original grass item tint".into());
-            }
-            let tint =
-                assets::tint_map(r, "assets/minecraft/textures/colormap/grass.png", 0.5, 1.0)?;
-            for p in image.rgba.chunks_exact_mut(4) {
-                for i in 0..3 {
-                    p[i] = (p[i] as u16 * tint[i] as u16 / 255) as u8;
-                }
-            }
-        }
-        if id == crate::decorators::VINE_ITEM {
-            if initial["model"]["tints"]
-                != serde_json::json!([{"type":"minecraft:constant","value":-12012264}])
-            {
-                return Err("Unexpected original vine item tint".into());
-            }
-            let v = -12012264i32 as u32;
-            let tint = [
-                ((v >> 16) & 255) as u8,
-                ((v >> 8) & 255) as u8,
-                (v & 255) as u8,
-            ];
-            for p in image.rgba.chunks_exact_mut(4) {
-                for i in 0..3 {
-                    p[i] = (p[i] as u16 * tint[i] as u16 / 255) as u8;
-                }
-            }
-        }
+        let mut image = assets::png(r.read(&asset_path("textures", &layer, "png"))?)?;if matches!(id,SHORT_GRASS|crate::tall_grass::ITEM|crate::fern::FERN_ITEM|crate::fern::ITEM){if initial["model"]["tints"]!=serde_json::json!([{"type":"minecraft:grass","temperature":0.5,"downfall":1.0}]){return Err("Unexpected original grass item tint".into())}let tint=assets::tint_map(r,"assets/minecraft/textures/colormap/grass.png",0.5,1.0)?;for p in image.rgba.chunks_exact_mut(4){for i in 0..3{p[i]=(p[i]as u16*tint[i]as u16/255)as u8;}}}
+        if id==crate::decorators::VINE_ITEM {if initial["model"]["tints"]!=serde_json::json!([{"type":"minecraft:constant","value":-12012264}]){return Err("Unexpected original vine item tint".into())}let v=-12012264i32 as u32;let tint=[((v>>16)&255)as u8,((v>>8)&255)as u8,(v&255)as u8];for p in image.rgba.chunks_exact_mut(4){for i in 0..3{p[i]=(p[i]as u16*tint[i]as u16/255)as u8;}}}
         let g = ground.ok_or("Missing source ground transform")?;
         let scale = g["scale"].as_array().ok_or("Missing ground scale")?;
         let ground_scale = [
@@ -319,9 +248,7 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
             edges: e,
             quads,
             ground_scale,
-            ground_translation: std::array::from_fn(|i| {
-                g["translation"][i].as_f64().unwrap_or(0.) as f32 / 16.
-            }),
+            ground_translation:std::array::from_fn(|i|g["translation"][i].as_f64().unwrap_or(0.)as f32/16.),
         });
     }
     Ok(out)
@@ -358,17 +285,8 @@ fn seed(id: NativeId) -> Option<u64> {
         227 => Some(1167),
         228 => Some(1036),
         229 => Some(1597),
-        230 => Some(1155),
-        231 => Some(1049),
-        232 => Some(1059),
-        233 => Some(1069),
-        234 => Some(1064),
-        235 => Some(1074),
-        236 => Some(1079),
-        crate::lichen::LICHEN_ITEM => Some(501),
-        crate::lichen::SHEARS => Some(1279),
-        crate::lichen_interactions::BONE_MEAL => Some(1239),
-        crate::pointed::ITEM => Some(1599),
+        230=>Some(1155),231=>Some(1049),232=>Some(1059),233=>Some(1069),234=>Some(1064),235=>Some(1074),236=>Some(1079),
+        crate::lichen::LICHEN_ITEM=>Some(501),crate::lichen::SHEARS=>Some(1279),crate::lichen_interactions::BONE_MEAL=>Some(1239),crate::pointed::ITEM=>Some(1599),
         _ => None,
     }
 }
@@ -540,7 +458,7 @@ pub fn verify(dir: &Path, items: &[FlatAsset]) -> Result<String, String> {
         1 => (32, 34, 4),
         2 => (60, 64, 8),
         4 => (134, 142, 16),
-        8 => (348, 364, 32),
+        8 => (348,364,32),
         10 => (368, 388, 40),
         13 => (480, 506, 52),
         14 => (554, 582, 56),
@@ -631,3 +549,7 @@ pub fn verify_throw(dir: &Path) -> Result<String, String> {
 }
 
 use crate::world::NativeId;
+
+
+
+

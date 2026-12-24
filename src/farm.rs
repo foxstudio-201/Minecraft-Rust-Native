@@ -368,13 +368,7 @@ pub fn cell_tick(w: &World, p: Pos, rng: &mut FarmRandom) -> Option<NativeId> {
             }
         }
         return Some(
-            WHEAT_START
-                + growth_age(
-                    (b - WHEAT_START) as u8,
-                    15,
-                    growth_speed(soil, wet, crop),
-                    rng,
-                ) as NativeId,
+            WHEAT_START + growth_age((b-WHEAT_START)as u8,15,growth_speed(soil,wet,crop),rng) as NativeId,
         );
     }
     None

@@ -56,19 +56,8 @@ impl Falling {
         self.sequence += 1;
         self.pending.insert((self.tick + 2, self.sequence), (p, b));
     }
-    pub fn has_pointed_pending(&self, p: Pos) -> bool {
-        self.pending
-            .values()
-            .any(|&(q, b)| p == q && crate::pointed::profile(b).is_some())
-    }
-    pub fn schedule_pointed(&mut self, p: Pos, b: NativeId, delay: u8) {
-        if self.has_pointed_pending(p) {
-            return;
-        }
-        self.sequence += 1;
-        self.pending
-            .insert((self.tick + delay as u64, self.sequence), (p, b));
-    }
+    pub fn has_pointed_pending(&self,p:Pos)->bool{self.pending.values().any(|&(q,b)|p==q&&crate::pointed::profile(b).is_some())}
+    pub fn schedule_pointed(&mut self,p:Pos,b:NativeId,delay:u8){if self.has_pointed_pending(p){return} self.sequence+=1;self.pending.insert((self.tick+delay as u64,self.sequence),(p,b));}
     pub fn active(&self) -> bool {
         !self.pending.is_empty() || !self.bodies.is_empty() || self.tick != 0
     }
@@ -271,3 +260,4 @@ fn source_falling_shapes_if_supplied() {
 }
 
 use crate::world::NativeId;
+

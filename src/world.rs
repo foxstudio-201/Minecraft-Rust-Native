@@ -126,6 +126,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::fern::is_fern(b)
         || crate::oak_leaves::is_leaf(b)
         || crate::decorators::is_decorator(b)
+        || crate::hive::profile(b).is_some()
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -147,6 +148,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain(crate::oak_leaves::START..crate::oak_leaves::END)
         .chain([crate::decorators::BROWN, crate::decorators::RED])
         .chain(crate::decorators::VINE_START..=crate::decorators::VINE_END)
+        .chain(crate::hive::START..=crate::hive::END)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -1126,6 +1128,7 @@ pub struct World {
     pub farm_random: Option<crate::farm::FarmRandom>,
     pub falling: crate::falling::Falling,
     pub leaf_queue: crate::oak_leaves::Queue,
+    pub generated_hives: crate::hive::Store,
     pub furnaces: BTreeMap<Pos, crate::furnace::Furnace>,
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
@@ -1350,6 +1353,7 @@ impl World {
             farm_random: None,
             falling: crate::falling::Falling::default(),
             leaf_queue: Default::default(),
+            generated_hives: Default::default(),
             furnaces: BTreeMap::new(),
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
@@ -1389,8 +1393,8 @@ impl World {
     pub fn source_biome(&self, x: i32, y: i32, z: i32) -> Option<String> {
         Some(self.source.as_ref()?.borrow_mut().biome(x, y, z))
     }
-    pub fn visual_biome(&self,x:i32,y:i32,z:i32)->Option<String>{
-        Some(self.source.as_ref()?.borrow_mut().visual_biome(x,y,z))
+    pub fn visual_biome(&self, x: i32, y: i32, z: i32) -> Option<String> {
+        Some(self.source.as_ref()?.borrow_mut().visual_biome(x, y, z))
     }
     pub fn tick_environment(&mut self) {
         self.clock.tick();
@@ -1593,6 +1597,9 @@ impl World {
             return false;
         }
         let old = self.get(x, y, z);
+        if self.generated_hives.nests.contains_key(&p) && crate::hive::profile(b).is_none() {
+            return false;
+        }
         self.leaf_queue.track(p, b);
         self.revision = self.revision.wrapping_add(1);
         if furnace(b) && !furnace(old) {
@@ -2079,12 +2086,14 @@ impl World {
         mask
     }
     pub fn model_key(&self, p: Pos, b: NativeId) -> Option<String> {
-        if crate::oak_leaves::is_leaf(b){return Some(format!("leaf/{b}"));}
+        if crate::oak_leaves::is_leaf(b) {
+            return Some(format!("leaf/{b}"));
+        }
         if let Some(key) = crate::tall_grass::model_key(b)
             .or_else(|| crate::fern::model_key(b))
             .or_else(|| crate::decorators::model(b))
+            .or_else(|| crate::hive::model(b))
         {
-
             return Some(key);
         }
         if let Some(l) = crate::lichen::profile(b) {
@@ -3528,7 +3537,8 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_leaf = self.leaf_queue.active();
+        let with_hive = !self.generated_hives.nests.is_empty();
+        let with_leaf = with_hive || self.leaf_queue.active();
         let with_wide = with_leaf
             || self.source.as_ref().is_some_and(|s| {
                 matches!(
@@ -3581,7 +3591,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_leaf {
+            if with_hive {
+                if self.flat.is_some() { 83 } else { 82 }
+            } else if with_leaf {
                 if self.flat.is_some() { 81 } else { 80 }
             } else if with_wide {
                 if self.flat.is_some() { 79 } else { 78 }
@@ -3837,6 +3849,9 @@ impl World {
         if with_leaf {
             s.push_str(&self.leaf_queue.encode());
         }
+        if with_hive {
+            s.push_str(&self.generated_hives.encode());
+        }
         let mut palette = BTreeMap::new();
         let mut cells = Vec::new();
         for (&p, &b) in &self.edits {
@@ -3874,10 +3889,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_leaf = matches!(
+        let with_hive = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 80") | Some("XYO_VOXEL_WORLD 81")
+            Some("XYO_VOXEL_WORLD 82") | Some("XYO_VOXEL_WORLD 83")
         );
+        let with_leaf = with_hive
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 80") | Some("XYO_VOXEL_WORLD 81")
+            );
         let with_wide = with_leaf
             || matches!(
                 raw_header,
@@ -3975,7 +3995,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 74")
             | Some("XYO_VOXEL_WORLD 76")
             | Some("XYO_VOXEL_WORLD 78")
-            | Some("XYO_VOXEL_WORLD 80") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 80")
+            | Some("XYO_VOXEL_WORLD 82") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -3995,7 +4016,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 75")
             | Some("XYO_VOXEL_WORLD 77")
             | Some("XYO_VOXEL_WORLD 79")
-            | Some("XYO_VOXEL_WORLD 81") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 81")
+            | Some("XYO_VOXEL_WORLD 83") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -5472,6 +5494,27 @@ impl World {
                 }
             }
         }
+        if with_hive {
+            let v = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if v.len() != 2 || v[0] != "generated_hives" {
+                return Err(invalid());
+            }
+            let n = v[1].parse::<usize>().map_err(|_| invalid())?;
+            if n > 10_000_000 {
+                return Err(invalid());
+            }
+            let min = w.min_y();
+            let max = w.max_y();
+            for _ in 0..n {
+                w.generated_hives
+                    .parse_row(it.next().ok_or_else(invalid)?, min, max)
+                    .ok_or_else(invalid)?;
+            }
+        }
         let mut palette = Vec::new();
         let mut expected = BTreeMap::new();
         let mut seen_block = false;
@@ -5533,6 +5576,11 @@ impl World {
                 return Err(invalid());
             }
             w.edits.insert((x, y, z), b);
+        }
+        for &p in w.generated_hives.nests.keys() {
+            if crate::hive::profile(w.get(p.0, p.1, p.2)).is_none() {
+                return Err(invalid());
+            }
         }
         for (p, state) in expected {
             if crate::palette::effective_state(&w, p, w.get(p.0, p.1, p.2)) != state {
@@ -9174,5 +9222,45 @@ fn source_oak_leaf_dual_path_queue_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "source_dual_leaf_path_snapshots={snapshots} exact_scheduler_events={events} near_log_removed_save_reopen_before_tick=true farther_log_path_preserved_then_removed=true controlled_decay_persistent_control=true"
+    );
+}
+#[test]
+fn source_generated_hive_world_payload_when_supplied() {
+    let Ok(_) = std::env::var("XYO_BEEHIVE_OAK_REFERENCE") else {
+        return;
+    };
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    let a = (16, 111, 8);
+    let plan = crate::oak_tree::HivePlan {
+        pos: a,
+        occupied_ticks: vec![(391, 600), (163, 600)],
+    };
+    assert!(w.set(a, crate::hive::NEST_SOUTH_EMPTY));
+    assert!(w.generated_hives.insert(&plan));
+    let want = w.generated_hives.clone();
+    let p = w.spawn();
+    let path = std::env::temp_dir().join(format!("source-hive-payload-{}.xyo", std::process::id()));
+    w.save(&path, &p).unwrap();
+    let original = std::fs::read_to_string(&path).unwrap();
+    assert!(original.starts_with("XYO_VOXEL_WORLD 83"));
+    let (mut restored, _) = World::restore(&path).unwrap();
+    restored.load_chunk((1, 0));
+    assert_eq!(restored.generated_hives, want);
+    assert_eq!(restored.get(a.0, a.1, a.2), crate::hive::NEST_SOUTH_EMPTY);
+    assert!(!restored.set(a, AIR));
+    std::fs::write(&path, original.replace("391,600", "599,600")).unwrap();
+    assert!(World::restore(&path).is_err());
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_generated_hive_native_save_reopen_exact=true state_id_and_payload_across_chunk=true malformed_source_timer_rejected=true occupied_block_removal_deferred=true"
     );
 }

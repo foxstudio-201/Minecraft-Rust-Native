@@ -20,9 +20,9 @@ struct Spec {
 pub struct IceDecor {
     specs: Vec<Spec>,
     masks: BTreeMap<String, u64>,
-    solid: BTreeMap<NativeId, bool>,
-    snow_support: BTreeMap<NativeId, bool>,
-    crystal_support: BTreeMap<NativeId, bool>,
+    solid: BTreeMap<NativeId,bool>,
+    snow_support: BTreeMap<NativeId,bool>,
+    crystal_support: BTreeMap<NativeId,bool>,
 }
 fn int(v: &Value) -> Result<i32, String> {
     v.as_i64()
@@ -43,21 +43,9 @@ fn triangle(r: &mut impl OreRandom, n: i32) -> i32 {
     r.next_int((n + 1) as u32) as i32 - r.next_int((n + 1) as u32) as i32
 }
 fn profile_path() -> Result<std::path::PathBuf, String> {
-    #[cfg(test)]
-    if let Ok(d) = std::env::var("XYO_FALLEN_OAK_REFERENCE")
-        .or_else(|_| std::env::var("XYO_FERN_REFERENCE"))
-        .or_else(|_| std::env::var("XYO_TALL_GRASS_REFERENCE"))
-    {
-        return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"));
-    }
-    #[cfg(test)]
-    if let Ok(d) = std::env::var("XYO_FREEZE_SURFACE_REFERENCE") {
-        return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"));
-    }
-    #[cfg(test)]
-    if let Ok(d) = std::env::var("XYO_POINTED_REFERENCE") {
-        return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"));
-    }
+    #[cfg(test)] if let Ok(d)=std::env::var("XYO_HIVE_REFERENCE").or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
+    #[cfg(test)] if let Ok(d)=std::env::var("XYO_FREEZE_SURFACE_REFERENCE"){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
+    #[cfg(test)]if let Ok(d)=std::env::var("XYO_POINTED_REFERENCE"){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
     #[cfg(test)]
     if let Ok(p) = std::env::var("XYO_ICE_DECOR_REFERENCE") {
         return Ok(std::path::PathBuf::from(p).join("source-ice-decor-shapes.tsv"));
@@ -182,7 +170,7 @@ impl IceDecor {
         }
         let data = std::fs::read(profile_path()?).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&data))
-            != "ec5ea80b3b52e1798f82c9b49db14a6d823874785165baac8db475533c9f441c"
+            != "6d5248fa94005468dd5f25837ace652b160eabf5f552c8b788db1a2635bdb419"
         {
             return Err("Ice decor support source hash mismatch".into());
         }
@@ -204,7 +192,7 @@ impl IceDecor {
                 return Err("Duplicate ice decor profile".into());
             }
         }
-        if all.len() != 510 {
+        if all.len() != 558 {
             return Err("Missing source ice decor profiles".into());
         }
         let mut solid = BTreeMap::new();
@@ -216,9 +204,9 @@ impl IceDecor {
             let row = all
                 .get(key.as_str())
                 .ok_or(format!("Missing source decoration support {key}"))?;
-            solid.insert(b, row[0]);
-            snow_support.insert(b, row[1]);
-            crystal_support.insert(b, row[2]);
+            solid.insert(b,row[0]);
+            snow_support.insert(b,row[1]);
+            crystal_support.insert(b,row[2]);
         }
         Ok(Self {
             specs,
@@ -252,15 +240,9 @@ impl IceDecor {
         };
         let support = |b: NativeId| {
             if i == 0 {
-                *self
-                    .snow_support
-                    .get(&b)
-                    .expect("Verified snow support state profile")
+                *self.snow_support.get(&b).expect("Verified snow support state profile")
             } else {
-                *self
-                    .crystal_support
-                    .get(&b)
-                    .expect("Verified crystal support state profile")
+                *self.crystal_support.get(&b).expect("Verified crystal support state profile")
             }
         };
         let count = between(r, spec.count.0, spec.count.1);
@@ -487,3 +469,6 @@ fn source_ice_decor_existing_tools_when_supplied() {
 }
 
 use crate::world::NativeId;
+
+
+

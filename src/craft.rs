@@ -35,27 +35,9 @@ pub(crate) fn item_id(name: &str) -> Option<NativeId> {
         "lapis_lazuli" => Some(LAPIS_LAZULI),
         "clay_ball" => Some(CLAY_BALL),
         "emerald" => Some(EMERALD),
-        "ice_crystal" => Some(ICE_CRYSTAL_ITEM),
-        "glow_lichen" => Some(crate::lichen::LICHEN_ITEM),
-        "shears" => Some(crate::lichen::SHEARS),
-        "bone_meal" => Some(crate::lichen_interactions::BONE_MEAL),
-        "dripstone_block" => Some(crate::dripstone::ITEM),
-        "ice" => Some(crate::ice_block::ITEM),
-        "tall_grass" => Some(crate::tall_grass::ITEM),
-        "fern" => Some(crate::fern::FERN_ITEM),
-        "vine" => Some(crate::decorators::VINE_ITEM),
-        "red_mushroom" => Some(crate::decorators::RED_ITEM),
-        "brown_mushroom" => Some(crate::decorators::BROWN_ITEM),
-        "large_fern" => Some(crate::fern::ITEM),
-        "pointed_dripstone" => Some(crate::pointed::ITEM),
-        "snow" => Some(SNOW_START),
-        "snowball" => Some(SNOWBALL),
-        "wooden_shovel" => Some(WOODEN_SHOVEL),
-        "stone_shovel" => Some(STONE_SHOVEL),
-        "iron_shovel" => Some(IRON_SHOVEL),
-        "golden_shovel" => Some(GOLDEN_SHOVEL),
-        "diamond_shovel" => Some(DIAMOND_SHOVEL),
-        "netherite_shovel" => Some(NETHERITE_SHOVEL),
+        "ice_crystal"=>Some(ICE_CRYSTAL_ITEM),"glow_lichen"=>Some(crate::lichen::LICHEN_ITEM),"shears"=>Some(crate::lichen::SHEARS),"bone_meal"=>Some(crate::lichen_interactions::BONE_MEAL),"dripstone_block"=>Some(crate::dripstone::ITEM),"ice"=>Some(crate::ice_block::ITEM),"tall_grass"=>Some(crate::tall_grass::ITEM),"fern"=>Some(crate::fern::FERN_ITEM),"vine"=>Some(crate::decorators::VINE_ITEM),"red_mushroom"=>Some(crate::decorators::RED_ITEM),"brown_mushroom"=>Some(crate::decorators::BROWN_ITEM),"large_fern"=>Some(crate::fern::ITEM),"pointed_dripstone"=>Some(crate::pointed::ITEM),
+        "snow"=>Some(SNOW_START),"snowball"=>Some(SNOWBALL),
+        "wooden_shovel"=>Some(WOODEN_SHOVEL),"stone_shovel"=>Some(STONE_SHOVEL),"iron_shovel"=>Some(IRON_SHOVEL),"golden_shovel"=>Some(GOLDEN_SHOVEL),"diamond_shovel"=>Some(DIAMOND_SHOVEL),"netherite_shovel"=>Some(NETHERITE_SHOVEL),
         "iron_ingot" => Some(IRON_INGOT),
         "iron_pickaxe" => Some(IRON_PICKAXE),
         "apple" => Some(APPLE),
@@ -120,14 +102,7 @@ impl Recipes {
             "iron_ingot_from_iron_block",
             "iron_block",
             "iron_pickaxe",
-            "clay",
-            "wooden_shovel",
-            "stone_shovel",
-            "iron_shovel",
-            "diamond_shovel",
-            "snow_block",
-            "snow",
-            "shears",
+            "clay","wooden_shovel","stone_shovel","iron_shovel","diamond_shovel","snow_block","snow","shears",
         ] {
             let data: Value =
                 serde_json::from_slice(&r.read(&format!("data/minecraft/recipe/{key}.json"))?)
@@ -368,3 +343,8 @@ pub fn table_slot_pos(slot: usize) -> Option<(i32, i32)> {
 }
 
 use crate::world::NativeId;
+
+
+
+
+

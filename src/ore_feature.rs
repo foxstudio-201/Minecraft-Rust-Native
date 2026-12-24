@@ -134,7 +134,7 @@ pub const ORES: [Ore; 6] = [
         deep: "deepslate_copper_ore",
     },
 ];
-pub fn fixture_base(p: Pos, mode: u8) -> NativeId {
+pub fn fixture_base(p: Pos, mode:u8) -> NativeId {
     let (x, y, z) = (p.0 - 15, p.1 - 101, p.2 - 15);
     if mode == 1 && x >= 1 && z <= 1 {
         return 0;
@@ -719,7 +719,7 @@ pub fn verify_biomes(path: &Path) -> Result<String, String> {
         "source_ore_biomes={biomes}\nsource_ore_feature_indices={ids}\nsource_ore_membership_checks={memberships}\nsource_ore_biome_mismatches=0\n"
     ))
 }
-pub fn combined_base((x, y, z): Pos, mode: u8) -> NativeId {
+pub fn combined_base((x, y, z): Pos, mode:u8) -> NativeId {
     if !(0..=80).contains(&y)
         || mode == 1 && x >= 8 && z <= 8
         || mode == 2 && (x * 17 + y * 13 + z * 11) & 7 == 0

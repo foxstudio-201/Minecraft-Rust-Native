@@ -66,21 +66,7 @@ fn props(p: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 static GAME_STATES: OnceLock<Vec<State>> = OnceLock::new();
 pub fn game_state(b: NativeId) -> &'static State {
-    if crate::lichen::is_lichen(b)
-        || b == crate::dripstone::BLOCK
-        || crate::pointed::profile(b).is_some()
-        || crate::snowy::STATES.contains(&b)
-        || b == crate::ice_block::BLOCK
-        || crate::tall_grass::is_tall(b)
-        || crate::fern::is_fern(b)
-        || b != LEAVES && crate::oak_leaves::is_leaf(b)
-        || crate::decorators::is_decorator(b)
-    {
-        return crate::source_catalog::installed()
-            .expect("Lichen source registry")
-            .source_block(b)
-            .expect("Exact source state");
-    }
+    if crate::lichen::is_lichen(b)||b==crate::dripstone::BLOCK||crate::pointed::profile(b).is_some()||crate::snowy::STATES.contains(&b)||b==crate::ice_block::BLOCK||crate::tall_grass::is_tall(b)||crate::fern::is_fern(b)||b!=LEAVES&&crate::oak_leaves::is_leaf(b)||crate::decorators::is_decorator(b)||crate::hive::profile(b).is_some(){return crate::source_catalog::installed().expect("Lichen source registry").source_block(b).expect("Exact source state")}
     &GAME_STATES.get_or_init(|| {
         (0..=MAX_STATE)
             .map(|b| {
@@ -229,60 +215,12 @@ pub fn game_state(b: NativeId) -> &'static State {
             .collect()
     })[b as usize]
 }
-static GAME_IDS: OnceLock<BTreeMap<StateId, NativeId>> = OnceLock::new();
-pub fn gameplay(s: &State) -> Option<NativeId> {
-    if let Some(b) = crate::decorators::state_id(&s.name, &s.properties) {
-        return Some(b);
-    }
-    if s.name == "minecraft:oak_leaves" {
-        let distance = s.properties.get("distance")?.parse::<u8>().ok()?;
-        if !(1..=7).contains(&distance) || s.properties.len() != 3 {
-            return None;
-        }
-        let persistent = s.properties.get("persistent")?.parse::<bool>().ok()?;
-        let wet = s.properties.get("waterlogged")?.parse::<bool>().ok()?;
-        return Some(crate::oak_leaves::id(crate::oak_leaves::Leaf {
-            distance,
-            persistent,
-            wet,
-        }));
-    }
-    if s.name == "minecraft:glow_lichen"
-        || s.name == "minecraft:dripstone_block"
-        || s.name == "minecraft:pointed_dripstone"
-        || s.name == "minecraft:ice"
-        || s.name == "minecraft:tall_grass"
-        || s.name == "minecraft:fern"
-        || s.name == "minecraft:large_fern"
-        || s.name == "minecraft:oak_leaves"
-        || s.properties.get("snowy").is_some_and(|v| v == "true")
-    {
-        return crate::source_catalog::installed()
-            .ok()?
-            .source_block_id(s)
-            .filter(|&b| {
-                crate::lichen::is_lichen(b)
-                    || b == crate::dripstone::BLOCK
-                    || crate::pointed::profile(b).is_some()
-                    || crate::snowy::STATES.contains(&b)
-                    || b == crate::ice_block::BLOCK
-                    || crate::tall_grass::is_tall(b)
-                    || crate::fern::is_fern(b)
-                    || crate::oak_leaves::is_leaf(b)
-            });
-    }
-    let ids = GAME_IDS.get_or_init(|| {
-        let mut out = BTreeMap::new();
-        for id in 0..=MAX_STATE {
-            let k = game_state(id).id;
-            assert!(
-                out.insert(k, id).is_none(),
-                "Legacy gameplay state collision"
-            );
-        }
-        out
-    });
-    ids.get(&s.id).copied().filter(|&id| game_state(id) == s)
+static GAME_IDS:OnceLock<BTreeMap<StateId,NativeId>>=OnceLock::new();
+pub fn gameplay(s:&State)->Option<NativeId>{
+ if let Some(b)=crate::decorators::state_id(&s.name,&s.properties).or_else(||crate::hive::state_id(&s.name,&s.properties)){return Some(b)}
+ if s.name=="minecraft:oak_leaves"{let distance=s.properties.get("distance")?.parse::<u8>().ok()?;if !(1..=7).contains(&distance)||s.properties.len()!=3{return None}let persistent=s.properties.get("persistent")?.parse::<bool>().ok()?;let wet=s.properties.get("waterlogged")?.parse::<bool>().ok()?;return Some(crate::oak_leaves::id(crate::oak_leaves::Leaf{distance,persistent,wet}))}if s.name=="minecraft:glow_lichen"||s.name=="minecraft:dripstone_block"||s.name=="minecraft:pointed_dripstone"||s.name=="minecraft:ice"||s.name=="minecraft:tall_grass"||s.name=="minecraft:fern"||s.name=="minecraft:large_fern"||s.name=="minecraft:oak_leaves"||s.properties.get("snowy").is_some_and(|v|v=="true"){return crate::source_catalog::installed().ok()?.source_block_id(s).filter(|&b|crate::lichen::is_lichen(b)||b==crate::dripstone::BLOCK||crate::pointed::profile(b).is_some()||crate::snowy::STATES.contains(&b)||b==crate::ice_block::BLOCK||crate::tall_grass::is_tall(b)||crate::fern::is_fern(b)||crate::oak_leaves::is_leaf(b))}
+ let ids=GAME_IDS.get_or_init(||{let mut out=BTreeMap::new();for id in 0..=MAX_STATE{let k=game_state(id).id;assert!(out.insert(k,id).is_none(),"Legacy gameplay state collision");}out});
+ ids.get(&s.id).copied().filter(|&id|game_state(id)==s)
 }
 
 pub fn effective_state(w: &World, p: Pos, b: NativeId) -> State {
@@ -493,66 +431,22 @@ mod tests {
 
 use crate::world::NativeId;
 
+
 #[test]
-fn wide_palette_1025_order_and_widths_when_supplied() {
-    let Ok(_) = std::env::var("XYO_WIDE_ID_REFERENCE") else {
-        return;
-    };
-    let cat = crate::source_catalog::installed().unwrap();
-    let air = game_state(AIR);
-    let mut states = cat
-        .block_states()
-        .filter(|(_, s)| {
-            *s != air && s.name != "minecraft:glow_lichen" && s.name != "minecraft:dripstone_block"
-        })
-        .take(1024)
-        .map(|(_, s)| s)
-        .collect::<Vec<_>>();
-    states.extend(
-        cat.block_states()
-            .filter(|(_, s)| {
-                s.name == "minecraft:glow_lichen" || s.name == "minecraft:dripstone_block"
-            })
-            .map(|(_, s)| s),
-    );
-    assert_eq!(states.len(), 1153);
-    let mut a = Section::new(air);
-    let mut transitions = std::collections::BTreeSet::new();
-    transitions.insert(a.bits);
-    for (i, s) in states.iter().enumerate() {
-        let expected = cat.source_block_id(s).unwrap();
-        assert!(expected > 255);
-        a.set(i + 1, s).unwrap();
-        assert_eq!(a.state(i + 1), *s);
-        assert_eq!(cat.source_block_id(a.state(i + 1)), Some(expected));
-        let n = i + 1;
-        assert_eq!(a.bits, (usize::BITS - n.leading_zeros()) as usize);
-        transitions.insert(a.bits);
-    }
-    let a = Section::parse(&a.json()).unwrap();
-    let mut b = Section::new(air);
-    for (i, s) in states.iter().enumerate().rev() {
-        b.set(i + 1, s).unwrap();
-    }
-    let b = Section::parse(&b.json()).unwrap();
-    for i in 0..SECTION_SIZE {
-        assert_eq!(a.state(i), b.state(i));
-        assert_eq!(a.projected(i), b.projected(i));
-    }
-    assert_eq!(transitions, (0..=11).collect());
-    assert_eq!(a.bits, 11);
-    for (i, s) in states.iter().enumerate() {
-        if s.name == "minecraft:glow_lichen" || s.name == "minecraft:dripstone_block" {
-            assert_eq!(a.projected(i + 1), cat.source_block_id(s));
-        }
-    }
-    let unsupported = states
-        .iter()
-        .find(|s| native_projection(s).is_none())
-        .unwrap();
-    assert!(a.palette.iter().any(|s| s == *unsupported));
-    println!(
-        "wide_palette_distinct_states={} bit_widths=0..11 reverse_intern_order_semantic_equal=true unsupported_preserved_not_air=true wide_playable_projection_exact=true",
-        states.len() + 1
-    );
+fn wide_palette_1025_order_and_widths_when_supplied(){
+ let Ok(_)=std::env::var("XYO_WIDE_ID_REFERENCE")else{return};let cat=crate::source_catalog::installed().unwrap();let air=game_state(AIR);
+ let mut states=cat.block_states().filter(|(_,s)|*s!=air&&s.name!="minecraft:glow_lichen"&&s.name!="minecraft:dripstone_block").take(1024).map(|(_,s)|s).collect::<Vec<_>>();
+ states.extend(cat.block_states().filter(|(_,s)|s.name=="minecraft:glow_lichen"||s.name=="minecraft:dripstone_block").map(|(_,s)|s));
+ assert_eq!(states.len(),1153);
+ let mut a=Section::new(air);let mut transitions=std::collections::BTreeSet::new();transitions.insert(a.bits);
+ for(i,s)in states.iter().enumerate(){let expected=cat.source_block_id(s).unwrap();assert!(expected>255);a.set(i+1,s).unwrap();assert_eq!(a.state(i+1),*s);assert_eq!(cat.source_block_id(a.state(i+1)),Some(expected));let n=i+1;assert_eq!(a.bits,(usize::BITS-n.leading_zeros())as usize);transitions.insert(a.bits);}
+ let a=Section::parse(&a.json()).unwrap();let mut b=Section::new(air);for(i,s)in states.iter().enumerate().rev(){b.set(i+1,s).unwrap();}let b=Section::parse(&b.json()).unwrap();
+ for i in 0..SECTION_SIZE{assert_eq!(a.state(i),b.state(i));assert_eq!(a.projected(i),b.projected(i));}
+ assert_eq!(transitions,(0..=11).collect());assert_eq!(a.bits,11);
+ for(i,s)in states.iter().enumerate(){if s.name=="minecraft:glow_lichen"||s.name=="minecraft:dripstone_block"{assert_eq!(a.projected(i+1),cat.source_block_id(s));}}
+ let unsupported=states.iter().find(|s|native_projection(s).is_none()).unwrap();assert!(a.palette.iter().any(|s|s==*unsupported));
+ println!("wide_palette_distinct_states={} bit_widths=0..11 reverse_intern_order_semantic_equal=true unsupported_preserved_not_air=true wide_playable_projection_exact=true",states.len()+1);
 }
+
+
+

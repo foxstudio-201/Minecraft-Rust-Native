@@ -470,7 +470,7 @@ impl WeatherAssets {
             .join("source-weather-height-states.tsv");
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "063077d30d17117fddbc9238071ffd51f894698b964858b08712bcd4c13779c7"
+            != "881daaf4dc3a537eaf8c203e3cfc66cfe2382878efc3d7afdf4c21ae62193ff3"
         {
             return Err("Source weather motion-blocking cache hash mismatch".into());
         }
@@ -494,7 +494,7 @@ impl WeatherAssets {
                 return Err("Duplicate weather height profile".into());
             }
         }
-        if profiles.len() != 321 && profiles.len() != 449 && profiles.len() != 510 {
+        if profiles.len() != 321 && profiles.len() != 449 && profiles.len() !=558 {
             return Err(format!(
                 "Incomplete 26.4.1 weather height profiles: {}",
                 profiles.len()
@@ -581,17 +581,15 @@ impl WeatherColumnCache {
                 let mut h = w.min_y();
                 for y in (w.min_y()..w.max_y()).rev() {
                     let id = w.get(x, y, z);
-                    let blocking = if id == crate::world::FENCE
-                        || crate::world::stair_state(id).is_some()
-                        || (id > crate::world::MAX_STATE && crate::world::block_valid(id))
-                    {
-                        let state = crate::palette::effective_state(w, (x, y, z), id);
-                        *states
-                            .get(&state.id)
-                            .ok_or("Missing exact dynamic weather motion predicate")?
-                    } else {
-                        motion[id as usize]
-                    };
+                    let blocking =
+                        if id == crate::world::FENCE || crate::world::stair_state(id).is_some() || (id>crate::world::MAX_STATE&&crate::world::block_valid(id)) {
+                            let state = crate::palette::effective_state(w, (x, y, z), id);
+                            *states
+                                .get(&state.id)
+                                .ok_or("Missing exact dynamic weather motion predicate")?
+                        } else {
+                            motion[id as usize]
+                        };
                     if blocking {
                         h = y + 1;
                         break;
@@ -790,3 +788,7 @@ fn source_weather_prepare_when_supplied() {
     }
     assert_eq!(n, 4);
 }
+
+
+
+

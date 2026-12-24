@@ -824,7 +824,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             if let Some(dir) = cfg.proof.as_ref() {
                 fog_shader_qa::verify(&mut reference, dir)?;
                 oit_shader_qa::verify(&mut reference, dir)?;
-                source_sampler_qa::verify(&mut reference,dir)?;
+                source_sampler_qa::verify(&mut reference, dir)?;
             }
             if runtime_profiles.is_some()
                 || (is_proof || cfg.live_source_lighting) && cfg.sky_reference.is_some()
@@ -912,7 +912,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let driver = Renderer::driver();
         let mut options = startup::NativeOptions::load(&cfg.world);
         let mut settings_tab = startup::SettingsTab::Main;
-        renderer.fov = options.fov as f64;renderer.set_source_visual_options(options.ambient_occlusion,options.gamma()as f32);
+        renderer.fov = options.fov as f64;
+        renderer.set_source_visual_options(options.ambient_occlusion, options.gamma() as f32);
         renderer.set_cloud_settings(options.cloud_status, options.cloud_range);
         renderer.set_improved_fog(options.improved_fog);
         renderer.set_improved_transparency(options.improved_transparency);
@@ -1273,23 +1274,55 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             fs::write(dir.join("fern-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
-        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_LIGHT_VISUAL_ONLY_QA").is_some()){
-            let env=env_source.as_ref().ok_or("Source environment missing")?;
-            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
-            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
-            source_light_visual_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
-            source_weather_visual_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
-            if let Some(ui)=startup_ui.as_ref(){
-                let mut opt=startup::NativeOptions::default();
-                let(gamma_tab,ao_tab)=startup::test_source_lighting_controls(&mut opt)?;
-                ui.draw_settings(startup::NativeOptions::default(),gamma_tab,1280,720,(0,0),0.,false);
-                Renderer::capture(&dir.join("native-source-gamma-default-ui.bmp"),1280,720).map_err(|e|e.to_string())?;
-                ui.draw_settings(opt,ao_tab,1280,720,(0,0),0.,false);
-                Renderer::capture(&dir.join("native-source-ao-off-ui.bmp"),1280,720).map_err(|e|e.to_string())?;
-                let file=dir.join("source-visual-options-isolated.xyo");opt.save(&file)?;assert_eq!(startup::NativeOptions::load(&file),opt);
-            }else{return Err("Source UI not loaded".into());}
-            fs::write(dir.join("light-visual-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;
-            return Ok(())
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_HIVE_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            hive_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            source_hive_face_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            fs::write(dir.join("hive-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_LIGHT_VISUAL_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            source_light_visual_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            source_weather_visual_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            if let Some(ui) = startup_ui.as_ref() {
+                let mut opt = startup::NativeOptions::default();
+                let (gamma_tab, ao_tab) = startup::test_source_lighting_controls(&mut opt)?;
+                ui.draw_settings(
+                    startup::NativeOptions::default(),
+                    gamma_tab,
+                    1280,
+                    720,
+                    (0, 0),
+                    0.,
+                    false,
+                );
+                Renderer::capture(&dir.join("native-source-gamma-default-ui.bmp"), 1280, 720)
+                    .map_err(|e| e.to_string())?;
+                ui.draw_settings(opt, ao_tab, 1280, 720, (0, 0), 0., false);
+                Renderer::capture(&dir.join("native-source-ao-off-ui.bmp"), 1280, 720)
+                    .map_err(|e| e.to_string())?;
+                let file = dir.join("source-visual-options-isolated.xyo");
+                opt.save(&file)?;
+                assert_eq!(startup::NativeOptions::load(&file), opt);
+            } else {
+                return Err("Source UI not loaded".into());
+            }
+            fs::write(dir.join("light-visual-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
         }
         if let Some(dir) = cfg
             .proof
@@ -1606,7 +1639,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 options.save(&cfg.world)?;
                                 page = startup::Page::Title;
                             }
-                            renderer.fov = options.fov as f64;renderer.set_source_visual_options(options.ambient_occlusion,options.gamma()as f32);
+                            renderer.fov = options.fov as f64;
+                            renderer.set_source_visual_options(
+                                options.ambient_occlusion,
+                                options.gamma() as f32,
+                            );
                             renderer.set_cloud_settings(options.cloud_status, options.cloud_range);
                             renderer.set_improved_fog(options.improved_fog);
                             renderer.set_improved_transparency(options.improved_transparency);
@@ -2954,11 +2991,27 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     cave_camera.yaw = yaw;
                     cave_camera.pitch = 0.;
                     cave_camera.motion_position = None;
-                    let env=env_source.as_ref().ok_or("Source environment missing for cave visual")?;
-                    let sky=sky_source.as_ref().ok_or("Source sky missing for cave visual")?;
-                    let moon=moon_source.as_ref().ok_or("Source moon missing for cave visual")?;
-                    let mut cave_light=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
-                    cave_light.refresh(&mut renderer,&mut cave_before,&cave_camera,env,sky,moon)?;
+                    let env = env_source
+                        .as_ref()
+                        .ok_or("Source environment missing for cave visual")?;
+                    let sky = sky_source
+                        .as_ref()
+                        .ok_or("Source sky missing for cave visual")?;
+                    let moon = moon_source
+                        .as_ref()
+                        .ok_or("Source moon missing for cave visual")?;
+                    let mut cave_light = LiveEnvironment::new(
+                        lightblocks::installed_profiles()?,
+                        lightblocks::installed_profiles()?,
+                    );
+                    cave_light.refresh(
+                        &mut renderer,
+                        &mut cave_before,
+                        &cave_camera,
+                        env,
+                        sky,
+                        moon,
+                    )?;
                     renderer.sync(&mut cave_before, &cave_camera);
                     if let Some(e) = cave_before.source_error() {
                         return Err(e);
@@ -2966,8 +3019,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     renderer.draw(&cave_before, &cave_camera, 1280, 720);
                     Renderer::capture(&dir.join("native-cave-before.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
-                    let mut cave_light=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
-                    cave_light.refresh(&mut renderer,&mut cave_after,&cave_camera,env,sky,moon)?;
+                    let mut cave_light = LiveEnvironment::new(
+                        lightblocks::installed_profiles()?,
+                        lightblocks::installed_profiles()?,
+                    );
+                    cave_light.refresh(
+                        &mut renderer,
+                        &mut cave_after,
+                        &cave_camera,
+                        env,
+                        sky,
+                        moon,
+                    )?;
                     renderer.sync(&mut cave_after, &cave_camera);
                     if let Some(e) = cave_after.source_error() {
                         return Err(e);
@@ -8257,7 +8320,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             death_clock -= 0.05;
                             death_flow.tick();
                             w.tick_environment();
-                            if let Some(runtime)=live_environment.as_mut(){runtime.tick_client();}
+                            if let Some(runtime) = live_environment.as_mut() {
+                                runtime.tick_client();
+                            }
                             w.advance_water_tick();
                         }
                         let mut mouse = POINT::default();
@@ -8402,7 +8467,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             options.save(&cfg.world)?;
                             options_open = false;
                         }
-                        renderer.fov = options.fov as f64;renderer.set_source_visual_options(options.ambient_occlusion,options.gamma()as f32);
+                        renderer.fov = options.fov as f64;
+                        renderer.set_source_visual_options(
+                            options.ambient_occlusion,
+                            options.gamma() as f32,
+                        );
                         renderer.set_cloud_settings(options.cloud_status, options.cloud_range);
                         renderer.set_improved_fog(options.improved_fog);
                         renderer.set_improved_transparency(options.improved_transparency);
@@ -8676,7 +8745,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             }
 
                             w.tick_environment();
-                            if let Some(runtime)=live_environment.as_mut(){runtime.tick_client();}
+                            if let Some(runtime) = live_environment.as_mut() {
+                                runtime.tick_client();
+                            }
                             w.advance_water_tick();
                             if w.has_source_terrain() {
                                 if ice_light_sampler.is_none() {
@@ -9566,7 +9637,9 @@ fn main() {
 }
 
 struct LiveEnvironment {
-    flicker:client_light::Flicker,flicker_dirty:bool,last_gamma:Option<u32>,
+    flicker: client_light::Flicker,
+    flicker_dirty: bool,
+    last_gamma: Option<u32>,
     profiles: PathBuf,
     ao: PathBuf,
     center: Option<Key>,
@@ -9582,7 +9655,9 @@ struct LiveEnvironment {
 impl LiveEnvironment {
     fn new(profiles: PathBuf, ao: PathBuf) -> Self {
         Self {
-            flicker:client_light::Flicker::client(),flicker_dirty:true,last_gamma:None,
+            flicker: client_light::Flicker::client(),
+            flicker_dirty: true,
+            last_gamma: None,
             profiles,
             ao,
             center: None,
@@ -9596,7 +9671,10 @@ impl LiveEnvironment {
             visual_clock_key: None,
         }
     }
-    fn tick_client(&mut self){self.flicker.tick();self.flicker_dirty=true;}
+    fn tick_client(&mut self) {
+        self.flicker.tick();
+        self.flicker_dirty = true;
+    }
     fn refresh(
         &mut self,
         renderer: &mut Renderer,
@@ -9637,8 +9715,18 @@ impl LiveEnvironment {
         let moved = self.center != Some(key);
         let (rain, thunder) = w.weather.sample(partial);
         let history = (rain.to_bits(), thunder.to_bits());
-        let gamma=renderer.source_gamma();if moved || self.clock_tick != Some(t) || self.last_weather != Some(history)||self.flicker_dirty||self.last_gamma!=Some(gamma.to_bits()) {
-            let uniforms=env.sample(0,t,rain,thunder)?.lightmap(self.flicker.value,gamma);self.flicker_dirty=false;self.last_gamma=Some(gamma.to_bits());
+        let gamma = renderer.source_gamma();
+        if moved
+            || self.clock_tick != Some(t)
+            || self.last_weather != Some(history)
+            || self.flicker_dirty
+            || self.last_gamma != Some(gamma.to_bits())
+        {
+            let uniforms = env
+                .sample(0, t, rain, thunder)?
+                .lightmap(self.flicker.value, gamma);
+            self.flicker_dirty = false;
+            self.last_gamma = Some(gamma.to_bits());
             let mut table = [[0u8; 3]; 256];
             for s in 0..16 {
                 for b in 0..16 {
@@ -12169,17 +12257,18 @@ unsafe fn pointed_gen_world_proof(
         Ok(())
     }
 }
+mod client_light;
 mod decorators;
 mod fern;
 mod freeze_surface;
 mod grass_gen;
-mod oak_leaves;
-mod leaf_visual;
+mod hive;
 mod leaf_mipmap;
-mod source_sampler_qa;
-mod client_light;
+mod leaf_visual;
+mod oak_leaves;
 mod oak_tree;
 mod precipitation_tick;
+mod source_sampler_qa;
 mod tall_grass;
 
 mod snowy;
@@ -13805,121 +13894,589 @@ unsafe fn fallen_oak_world_proof(
         )
         .map_err(|e| e.to_string())?;
         // Same actual Normal world, separate diagnostic placement after lifecycle proof.
-        for (&at,_) in &tree{w.set(at,AIR);}
-        w.drops.clear(); // Only this isolated QA fixture after old action evidence; no gameplay path change.
-        let (vx,vy,vz)=(x,111,z);
-        for (dx,b) in [(-3,d::vine_id(8)),(0,d::RED),(3,d::BROWN)]{
-            let at=(vx+dx,vy,vz);w.set(at,AIR);w.set((at.0,at.1-1,at.2),terrain_id("podzol").unwrap());
-            if dx==-3 {w.set((at.0,at.1,at.2-1),LOG);}
-            w.set(at,b);assert_eq!(w.get(at.0,at.1,at.2),b,"Diagnostic source decorator placement");
+        for (&at, _) in &tree {
+            w.set(at, AIR);
         }
-        w.clock.total=6000;
-        p.x=vx as f32+0.5;p.y=vy as f32-1.12;p.yaw=0.;p.pitch=0.;p.z=vz as f32+8.5;
-        w.stream(p.x,p.z,2);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);
-        Renderer::capture(&dir.join("native-decorator-mip-close.bmp"),1280,720).map_err(|e|e.to_string())?;
-        p.x=vx as f32+6.5;p.z=vz as f32+6.5;p.yaw=-45.;
-        w.stream(p.x,p.z,2);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);
-        Renderer::capture(&dir.join("native-decorator-mip-side.bmp"),1280,720).map_err(|e|e.to_string())?;
-        p.x=vx as f32+2.5;p.yaw=0.;
-        p.z=vz as f32+39.5;w.stream(p.x,p.z,2);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);
-        Renderer::capture(&dir.join("native-decorator-mip-distance.bmp"),1280,720).map_err(|e|e.to_string())?;
+        w.drops.clear(); // Only this isolated QA fixture after old action evidence; no gameplay path change.
+        let (vx, vy, vz) = (x, 111, z);
+        for (dx, b) in [(-3, d::vine_id(8)), (0, d::RED), (3, d::BROWN)] {
+            let at = (vx + dx, vy, vz);
+            w.set(at, AIR);
+            w.set((at.0, at.1 - 1, at.2), terrain_id("podzol").unwrap());
+            if dx == -3 {
+                w.set((at.0, at.1, at.2 - 1), LOG);
+            }
+            w.set(at, b);
+            assert_eq!(
+                w.get(at.0, at.1, at.2),
+                b,
+                "Diagnostic source decorator placement"
+            );
+        }
+        w.clock.total = 6000;
+        p.x = vx as f32 + 0.5;
+        p.y = vy as f32 - 1.12;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.z = vz as f32 + 8.5;
+        w.stream(p.x, p.z, 2);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-decorator-mip-close.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.x = vx as f32 + 6.5;
+        p.z = vz as f32 + 6.5;
+        p.yaw = -45.;
+        w.stream(p.x, p.z, 2);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-decorator-mip-side.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.x = vx as f32 + 2.5;
+        p.yaw = 0.;
+        p.z = vz as f32 + 39.5;
+        w.stream(p.x, p.z, 2);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-decorator-mip-distance.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-decorator-visual-proof.txt"),format!("normal_source_world=true diagnostic_placed_blocks=vine_north,red_mushroom,brown_mushroom actual_source_cutout_sampler=true near_camera_x={} far_camera_x={} camera_eye_y={} near_z={} far_z={} fov=70 viewport=1280x720 time=6000 source_atlas_mips=true\n",vx as f32+0.5,p.x,p.y+1.62,vz as f32+8.5,p.z)).map_err(|e|e.to_string())?;
         fs::write(dir.join("native-fallen-oak-proof.txt"),format!("normal_source_world=true diagnostic_platform=true direct_source_fallen_oak_feature=true natural_selector_not_enabled=true seed={seed} original_fallen_logs={logs} original_vines={vines} original_mushrooms={mushrooms} save_reopen_exact=true removing_stump_removes_vines=true no_duplicate_drop=true mushroom_preserved=true\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }
-
-unsafe fn source_light_visual_world_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
-    let mut w=new_normal_world(cfg,2641)?;
-    let(x,y,z)=(-6081,110,-1480);
-    let mut p=w.spawn();p.x=x as f32+0.5;p.y=y as f32+1.;p.z=z as f32+5.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;
-    w.stream(p.x,p.z,2);
-    for dx in -7i32..=7{for dz in -7i32..=7{for dy in 0..=6{
-        let wall=dx.abs()==7||dz.abs()==7||dy==0||dy==6;
-        let b=if wall{if dx<0{STONE}else if dx>2{PLANK}else{DIRT}}else{AIR};
-        w.set((x+dx,y+dy,z+dz),b);
-    }}}
-    for dy in 1..=3{w.set((x-3,y+dy,z-2),STONE);w.set((x+3,y+dy,z-2),PLANK);}
-    let emitter=(x+1,y+2,z-5);assert!(w.set(emitter,GLOWSTONE));
-    w.clock.total=6000;
-    let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Source lightmap reference missing")?;
-    let mut reference=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;
-    let original=lighting::sources(&mut reference)?;
-    let(rain,thunder)=w.weather.sample(1.);
-    let sample=env.sample(0,6000,rain,thunder)?;
-    let uniforms=[sample.lightmap(0.,0.5),sample.lightmap(0.,0.)];
-    let(report,source_tables)=lighting::gpu_cases(&original.lightmap,dir,&uniforms,"source-room-official-lightmap","exact_room_time_weather_gamma_zero_flicker")?;
-    fs::write(dir.join("source-room-official-lightmap-proof.txt"),report).map_err(|e|e.to_string())?;
-    let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
-    let mut levels=Vec::new();
-    renderer.set_source_visual_options(true,0.5);
-    live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-light-room-default-ao.bmp"),1280,720).map_err(|e|e.to_string())?;renderer.source_room_reference(&w,&p,dir,"emitter",true,"default-ao",&source_tables[0])?;
-    for dx in -5..=6{let at=(x+dx,y+2,z-5);levels.push((dx,renderer.proof_levels(at).ok_or("Missing actual light halo")?));}
-    assert_eq!(renderer.proof_levels(emitter).unwrap().0,15);verify_source_light_room(renderer,&w,"emitter")?;
-    assert_eq!(renderer.proof_levels((x,y+2,z-5)).unwrap().0,14);
-    assert_eq!(renderer.proof_levels((x+2,y+2,z-5)).unwrap().0,14);
-    renderer.set_source_visual_options(false,0.5);
-    live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-light-room-no-ao.bmp"),1280,720).map_err(|e|e.to_string())?;renderer.source_room_reference(&w,&p,dir,"emitter",false,"no-ao",&source_tables[0])?;
-    renderer.set_source_visual_options(true,0.);
-    live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-light-room-moody.bmp"),1280,720).map_err(|e|e.to_string())?;renderer.source_room_reference(&w,&p,dir,"emitter",true,"moody",&source_tables[1])?;
-    renderer.set_source_visual_options(true,0.5);
-    assert!(w.set(emitter,AIR));live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-light-room-removed.bmp"),1280,720).map_err(|e|e.to_string())?;renderer.source_room_reference(&w,&p,dir,"removed",true,"removed",&source_tables[0])?;
-    assert_eq!(renderer.proof_levels((x,y+2,z-5)).unwrap().0,0);
-    assert_eq!(renderer.proof_levels((x+2,y+2,z-5)).unwrap().0,0);verify_source_light_room(renderer,&w,"removed")?;
-    renderer.set_source_visual_options(false,0.5);
-    live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-light-room-removed-no-ao.bmp"),1280,720).map_err(|e|e.to_string())?;renderer.source_room_reference(&w,&p,dir,"removed",false,"removed-no-ao",&source_tables[0])?;
-    renderer.set_source_visual_options(true,0.5);
-    let save=dir.join("source-light-room-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;
-    let(mut reopened,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;
-    assert_eq!(reopened.get(emitter.0,emitter.1,emitter.2),AIR);
-    let mut live2=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
-    live2.refresh(renderer,&mut reopened,&p,env,sky,moon)?;renderer.sync(&mut reopened,&p);renderer.draw(&reopened,&p,1280,720);Renderer::capture(&dir.join("native-light-room-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;renderer.source_room_reference(&reopened,&p,dir,"removed",true,"reopened",&source_tables[0])?;
-    assert_eq!(renderer.proof_levels((x,y+2,z-5)).unwrap().0,0);
-    verify_source_light_room(renderer,&reopened,"rebuild")?;
-    fs::write(dir.join("native-light-visual-proof.txt"),format!("normal_source_world=true diagnostic_enclosed_room=true live_environment=true seed=2641 camera={:?} yaw=0 pitch=0 fov=70 time=6000 gamma_default=0.5 ao_default=true emitter={emitter:?} seam_values={levels:?} light_removed_reopen=0\n",p.eye())).map_err(|e|e.to_string())?;Ok(())
-}}
-fn verify_source_light_room(renderer:&Renderer,w:&World,stage:&str)->Result<(),String>{
-    let Some(path)=std::env::var_os("XYO_SOURCE_LIGHT_ROOM_REFERENCE")else{return Ok(())};
-    let rows=std::fs::read_to_string(path).map_err(|e|e.to_string())?;let mut count=0;
-    for l in rows.lines().skip(1){let a=l.split('\t').collect::<Vec<_>>();if a[0]!=stage{continue;}
-        let p=(a[1].parse::<i32>().map_err(|e|e.to_string())?,a[2].parse::<i32>().map_err(|e|e.to_string())?,a[3].parse::<i32>().map_err(|e|e.to_string())?);
-        let expected=(a[5].parse::<u8>().map_err(|e|e.to_string())?,a[6].parse::<u8>().map_err(|e|e.to_string())?);
-        let actual=renderer.proof_levels(p).ok_or("Native room light not available")?;
-        if crate::palette::game_state(w.get(p.0,p.1,p.2)).name!=a[4]||actual!=expected{return Err(format!("Source room {stage} pos={p:?} expected={expected:?} actual={actual:?} state={:?}",crate::palette::game_state(w.get(p.0,p.1,p.2))));}
-        count+=1;
+#[inline(never)]
+unsafe fn hive_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original hive reference missing")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let spec = oak_tree::OakSpec::load(&mut r)?;
+        oak_tree::OakSpec::verify_beehive(&mut r)?;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 8, -93 * 16 + 8);
+        let mut p = w.spawn();
+        p.x = x as f32 + 0.5;
+        p.y = 113.;
+        p.z = z as f32 + 0.5;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        for dx in -7..=7 {
+            for dz in -7..=10 {
+                for y in 110..=121 {
+                    w.set((x + dx, y, z + dz), AIR);
+                }
+                w.set((x + dx, 110, z + dz), GRASS);
+            }
+        }
+        let mut chosen = None;
+        for seed in (0i32..128).map(|v| v * 17 - 31) {
+            let mut rng = crate::ore_feature::DecorationRandom::new(seed as u64);
+            if let Some((tree, Some(plan))) = spec.place_beehive(
+                (x, 111, z),
+                &mut rng,
+                &|a| w.get(a.0, a.1, a.2),
+                -64,
+                320,
+                false,
+            ) {
+                chosen = Some((seed, tree, plan));
+                break;
+            }
+        }
+        let (seed, tree, plan) = chosen.ok_or("No original generated bee nest source fixture")?;
+        let a = plan.pos;
+        for (&pos, &b) in &tree {
+            w.set(pos, b);
+        }
+        assert_eq!(w.get(a.0, a.1, a.2), crate::hive::NEST_SOUTH_EMPTY);
+        assert!(w.generated_hives.insert(&plan));
+        let expected = w.generated_hives.clone();
+        for _ in 0..10 {
+            w.advance_leaf_tick();
+        }
+        for (&pos, &b) in &tree {
+            assert_eq!(w.get(pos.0, pos.1, pos.2), b);
+        }
+        p.x = x as f32 - 4.5;
+        p.y = 112.5;
+        p.z = z as f32 + 9.;
+        p.yaw = 25.;
+        p.pitch = -4.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-source-bee-nest-tree.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let save = dir.join("source-hive-occupants-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        assert!(
+            fs::read_to_string(&save)
+                .map_err(|e| e.to_string())?
+                .starts_with("XYO_VOXEL_WORLD 83")
+        );
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 1);
+        assert_eq!(w.generated_hives, expected);
+        assert_eq!(w.get(a.0, a.1, a.2), crate::hive::NEST_SOUTH_EMPTY);
+        assert!(
+            !w.set(a, AIR),
+            "Do not discard generated bee payload before implementing release"
+        );
+        for (&pos, &b) in &tree {
+            assert_eq!(w.get(pos.0, pos.1, pos.2), b);
+        }
+        p.x = a.0 as f32 + 0.5;
+        p.z = a.2 as f32 + 4.5;
+        p.y = a.1 as f32 + 0.5 - 1.62;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-source-bee-nest-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-source-hive-proof.txt"),format!("normal_source_world=true diagnostic_platform=true direct_source_beehive_oak_feature=true source_seed={seed} source_nest_state_south_honey0=true generated_occupant_timers={:?} native_payload_save_reopen_exact=true occupied_block_removal_deferred=true active_bee_release_ai_not_enabled=true natural_selector_not_enabled=true\n",plan.occupied_ticks)).map_err(|e|e.to_string())?;
+        Ok(())
     }
-    if count!=845{return Err(format!("Incomplete Java room light oracle {stage}: {count}"));}
+}
+
+unsafe fn source_light_visual_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, y, z) = (-6081, 110, -1480);
+        let mut p = w.spawn();
+        p.x = x as f32 + 0.5;
+        p.y = y as f32 + 1.;
+        p.z = z as f32 + 5.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 2);
+        for dx in -7i32..=7 {
+            for dz in -7i32..=7 {
+                for dy in 0..=6 {
+                    let wall = dx.abs() == 7 || dz.abs() == 7 || dy == 0 || dy == 6;
+                    let b = if wall {
+                        if dx < 0 {
+                            STONE
+                        } else if dx > 2 {
+                            PLANK
+                        } else {
+                            DIRT
+                        }
+                    } else {
+                        AIR
+                    };
+                    w.set((x + dx, y + dy, z + dz), b);
+                }
+            }
+        }
+        for dy in 1..=3 {
+            w.set((x - 3, y + dy, z - 2), STONE);
+            w.set((x + 3, y + dy, z - 2), PLANK);
+        }
+        let emitter = (x + 1, y + 2, z - 5);
+        assert!(w.set(emitter, GLOWSTONE));
+        w.clock.total = 6000;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Source lightmap reference missing")?;
+        let mut reference = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let original = lighting::sources(&mut reference)?;
+        let (rain, thunder) = w.weather.sample(1.);
+        let sample = env.sample(0, 6000, rain, thunder)?;
+        let uniforms = [sample.lightmap(0., 0.5), sample.lightmap(0., 0.)];
+        let (report, source_tables) = lighting::gpu_cases(
+            &original.lightmap,
+            dir,
+            &uniforms,
+            "source-room-official-lightmap",
+            "exact_room_time_weather_gamma_zero_flicker",
+        )?;
+        fs::write(dir.join("source-room-official-lightmap-proof.txt"), report)
+            .map_err(|e| e.to_string())?;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let mut levels = Vec::new();
+        renderer.set_source_visual_options(true, 0.5);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-light-room-default-ao.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.source_room_reference(
+            &w,
+            &p,
+            dir,
+            "emitter",
+            true,
+            "default-ao",
+            &source_tables[0],
+        )?;
+        for dx in -5..=6 {
+            let at = (x + dx, y + 2, z - 5);
+            levels.push((
+                dx,
+                renderer
+                    .proof_levels(at)
+                    .ok_or("Missing actual light halo")?,
+            ));
+        }
+        assert_eq!(renderer.proof_levels(emitter).unwrap().0, 15);
+        verify_source_light_room(renderer, &w, "emitter")?;
+        assert_eq!(renderer.proof_levels((x, y + 2, z - 5)).unwrap().0, 14);
+        assert_eq!(renderer.proof_levels((x + 2, y + 2, z - 5)).unwrap().0, 14);
+        renderer.set_source_visual_options(false, 0.5);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-light-room-no-ao.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.source_room_reference(
+            &w,
+            &p,
+            dir,
+            "emitter",
+            false,
+            "no-ao",
+            &source_tables[0],
+        )?;
+        renderer.set_source_visual_options(true, 0.);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-light-room-moody.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.source_room_reference(&w, &p, dir, "emitter", true, "moody", &source_tables[1])?;
+        renderer.set_source_visual_options(true, 0.5);
+        assert!(w.set(emitter, AIR));
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-light-room-removed.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.source_room_reference(
+            &w,
+            &p,
+            dir,
+            "removed",
+            true,
+            "removed",
+            &source_tables[0],
+        )?;
+        assert_eq!(renderer.proof_levels((x, y + 2, z - 5)).unwrap().0, 0);
+        assert_eq!(renderer.proof_levels((x + 2, y + 2, z - 5)).unwrap().0, 0);
+        verify_source_light_room(renderer, &w, "removed")?;
+        renderer.set_source_visual_options(false, 0.5);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-light-room-removed-no-ao.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.source_room_reference(
+            &w,
+            &p,
+            dir,
+            "removed",
+            false,
+            "removed-no-ao",
+            &source_tables[0],
+        )?;
+        renderer.set_source_visual_options(true, 0.5);
+        let save = dir.join("source-light-room-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut reopened, p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(reopened.get(emitter.0, emitter.1, emitter.2), AIR);
+        let mut live2 = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live2.refresh(renderer, &mut reopened, &p, env, sky, moon)?;
+        renderer.sync(&mut reopened, &p);
+        renderer.draw(&reopened, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-light-room-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.source_room_reference(
+            &reopened,
+            &p,
+            dir,
+            "removed",
+            true,
+            "reopened",
+            &source_tables[0],
+        )?;
+        assert_eq!(renderer.proof_levels((x, y + 2, z - 5)).unwrap().0, 0);
+        verify_source_light_room(renderer, &reopened, "rebuild")?;
+        fs::write(dir.join("native-light-visual-proof.txt"),format!("normal_source_world=true diagnostic_enclosed_room=true live_environment=true seed=2641 camera={:?} yaw=0 pitch=0 fov=70 time=6000 gamma_default=0.5 ao_default=true emitter={emitter:?} seam_values={levels:?} light_removed_reopen=0\n",p.eye())).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+fn verify_source_light_room(renderer: &Renderer, w: &World, stage: &str) -> Result<(), String> {
+    let Some(path) = std::env::var_os("XYO_SOURCE_LIGHT_ROOM_REFERENCE") else {
+        return Ok(());
+    };
+    let rows = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut count = 0;
+    for l in rows.lines().skip(1) {
+        let a = l.split('\t').collect::<Vec<_>>();
+        if a[0] != stage {
+            continue;
+        }
+        let p = (
+            a[1].parse::<i32>().map_err(|e| e.to_string())?,
+            a[2].parse::<i32>().map_err(|e| e.to_string())?,
+            a[3].parse::<i32>().map_err(|e| e.to_string())?,
+        );
+        let expected = (
+            a[5].parse::<u8>().map_err(|e| e.to_string())?,
+            a[6].parse::<u8>().map_err(|e| e.to_string())?,
+        );
+        let actual = renderer
+            .proof_levels(p)
+            .ok_or("Native room light not available")?;
+        if crate::palette::game_state(w.get(p.0, p.1, p.2)).name != a[4] || actual != expected {
+            return Err(format!(
+                "Source room {stage} pos={p:?} expected={expected:?} actual={actual:?} state={:?}",
+                crate::palette::game_state(w.get(p.0, p.1, p.2))
+            ));
+        }
+        count += 1;
+    }
+    if count != 845 {
+        return Err(format!(
+            "Incomplete Java room light oracle {stage}: {count}"
+        ));
+    }
     eprintln!("source_room_actual_lightmap_levels_match={stage}:{count}");
     Ok(())
 }
 
+unsafe fn source_weather_visual_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        let mut p = w.spawn();
+        p.x = 0.5;
+        p.y = 68.;
+        p.z = 0.5;
+        p.yaw = 20.;
+        p.pitch = -8.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.clock.total = 6000;
+        w.weather.raining = true;
+        w.weather.rain_time = 1000;
+        w.weather.thunder_time = 1000;
+        for _ in 0..128 {
+            w.tick_environment();
+        }
+        let (rain, thunder) = w.weather.sample(0.37);
+        let sample = env.sample(0, w.clock.total, rain, thunder)?;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Source weather lightmap missing")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let original = lighting::sources(&mut r)?;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        assert_eq!(live.flicker.value.to_bits(), 0f32.to_bits());
+        assert_eq!(w.clock.total, 6128, "Original weather reference tick");
+        assert_eq!(rain.to_bits(), 1f32.to_bits());
+        assert_eq!(thunder.to_bits(), 0f32.to_bits());
+        let uniforms = [sample.lightmap(0., 0.5), sample.lightmap(0., 0.)];
+        let source_path = std::env::var("XYO_SOURCE_WEATHER_UNIFORMS")
+            .map_err(|_| "Independent source Java weather uniform oracle is required")?;
+        let txt = std::fs::read_to_string(source_path).map_err(|e| e.to_string())?;
+        let mut compared = 0;
+        for line in txt
+            .lines()
+            .filter(|l| l.starts_with("0.5\t") || l.starts_with("0.0\t"))
+        {
+            let f = line.split('\t').collect::<Vec<_>>();
+            if f.len() != 25 {
+                return Err("Invalid source weather uniform row".into());
+            }
+            let i = if f[0] == "0.5" { 0 } else { 1 };
+            for (k, a) in uniforms[i].packed().iter().enumerate() {
+                let b = f[k + 1].parse::<f32>().map_err(|e| e.to_string())?;
+                if a.to_bits() != b.to_bits() {
+                    return Err(format!(
+                        "Original Java weather uniform mismatch gamma {} index {} native {} source {}",
+                        f[0], k, a, b
+                    ));
+                }
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 48, "Two complete source weather uniform rows");
+        eprintln!("source_java_weather_uniforms_exact={compared}");
+        let (report, tables) = lighting::gpu_cases(
+            &original.lightmap,
+            dir,
+            &uniforms,
+            "source-weather-official-lightmap",
+            "actual_26_4_1_weather_gamma_default_and_moody_same_inputs",
+        )?;
+        fs::write(
+            dir.join("source-weather-official-lightmap-proof.txt"),
+            report,
+        )
+        .map_err(|e| e.to_string())?;
+        let mut proof = format!(
+            "normal_source_world=true seed=2641 weather=rain clock={} partial=0.37 rain={} thunder={} client_flicker=0 same_camera=true original_gpu_table=true\n",
+            w.clock.total, rain, thunder
+        );
+        let mut rows = String::from(
+            "gamma\ttime\train\tthunder\tflicker\tsky\tblock\tnight\tdarkness\tboss\tbrightness\tblock_r\tblock_g\tblock_b\tsky_r\tsky_g\tsky_b\tambient_r\tambient_g\tambient_b\tnight_r\tnight_g\tnight_b\n",
+        );
+        for (i, (label, gamma)) in [("default", 0.5f32), ("moody", 0.)].into_iter().enumerate() {
+            renderer.set_source_visual_options(true, gamma);
+            live.refresh_at(renderer, &mut w, &p, env, sky, moon, 0.37)?;
+            assert_eq!(renderer.source_gamma(), gamma);
+            renderer.sync(&mut w, &p);
+            renderer.prepare_weather(&w, &p, 0.37)?;
+            let counts = renderer.weather_counts();
+            assert!(counts.0[0] > 0, "Actual source ocean must render rain");
+            let u = uniforms[i];
+            let mut cpu = [[0u8; 3]; 256];
+            for sk in 0..16 {
+                for bl in 0..16 {
+                    cpu[sk * 16 + bl] = lighting::sample(u, bl as u8, sk as u8)
+                        .map(|v| (v * 255.).round().clamp(0., 255.) as u8);
+                }
+            }
+            let state = sky.sample_world(
+                &w,
+                &mut biome_visual::BiomeVisualCache::new(),
+                p.eye().map(f64::from),
+                w.clock.total,
+                rain,
+                thunder,
+            )?;
+            assert!(
+                renderer.source_weather_environment_matches(state, cpu),
+                "Live weather source environment mismatch gamma={gamma}"
+            );
+            let (changed, max) = renderer.source_weather_gpu_table_compare(&tables[i])?;
+            assert!(
+                max <= 1,
+                "Original GPU live weather table mismatch gamma={gamma}, max={max}"
+            );
+            proof.push_str(&format!("gamma={gamma} actual_source_weather_environment_matches=true rain_columns={} original_gpu_table_entries=256 changed_channels={changed} max_channel_error={max}\n",counts.0[0]));
+            let fields = [
+                gamma,
+                w.clock.total as f32,
+                rain,
+                thunder,
+                0.,
+                u.sky,
+                u.block,
+                u.night,
+                u.darkness,
+                u.boss,
+                u.brightness,
+                u.block_tint[0],
+                u.block_tint[1],
+                u.block_tint[2],
+                u.sky_color[0],
+                u.sky_color[1],
+                u.sky_color[2],
+                u.ambient[0],
+                u.ambient[1],
+                u.ambient[2],
+                u.night_color[0],
+                u.night_color[1],
+                u.night_color[2],
+            ];
+            rows.push_str(
+                &fields
+                    .iter()
+                    .map(|v| v.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\t"),
+            );
+            rows.push('\n');
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-source-weather-gamma-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        renderer.set_source_visual_options(true, 0.5);
+        fs::write(dir.join("native-weather-source-gamma-proof.txt"), proof)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-weather-source-uniforms.tsv"), rows)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
 
-unsafe fn source_weather_visual_world_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
- let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();p.x=0.5;p.y=68.;p.z=0.5;p.yaw=20.;p.pitch=-8.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;w.clock.total=6000;
- w.weather.raining=true;w.weather.rain_time=1000;w.weather.thunder_time=1000;for _ in 0..128{w.tick_environment();}
- let (rain,thunder)=w.weather.sample(0.37);let sample=env.sample(0,w.clock.total,rain,thunder)?;
- let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Source weather lightmap missing")?;let mut r=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;let original=lighting::sources(&mut r)?;
- let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);assert_eq!(live.flicker.value.to_bits(),0f32.to_bits());
- assert_eq!(w.clock.total,6128,"Original weather reference tick");assert_eq!(rain.to_bits(),1f32.to_bits());assert_eq!(thunder.to_bits(),0f32.to_bits());
- let uniforms=[sample.lightmap(0.,0.5),sample.lightmap(0.,0.)];
- let source_path=std::env::var("XYO_SOURCE_WEATHER_UNIFORMS").map_err(|_|"Independent source Java weather uniform oracle is required")?;
- let txt=std::fs::read_to_string(source_path).map_err(|e|e.to_string())?;let mut compared=0;
- for line in txt.lines().filter(|l|l.starts_with("0.5\t")||l.starts_with("0.0\t")){let f=line.split('\t').collect::<Vec<_>>();if f.len()!=25{return Err("Invalid source weather uniform row".into())}let i=if f[0]=="0.5"{0}else{1};for(k,a)in uniforms[i].packed().iter().enumerate(){let b=f[k+1].parse::<f32>().map_err(|e|e.to_string())?;if a.to_bits()!=b.to_bits(){return Err(format!("Original Java weather uniform mismatch gamma {} index {} native {} source {}",f[0],k,a,b));}compared+=1;}}
- assert_eq!(compared,48,"Two complete source weather uniform rows");eprintln!("source_java_weather_uniforms_exact={compared}");
- let(report,tables)=lighting::gpu_cases(&original.lightmap,dir,&uniforms,"source-weather-official-lightmap","actual_26_4_1_weather_gamma_default_and_moody_same_inputs")?;fs::write(dir.join("source-weather-official-lightmap-proof.txt"),report).map_err(|e|e.to_string())?;
- let mut proof=format!("normal_source_world=true seed=2641 weather=rain clock={} partial=0.37 rain={} thunder={} client_flicker=0 same_camera=true original_gpu_table=true\n",w.clock.total,rain,thunder);
- let mut rows=String::from("gamma\ttime\train\tthunder\tflicker\tsky\tblock\tnight\tdarkness\tboss\tbrightness\tblock_r\tblock_g\tblock_b\tsky_r\tsky_g\tsky_b\tambient_r\tambient_g\tambient_b\tnight_r\tnight_g\tnight_b\n");
- for (i,(label,gamma)) in [("default",0.5f32),("moody",0.)].into_iter().enumerate(){
-  renderer.set_source_visual_options(true,gamma);live.refresh_at(renderer,&mut w,&p,env,sky,moon,0.37)?;assert_eq!(renderer.source_gamma(),gamma);renderer.sync(&mut w,&p);renderer.prepare_weather(&w,&p,0.37)?;
-  let counts=renderer.weather_counts();assert!(counts.0[0]>0,"Actual source ocean must render rain");
-  let u=uniforms[i];let mut cpu=[[0u8;3];256];for sk in 0..16{for bl in 0..16{cpu[sk*16+bl]=lighting::sample(u,bl as u8,sk as u8).map(|v|(v*255.).round().clamp(0.,255.)as u8);}}
-  let state=sky.sample_world(&w,&mut biome_visual::BiomeVisualCache::new(),p.eye().map(f64::from),w.clock.total,rain,thunder)?;
-  assert!(renderer.source_weather_environment_matches(state,cpu),"Live weather source environment mismatch gamma={gamma}");
-  let(changed,max)=renderer.source_weather_gpu_table_compare(&tables[i])?;assert!(max<=1,"Original GPU live weather table mismatch gamma={gamma}, max={max}");
-  proof.push_str(&format!("gamma={gamma} actual_source_weather_environment_matches=true rain_columns={} original_gpu_table_entries=256 changed_channels={changed} max_channel_error={max}\n",counts.0[0]));
-  let fields=[gamma,w.clock.total as f32,rain,thunder,0.,u.sky,u.block,u.night,u.darkness,u.boss,u.brightness,u.block_tint[0],u.block_tint[1],u.block_tint[2],u.sky_color[0],u.sky_color[1],u.sky_color[2],u.ambient[0],u.ambient[1],u.ambient[2],u.night_color[0],u.night_color[1],u.night_color[2]];
-  rows.push_str(&fields.iter().map(|v|v.to_string()).collect::<Vec<_>>().join("\t"));rows.push('\n');
-  renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-source-weather-gamma-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;
+unsafe fn source_hive_face_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ let mut w=new_normal_world(cfg,2641)?;let(cx,cy,cz)=(-6072,130,-1480);let mut p=w.spawn();p.x=cx as f32+0.5;p.y=cy as f32-1.12;p.z=cz as f32+0.5;p.motion_position=None;p.motion_velocity=None;p.grounded=false;w.stream(p.x,p.z,2);
+ // Isolated diagnostic air volume, not a gameplay structure. Identical models are
+ // replayed around all four cardinal bearings, and from above/below.
+ for dx in -12..=12{for dz in -12..=12{for dy in -8..=8{w.set((cx+dx,cy+dy,cz+dz),AIR);}}}
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut prior=Vec::new();let mut proof=String::from("normal_source_world=true diagnostic_model_grid=true time_fixed=true states=16\n");
+ for(label,facing,dx,dz,yaw)in[("north",0,0,-1,180.),("south",1,0,1,0.),("west",2,-1,0,90.),("east",3,1,0,-90.)]{
+  for q in prior.drain(..){w.set(q,AIR);}
+  for (i,(crafted,honey)) in [(false,4),(false,5),(true,4),(true,5)].into_iter().enumerate(){let offset=(i as i32*3)-4;let q=(cx+dz*offset,cy,cz-dx*offset);let id=hive::id(hive::State{crafted,facing,honey});assert!(w.set(q,id));assert_eq!(w.get(q.0,q.1,q.2),id);prior.push(q);}
+  p.x=cx as f32+0.5+dx as f32*8.;p.y=cy as f32+0.5-1.62;p.z=cz as f32+0.5+dz as f32*8.;p.yaw=yaw;p.pitch=0.;
+  live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-hive-faces-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;
+  let far=39.;p.x=cx as f32+0.5+dx as f32*far;p.z=cz as f32+0.5+dz as f32*far;let camera_chunk=World::key(p.x.floor()as i32,p.z.floor()as i32);assert!(prior.iter().all(|q|{let k=World::key(q.0,q.2);(k.0-camera_chunk.0).abs()<=2&&(k.1-camera_chunk.1).abs()<=2}),"Far fixture must be inside the unchanged runtime render radius");w.stream(p.x,p.z,3);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-hive-distance-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;
+  proof.push_str(&format!("facing={label} states=nest4,nest5,hive4,hive5 front_distance=8 far_distance=39 renderer_radius2_centered_chunk=true\n"));w.stream(cx as f32+0.5,cz as f32+0.5,3);
  }
- renderer.set_source_visual_options(true,0.5);fs::write(dir.join("native-weather-source-gamma-proof.txt"),proof).map_err(|e|e.to_string())?;fs::write(dir.join("native-weather-source-uniforms.tsv"),rows).map_err(|e|e.to_string())?;Ok(())
+ // East-oriented row remains; each texture distinct and no other row occludes.
+ p.x=cx as f32+0.5;p.z=cz as f32+0.5;p.y=cy as f32+8.-1.62;p.yaw=0.;p.pitch=-89.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-hive-faces-top.bmp"),1280,720).map_err(|e|e.to_string())?;
+ p.y=cy as f32-8.-1.62;p.pitch=89.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-hive-faces-bottom.bmp"),1280,720).map_err(|e|e.to_string())?;
+ fs::write(dir.join("native-hive-face-visual-proof.txt"),proof).map_err(|e|e.to_string())?;Ok(())
 }}

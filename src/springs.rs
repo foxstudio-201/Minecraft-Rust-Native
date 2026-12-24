@@ -71,9 +71,7 @@ impl Height {
 }
 // OCEAN_FLOOR_WG uses BlockTags.BLOCKS_MOTION_IN_HEIGHTMAP, not non-air.
 // Resolve the installed 26.4.1 tag graph directly; source includes 76 nested tags.
-fn ocean_floor_profile(
-    r: &mut crate::assets::Reference,
-) -> Result<std::collections::BTreeSet<String>, String> {
+fn ocean_floor_profile(r: &mut crate::assets::Reference) -> Result<std::collections::BTreeSet<String>, String> {
     let mut todo = vec!["blocks_motion_in_heightmap".to_string()];
     let mut seen = std::collections::BTreeSet::new();
     let mut names = std::collections::BTreeSet::new();
@@ -100,11 +98,7 @@ fn ocean_floor_profile(
             names.len()
         ));
     }
-    assert!(
-        !names.contains("minecraft:powder_snow")
-            && names.contains("minecraft:stone")
-            && !names.contains("minecraft:water")
-    );
+    assert!(!names.contains("minecraft:powder_snow")&&names.contains("minecraft:stone")&&!names.contains("minecraft:water"));
     Ok(names)
 }
 impl Springs {
@@ -149,15 +143,7 @@ impl Springs {
                 _ => return Err("Unexpected spring fluid".into()),
             };
             let hosts = f["valid_blocks"].as_array().ok_or("Spring valid hosts")?;
-            let valid = hosts
-                .iter()
-                .map(|v| {
-                    v.as_str()
-                        .map(str::to_owned)
-                        .ok_or("Invalid spring host")
-                        .map_err(str::to_owned)
-                })
-                .collect::<Result<std::collections::BTreeSet<_>, String>>()?;
+            let valid=hosts.iter().map(|v|v.as_str().map(str::to_owned).ok_or("Invalid spring host").map_err(str::to_owned)).collect::<Result<std::collections::BTreeSet<_>,String>>()?;
             for host in hosts {
                 let name = host.as_str().ok_or("Invalid host id")?;
                 if !(0..=MAX_STATE).any(|b| crate::palette::game_state(b).name == name) {
@@ -204,8 +190,7 @@ impl Springs {
         })
     }
     pub fn ocean_floor(&self, b: NativeId) -> bool {
-        self.ocean_floor
-            .contains(&crate::palette::game_state(b).name)
+        self.ocean_floor.contains(&crate::palette::game_state(b).name)
     }
     pub fn mask(&self, biome: &str) -> Option<u64> {
         self.masks
@@ -223,8 +208,7 @@ impl Springs {
         scheduled: &mut Vec<(Pos, NativeId, u32)>,
     ) -> bool {
         let spec = &self.specs[index];
-        let read =
-            |p: Pos, w: &BTreeMap<Pos, NativeId>| w.get(&p).copied().unwrap_or_else(|| base(p));
+        let read = |p: Pos, w: &BTreeMap<Pos, NativeId>| w.get(&p).copied().unwrap_or_else(|| base(p));
         let mut placed = false;
         for _ in 0..spec.count {
             let x = origin.0 * 16 + r.next_int(16) as i32;

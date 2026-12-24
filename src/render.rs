@@ -12,7 +12,7 @@ struct Vertex {
     light: [f32; 3],
     source_packed: u32,
     source_factor: [f32; 2],
-    tint:[f32;3],
+    tint: [f32; 3],
 }
 const NORMALS: [[i32; 3]; 6] = [
     [1, 0, 0],
@@ -122,8 +122,8 @@ pub(crate) fn prototype_atlas() -> Atlas {
     }
     Atlas {
         leaf_colors: crate::leaf_visual::Colors::default(),
-        leaf_mips:Vec::new(),
-        leaf_mip_tiles:Vec::new(),
+        leaf_mips: Vec::new(),
+        leaf_mip_tiles: Vec::new(),mip_layout:assets::PaddedMipLayout::default(),
         animated: Vec::new(),
         image,
         width: 160,
@@ -202,12 +202,13 @@ fn mesh(
     lights: Option<&crate::lightblocks::ProofLighting>,
     translucent_tiles: &[bool],
     leaf_colors: &crate::leaf_visual::Colors,
-    leaf_mip_tiles:&[bool],ambient_occlusion:bool,
+    leaf_mip_tiles: &[bool],mip_layout:assets::PaddedMipLayout,
+    ambient_occlusion: bool,
 ) -> (Vec<Vertex>, Vec<Vertex>, Vec<Vertex>) {
     let mut out = Vec::new();
     let mut ice_mesh = Vec::new();
-    let mut leaf_cache=HashMap::new();
-    let mut leaf_mesh=Vec::new();
+    let mut leaf_cache = HashMap::new();
+    let mut leaf_mesh = Vec::new();
     for y in w.mesh_min_y()..w.max_y() {
         for lz in 0..CHUNK {
             for lx in 0..CHUNK {
@@ -232,7 +233,7 @@ fn mesh(
                     } else {
                         [0.; 3]
                     };
-                    let whole_cube=assets::validated_cube(model).is_ok();
+                    let whole_cube = assets::validated_cube(model).is_ok();
                     for q in model {
                         if let Some(f) = q.cull_face {
                             let n = NORMALS[f];
@@ -260,7 +261,11 @@ fn mesh(
                             let uv = q.uv[i];
                             let sample = lights.map(|l| {
                                 let n = q.cull_face.map(|f| NORMALS[f]).unwrap_or([0, 0, 0]);
-                                if ambient_occlusion&&whole_cube&&q.ambient_occlusion&&l.source_nonemissive((x,y,z))&&q.cull_face.is_some()
+                                if ambient_occlusion
+                                    && whole_cube
+                                    && q.ambient_occlusion
+                                    && l.source_nonemissive((x, y, z))
+                                    && q.cull_face.is_some()
                                     && q.pos.iter().all(|v| v.iter().all(|&x| x == 0. || x == 1.))
                                 {
                                     if let Some(sample) =
@@ -271,15 +276,21 @@ fn mesh(
                                 }
                                 l.flat_sample((x, y, z), (x + n[0], y + n[1], z + n[2]), q.shade)
                             });
-                            let output =
-                                if leaf_mip_tiles.get(q.tile)==Some(&true){
-                                    &mut leaf_mesh
-                                } else if b == crate::ice_block::BLOCK && translucent_tiles[q.tile] {
-                                    &mut ice_mesh
-                                } else {
-                                    &mut out
-                                };
-                            let tint=if (crate::oak_leaves::is_leaf(b)||crate::decorators::vine(b).is_some())&&q.tint_index==Some(0){leaf_colors.world(w,(x,y,z),b,&mut leaf_cache)}else{[1.;3]};
+                            let output = if leaf_mip_tiles.get(q.tile) == Some(&true) {
+                                &mut leaf_mesh
+                            } else if b == crate::ice_block::BLOCK && translucent_tiles[q.tile] {
+                                &mut ice_mesh
+                            } else {
+                                &mut out
+                            };
+                            let tint = if (crate::oak_leaves::is_leaf(b)
+                                || crate::decorators::vine(b).is_some())
+                                && q.tint_index == Some(0)
+                            {
+                                leaf_colors.world(w, (x, y, z), b, &mut leaf_cache)
+                            } else {
+                                [1.; 3]
+                            };
                             output.push(Vertex {
                                 tint,
                                 pos: [
@@ -287,13 +298,11 @@ fn mesh(
                                     y as f32 + v[1] + shift[1],
                                     z as f32 + v[2] + shift[2],
                                 ],
-                                uv: [
-                                    (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / tiles as f32,
-                                    uv[1].clamp(0.001, 0.999),
-                                ],
+                                uv: if leaf_mip_tiles.get(q.tile)==Some(&true){mip_layout.uv(q.tile,uv)}else{[(q.tile as f32+uv[0].clamp(0.001,0.999))/tiles as f32,uv[1].clamp(0.001,0.999)]},
                                 light: sample
                                     .and_then(|(p, n, d)| lights.map(|l| l.sample_color(p, n, d)))
-                                    .map(|rgb|std::array::from_fn(|k|rgb[k]*tint[k])).unwrap_or(tint.map(|v|v*q.shade)),
+                                    .map(|rgb| std::array::from_fn(|k| rgb[k] * tint[k]))
+                                    .unwrap_or(tint.map(|v| v * q.shade)),
                                 source_packed: sample.map(|p| p.0).unwrap_or(u32::MAX),
                                 source_factor: sample.map(|p| [p.1, p.2]).unwrap_or([1., 1.]),
                             });
@@ -301,7 +310,10 @@ fn mesh(
                     }
                     continue;
                 }
-                assert!(!crate::oak_leaves::is_leaf(b),"No source model for leaf state {b}");
+                assert!(
+                    !crate::oak_leaves::is_leaf(b),
+                    "No source model for leaf state {b}"
+                );
                 for f in 0..6 {
                     let n = NORMALS[f];
                     let neighbor = w.get(x + n[0], y + n[1], z + n[2]);
@@ -312,28 +324,31 @@ fn mesh(
                     for i in [0, 1, 2, 0, 2, 3] {
                         let v = FACES[f][i];
                         let sample = lights.map(|l| {
-                            if ambient_occlusion&&b<=BEDROCK&&face_data[b as usize][f].ambient_occlusion&&l.source_nonemissive((x,y,z)) {
+                            if ambient_occlusion
+                                && b <= BEDROCK
+                                && face_data[b as usize][f].ambient_occlusion
+                                && l.source_nonemissive((x, y, z))
+                            {
                                 if let Some(sample) = l.smooth_sample((x, y, z), f, v, shade) {
                                     return sample;
                                 }
                             }
                             l.flat_sample((x, y, z), (x + n[0], y + n[1], z + n[2]), shade)
                         });
-                        let face=face_data[if b>=SLAB_BOTTOM{PLANK as usize}else{b as usize}][f];
-                        let output=if leaf_mip_tiles.get(face.tile)==Some(&true){&mut leaf_mesh}else{&mut out};
+                        let face = face_data[if b >= SLAB_BOTTOM {
+                            PLANK as usize
+                        } else {
+                            b as usize
+                        }][f];
+                        let output = if leaf_mip_tiles.get(face.tile) == Some(&true) {
+                            &mut leaf_mesh
+                        } else {
+                            &mut out
+                        };
                         output.push(Vertex {
-                            tint:[1.;3],
+                            tint: [1.; 3],
                             pos: [x as f32 + v[0], y as f32 + v[1], z as f32 + v[2]],
-                            uv: assets::uv(
-                                f,
-                                v,
-                                face_data[if b >= SLAB_BOTTOM {
-                                    PLANK as usize
-                                } else {
-                                    b as usize
-                                }][f],
-                                tiles,
-                            ),
+                            uv: if leaf_mip_tiles.get(face.tile)==Some(&true){mip_layout.uv(face.tile,assets::uv_local(f,v,face))}else{assets::uv(f,v,face,tiles)},
                             light: sample
                                 .and_then(|(p, n, d)| lights.map(|l| l.sample_color(p, n, d)))
                                 .unwrap_or([shade; 3]),
@@ -522,7 +537,8 @@ impl PreparedFluid {
 }
 pub struct Renderer {
     pub fov: f64,
-    source_gamma:f32,ambient_occlusion:bool,
+    source_gamma: f32,
+    ambient_occlusion: bool,
     fluid_visuals: Option<FluidVisuals>,
     fluid_cells_cache:
         std::cell::RefCell<Option<((u64, u64, Key, i32, i32), std::rc::Rc<Vec<FluidFace>>)>>,
@@ -536,9 +552,10 @@ pub struct Renderer {
     qa_atlas_tick: std::cell::Cell<Option<u64>>,
     hud: Option<HudTextures>,
     leaf_colors: crate::leaf_visual::Colors,
-    leaf_tex:u32,leaf_pixel_size:[f32;2],
-    leaf_mip_tiles:Vec<bool>,
-    leaf_mesh:HashMap<Key,Vec<Vertex>>,
+    leaf_tex: u32,
+    leaf_pixel_size: [f32; 2],
+    leaf_mip_tiles: Vec<bool>,mip_layout:assets::PaddedMipLayout,
+    leaf_mesh: HashMap<Key, Vec<Vertex>>,
     models: BTreeMap<String, Vec<ModelQuad>>,
     weights: BTreeMap<String, Vec<u32>>,
     showcase: Vec<(String, Pos)>,
@@ -598,26 +615,58 @@ impl Renderer {
                 GL_UNSIGNED_BYTE,
                 atlas.image.as_ptr().cast(),
             );
-            let mut leaf_tex=0;
-            if !atlas.leaf_mips.is_empty(){
-                glGenTextures(1,&mut leaf_tex);
-                glBindTexture(GL_TEXTURE_2D,leaf_tex);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR as i32);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR as i32);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F);
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);
-                glTexParameteri(GL_TEXTURE_2D,0x813D,4); // GL_TEXTURE_MAX_LEVEL
-                for (level,data) in atlas.leaf_mips.iter().enumerate(){
-                    glTexImage2D(GL_TEXTURE_2D,level as i32,GL_RGBA as i32,atlas.width>>level,atlas.height>>level,0,GL_RGBA,GL_UNSIGNED_BYTE,data.as_ptr().cast());
-                    if std::env::var_os("XYO_LEAF_MIP_REFERENCE").is_some()||std::env::var_os("XYO_DECORATOR_MIP_REFERENCE").is_some(){
-                        let mut roundtrip=vec![0u8;data.len()];
-                        glGetTexImage(GL_TEXTURE_2D,level as i32,GL_RGBA,GL_UNSIGNED_BYTE,roundtrip.as_mut_ptr().cast());
-                        assert_eq!(glGetError(),GL_NO_ERROR,"Source leaf mip GPU upload/readback level {level}");
-                        assert_eq!(&roundtrip,data,"Exact uploaded source leaf mip RGBA level {level}");
-                        eprintln!("source_leaf_gpu_roundtrip_level={level} bytes={}",data.len());
+            let mut leaf_tex = 0;
+            if !atlas.leaf_mips.is_empty() {
+                glGenTextures(1, &mut leaf_tex);
+                glBindTexture(GL_TEXTURE_2D, leaf_tex);
+                glTexParameteri(
+                    GL_TEXTURE_2D,
+                    GL_TEXTURE_MIN_FILTER,
+                    GL_LINEAR_MIPMAP_LINEAR as i32,
+                );
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR as i32);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+                glTexParameteri(GL_TEXTURE_2D, 0x813D, 4); // GL_TEXTURE_MAX_LEVEL
+                for (level, data) in atlas.leaf_mips.iter().enumerate() {
+                    glTexImage2D(
+                        GL_TEXTURE_2D,
+                        level as i32,
+                        GL_RGBA as i32,
+                        (atlas.mip_layout.width >> level) as i32,
+                        (atlas.mip_layout.height >> level) as i32,
+                        0,
+                        GL_RGBA,
+                        GL_UNSIGNED_BYTE,
+                        data.as_ptr().cast(),
+                    );
+                    if std::env::var_os("XYO_LEAF_MIP_REFERENCE").is_some()
+                        || std::env::var_os("XYO_DECORATOR_MIP_REFERENCE").is_some()
+                    {
+                        let mut roundtrip = vec![0u8; data.len()];
+                        glGetTexImage(
+                            GL_TEXTURE_2D,
+                            level as i32,
+                            GL_RGBA,
+                            GL_UNSIGNED_BYTE,
+                            roundtrip.as_mut_ptr().cast(),
+                        );
+                        assert_eq!(
+                            glGetError(),
+                            GL_NO_ERROR,
+                            "Source leaf mip GPU upload/readback level {level}"
+                        );
+                        assert_eq!(
+                            &roundtrip, data,
+                            "Exact uploaded source leaf mip RGBA level {level}"
+                        );
+                        eprintln!(
+                            "source_leaf_gpu_roundtrip_level={level} bytes={}",
+                            data.len()
+                        );
                     }
                 }
-                glBindTexture(GL_TEXTURE_2D,tex);
+                glBindTexture(GL_TEXTURE_2D, tex);
             }
             glEnable(GL_DEPTH_TEST);
             glDepthFunc(GL_LEQUAL);
@@ -655,7 +704,9 @@ impl Renderer {
                 air_icons: h.air_icons.each_ref().map(|i| upload(i)),
             });
             Self {
-                fov: 70.,source_gamma:crate::client_light::DEFAULT_GAMMA,ambient_occlusion:true,
+                fov: 70.,
+                source_gamma: crate::client_light::DEFAULT_GAMMA,
+                ambient_occlusion: true,
                 fluid_visuals: None,
                 fluid_cells_cache: std::cell::RefCell::new(None),
                 fluid_mesh_rebuilds: std::cell::Cell::new(0),
@@ -667,9 +718,10 @@ impl Renderer {
                 qa_atlas_tick: std::cell::Cell::new(None),
                 hud,
                 leaf_colors: atlas.leaf_colors,
-                leaf_tex,leaf_pixel_size:[1./atlas.width as f32,1./atlas.height as f32],
-                leaf_mip_tiles:atlas.leaf_mip_tiles,
-                leaf_mesh:HashMap::new(),
+                leaf_tex,
+                leaf_pixel_size: [1. / atlas.mip_layout.width.max(1) as f32, 1. / atlas.mip_layout.height.max(1) as f32],
+                leaf_mip_tiles: atlas.leaf_mip_tiles,mip_layout:atlas.mip_layout,
+                leaf_mesh: HashMap::new(),
                 models: atlas.models,
                 weights: atlas.weights,
                 showcase: Vec::new(),
@@ -868,11 +920,23 @@ impl Renderer {
     pub fn clear_weather_frame(&mut self) {
         self.weather_frame = None;
     }
-    pub fn source_weather_gpu_table_compare(&self, original:&[[u8;3];256])->Result<(usize,u8),String>{
-        let actual=self.proof_lighting.as_ref().ok_or("No actual live lightmap table")?;
-        let(mut changed,mut max)=(0usize,0u8);
-        for (a,b) in actual.table.iter().zip(original){for k in 0..3{let d=a[k].abs_diff(b[k]);changed+=usize::from(d!=0);max=max.max(d);}}
-        Ok((changed,max))
+    pub fn source_weather_gpu_table_compare(
+        &self,
+        original: &[[u8; 3]; 256],
+    ) -> Result<(usize, u8), String> {
+        let actual = self
+            .proof_lighting
+            .as_ref()
+            .ok_or("No actual live lightmap table")?;
+        let (mut changed, mut max) = (0usize, 0u8);
+        for (a, b) in actual.table.iter().zip(original) {
+            for k in 0..3 {
+                let d = a[k].abs_diff(b[k]);
+                changed += usize::from(d != 0);
+                max = max.max(d);
+            }
+        }
+        Ok((changed, max))
     }
     pub fn source_weather_environment_matches(
         &self,
@@ -1166,10 +1230,17 @@ impl Renderer {
             }
         }
     }
-    pub fn source_gamma(&self)->f32{self.source_gamma}
-    pub fn set_source_visual_options(&mut self,ao:bool,gamma:f32){
-        self.source_gamma=gamma.clamp(0.,1.);
-        if self.ambient_occlusion!=ao{self.ambient_occlusion=ao;self.mesh.clear();self.ice_mesh.clear();self.leaf_mesh.clear();}
+    pub fn source_gamma(&self) -> f32 {
+        self.source_gamma
+    }
+    pub fn set_source_visual_options(&mut self, ao: bool, gamma: f32) {
+        self.source_gamma = gamma.clamp(0., 1.);
+        if self.ambient_occlusion != ao {
+            self.ambient_occlusion = ao;
+            self.mesh.clear();
+            self.ice_mesh.clear();
+            self.leaf_mesh.clear();
+        }
     }
     pub fn set_proof_lighting(&mut self, lights: Option<crate::lightblocks::ProofLighting>) {
         self.proof_lighting = lights;
@@ -1181,7 +1252,8 @@ impl Renderer {
             c.clear();
         }
         self.mesh.clear();
-        self.ice_mesh.clear();self.leaf_mesh.clear();
+        self.ice_mesh.clear();
+        self.leaf_mesh.clear();
         self.last = None;
     }
     pub fn update_proof_lighting(
@@ -1197,7 +1269,8 @@ impl Renderer {
         let count = affected.len();
         for key in affected {
             self.mesh.remove(&key);
-            self.ice_mesh.remove(&key);self.leaf_mesh.remove(&key);
+            self.ice_mesh.remove(&key);
+            self.leaf_mesh.remove(&key);
         }
         Ok((count, blocks, sky))
     }
@@ -1218,7 +1291,8 @@ impl Renderer {
         for vertex in self
             .mesh
             .values_mut()
-            .chain(self.ice_mesh.values_mut()).chain(self.leaf_mesh.values_mut())
+            .chain(self.ice_mesh.values_mut())
+            .chain(self.leaf_mesh.values_mut())
             .flatten()
         {
             let p = vertex.source_packed;
@@ -1228,20 +1302,24 @@ impl Renderer {
             let i = (crate::lightdata::smooth_sky(p) * 256 + crate::lightdata::smooth_block(p))
                 as usize;
             let rgb = *cache[i].get_or_insert_with(|| crate::ao::sample_table(&table, p));
-            vertex.light = std::array::from_fn(|k|rgb[k]*vertex.source_factor[0]/vertex.source_factor[1]*vertex.tint[k]);
+            vertex.light = std::array::from_fn(|k| {
+                rgb[k] * vertex.source_factor[0] / vertex.source_factor[1] * vertex.tint[k]
+            });
         }
     }
     pub fn set_showcase(&mut self, items: Vec<(String, Pos)>) {
         self.showcase = items;
         self.mesh.clear();
-        self.ice_mesh.clear();self.leaf_mesh.clear();
+        self.ice_mesh.clear();
+        self.leaf_mesh.clear();
         self.last = None;
     }
     pub fn sync(&mut self, w: &mut World, p: &Player) {
         // Fresh/restored world needs its own meshes even when camera chunk matches the prior world.
         if w.chunks.is_empty() {
             self.mesh.clear();
-            self.ice_mesh.clear();self.leaf_mesh.clear();
+            self.ice_mesh.clear();
+            self.leaf_mesh.clear();
             self.last = None;
         }
         let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
@@ -1252,7 +1330,9 @@ impl Renderer {
             }
             self.last = Some(key);
         }
-        let radius = 2;self.leaf_mesh.retain(|&(x,z),_|(x-key.0).abs()<=radius&&(z-key.1).abs()<=radius);
+        let radius = 2;
+        self.leaf_mesh
+            .retain(|&(x, z), _| (x - key.0).abs() <= radius && (z - key.1).abs() <= radius);
         self.ice_mesh
             .retain(|&(x, z), _| (x - key.0).abs() <= radius && (z - key.1).abs() <= radius);
         self.mesh
@@ -1271,10 +1351,12 @@ impl Renderer {
                         self.proof_lighting.as_ref(),
                         &self.translucent_tiles,
                         &self.leaf_colors,
-                        &self.leaf_mip_tiles,self.ambient_occlusion,
+                        &self.leaf_mip_tiles,self.mip_layout,
+                        self.ambient_occlusion,
                     );
                     self.mesh.insert(k, solid);
-                    self.ice_mesh.insert(k, ice);self.leaf_mesh.insert(k,leaf);
+                    self.ice_mesh.insert(k, ice);
+                    self.leaf_mesh.insert(k, leaf);
                     w.dirty.remove(&k);
                 }
             }
@@ -1285,7 +1367,8 @@ impl Renderer {
             self.mesh.len(),
             self.mesh
                 .values()
-                .chain(self.ice_mesh.values()).chain(self.leaf_mesh.values())
+                .chain(self.ice_mesh.values())
+                .chain(self.leaf_mesh.values())
                 .map(|m| m.len())
                 .sum(),
         )
@@ -1476,19 +1559,27 @@ impl Renderer {
                 glColorPointer(3, GL_FLOAT, stride, (&(*first).light).as_ptr().cast());
                 glDrawArrays(GL_TRIANGLES, 0, m.len() as i32);
             }
-            if self.leaf_tex!=0{
-                glBindTexture(GL_TEXTURE_2D,self.leaf_tex);
-                if let (Some(_),Some(gl))=(frame,&self.fog_gl){gl.source_leaf_sampling(Some(self.leaf_pixel_size));}
-                glAlphaFunc(GL_GEQUAL,0.5);
-                for m in self.leaf_mesh.values(){
-                    if m.is_empty(){continue;}
-                    let first=m.as_ptr();
-                    glVertexPointer(3,GL_FLOAT,stride,(&(*first).pos).as_ptr().cast());
-                    glTexCoordPointer(2,GL_FLOAT,stride,(&(*first).uv).as_ptr().cast());
-                    glColorPointer(3,GL_FLOAT,stride,(&(*first).light).as_ptr().cast());
-                    glDrawArrays(GL_TRIANGLES,0,m.len()as i32);
+            if self.leaf_tex != 0 {
+                glBindTexture(GL_TEXTURE_2D, self.leaf_tex);
+                if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
+                    gl.source_leaf_sampling(Some(self.leaf_pixel_size));
                 }
-                glAlphaFunc(GL_GREATER,0.5);if let (Some(_),Some(gl))=(frame,&self.fog_gl){gl.source_leaf_sampling(None);}glBindTexture(GL_TEXTURE_2D,self.tex);
+                glAlphaFunc(GL_GEQUAL, 0.5);
+                for m in self.leaf_mesh.values() {
+                    if m.is_empty() {
+                        continue;
+                    }
+                    let first = m.as_ptr();
+                    glVertexPointer(3, GL_FLOAT, stride, (&(*first).pos).as_ptr().cast());
+                    glTexCoordPointer(2, GL_FLOAT, stride, (&(*first).uv).as_ptr().cast());
+                    glColorPointer(3, GL_FLOAT, stride, (&(*first).light).as_ptr().cast());
+                    glDrawArrays(GL_TRIANGLES, 0, m.len() as i32);
+                }
+                glAlphaFunc(GL_GREATER, 0.5);
+                if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
+                    gl.source_leaf_sampling(None);
+                }
+                glBindTexture(GL_TEXTURE_2D, self.tex);
             }
             for (key, at) in &self.showcase {
                 if let Some(model) = self.models.get(key) {
@@ -1540,8 +1631,8 @@ impl Renderer {
                     glAlphaFunc(GL_GEQUAL, 0.1);
                     glColor4f(1., 1., 1., 1.);
                     glBindTexture(GL_TEXTURE_2D, tex[stage as usize]);
-                    
-                for f in 0..6 {
+
+                    for f in 0..6 {
                         let n = NORMALS[f];
                         let neighbor = w.get(at.0 + n[0], at.1 + n[1], at.2 + n[2]);
                         if neighbor != AIR
@@ -1590,8 +1681,7 @@ impl Renderer {
                         glEnd();
                     }
                 } else if b.b <= BEDROCK {
-                    
-                for f in 0..6 {
+                    for f in 0..6 {
                         let shade = [0.65, 0.65, 1., 0.5, 0.82, 0.82][f];
                         glColor3f(shade, shade, shade);
                         glBegin(GL_QUADS);
@@ -1690,8 +1780,7 @@ impl Renderer {
                             glEnd();
                         }
                     } else if drop.stack.id <= BEDROCK {
-                        
-                for f in 0..6 {
+                        for f in 0..6 {
                             let shade = [0.65, 0.65, 1., 0.5, 0.82, 0.82][f];
                             glColor3f(shade, shade, shade);
                             glBegin(GL_QUADS);
@@ -2742,7 +2831,10 @@ impl Renderer {
     }
     pub unsafe fn dispose(&self) {
         unsafe {
-            glDeleteTextures(1, &self.tex);if self.leaf_tex!=0{glDeleteTextures(1,&self.leaf_tex);}
+            glDeleteTextures(1, &self.tex);
+            if self.leaf_tex != 0 {
+                glDeleteTextures(1, &self.leaf_tex);
+            }
             if let Some(h) = &self.hud {
                 for t in [
                     h.hotbar,
@@ -3055,77 +3147,219 @@ use crate::world::NativeId;
 // Runtime QA: compare actual mesh vertices (not a separate approximation) with
 // original Java ModelBlockRenderer room-face records and render a source-derived
 // same-camera reference by substituting the original source vertex lighting.
-type RoomKey=(Pos,usize,Pos);
-#[derive(Clone,Copy)]struct RoomValue{packed:u32,brightness:u8}
-fn room_face_key(quad:&[Vertex])->Option<(Pos,usize)>{
-    if quad.len()!=6{return None;}
-    let a=quad[0].pos;let b=quad[1].pos;let c=quad[2].pos;
-    let u=std::array::from_fn::<f32,3,_>(|k|b[k]-a[k]);let v=std::array::from_fn::<f32,3,_>(|k|c[k]-a[k]);
-    // Native full cube winding is clockwise externally.
-    let n=[u[2]*v[1]-u[1]*v[2],u[0]*v[2]-u[2]*v[0],u[1]*v[0]-u[0]*v[1]];
-    let axis=(0..3).find(|&k|n[k].abs()>0.99)?;
-    if (0..3).any(|k|k!=axis&&n[k].abs()>0.001){return None;}
-    let mut lo=[i32::MAX;3];let mut hi=[i32::MIN;3];
-    for p in quad.iter().map(|v|v.pos){for k in 0..3{if p[k]!=p[k].round(){return None;}let x=p[k]as i32;lo[k]=lo[k].min(x);hi[k]=hi[k].max(x);}}
-    if (0..3).any(|k|hi[k]-lo[k]!=i32::from(k!=axis)){return None;}
-    let positive=n[axis]>0.;
-    if positive{lo[axis]-=1;}
-    let face=axis*2+usize::from(!positive);
-    // Native axis order X,Y,Z matches the source direction IDs.
-    Some(((lo[0],lo[1],lo[2]),face))
+type RoomKey = (Pos, usize, Pos);
+#[derive(Clone, Copy)]
+struct RoomValue {
+    packed: u32,
+    brightness: u8,
 }
-fn room_oracle(path:&std::path::Path,stage:&str,ao:bool)->Result<BTreeMap<RoomKey,RoomValue>,String>{
-    let rows=std::fs::read_to_string(path).map_err(|e|e.to_string())?;let mut out=BTreeMap::new();
-    for l in rows.lines().skip(1){
-        let a=l.split('\t').collect::<Vec<_>>();if a[0]!=stage||a[1]!=(if ao{"true"}else{"false"}){continue;}
-        let p=(a[2].parse::<i32>().map_err(|e|e.to_string())?,a[3].parse::<i32>().map_err(|e|e.to_string())?,a[4].parse::<i32>().map_err(|e|e.to_string())?);
-        let face=a[6].parse::<usize>().map_err(|e|e.to_string())?;
-        let c=(a[8].parse::<f32>().map_err(|e|e.to_string())? as i32,a[9].parse::<f32>().map_err(|e|e.to_string())? as i32,a[10].parse::<f32>().map_err(|e|e.to_string())? as i32);
-        let val=RoomValue{packed:a[11].parse().map_err(|e:std::num::ParseIntError|e.to_string())?,brightness:a[12].parse::<u16>().map_err(|e|e.to_string())?as u8};
-        if out.insert((p,face,c),val).is_some(){return Err("Duplicate source room vertex".into());}
+fn room_face_key(quad: &[Vertex]) -> Option<(Pos, usize)> {
+    if quad.len() != 6 {
+        return None;
     }
-    let expected=if stage=="emitter"{2512}else{2488};
-    if out.len()!=expected{return Err(format!("Incomplete room source vertex oracle {} != {expected}",out.len()));}
+    let a = quad[0].pos;
+    let b = quad[1].pos;
+    let c = quad[2].pos;
+    let u = std::array::from_fn::<f32, 3, _>(|k| b[k] - a[k]);
+    let v = std::array::from_fn::<f32, 3, _>(|k| c[k] - a[k]);
+    // Native full cube winding is clockwise externally.
+    let n = [
+        u[2] * v[1] - u[1] * v[2],
+        u[0] * v[2] - u[2] * v[0],
+        u[1] * v[0] - u[0] * v[1],
+    ];
+    let axis = (0..3).find(|&k| n[k].abs() > 0.99)?;
+    if (0..3).any(|k| k != axis && n[k].abs() > 0.001) {
+        return None;
+    }
+    let mut lo = [i32::MAX; 3];
+    let mut hi = [i32::MIN; 3];
+    for p in quad.iter().map(|v| v.pos) {
+        for k in 0..3 {
+            if p[k] != p[k].round() {
+                return None;
+            }
+            let x = p[k] as i32;
+            lo[k] = lo[k].min(x);
+            hi[k] = hi[k].max(x);
+        }
+    }
+    if (0..3).any(|k| hi[k] - lo[k] != i32::from(k != axis)) {
+        return None;
+    }
+    let positive = n[axis] > 0.;
+    if positive {
+        lo[axis] -= 1;
+    }
+    let face = axis * 2 + usize::from(!positive);
+    // Native axis order X,Y,Z matches the source direction IDs.
+    Some(((lo[0], lo[1], lo[2]), face))
+}
+fn room_oracle(
+    path: &std::path::Path,
+    stage: &str,
+    ao: bool,
+) -> Result<BTreeMap<RoomKey, RoomValue>, String> {
+    let rows = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut out = BTreeMap::new();
+    for l in rows.lines().skip(1) {
+        let a = l.split('\t').collect::<Vec<_>>();
+        if a[0] != stage || a[1] != (if ao { "true" } else { "false" }) {
+            continue;
+        }
+        let p = (
+            a[2].parse::<i32>().map_err(|e| e.to_string())?,
+            a[3].parse::<i32>().map_err(|e| e.to_string())?,
+            a[4].parse::<i32>().map_err(|e| e.to_string())?,
+        );
+        let face = a[6].parse::<usize>().map_err(|e| e.to_string())?;
+        let c = (
+            a[8].parse::<f32>().map_err(|e| e.to_string())? as i32,
+            a[9].parse::<f32>().map_err(|e| e.to_string())? as i32,
+            a[10].parse::<f32>().map_err(|e| e.to_string())? as i32,
+        );
+        let val = RoomValue {
+            packed: a[11]
+                .parse()
+                .map_err(|e: std::num::ParseIntError| e.to_string())?,
+            brightness: a[12].parse::<u16>().map_err(|e| e.to_string())? as u8,
+        };
+        if out.insert((p, face, c), val).is_some() {
+            return Err("Duplicate source room vertex".into());
+        }
+    }
+    let expected = if stage == "emitter" { 2512 } else { 2488 };
+    if out.len() != expected {
+        return Err(format!(
+            "Incomplete room source vertex oracle {} != {expected}",
+            out.len()
+        ));
+    }
     Ok(out)
 }
-impl Renderer{
-    pub unsafe fn source_room_reference(&mut self,w:&World,p:&Player,dir:&Path,stage:&str,ao:bool,label:&str,source_table:&[[u8;3];256])->Result<(),String>{unsafe{
-        let Some(path)=std::env::var_os("XYO_SOURCE_ROOM_VERTICES")else{return Ok(())};
-        let expected=room_oracle(std::path::Path::new(&path),stage,ao)?;
-        let table=self.proof_lighting.as_ref().ok_or("Source lighting not active")?.table;
-        let mut lightmap_error=0u8;for(i,rgb)in table.iter().enumerate(){for k in 0..3{lightmap_error=lightmap_error.max(rgb[k].abs_diff(source_table[i][k]));}}if lightmap_error>1{return Err(format!("Source room official GPU lightmap max error {lightmap_error}"));}
-        let mut seen=std::collections::BTreeSet::new();let mut backups=Vec::<(Key,usize,[f32;3])>::new();
-        let mut bad=0usize;let mut first=String::new();
-        for(&chunk,mesh)in self.mesh.iter_mut(){
-            for(index,quad)in mesh.chunks_exact_mut(6).enumerate(){
-                let Some((block,face))=room_face_key(quad)else{continue;};
-                for(i,vert)in quad.iter_mut().enumerate(){
-                    let pos=(vert.pos[0]as i32,vert.pos[1]as i32,vert.pos[2]as i32);let key=(block,face,pos);
-                    if let Some(source)=expected.get(&key){
-                        seen.insert(key);
-                        let brightness=if vert.source_factor[1]==255.{vert.source_factor[0]as u8}else{(vert.source_factor[0]*255./vert.source_factor[1])as u8};
-                        if vert.source_packed!=source.packed||brightness!=source.brightness{bad+=1;if first.is_empty(){first=format!("{key:?} packed {} vs {} brightness {} vs {}",vert.source_packed,source.packed,brightness,source.brightness);}}
-                        backups.push((chunk,index*6+i,vert.light));
-                        vert.light=crate::ao::sample_table(source_table,source.packed).map(|v|v*source.brightness as f32/255.);
+impl Renderer {
+    pub unsafe fn source_room_reference(
+        &mut self,
+        w: &World,
+        p: &Player,
+        dir: &Path,
+        stage: &str,
+        ao: bool,
+        label: &str,
+        source_table: &[[u8; 3]; 256],
+    ) -> Result<(), String> {
+        unsafe {
+            let Some(path) = std::env::var_os("XYO_SOURCE_ROOM_VERTICES") else {
+                return Ok(());
+            };
+            let expected = room_oracle(std::path::Path::new(&path), stage, ao)?;
+            let table = self
+                .proof_lighting
+                .as_ref()
+                .ok_or("Source lighting not active")?
+                .table;
+            let mut lightmap_error = 0u8;
+            for (i, rgb) in table.iter().enumerate() {
+                for k in 0..3 {
+                    lightmap_error = lightmap_error.max(rgb[k].abs_diff(source_table[i][k]));
+                }
+            }
+            if lightmap_error > 1 {
+                return Err(format!(
+                    "Source room official GPU lightmap max error {lightmap_error}"
+                ));
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            let mut backups = Vec::<(bool,Key, usize, [f32; 3])>::new();
+            let mut bad = 0usize;
+            let mut first = String::new();
+            for (sampled,meshes) in [(false,&mut self.mesh),(true,&mut self.leaf_mesh)] {for (&chunk, mesh) in meshes.iter_mut() {
+                for (index, quad) in mesh.chunks_exact_mut(6).enumerate() {
+                    let Some((block, face)) = room_face_key(quad) else {
+                        continue;
+                    };
+                    for (i, vert) in quad.iter_mut().enumerate() {
+                        let pos = (vert.pos[0] as i32, vert.pos[1] as i32, vert.pos[2] as i32);
+                        let key = (block, face, pos);
+                        if let Some(source) = expected.get(&key) {
+                            seen.insert(key);
+                            let brightness = if vert.source_factor[1] == 255. {
+                                vert.source_factor[0] as u8
+                            } else {
+                                (vert.source_factor[0] * 255. / vert.source_factor[1]) as u8
+                            };
+                            if vert.source_packed != source.packed
+                                || brightness != source.brightness
+                            {
+                                bad += 1;
+                                if first.is_empty() {
+                                    first = format!(
+                                        "{key:?} packed {} vs {} brightness {} vs {}",
+                                        vert.source_packed,
+                                        source.packed,
+                                        brightness,
+                                        source.brightness
+                                    );
+                                }
+                            }
+                            backups.push((sampled,chunk,index * 6 + i,vert.light));
+                            vert.light = crate::ao::sample_table(source_table, source.packed)
+                                .map(|v| v * source.brightness as f32 / 255.);
+                        }
                     }
                 }
             }
+            }
+            if seen.len() != expected.len() {
+                let missing = expected
+                    .keys()
+                    .filter(|k| !seen.contains(k))
+                    .take(5)
+                    .collect::<Vec<_>>();
+                return Err(format!(
+                    "Actual room mesh missing source faces {}/{} {missing:?}",
+                    seen.len(),
+                    expected.len()
+                ));
+            }
+            self.draw(w, p, 1280, 720);
+            Self::capture(
+                &dir.join(format!("source-derived-room-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            for (sampled,chunk,index,original) in backups {
+                let meshes=if sampled{&mut self.leaf_mesh}else{&mut self.mesh};meshes.get_mut(&chunk).unwrap()[index].light=original;
+            }
+            let file = dir.join(format!("native-room-vertex-{label}.txt"));
+            std::fs::write(file,format!("actual_mesh_unique_source_vertices={} source_java_vertices={} mismatches={bad} lightmap_max_error={lightmap_error} first={first}\nsource_derived_same_camera_reference=true not_full_java_client_frame=true\n",seen.len(),expected.len())).map_err(|e|e.to_string())?;
+            if bad != 0 {
+                return Err(format!(
+                    "Actual renderer room vertex mismatch {bad}: {first}"
+                ));
+            }
+            let native = std::fs::read(dir.join(format!("native-light-room-{label}.bmp")))
+                .map_err(|e| e.to_string())?;
+            let reference = std::fs::read(dir.join(format!("source-derived-room-{label}.bmp")))
+                .map_err(|e| e.to_string())?;
+            if native.len() != reference.len() || native[..54] != reference[..54] {
+                return Err("Room reference image format mismatch".into());
+            }
+            let mut max = 0u8;
+            let mut changed = 0usize;
+            for (&a, &b) in native[54..].iter().zip(&reference[54..]) {
+                let d = a.abs_diff(b);
+                max = max.max(d);
+                changed += usize::from(d != 0);
+            }
+            std::fs::write(dir.join(format!("source-derived-room-{label}-pixel-proof.txt")),format!("actual_native_frame_vs_source_java_vertex_and_official_gpu_lightmap_reference=true raw_rgb_channels={} changed_channels={changed} max_channel_error={max} source_scope=lighting_with_same_native_geometry_texture_rasterizer_not_full_java_client\n",native.len()-54)).map_err(|e|e.to_string())?;
+            if max > 2 {
+                return Err(format!(
+                    "Same-camera source-derived room pixel mismatch max={max} changed={changed}"
+                ));
+            }
+            Ok(())
         }
-        if seen.len()!=expected.len(){
-            let missing=expected.keys().filter(|k|!seen.contains(k)).take(5).collect::<Vec<_>>();
-            return Err(format!("Actual room mesh missing source faces {}/{} {missing:?}",seen.len(),expected.len()));
-        }
-        self.draw(w,p,1280,720);Self::capture(&dir.join(format!("source-derived-room-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;
-        for(chunk,index,original)in backups{self.mesh.get_mut(&chunk).unwrap()[index].light=original;}
-        let file=dir.join(format!("native-room-vertex-{label}.txt"));std::fs::write(file,format!("actual_mesh_unique_source_vertices={} source_java_vertices={} mismatches={bad} lightmap_max_error={lightmap_error} first={first}\nsource_derived_same_camera_reference=true not_full_java_client_frame=true\n",seen.len(),expected.len())).map_err(|e|e.to_string())?;
-        if bad!=0{return Err(format!("Actual renderer room vertex mismatch {bad}: {first}"));}
-        let native=std::fs::read(dir.join(format!("native-light-room-{label}.bmp"))).map_err(|e|e.to_string())?;
-        let reference=std::fs::read(dir.join(format!("source-derived-room-{label}.bmp"))).map_err(|e|e.to_string())?;
-        if native.len()!=reference.len()||native[..54]!=reference[..54]{return Err("Room reference image format mismatch".into());}
-        let mut max=0u8;let mut changed=0usize;
-        for(&a,&b)in native[54..].iter().zip(&reference[54..]){let d=a.abs_diff(b);max=max.max(d);changed+=usize::from(d!=0);}
-        std::fs::write(dir.join(format!("source-derived-room-{label}-pixel-proof.txt")),format!("actual_native_frame_vs_source_java_vertex_and_official_gpu_lightmap_reference=true raw_rgb_channels={} changed_channels={changed} max_channel_error={max} source_scope=lighting_with_same_native_geometry_texture_rasterizer_not_full_java_client\n",native.len()-54)).map_err(|e|e.to_string())?;
-        if max>2{return Err(format!("Same-camera source-derived room pixel mismatch max={max} changed={changed}"));}
-        Ok(())
-    }}
+    }
 }
