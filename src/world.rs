@@ -103,8 +103,28 @@ pub const DIAMOND_ORE: u8 = 151;
 pub const DEEPSLATE_DIAMOND_ORE: u8 = 152;
 pub const LAPIS_ORE: u8 = 153;
 pub const DEEPSLATE_LAPIS_ORE: u8 = 154;
-pub const MAX_STATE: u8 = 154;
+pub const REDSTONE_ORE_LIT: u8 = 155;
+pub const DEEPSLATE_REDSTONE_ORE_LIT: u8 = 156;
+pub const MAX_STATE: u8 = 156;
+pub fn redstone_unlit(b: u8) -> u8 {
+    match b {
+        REDSTONE_ORE_LIT => REDSTONE_ORE,
+        DEEPSLATE_REDSTONE_ORE_LIT => DEEPSLATE_REDSTONE_ORE,
+        _ => b,
+    }
+}
+pub fn redstone_lit(b: u8) -> bool {
+    matches!(b, REDSTONE_ORE_LIT | DEEPSLATE_REDSTONE_ORE_LIT)
+}
+pub fn redstone_state(b: u8) -> bool {
+    matches!(redstone_unlit(b), REDSTONE_ORE | DEEPSLATE_REDSTONE_ORE)
+}
+pub fn redstone_emission(b: u8) -> u8 {
+    if redstone_lit(b) { 9 } else { 0 }
+}
+
 pub fn deep_ore_name(b: u8) -> Option<&'static str> {
+    let b = redstone_unlit(b);
     (GOLD_ORE..=DEEPSLATE_LAPIS_ORE).contains(&b).then(|| {
         [
             "gold_ore",
@@ -1845,6 +1865,20 @@ impl World {
     pub fn travel_tick(&self, p: &mut Player, forward: f32, side: f32, jump: bool, sprint: bool) {
         self.travel_tick_controls(p, forward, side, jump, sprint, false, true);
     }
+    /// Actual authored movement path including grounded block step effects.
+    pub fn gameplay_travel_tick(
+        &mut self,
+        p: &mut Player,
+        forward: f32,
+        side: f32,
+        jump: bool,
+        sprint: bool,
+        shift: bool,
+        authoritative: bool,
+    ) -> bool {
+        self.travel_tick_controls(p, forward, side, jump, sprint, shift, authoritative);
+        self.redstone_step(p)
+    }
     pub fn travel_tick_controls(
         &self,
         p: &mut Player,
@@ -2181,10 +2215,42 @@ impl World {
         }
         d < 8.5 * 8.5
     }
+    pub fn activate_redstone(&mut self, p: Pos) -> bool {
+        let b = self.get(p.0, p.1, p.2);
+        match b {
+            REDSTONE_ORE => self.set(p, REDSTONE_ORE_LIT),
+            DEEPSLATE_REDSTONE_ORE => self.set(p, DEEPSLATE_REDSTONE_ORE_LIT),
+            _ => false,
+        }
+    }
+    pub fn redstone_step(&mut self, p: &Player) -> bool {
+        if !p.grounded || p.pose == PlayerPose::Crouching {
+            return false;
+        }
+        let pos = p.physical_position();
+        self.activate_redstone((
+            pos[0].floor() as i32,
+            (pos[1] - 0.2).floor() as i32,
+            pos[2].floor() as i32,
+        ))
+    }
     pub fn interact_item(&mut self, p: &mut Player, place: bool) -> bool {
         let item = p.hotbar[p.selected];
         if !place {
             return self.interact(p, false);
+        }
+        let mut lit_changed = false;
+        if p.pose != PlayerPose::Crouching || item == AIR {
+            if let Some(h) = self.hit(p.eye(), p.direction(), 4.5) {
+                if redstone_state(self.get(h.block.0, h.block.1, h.block.2)) {
+                    lit_changed = self.activate_redstone(h.block);
+                    // Source useItemOn returns SUCCESS for non-BlockItem; valid block
+                    // placement passes through to normal right-click placement.
+                    if item == AIR || item >= 200 && item != OAK_SAPLING_ITEM {
+                        return true;
+                    }
+                }
+            }
         }
         if matches!(item, WOODEN_HOE | WHEAT_SEEDS) {
             let stack = p.inventory_stack(27 + p.selected);
@@ -2227,7 +2293,7 @@ impl World {
                 return false;
             }
             if !self.interact(p, true) {
-                return false;
+                return lit_changed;
             }
             let count = crate::mining::consume_placement(p.hotbar_counts[p.selected], true);
             p.set_inventory_stack(27 + p.selected, ItemStack::new(item, count));
@@ -2406,6 +2472,7 @@ impl World {
         crate::mining::leaf_roll(rng)
     }
     pub fn random_loot(&mut self, b: u8) -> ItemStack {
+        let b = redstone_unlit(b);
         let seed = self.seed;
         let name = crate::mining::random_key(b).expect("unsupported loot");
         let rng = self
@@ -2524,7 +2591,8 @@ impl World {
             .edits
             .iter()
             .filter(|&(&(x, _, z), &b)| {
-                (farmland(b) || wheat(b)) && self.chunks.contains_key(&Self::key(x, z))
+                (farmland(b) || wheat(b) || redstone_lit(b))
+                    && self.chunks.contains_key(&Self::key(x, z))
             })
             .map(|(&(x, y, z), _)| {
                 (
@@ -5220,4 +5288,238 @@ pub fn verify_generated_events(dir: &std::path::Path) -> Result<String, String> 
     Ok(format!(
         "source_generation_immediate_events={cases}\nsource_generation_immediate_cells={cells}\nsource_generation_immediate_writes={actual_writes}\nsource_generation_immediate_queue={queue_count}\nsource_generation_immediate_mismatches=0\n"
     ))
+}
+
+#[test]
+fn older_source_world_border_and_fluid_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_DEEP_ORE_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let snapshot = |w: &World, k: Key| {
+        let mut out = Vec::with_capacity(16 * 16 * 384);
+        for x in k.0 * 16..k.0 * 16 + 16 {
+            for z in k.1 * 16..k.1 * 16 + 16 {
+                for y in -64..320 {
+                    out.push(w.get(x, y, z));
+                }
+            }
+        }
+        out
+    };
+    for profile in [8, 9] {
+        let old = if profile == 8 {
+            open(2641)
+                .unwrap()
+                .enable_iron(true)
+                .unwrap()
+                .enable_copper(true)
+                .unwrap()
+                .enable_ordered(true)
+                .unwrap()
+                .enable_badlands(true)
+                .unwrap()
+                .enable_iceberg(true)
+                .unwrap()
+                .enable_caves(true)
+                .unwrap()
+                .enable_canyon(true)
+                .unwrap()
+        } else {
+            open(2641).unwrap().enable_v9().unwrap()
+        };
+        let marker = old.generator_marker();
+        let mut original = World::new_source(old);
+        original.stream(8., 8., 0);
+        // One block inside the chunk boundary: keep the adjacent playable chunk unloaded.
+        assert!(original.set((14, 150, 8), PLANK));
+        assert!(!original.chunks.contains_key(&(1, 0)));
+        // Small water trough, using native fluid rules and saved scheduled queue.
+        for x in 11..=14 {
+            for z in 7..=9 {
+                original.set((x, 149, z), STONE);
+                if z != 8 || x == 11 || x == 14 {
+                    original.set((x, 150, z), STONE);
+                }
+            }
+        }
+        assert!(original.set((12, 150, 8), WATER_START));
+        original.set((14, 151, 8), PLANK);
+        original.begin_water_clock();
+        for _ in 0..2 {
+            original.advance_water_tick();
+        }
+        assert!(original.pending_water_ticks() > 0);
+        assert!(!original.chunks.contains_key(&(1, 0)));
+        let mut p = original.spawn();
+        p.x = 13.5;
+        p.y = 151.;
+        p.z = 8.5;
+        p.motion_position = None;
+        let f = std::env::temp_dir().join(format!(
+            "xyocraft-legacy-border-{profile}-{}.xyo",
+            std::process::id()
+        ));
+        original.save(&f, &p).unwrap();
+        assert!(
+            std::fs::read_to_string(&f)
+                .unwrap()
+                .contains(&format!("generator {marker}"))
+        );
+        let (mut resumed, _) = World::restore_with_source(&f, |seed| open(seed)).unwrap();
+        assert!(!resumed.chunks.contains_key(&(1, 0)));
+        assert_eq!(resumed.get(14, 151, 8), PLANK);
+        assert_eq!(
+            resumed.pending_water_ticks(),
+            original.pending_water_ticks()
+        );
+        // Both paths stream the exact same neighboring chunks, comparing an uninterrupted old
+        // generator to a reopened save after the new build has become the default.
+        original.stream(8., 8., 0);
+        resumed.stream(8., 8., 0);
+        original.stream(16.5, 8.5, 1);
+        resumed.stream(16.5, 8.5, 1);
+        assert!(original.source_error().is_none());
+        assert!(resumed.source_error().is_none());
+        assert_eq!(snapshot(&original, (1, 0)), snapshot(&resumed, (1, 0)));
+        assert_eq!(resumed.get(14, 151, 8), PLANK);
+        for _ in 0..30 {
+            assert_eq!(original.advance_water_tick(), resumed.advance_water_tick());
+            assert_eq!(
+                original.pending_water_ticks(),
+                resumed.pending_water_ticks()
+            );
+            assert_eq!(original.edits, resumed.edits);
+        }
+        assert_eq!(snapshot(&original, (1, 0)), snapshot(&resumed, (1, 0)));
+        let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+        fresh.stream(16.5, 8.5, 1);
+        let fresh_cells = snapshot(&fresh, (1, 0));
+        let changed = fresh_cells
+            .iter()
+            .zip(snapshot(&resumed, (1, 0)))
+            .filter(|(a, b)| **a != *b)
+            .count();
+        let new_ores = fresh_cells
+            .iter()
+            .filter(|&&b| deep_ore_name(b).is_some())
+            .count();
+        assert!(changed > 0 && new_ores > 0);
+        println!(
+            "source legacy v{profile}: 98304 adjacent cells, border edit and 30 fluid ticks preserved; latest same-seed neighbor changes={changed} deep_ores={new_ores}"
+        );
+        std::fs::remove_file(f).unwrap();
+    }
+}
+
+#[test]
+fn source_redstone_state_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_REDSTONE_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let loot = crate::mining::Loot::load(&mut r);
+    let source = std::fs::read_to_string(dir.join("source-redstone-state.tsv")).unwrap();
+    let mut rows = source.lines();
+    for id in [REDSTONE_ORE, DEEPSLATE_REDSTONE_ORE] {
+        assert_eq!(rows.next().unwrap(), format!("B\t{id}"));
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![STONE; 65],
+            },
+        );
+        w.load_chunk((0, 0));
+        let pos = (4, 2, 4);
+        let mut p = w.spawn();
+        p.x = 4.5;
+        p.y = 1.;
+        p.z = 7.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.selected = 0;
+        p.motion_position = None;
+        p.set_inventory_stack(27, ItemStack::new(IRON_PICKAXE, 1));
+        assert!(w.set(pos, id));
+        let check = |w: &World, row: &str, op: &str| {
+            let v = row.split_whitespace().collect::<Vec<_>>();
+            let b = w.get(pos.0, pos.1, pos.2);
+            assert_eq!(v[0], op);
+            assert_eq!(redstone_lit(b), v[1] == "true");
+            assert_eq!(redstone_emission(b), v[2].parse::<u8>().unwrap());
+            assert_eq!(redstone_lit(b), v[3] == "true");
+        };
+        check(&w, rows.next().unwrap(), "default");
+        let mut rng = crate::farm::FarmRandom::new(2641);
+        assert!(crate::farm::cell_tick(&w, pos, &mut rng).is_none());
+        check(&w, rows.next().unwrap(), "random_unlit");
+        let mut c = crate::mining::Controller::default();
+        assert!(!c.tick(&mut w, &mut p, true, &loot));
+        check(&w, rows.next().unwrap(), "attack");
+        let b = crate::farm::cell_tick(&w, pos, &mut rng).unwrap();
+        assert!(w.set(pos, b));
+        check(&w, rows.next().unwrap(), "random_lit");
+        p.x = 4.5;
+        p.y = 3.;
+        p.z = 4.5;
+        p.grounded = true;
+        p.pose = PlayerPose::Crouching;
+        assert!(!w.gameplay_travel_tick(&mut p, 0., 0., false, false, true, true));
+        check(&w, rows.next().unwrap(), "sneak_step");
+        p.pose = PlayerPose::Standing;
+        assert!(w.gameplay_travel_tick(&mut p, 0., 0., false, false, false, true));
+        check(&w, rows.next().unwrap(), "step");
+        assert!(w.set(pos, id));
+        p.x = 4.5;
+        p.y = 1.;
+        p.z = 7.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.set_inventory_stack(27, ItemStack::new(STICK, 1));
+        assert!(w.interact_item(&mut p, true));
+        check(&w, rows.next().unwrap(), "use_stick");
+        assert_eq!(p.inventory_stack(27), ItemStack::new(STICK, 1));
+        let b = w.get(pos.0, pos.1, pos.2);
+        assert!(redstone_lit(b));
+        for _ in 0..20 {
+            w.advance_farm_tick();
+        }
+        // Persist a deliberately reactivated state and random selector.
+        w.activate_redstone(pos);
+        let f = std::env::temp_dir().join(format!(
+            "xyocraft-redstone-state-{id}-{}.xyo",
+            std::process::id()
+        ));
+        w.save(&f, &p).unwrap();
+        let (mut reopened, _) = World::restore(&f).unwrap();
+        reopened.load_chunk((0, 0));
+        assert_eq!(w.farm_random, reopened.farm_random);
+        assert_eq!(
+            reopened.get(pos.0, pos.1, pos.2),
+            w.get(pos.0, pos.1, pos.2)
+        );
+        let mut unlit = false;
+        for _ in 0..30000 {
+            assert_eq!(w.advance_farm_tick(), reopened.advance_farm_tick());
+            assert_eq!(
+                w.get(pos.0, pos.1, pos.2),
+                reopened.get(pos.0, pos.1, pos.2)
+            );
+            if !redstone_lit(w.get(pos.0, pos.1, pos.2)) {
+                unlit = true;
+                break;
+            }
+        }
+        assert!(unlit);
+        assert_eq!(w.farm_random, reopened.farm_random);
+        std::fs::remove_file(f).unwrap();
+    }
+    assert!(rows.next().is_none());
+    println!("source redstone 14 state/interaction rows and 2 persisted random sequences: exact");
 }

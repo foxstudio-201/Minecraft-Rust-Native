@@ -1965,5 +1965,34 @@
       "ice cave and biome-specific extra ores, other worldgen features",
       "complete Vanilla UI/graphics/gameplay"
     ]
+  },
+  "redstoneAndVerticalLighting": {
+    "checkpoint": "11.9-dev",
+    "verifiedExeSha256": "40DAE5517BFE90646B1E034ACE65A79F72A72EF23EA09966B88D422AA736F777",
+    "nativeTests": 81,
+    "sourceTransitionRows": 14,
+    "sourceRandomSaveSequences": 2,
+    "sourceLightProfiles": 297,
+    "sourceLightProfileNames": 92,
+    "sourceLightProfileDirectionalPairs": 529254,
+    "sourceNegativeVerticalLightSamples": 1176,
+    "sourceMismatches": 0,
+    "sourceWorldMinY": -64,
+    "sourceWorldHeight": 384,
+    "redstoneEmission": 9,
+    "neighborBlocklight": 8,
+    "actualNormalEditedCave": true,
+    "sourceGameplayTravelStep": true,
+    "oldV8V9AdjacentCellsEach": 98304,
+    "oldFluidReloadTicks": 30,
+    "freshLatestChangedCells": 4445,
+    "freshLatestNewOreStates": 127,
+    "legacyGeneratorPreserved": true,
+    "normalDefaultLighting": false,
+    "notComplete": [
+      "normal default dynamic source lighting and world clock",
+      "ore XP and redstone particles",
+      "complete original UI/graphics/gameplay"
+    ]
   }
 }

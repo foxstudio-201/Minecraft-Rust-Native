@@ -324,6 +324,9 @@ pub fn hydrated_state(b: u8, water: bool, rain: bool, maintain: bool) -> u8 {
 }
 pub fn cell_tick(w: &World, p: Pos, rng: &mut FarmRandom) -> Option<u8> {
     let b = w.get(p.0, p.1, p.2);
+    if redstone_lit(b) {
+        return Some(redstone_unlit(b));
+    }
     if farmland(b) {
         let water = (-4..=4).any(|dx| {
             (-4..=4).any(|dz| {

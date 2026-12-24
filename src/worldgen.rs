@@ -3935,7 +3935,7 @@ impl SourceTerrain {
                             | COAL_ORE
                             | DEEPSLATE_COAL_ORE
                     ) || self.blobs.is_some() && matches!(*b, DIRT | GRAVEL | 27 | 29 | 31 | 127)
-                        || self.deep_ores.is_some() && deep_ore_name(*b).is_some()
+                        || self.deep_ores.is_some() && (GOLD_ORE..=DEEPSLATE_LAPIS_ORE).contains(b)
                 })
                 .ok_or("Source ore state")?;
             let k = (pos.0.div_euclid(16), pos.2.div_euclid(16));

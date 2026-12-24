@@ -133,8 +133,8 @@ pub fn game_state(b: u8) -> &'static State {
                     POWDER_SNOW => ("powder_snow", props(&[])),
                     b if deep_ore_name(b).is_some() => (
                         deep_ore_name(b).unwrap(),
-                        if matches!(b, REDSTONE_ORE | DEEPSLATE_REDSTONE_ORE) {
-                            props(&[("lit", "false")])
+                        if redstone_state(b) {
+                            props(&[("lit", if redstone_lit(b) { "true" } else { "false" })])
                         } else {
                             props(&[])
                         },

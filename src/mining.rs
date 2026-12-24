@@ -789,6 +789,7 @@ impl Controller {
             return false;
         };
         let pos = hit.block;
+        w.activate_redstone(pos);
         let state = w.get(pos.0, pos.1, pos.2);
         let name = &crate::palette::game_state(state).name;
         let selected = p.inventory_stack(27 + p.selected);
@@ -805,13 +806,14 @@ impl Controller {
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
         let leaf = loot.leaf && state == LEAVES;
         let wheat = loot.wheat && wheat(state);
+        let canonical_state = redstone_unlit(state);
         let correct_deep = deep_ore_name(state).is_some()
             && crate::tool::profile_for(selected.id, name).is_some_and(|p| p.1);
-        if correct_deep && !loot.random.contains(&state) {
+        if correct_deep && !loot.random.contains(&canonical_state) {
             self.abort();
             return false;
         }
-        let random = loot.random.contains(&state)
+        let random = loot.random.contains(&canonical_state)
             && (if deep_ore_name(state).is_some() {
                 correct_deep
             } else {

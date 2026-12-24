@@ -325,6 +325,7 @@ struct Volume {
     h: usize,
     d: usize,
     min_x: i32,
+    min_y: i32,
     min_z: i32,
 }
 impl Volume {
@@ -333,6 +334,7 @@ impl Volume {
     }
     fn at(&self, x: i32, y: i32, z: i32) -> Option<usize> {
         let x = x - self.min_x;
+        let y = y - self.min_y;
         let z = z - self.min_z;
         if x < 0 || y < 0 || z < 0 || x >= self.w as i32 || y >= self.h as i32 || z >= self.d as i32
         {
@@ -343,7 +345,7 @@ impl Volume {
     fn neighbors(&self, i: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
         let x = (i % self.w) as i32 + self.min_x;
         let z = (i / self.w % self.d) as i32 + self.min_z;
-        let y = (i / (self.w * self.d)) as i32;
+        let y = (i / (self.w * self.d)) as i32 + self.min_y;
         DIR.iter().enumerate().filter_map(move |(d, (dx, dy, dz))| {
             self.at(x + *dx as i32, y + *dy as i32, z + *dz as i32)
                 .map(|j| (d, j))
@@ -492,6 +494,7 @@ pub fn verify_queue(profile_dir: &Path, queue_dir: &Path, output: &Path) -> Resu
         h: 16,
         d: 48,
         min_x: -16,
+        min_y: 0,
         min_z: -16,
     };
     let count = volume.len();
@@ -633,6 +636,7 @@ pub fn verify_vertical(profile_dir: &Path, reference: &Path, output: &Path) -> R
         h: 32,
         d: 48,
         min_x: -16,
+        min_y: 0,
         min_z: -16,
     };
     let count = v.len();
@@ -859,6 +863,7 @@ pub fn verify_lifecycle(profile_dir: &Path, reference: &Path, output: &Path) -> 
         h: 16,
         d: 48,
         min_x: -16,
+        min_y: 0,
         min_z: -16,
     };
     let count = v.len();
@@ -1052,6 +1057,7 @@ mod tests {
             h: 1,
             d: 1,
             min_x: 0,
+            min_y: 0,
             min_z: 0,
         };
         let mut cells = vec![0; v.len()];
@@ -1127,24 +1133,30 @@ impl ProofLighting {
             .enumerate()
             .map(|(i, p)| (p.state.id, i))
             .collect();
-        let by_id = (0..=world::MAX_BLOCK)
+        let by_id = (0..=world::MAX_STATE)
             .map(|b| {
                 by_state
                     .get(&palette::game_state(b).id)
                     .copied()
-                    .ok_or_else(|| format!("Missing light state id {b}"))
+                    .unwrap_or(usize::MAX)
             })
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Vec<_>>();
+        for b in 0..=world::MAX_BLOCK {
+            if by_id[b as usize] == usize::MAX {
+                return Err(format!("Missing source light state id {b}"));
+            }
+        }
         let air = by_id[0];
         let v = Volume {
             w: 112,
-            h: world::HEIGHT as usize,
+            h: (w.max_y() - w.min_y()) as usize,
+            min_y: w.min_y(),
             d: 112,
             min_x: (center.0 - 3) * world::CHUNK,
             min_z: (center.1 - 3) * world::CHUNK,
         };
         let mut cells = Vec::with_capacity(v.len());
-        for y in 0..v.h as i32 {
+        for y in v.min_y..v.min_y + v.h as i32 {
             for z in v.min_z..v.min_z + v.d as i32 {
                 for x in v.min_x..v.min_x + v.w as i32 {
                     let b = w.get(x, y, z);
@@ -1153,9 +1165,16 @@ impl ProofLighting {
                             .get(&palette::effective_state(w, (x, y, z), b).id)
                             .ok_or("Missing dynamic light profile")?
                     } else {
-                        *by_id
+                        by_id
                             .get(b as usize)
-                            .ok_or("Source light profile for pure fluid not yet integrated")?
+                            .copied()
+                            .filter(|&i| i != usize::MAX)
+                            .ok_or_else(|| {
+                                format!(
+                                    "Missing exact light profile for {}",
+                                    palette::game_state(b).name
+                                )
+                            })?
                     };
                     cells.push(i);
                 }
@@ -1240,7 +1259,7 @@ impl ProofLighting {
     ) -> Result<(std::collections::HashSet<world::Key>, usize, usize)> {
         let v = &self.v;
         let mut cells = Vec::with_capacity(v.len());
-        for y in 0..v.h as i32 {
+        for y in v.min_y..v.min_y + v.h as i32 {
             for z in v.min_z..v.min_z + v.d as i32 {
                 for x in v.min_x..v.min_x + v.w as i32 {
                     let b = w.get(x, y, z);
@@ -1250,7 +1269,16 @@ impl ProofLighting {
                             .get(&palette::effective_state(w, (x, y, z), b).id)
                             .ok_or("Missing dynamic light profile")?
                     } else {
-                        self.by_id[b as usize]
+                        self.by_id
+                            .get(b as usize)
+                            .copied()
+                            .filter(|&i| i != usize::MAX)
+                            .ok_or_else(|| {
+                                format!(
+                                    "Missing exact light profile for {}",
+                                    palette::game_state(b).name
+                                )
+                            })?
                     };
                     cells.push(i);
                 }
@@ -1328,7 +1356,14 @@ impl ProofLighting {
         self.v
             .at(p.0, p.1, p.2)
             .map(|i| (self.block[i], self.sky[i]))
-            .unwrap_or((0, if p.1 >= world::HEIGHT { 15 } else { 0 }))
+            .unwrap_or((
+                0,
+                if p.1 >= self.v.min_y + self.v.h as i32 {
+                    15
+                } else {
+                    0
+                },
+            ))
     }
     pub fn smooth_cube(
         &self,
@@ -1349,7 +1384,11 @@ impl ProofLighting {
                     .unwrap_or(crate::ao::Cell {
                         packed: crate::lightdata::pack(
                             0,
-                            if p.1 >= world::HEIGHT { 15 } else { 0 },
+                            if p.1 >= self.v.min_y + self.v.h as i32 {
+                                15
+                            } else {
+                                0
+                            },
                         ),
                         shade: 1.,
                         permeable: true,
@@ -1371,4 +1410,80 @@ impl ProofLighting {
         let rgb = crate::ao::sample_table(&self.table, crate::lightdata::pack(b as u32, s as u32));
         rgb.map(|c| c * shade)
     }
+}
+
+#[test]
+fn original_runtime_light_profiles_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_RUNTIME_LIGHT_PROFILES") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let output =
+        std::env::temp_dir().join(format!("xyocraft-runtime-light-{}", std::process::id()));
+    std::fs::create_dir_all(&output).unwrap();
+    println!("{}", verify(&dir, &output).unwrap());
+    let states = parse_table(&std::fs::read_to_string(dir.join("states.tsv")).unwrap()).unwrap();
+    for b in 0..=world::MAX_STATE {
+        let key = palette::game_state(b);
+        assert!(
+            states.iter().any(|s| s.state.id == key.id),
+            "missing source profile {} {:?}",
+            key.name,
+            key.properties
+        );
+    }
+    let mut w = world::World::new_flat(
+        2641,
+        world::FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![world::STONE; 65],
+        },
+    );
+    w.stream(8., 8., 3);
+    let p = (15, -16, 8);
+    // Make a tiny cavity below sea level; check real full-height indices, not translated local y.
+    for x in 12..=19 {
+        for z in 5..=11 {
+            for y in -19..=-13 {
+                w.set((x, y, z), world::AIR);
+            }
+        }
+    }
+    w.set(p, world::REDSTONE_ORE);
+    let mut light = ProofLighting::build(&w, &dir, [[0; 3]; 256], Some(&dir), (0, 0)).unwrap();
+    assert_eq!(light.levels((16, -16, 8)).0, 0);
+    let oracle = std::fs::read_to_string(dir.join("source-negative-redstone-light.tsv")).unwrap();
+    let check = |stage: i32, light: &ProofLighting| {
+        let mut rows = 0;
+        for l in oracle.lines() {
+            let v = l
+                .split_whitespace()
+                .map(|s| s.parse::<i32>().unwrap())
+                .collect::<Vec<_>>();
+            if v[0] != stage {
+                continue;
+            }
+            assert_eq!(
+                light.levels((v[1], v[2], v[3])).0,
+                v[4] as u8,
+                "actual source negative-Y redstone {l}"
+            );
+            rows += 1;
+        }
+        assert_eq!(rows, 392);
+    };
+    check(0, &light);
+    w.activate_redstone(p);
+    let (_dirty, _, _) = light.update(&w, true).unwrap();
+    assert_eq!(light.levels(p).0, 9);
+    assert_eq!(light.levels((16, -16, 8)).0, 8);
+    assert_eq!(light.levels((17, -16, 8)).0, 7);
+    check(1, &light);
+    w.set(p, world::REDSTONE_ORE);
+    light.update(&w, true).unwrap();
+    assert_eq!(light.levels((16, -16, 8)).0, 0);
+    check(2, &light);
+    std::fs::remove_file(output.join("bounded-light-propagation.json")).unwrap();
+    std::fs::remove_dir(output).unwrap();
 }

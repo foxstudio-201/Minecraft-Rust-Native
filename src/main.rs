@@ -7145,6 +7145,78 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             .map_err(|e| e.to_string())?;
                         fs::write(dir.join("dynamic-light-proof.txt"),format!("actual_world_interact_break=PASS\nblock_light_before=14\nafter_break=0\nafter_place=14\nafter_reload=14\nincremental_remove_with_full_verify_ms={remove_ms}\nincremental_place_with_full_verify_ms={place_ms}\nremove_affected_chunks_block_sky_queue={removal:?}\nplace_affected_chunks_block_sky_queue={placement:?}\nincremental_equals_full_volume=PASS\ncross_chunk_block_light_11_0_11=PASS\nnormal_world_mutation_code=PASS\n")).map_err(|e|e.to_string())?;
                         renderer.set_proof_sky(None, 0, 0.);
+                        // A real Normal source cave and its original light/AO profiles at negative y.
+                        // The single redstone block is an explicitly edited QA target.
+                        let redstone_dir = profiles
+                            .parent()
+                            .ok_or("Missing source light QA parent")?
+                            .with_file_name("milestone-120dev-light-profiles-reference");
+                        let mut red_scene = new_normal_world(&cfg, 2641)?;
+                        let mut red_camera = red_scene.spawn();
+                        red_camera.x = 17.5;
+                        red_camera.y = -6.12;
+                        red_camera.z = 11.5;
+                        red_camera.yaw = 90.;
+                        red_camera.pitch = 0.;
+                        red_camera.motion_position = None;
+                        red_camera.selected = 0;
+                        red_camera.set_inventory_stack(27, ItemStack::new(STICK, 1));
+                        red_scene.stream(red_camera.x, red_camera.z, 3);
+                        let red_pos = (21, -5, 11);
+                        assert_eq!(red_scene.get(20, -5, 11), AIR);
+                        assert!(red_scene.set(red_pos, REDSTONE_ORE));
+                        let red_light = lightblocks::ProofLighting::build(
+                            &red_scene,
+                            &redstone_dir,
+                            tables[0],
+                            Some(&redstone_dir),
+                            World::key(17, 11),
+                        )?;
+                        let red_before = red_light.levels((20, -5, 11)).0;
+                        renderer.set_proof_lighting(Some(red_light));
+                        renderer.sync(&mut red_scene, &red_camera);
+                        renderer.draw(&red_scene, &red_camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-redstone-unlit.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        assert!(red_scene.interact_item(&mut red_camera, true));
+                        assert_eq!(
+                            red_scene.get(red_pos.0, red_pos.1, red_pos.2),
+                            REDSTONE_ORE_LIT
+                        );
+                        renderer.update_proof_lighting(&red_scene, true)?;
+                        renderer.sync(&mut red_scene, &red_camera);
+                        renderer.draw(&red_scene, &red_camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-redstone-lit.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        let actual = lightblocks::ProofLighting::build(
+                            &red_scene,
+                            &redstone_dir,
+                            tables[0],
+                            Some(&redstone_dir),
+                            World::key(17, 11),
+                        )?;
+                        assert_eq!(actual.levels(red_pos).0, 9);
+                        assert_eq!(actual.levels((20, -5, 11)).0, 8);
+                        let red_save = dir.join("native-redstone-lit-world.xyo");
+                        red_scene
+                            .save(&red_save, &red_camera)
+                            .map_err(|e| e.to_string())?;
+                        let (restored, _) = World::restore_with_source(&red_save, |seed| {
+                            open_source_terrain(&cfg, seed)
+                        })
+                        .map_err(|e| e.to_string())?;
+                        assert_eq!(
+                            restored.get(red_pos.0, red_pos.1, red_pos.2),
+                            REDSTONE_ORE_LIT
+                        );
+                        red_scene.set(red_pos, REDSTONE_ORE);
+                        renderer.update_proof_lighting(&red_scene, true)?;
+                        renderer.sync(&mut red_scene, &red_camera);
+                        renderer.draw(&red_scene, &red_camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-redstone-reset.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        fs::write(dir.join("native-redstone-light-proof.txt"),format!("source_profiles=297\nsource_vertical_world_height=384\nsource_world_min_y=-64\nredstone_edited_native_normal_fixture=true\nsource_redstone_right_click_activation=true\nblocklight_before={red_before}\nredstone_emission=9\nneighbor_blocklight=8\nsource_incremental_equals_full=true\nsource_lit_save_reopen=true\nnormal_default_full_lighting_not_yet_enabled=true\n")).map_err(|e|e.to_string())?;
+
                         renderer.set_proof_lighting(None);
                         fs::write(dir.join("source-environment-render-proof.txt"),format!("{report}actual_world_mesh=PASS\nnear_glowstone={near:?}\nroof_opening={sky:?}\nstone_cube_AO={}\nnoncube_AO=false\nexplicit_bounded_fixture=true\nnormal_play_lighting_not_enabled=true\n",cfg.ao_reference.is_some())).map_err(|e|e.to_string())?;
                     }
@@ -7657,7 +7729,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             } else {
                                 0.
                             };
-                            w.travel_tick_controls(
+                            let redstone_stepped = w.gameplay_travel_tick(
                                 &mut p,
                                 f,
                                 side,
@@ -7666,6 +7738,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 active && down(VK_SHIFT as i32),
                                 true,
                             );
+                            if redstone_stepped && live_table.is_some() {
+                                renderer.update_proof_lighting(&w, false)?;
+                            }
                             camera_eye_old = camera_eye;
                             camera_eye += (p.pose.eye() - camera_eye) * 0.5;
                             food_use.tick(&mut p, active && r);
