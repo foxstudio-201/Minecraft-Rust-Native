@@ -2498,5 +2498,20 @@
       "Complete vanilla worldgen, structures and mobs remain ongoing.",
       "Diagnostic glowstone illuminates source formation without editing it."
     ]
+  },
+  "sourceSnowyStates": {
+    "checkpoint": "14.4-dev",
+    "verifiedExeSha256": "D06FD0610F3DEA8DBD84055D74B90905CF3C318D9BE086770A9639445F31E88D",
+    "nativeTests": 160,
+    "sourceSnowyStates": 3,
+    "sourceFreezeColumns": 2048,
+    "sourceFreezeWrites": 1103,
+    "sourceFreezeBiomes": 8,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true source_three_snowy_states=true rightclick_snow_consumed=true wide_save_reopen_exact=true removing_snow_restores_dry=true natural_freeze_not_enabled=true\n",
+    "limitations": [
+      "Natural freeze stage10 is not enabled: source ice rendering and interaction need completion.",
+      "Original ice profiles measured but not connected.",
+      "Complete vanilla world features remain ongoing."
+    ]
   }
 }

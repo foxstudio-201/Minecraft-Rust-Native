@@ -199,13 +199,7 @@ impl IceDecor {
         let mut solid = BTreeMap::new();
         let mut snow_support = BTreeMap::new();
         let mut crystal_support = BTreeMap::new();
-        for b in (0..=MAX_STATE)
-            .chain(
-                (crate::source_catalog::BLOCK_BASE + crate::lichen::RAW_START)
-                    ..=(crate::source_catalog::BLOCK_BASE + crate::lichen::RAW_END),
-            )
-            .chain([crate::dripstone::BLOCK])
-        {
+        for b in crate::world::playable_block_ids() {
             let state = crate::palette::game_state(b);
             let key = crate::registry::key(&state.name, &state.properties);
             let row = all

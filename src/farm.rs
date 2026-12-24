@@ -1,6 +1,6 @@
 use crate::world::*;
 pub fn can_till(b: NativeId, above: NativeId, face_y: i32) -> bool {
-    matches!(b, GRASS | DIRT | 130) && above == AIR && face_y != -1
+    matches!(crate::snowy::dry(b), GRASS | DIRT | 130) && above == AIR && face_y != -1
 }
 pub fn can_plant(b: NativeId, above: NativeId, face_y: i32) -> bool {
     farmland(b)

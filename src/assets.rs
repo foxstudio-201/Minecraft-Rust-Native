@@ -1321,6 +1321,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain(crate::world::GOLD_ORE..=crate::world::DEEPSLATE_LAPIS_ORE)
         .chain(crate::world::CLAY..=crate::world::DEEPSLATE_EMERALD_ORE)
         .chain([crate::dripstone::BLOCK])
+        .chain(crate::snowy::STATES)
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;
@@ -1574,3 +1575,31 @@ fn original_magma_atlas_animation_when_supplied() {
 }
 
 use crate::world::NativeId;
+
+#[test]
+fn source_snowy_cube_models_when_supplied() {
+    let Ok(_) = std::env::var("XYO_FREEZE_SURFACE_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = Reference::open(&jar, None, &[]).unwrap();
+    for b in crate::snowy::STATES {
+        let name = crate::palette::game_state(b)
+            .name
+            .strip_prefix("minecraft:")
+            .unwrap();
+        let json = r
+            .json(&format!("assets/minecraft/blockstates/{name}.json"))
+            .unwrap();
+        assert!(json["variants"]["snowy=true"].is_object());
+        let mut tiles = Vec::new();
+        let meshes = source_cube(&mut r, b, &mut tiles, [82, 174, 48]).unwrap();
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(meshes[0].1.len(), 6);
+        assert!(
+            tiles.iter().flatten().any(|l| l.path.contains("snow")),
+            "{name}: source snowy face missing"
+        );
+        println!("source_snowy_model={name} quads=6 original_snow_texture=true");
+    }
+}

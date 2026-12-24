@@ -460,6 +460,7 @@ impl Loot {
         for b in (1..=MAX_STATE)
             .chain([crate::dripstone::BLOCK])
             .chain(crate::pointed::START..=crate::pointed::END)
+            .chain(crate::snowy::STATES)
         {
             let name = &crate::palette::game_state(b).name;
             let Some((hard, correct)) = hardness(name) else {

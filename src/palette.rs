@@ -69,6 +69,7 @@ pub fn game_state(b: NativeId) -> &'static State {
     if crate::lichen::is_lichen(b)
         || b == crate::dripstone::BLOCK
         || crate::pointed::profile(b).is_some()
+        || crate::snowy::STATES.contains(&b)
     {
         return crate::source_catalog::installed()
             .expect("Lichen source registry")
@@ -228,6 +229,7 @@ pub fn gameplay(s: &State) -> Option<NativeId> {
     if s.name == "minecraft:glow_lichen"
         || s.name == "minecraft:dripstone_block"
         || s.name == "minecraft:pointed_dripstone"
+        || s.properties.get("snowy").is_some_and(|v| v == "true")
     {
         return crate::source_catalog::installed()
             .ok()?
@@ -236,6 +238,7 @@ pub fn gameplay(s: &State) -> Option<NativeId> {
                 crate::lichen::is_lichen(b)
                     || b == crate::dripstone::BLOCK
                     || crate::pointed::profile(b).is_some()
+                    || crate::snowy::STATES.contains(&b)
             });
     }
     let ids = GAME_IDS.get_or_init(|| {

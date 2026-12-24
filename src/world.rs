@@ -120,6 +120,17 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::lichen::is_lichen(b)
         || b == crate::dripstone::BLOCK
         || crate::pointed::profile(b).is_some()
+        || crate::snowy::STATES.contains(&b)
+}
+pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
+    (0..=MAX_STATE)
+        .chain(
+            (crate::source_catalog::BLOCK_BASE + crate::lichen::RAW_START)
+                ..=(crate::source_catalog::BLOCK_BASE + crate::lichen::RAW_END),
+        )
+        .chain([crate::dripstone::BLOCK])
+        .chain(crate::pointed::START..=crate::pointed::END)
+        .chain(crate::snowy::STATES)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -297,6 +308,9 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
     match b {
         crate::dripstone::BLOCK | crate::dripstone::ITEM => Some("cube/dripstone_block".into()),
+        crate::snowy::GRASS_SNOWY => Some("cube/grass_block/snowy=true".into()),
+        crate::snowy::PODZOL_SNOWY => Some("cube/podzol/snowy=true".into()),
+        crate::snowy::MYCELIUM_SNOWY => Some("cube/mycelium/snowy=true".into()),
         LOG_X => Some("cube/oak_log/axis=x".into()),
         LOG_Z => Some("cube/oak_log/axis=z".into()),
         DEEPSLATE => Some("cube/deepslate/axis=y".into()),
@@ -529,7 +543,7 @@ pub fn sapling(b: NativeId) -> bool {
     matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
 }
 pub fn sapling_soil(b: NativeId) -> bool {
-    matches!(b, GRASS | DIRT)
+    matches!(crate::snowy::dry(b), GRASS | DIRT)
 }
 pub fn farmland(b: NativeId) -> bool {
     (FARMLAND_START..=FARMLAND_END).contains(&b)
@@ -1578,6 +1592,9 @@ impl World {
             let v = (x + dx, y + dy, z + dz);
             let id = self.get(v.0, v.1, v.2);
             if let Some(next) = crate::ice_placement::update_neighbor(self, v, id, p) {
+                self.set(v, next);
+            }
+            if let Some(next) = crate::snowy::neighbor(self, v, id, p) {
                 self.set(v, next);
             }
             if let Some(next) = crate::lichen::neighbor(self, v, id, p) {
@@ -2805,7 +2822,10 @@ impl World {
         {
             return false;
         }
-        if !self.set(neighbor, target) {
+        if !self.set(
+            neighbor,
+            crate::snowy::state(target, self.get(neighbor.0, neighbor.1 + 1, neighbor.2)),
+        ) {
             return false;
         }
         if !crate::collision::pose_fits(self, p.physical_position(), p.pose) {

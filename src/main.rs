@@ -1150,6 +1150,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_SNOWY_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            snowy_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("snowy-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -11910,6 +11922,121 @@ unsafe fn pointed_gen_world_proof(
         )
         .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-pointed-gen-proof.txt"),format!("normal_source_world=true generator_v19=true new_since_v18=true source_generated_pointed_count={} selected_pos={target:?} exact_source_state={state} inspection_light={lamp:?} no_manual_formation_edits=true save_reopen_exact=true\n",natural.len())).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+mod freeze_surface;
+
+mod snowy;
+
+#[inline(never)]
+unsafe fn snowy_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        for x in -1..=0 {
+            for z in -1..=0 {
+                w.load_chunk((x, z));
+            }
+        }
+        let y = 180;
+        for x in -4..=4 {
+            for z in -2..=5 {
+                w.set((x, y - 1, z), STONE);
+                for h in y..=y + 4 {
+                    w.set((x, h, z), AIR);
+                }
+            }
+        }
+        let bases = [
+            GRASS,
+            terrain_id("podzol").unwrap(),
+            terrain_id("mycelium").unwrap(),
+        ];
+        for i in 0..3 {
+            w.set(((i as i32 - 1) * 2, y, 0), bases[i]);
+        }
+        let mut p = w.spawn();
+        p.x = 0.5;
+        p.y = y as f32;
+        p.z = 4.5;
+        p.yaw = 0.;
+        p.pitch = -10.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = true;
+        p.selected = 0;
+        for i in 0..37 {
+            p.set_inventory_stack(i, ItemStack::EMPTY)
+        }
+        p.set_inventory_stack(27, ItemStack::new(SNOW_START, 3));
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-source-snowy-before.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        for i in 0..3 {
+            let x = (i as i32 - 1) * 2;
+            p.x = x as f32 + 0.5;
+            p.y = y as f32;
+            p.z = 2.7;
+            p.yaw = 0.;
+            p.pitch = -15.;
+            let h = w
+                .hit(p.eye(), p.direction(), 4.5)
+                .ok_or("Snowy top target missed")?;
+            assert_eq!(h.block, (x, y, 0));
+            assert_eq!(h.face, (0, 1, 0));
+            assert!(w.interact_item(&mut p, true));
+            assert_eq!(w.get(x, y, 0), snowy::STATES[i]);
+            assert_eq!(w.get(x, y + 1, 0), SNOW_START);
+        }
+        p.x = 0.5;
+        p.z = 4.5;
+        p.pitch = -10.;
+        assert_eq!(p.hotbar[0], AIR);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-source-snowy-after.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("snowy-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        for i in 0..3 {
+            assert_eq!(w.get((i as i32 - 1) * 2, y, 0), snowy::STATES[i]);
+        }
+        p.x = 0.5;
+        p.y = y as f32;
+        p.z = 2.7;
+        p.yaw = 0.;
+        p.pitch = -15.;
+        let h = w
+            .hit(p.eye(), p.direction(), 4.5)
+            .ok_or("Snow layer not visible")?;
+        assert_eq!(h.block, (0, y + 1, 0));
+        assert!(w.interact_item(&mut p, false));
+        assert_eq!(w.get(0, y, 0), bases[1]);
+        p.z = 4.5;
+        p.pitch = -10.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-source-snowy-removed.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-snowy-proof.txt"),"normal_source_world=true diagnostic_platform=true source_three_snowy_states=true rightclick_snow_consumed=true wide_save_reopen_exact=true removing_snow_restores_dry=true natural_freeze_not_enabled=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }
