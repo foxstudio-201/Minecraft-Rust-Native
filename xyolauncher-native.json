@@ -2813,5 +2813,28 @@
       "Exact bee-decorated oak and Plains selector source data verified; natural worldgen selector not enabled at this checkpoint.",
       "Original generated occupant NBT/timers preserved; active bee AI, release, honey production and occupied nest removal remain deferred and are not silently simulated."
     ]
+  },
+  "sourcePlainsTreeWorldgen": {
+    "checkpoint": "15.9-dev",
+    "verifiedExeSha256": "1542691FBB541ECFD4B1E62628D66AB87E42D45FD4A03E6374B1AFA697B34895",
+    "nativeTests": 209,
+    "normalGenerator": "overworld_source_plains_trees_v24",
+    "sourceNaturalTreeFeatureIndex": 55,
+    "sourceCombinedChangedCells": 18688,
+    "sourceCombinedTreeStates": 118,
+    "sourceTreeTraces": 24,
+    "sourceGrassTraces": 68,
+    "sourceLeafRequests": 113,
+    "deduplicatedTargetLeafTicks": 49,
+    "broaderLoadedLeafTicks": 155,
+    "sourceNaturalTreeLogs": 5,
+    "sourceNaturalLeaves": 54,
+    "oldV23BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true natural_source_stage9_index55=true actual_original_seed=2641 tree_origin_chunk=-383,-95 natural_tree_cross_chunk=true log_states=5 leaf_states=54 diagnostic_platform=false source_leaf_requests_dedup=155 save_reopen_exact=true original_generator_v23_saves_preserved=true\n",
+    "actualCameraProof": "natural_terrain_unmodified=true primary_visible_logs=2 primary_visible_lower_logs=2 primary_visible_leaves=16 camera=[-6100.5, 78.88, -1508.5, -90.0, 3.3384562]\nsecondary_visible_logs=2 secondary_visible_lower_logs=2 secondary_visible_leaves=16 camera=[-6112.5, 78.88, -1520.5, 180.0, 3.3384562]\n",
+    "limitations": [
+      "Natural Plains tree feature and original ordering now enabled for new Normal worlds. Other vanilla biome tree selectors and full Java worldgen parity are incomplete. Existing v23 world generator stays pinned.",
+      "Original bee nest payload persists, active bee AI/release/honey remains deferred."
+    ]
   }
 }

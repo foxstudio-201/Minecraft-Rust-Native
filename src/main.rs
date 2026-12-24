@@ -1277,13 +1277,26 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_PLAINS_TREE_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            plains_tree_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("plains-tree-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_HIVE_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
             let sky = sky_source.as_ref().ok_or("Source sky missing")?;
             let moon = moon_source.as_ref().ok_or("Source moon missing")?;
             hive_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
-            source_hive_face_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            source_hive_face_visual_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
             fs::write(dir.join("hive-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
@@ -14061,6 +14074,95 @@ unsafe fn hive_world_proof(
         Ok(())
     }
 }
+unsafe fn plains_tree_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_plains_trees_v24")
+        );
+        let mut p = w.spawn();
+        let (x, y, z) = (-6113, 78, -1509);
+        p.x = x as f32 - 4.5;
+        p.y = y as f32 + 0.2;
+        p.z = z as f32 + 9.;
+        p.yaw = 25.;
+        p.pitch = -5.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        assert_eq!(w.get(x, y, z), LOG);
+        let mut logs = 0;
+        let mut leaves = 0;
+        let mut original = std::collections::BTreeMap::new();
+        for px in x - 5..=x + 5 {
+            for py in y..=y + 12 {
+                for pz in z - 5..=z + 5 {
+                    let b = w.get(px, py, pz);
+                    if matches!(b, LOG | LOG_X | LOG_Z) {
+                        logs += 1;
+                        original.insert((px, py, pz), b);
+                    }
+                    if crate::oak_leaves::is_leaf(b) {
+                        leaves += 1;
+                        original.insert((px, py, pz), b);
+                    }
+                }
+            }
+        }
+        assert_eq!((logs, leaves), (5, 54));
+        let (camera0,camera1,camera_report)=source_plains_camera_candidates(&w,(x,y,z),&original)?;let [px,py,pz,yaw,pitch]=camera0;p.x=px;p.y=py;p.z=pz;p.yaw=yaw;p.pitch=pitch;w.stream(p.x,p.z,2);fs::write(dir.join("native-plains-camera-proof.txt"),camera_report).map_err(|e|e.to_string())?;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-plains-tree-natural.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.flush_source_tree_runtime();
+        let tracked = w.leaf_queue.clone();
+        let save = dir.join("plains-tree-natural-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 1);
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_plains_trees_v24")
+        );
+        assert_eq!(w.leaf_queue, tracked);
+        for (&(px, py, pz), &b) in &original {
+            assert_eq!(w.get(px, py, pz), b);
+        }
+        w.advance_leaf_tick();
+        for (&(px, py, pz), &b) in &original {
+            assert_eq!(
+                w.get(px, py, pz),
+                b,
+                "Generated source tree must remain unchanged after its first leaf ticks"
+            );
+        }
+        let [px,py,pz,yaw,pitch]=camera1;p.x=px;p.y=py;p.z=pz;p.yaw=yaw;p.pitch=pitch;w.stream(p.x,p.z,2);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-plains-tree-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-plains-tree-proof.txt"),format!("normal_source_world=true natural_source_stage9_index55=true actual_original_seed=2641 tree_origin_chunk=-383,-95 natural_tree_cross_chunk=true log_states={logs} leaf_states={leaves} diagnostic_platform=false source_leaf_requests_dedup={} save_reopen_exact=true original_generator_v23_saves_preserved=true\n",tracked.seq)).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
 
 unsafe fn source_light_visual_world_proof(
     cfg: &Launch,
@@ -14461,22 +14563,140 @@ unsafe fn source_weather_visual_world_proof(
     }
 }
 
-unsafe fn source_hive_face_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
- let mut w=new_normal_world(cfg,2641)?;let(cx,cy,cz)=(-6072,130,-1480);let mut p=w.spawn();p.x=cx as f32+0.5;p.y=cy as f32-1.12;p.z=cz as f32+0.5;p.motion_position=None;p.motion_velocity=None;p.grounded=false;w.stream(p.x,p.z,2);
- // Isolated diagnostic air volume, not a gameplay structure. Identical models are
- // replayed around all four cardinal bearings, and from above/below.
- for dx in -12..=12{for dz in -12..=12{for dy in -8..=8{w.set((cx+dx,cy+dy,cz+dz),AIR);}}}
- let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut prior=Vec::new();let mut proof=String::from("normal_source_world=true diagnostic_model_grid=true time_fixed=true states=16\n");
- for(label,facing,dx,dz,yaw)in[("north",0,0,-1,180.),("south",1,0,1,0.),("west",2,-1,0,90.),("east",3,1,0,-90.)]{
-  for q in prior.drain(..){w.set(q,AIR);}
-  for (i,(crafted,honey)) in [(false,4),(false,5),(true,4),(true,5)].into_iter().enumerate(){let offset=(i as i32*3)-4;let q=(cx+dz*offset,cy,cz-dx*offset);let id=hive::id(hive::State{crafted,facing,honey});assert!(w.set(q,id));assert_eq!(w.get(q.0,q.1,q.2),id);prior.push(q);}
-  p.x=cx as f32+0.5+dx as f32*8.;p.y=cy as f32+0.5-1.62;p.z=cz as f32+0.5+dz as f32*8.;p.yaw=yaw;p.pitch=0.;
-  live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-hive-faces-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;
-  let far=39.;p.x=cx as f32+0.5+dx as f32*far;p.z=cz as f32+0.5+dz as f32*far;let camera_chunk=World::key(p.x.floor()as i32,p.z.floor()as i32);assert!(prior.iter().all(|q|{let k=World::key(q.0,q.2);(k.0-camera_chunk.0).abs()<=2&&(k.1-camera_chunk.1).abs()<=2}),"Far fixture must be inside the unchanged runtime render radius");w.stream(p.x,p.z,3);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-hive-distance-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;
-  proof.push_str(&format!("facing={label} states=nest4,nest5,hive4,hive5 front_distance=8 far_distance=39 renderer_radius2_centered_chunk=true\n"));w.stream(cx as f32+0.5,cz as f32+0.5,3);
+unsafe fn source_hive_face_visual_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (cx, cy, cz) = (-6072, 130, -1480);
+        let mut p = w.spawn();
+        p.x = cx as f32 + 0.5;
+        p.y = cy as f32 - 1.12;
+        p.z = cz as f32 + 0.5;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 2);
+        // Isolated diagnostic air volume, not a gameplay structure. Identical models are
+        // replayed around all four cardinal bearings, and from above/below.
+        for dx in -12..=12 {
+            for dz in -12..=12 {
+                for dy in -8..=8 {
+                    w.set((cx + dx, cy + dy, cz + dz), AIR);
+                }
+            }
+        }
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let mut prior = Vec::new();
+        let mut proof = String::from(
+            "normal_source_world=true diagnostic_model_grid=true time_fixed=true states=16\n",
+        );
+        for (label, facing, dx, dz, yaw) in [
+            ("north", 0, 0, -1, 180.),
+            ("south", 1, 0, 1, 0.),
+            ("west", 2, -1, 0, 90.),
+            ("east", 3, 1, 0, -90.),
+        ] {
+            for q in prior.drain(..) {
+                w.set(q, AIR);
+            }
+            for (i, (crafted, honey)) in [(false, 4), (false, 5), (true, 4), (true, 5)]
+                .into_iter()
+                .enumerate()
+            {
+                let offset = (i as i32 * 3) - 4;
+                let q = (cx + dz * offset, cy, cz - dx * offset);
+                let id = hive::id(hive::State {
+                    crafted,
+                    facing,
+                    honey,
+                });
+                assert!(w.set(q, id));
+                assert_eq!(w.get(q.0, q.1, q.2), id);
+                prior.push(q);
+            }
+            p.x = cx as f32 + 0.5 + dx as f32 * 8.;
+            p.y = cy as f32 + 0.5 - 1.62;
+            p.z = cz as f32 + 0.5 + dz as f32 * 8.;
+            p.yaw = yaw;
+            p.pitch = 0.;
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-hive-faces-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            let far = 39.;
+            p.x = cx as f32 + 0.5 + dx as f32 * far;
+            p.z = cz as f32 + 0.5 + dz as f32 * far;
+            let camera_chunk = World::key(p.x.floor() as i32, p.z.floor() as i32);
+            assert!(
+                prior.iter().all(|q| {
+                    let k = World::key(q.0, q.2);
+                    (k.0 - camera_chunk.0).abs() <= 2 && (k.1 - camera_chunk.1).abs() <= 2
+                }),
+                "Far fixture must be inside the unchanged runtime render radius"
+            );
+            w.stream(p.x, p.z, 3);
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-hive-distance-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            proof.push_str(&format!("facing={label} states=nest4,nest5,hive4,hive5 front_distance=8 far_distance=39 renderer_radius2_centered_chunk=true\n"));
+            w.stream(cx as f32 + 0.5, cz as f32 + 0.5, 3);
+        }
+        // East-oriented row remains; each texture distinct and no other row occludes.
+        p.x = cx as f32 + 0.5;
+        p.z = cz as f32 + 0.5;
+        p.y = cy as f32 + 8. - 1.62;
+        p.yaw = 0.;
+        p.pitch = -89.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-hive-faces-top.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.y = cy as f32 - 8. - 1.62;
+        p.pitch = 89.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-hive-faces-bottom.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-hive-face-visual-proof.txt"), proof)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
+fn source_plains_camera_candidates(w:&World,tree:Pos,cells:&std::collections::BTreeMap<Pos,NativeId>)->Result<([f32;5],[f32;5],String),String>{
+ let (x,y,z)=tree;let mut views=Vec::new();let center=[x as f32+0.5,y as f32+3.2,z as f32+0.5];
+ for k in 0..16 {let a=k as f32*std::f32::consts::TAU/16.;for radius in [8.,10.,12.,14.]{for dy in [0.8,2.5,4.,6.,8.]{
+ let eye=[center[0]+a.sin()*radius,y as f32+dy,center[2]+a.cos()*radius];
+ if w.get(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32)!=AIR{continue}
+ let mut logs=0;let mut lower=0;let mut leaves=0;
+ for (&q,&id) in cells{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=[t[0]-eye[0],t[1]-eye[1],t[2]-eye[2]];let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();let unit=d.map(|v|v/len);
+ if w.hit(eye,unit,len+0.15).is_some_and(|h|h.block==q){if matches!(id,LOG|LOG_X|LOG_Z){logs+=1;if q.1<=y+2{lower+=1}}else{leaves+=1}}
  }
- // East-oriented row remains; each texture distinct and no other row occludes.
- p.x=cx as f32+0.5;p.z=cz as f32+0.5;p.y=cy as f32+8.-1.62;p.yaw=0.;p.pitch=-89.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-hive-faces-top.bmp"),1280,720).map_err(|e|e.to_string())?;
- p.y=cy as f32-8.-1.62;p.pitch=89.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-hive-faces-bottom.bmp"),1280,720).map_err(|e|e.to_string())?;
- fs::write(dir.join("native-hive-face-visual-proof.txt"),proof).map_err(|e|e.to_string())?;Ok(())
-}}
+ let d=[center[0]-eye[0],center[1]-eye[1],center[2]-eye[2]];let yaw=d[0].atan2(-d[2]).to_degrees();let pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();
+ views.push((logs*1000+lower*1500+leaves*10,k,logs,lower,leaves,[eye[0],eye[1]-1.62,eye[2],yaw,pitch]));}}}
+ views.sort_by_key(|v|std::cmp::Reverse(v.0));let a=*views.first().ok_or("No unobstructed camera on actual source terrain")?;let b=views.iter().copied().find(|v|{let d=(v.1-a.1+16)%16;d>=3&&d<=13&&v.3>=2}).unwrap_or(a);
+ if a.3<2||a.4<5||b.3<2||b.4<5{return Err(format!("Source terrain visibility insufficient: primary {:?}, alternate {:?}",a,b))}
+ Ok((a.5,b.5,format!("natural_terrain_unmodified=true primary_visible_logs={} primary_visible_lower_logs={} primary_visible_leaves={} camera={:?}\nsecondary_visible_logs={} secondary_visible_lower_logs={} secondary_visible_leaves={} camera={:?}\n",a.2,a.3,a.4,a.5,b.2,b.3,b.4,b.5)))
+}

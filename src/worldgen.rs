@@ -3051,6 +3051,11 @@ pub struct SourceTerrain {
     freeze_gen: Option<std::sync::Arc<crate::freeze_gen::FreezeGen>>,
     freeze_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
     source_freeze_chunks: std::collections::HashMap<(i32, i32), bool>,
+    plains_tree: Option<std::sync::Arc<crate::oak_tree::OakSpec>>,
+    plain_tree_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
+    plain_hives: std::collections::BTreeMap<crate::ore_feature::Pos, crate::oak_tree::HivePlan>,
+    plain_leaf_requests: Vec<((i32, i32), crate::ore_feature::Pos)>,
+    plain_leaf_states: std::collections::BTreeMap<crate::ore_feature::Pos, NativeId>,
     fern_gen_enabled: bool,
     tall_grass_enabled: bool,
     grass_gen: Option<std::sync::Arc<crate::grass_gen::GrassGen>>,
@@ -3133,6 +3138,11 @@ impl SourceTerrain {
             freeze_gen: None,
             freeze_trace: Default::default(),
             source_freeze_chunks: Default::default(),
+            plains_tree: None,
+            plain_tree_trace: Default::default(),
+            plain_hives: Default::default(),
+            plain_leaf_requests: Default::default(),
+            plain_leaf_states: Default::default(),
             fern_gen_enabled: false,
             tall_grass_enabled: false,
             grass_gen: None,
@@ -3464,7 +3474,7 @@ impl SourceTerrain {
         self.fern_gen_enabled = true;
         Ok(self)
     }
-    pub fn enable_latest(self) -> Result<Self> {
+    pub fn enable_v23(self) -> Result<Self> {
         self.enable_v22()?.enable_fern_gen()
     }
     pub fn enable_v15(self) -> Result<Self> {
@@ -3564,10 +3574,32 @@ impl SourceTerrain {
             .enable_canyon(true)?
             .enable_postprocessing(true)
     }
-    pub const LATEST_GENERATOR: &'static str = "overworld_source_fern_v23";
+    pub fn enable_plains_trees(mut self) -> Result<Self> {
+        if !self.fern_gen_enabled {
+            return Err("Plains trees require v23".into());
+        }
+        crate::oak_tree::OakSpec::verify_fancy(&mut self.reference)?;
+        crate::oak_tree::OakSpec::verify_fallen(&mut self.reference)?;
+        crate::oak_tree::OakSpec::verify_beehive(&mut self.reference)?;
+        crate::oak_tree::OakSpec::verify_plains(&mut self.reference)?;
+        crate::oak_tree::OakSpec::verify_plains_placed(&mut self.reference)?;
+        self.plains_tree = Some(std::sync::Arc::new(crate::oak_tree::OakSpec::load(
+            &mut self.reference,
+        )?));
+        Ok(self)
+    }
+    pub fn enable_v24(self) -> Result<Self> {
+        self.enable_v23()?.enable_plains_trees()
+    }
+    pub fn enable_latest(self) -> Result<Self> {
+        self.enable_v24()
+    }
+    pub const LATEST_GENERATOR: &'static str = "overworld_source_plains_trees_v24";
     pub fn generator_marker(&self) -> &'static str {
-        if self.fern_gen_enabled {
+        if self.plains_tree.is_some() {
             Self::LATEST_GENERATOR
+        } else if self.fern_gen_enabled {
+            "overworld_source_fern_v23"
         } else if self.tall_grass_enabled {
             "overworld_source_tall_grass_v22"
         } else if self.grass_gen.is_some() {
@@ -3754,7 +3786,9 @@ impl SourceTerrain {
                             }
                             if let Some(g) = &self.grass_gen {
                                 grass_in_palette |= g.mask(biome)
-                                    & if self.fern_gen_enabled {
+                                    & if self.plains_tree.is_some() {
+                                        8191
+                                    } else if self.fern_gen_enabled {
                                         4095
                                     } else if self.tall_grass_enabled {
                                         255
@@ -4091,6 +4125,7 @@ impl SourceTerrain {
         let freeze_gen = self.freeze_gen.clone();
         let mut freeze_mask = false;
         let grass_gen = self.grass_gen.clone();
+        let plains_tree = self.plains_tree.clone();
         let mut grass_mask = 0u16;
         let mut mask = 0u64;
         if !self.ordered_enabled {
@@ -4510,6 +4545,77 @@ impl SourceTerrain {
                 } else {
                     crate::grass_gen::ORDER.as_slice()
                 } {
+                    if i == 1 && grass_mask & (1u16 << 12) != 0 {
+                        if let Some(tree) = &plains_tree {
+                            r.feature_seed(d, 55, 9);
+                            let base = |p: crate::ore_feature::Pos| {
+                                writes
+                                    .get(&p)
+                                    .copied()
+                                    .or_else(|| {
+                                        self.decoration_cells
+                                            .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                                            .and_then(|c| c.get(&p))
+                                            .copied()
+                                    })
+                                    .unwrap_or_else(|| base_cell(p))
+                            };
+                            let solid_top = |p| {
+                                crate::decorators::source_sturdy_face(base(p), 1)
+                                    .expect("Missing source tree support profile")
+                            };
+                            let survive = |p: crate::ore_feature::Pos| {
+                                crate::grass_gen::supports_short_grass(base((p.0, p.1 - 1, p.2)))
+                            };
+                            let ocean = |x, z| {
+                                (-64..320)
+                                    .rev()
+                                    .find(|&y| {
+                                        springs.as_ref().unwrap().ocean_floor(base((x, y, z)))
+                                    })
+                                    .map_or(-64, |y| y + 1)
+                            };
+                            let surface = |x, z| {
+                                (-64..320)
+                                    .rev()
+                                    .find(|&y| base((x, y, z)) != AIR)
+                                    .map_or(-64, |y| y + 1)
+                            };
+                            let mut biome = |p: crate::ore_feature::Pos| {
+                                g.biome(12, self.biomes.get([p.0, p.1, p.2]))
+                            };
+                            let placed = tree.place_plains_placed(
+                                (k.0 * 16, k.1 * 16),
+                                &mut r,
+                                &base,
+                                &solid_top,
+                                &survive,
+                                &ocean,
+                                &surface,
+                                &mut biome,
+                                -64,
+                                320,
+                            );
+                            self.plain_tree_trace
+                                .insert(k, (placed.is_some(), r.next_long()));
+                            if let Some((cells, hive)) = placed {
+                                let requested =
+                                    crate::oak_tree::source_leaf_edge_requests(&cells, &base);
+                                self.plain_leaf_requests
+                                    .extend(requested.into_iter().map(|p| (k, p)));
+                                self.plain_leaf_states.extend(
+                                    cells
+                                        .iter()
+                                        .filter(|(_, b)| crate::oak_leaves::is_leaf(**b))
+                                        .map(|(&p, &b)| (p, b)),
+                                );
+                                if let Some(h) = hive {
+                                    self.plain_hives.insert(h.pos, h);
+                                }
+                                writes.extend(cells);
+                            }
+                        }
+                    }
                     if grass_mask & (1u16 << i) != 0 {
                         r.feature_seed(d, crate::grass_gen::INDICES[i], 9);
                         let base = |p: crate::ore_feature::Pos| {
@@ -4716,6 +4822,22 @@ impl SourceTerrain {
             .filter(|(p, _, _)| (p.0.div_euclid(16), p.2.div_euclid(16)) == k)
             .collect()
     }
+    pub fn drain_tree_runtime(
+        &mut self,
+    ) -> (
+        Vec<crate::ore_feature::Pos>,
+        std::collections::BTreeMap<crate::ore_feature::Pos, NativeId>,
+        std::collections::BTreeMap<crate::ore_feature::Pos, crate::oak_tree::HivePlan>,
+    ) {
+        (
+            std::mem::take(&mut self.plain_leaf_requests)
+                .into_iter()
+                .map(|(_, p)| p)
+                .collect(),
+            std::mem::take(&mut self.plain_leaf_states),
+            std::mem::take(&mut self.plain_hives),
+        )
+    }
     pub fn encode_decoration(&self) -> String {
         if !self.ordered_enabled {
             return String::new();
@@ -4748,6 +4870,24 @@ impl SourceTerrain {
             for &(x, z) in &self.processed_post {
                 s += &format!("source_postchunk {x} {z}\n");
             }
+        }
+        if self.plains_tree.is_some() {
+            s += &format!(
+                "source_tree_leaf_requests {}\n",
+                self.plain_leaf_requests.len()
+            );
+            for &((cx, cz), (x, y, z)) in &self.plain_leaf_requests {
+                s += &format!("source_tree_leaf_request {cx} {cz} {x} {y} {z}\n");
+            }
+            s += &format!("source_tree_leaf_states {}\n", self.plain_leaf_states.len());
+            for (&(x, y, z), &b) in &self.plain_leaf_states {
+                s += &format!("source_tree_leaf_state {x} {y} {z} {b}\n");
+            }
+            let mut store = crate::hive::Store::default();
+            for plan in self.plain_hives.values() {
+                assert!(store.insert(plan));
+            }
+            s += &store.encode();
         }
         s
     }
@@ -4843,6 +4983,11 @@ impl SourceTerrain {
                         || self.grass_gen.is_some() && *b == SHORT_GRASS
                         || self.tall_grass_enabled && crate::tall_grass::is_tall(*b)
                         || self.fern_gen_enabled && crate::fern::is_fern(*b)
+                        || self.plains_tree.is_some()
+                            && (matches!(*b, LOG | LOG_X | LOG_Z)
+                                || crate::oak_leaves::is_leaf(*b)
+                                || crate::decorators::is_decorator(*b)
+                                || crate::hive::profile(*b).is_some())
                 })
                 .ok_or_else(|| {
                     format!(
@@ -4946,6 +5091,96 @@ impl SourceTerrain {
                 {
                     return Err("Invalid source post chunk coordinate or duplicate".into());
                 }
+            }
+        }
+        if self.plains_tree.is_some() {
+            for _ in 0..parse_count(it.next(), "source_tree_leaf_requests ", 5_000_000)? {
+                let v = it
+                    .next()
+                    .ok_or("Missing leaf request")?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if v.len() != 6 || v[0] != "source_tree_leaf_request" {
+                    return Err("Invalid source tree leaf request".into());
+                }
+                let k = (
+                    coord(v[1]).ok_or("Leaf origin x")?,
+                    coord(v[2]).ok_or("Leaf origin z")?,
+                );
+                let p = (
+                    coord(v[3]).ok_or("Leaf request x")?,
+                    v[4].parse::<i32>()
+                        .ok()
+                        .filter(|y| (-64..320).contains(y))
+                        .ok_or("Leaf request y")?,
+                    coord(v[5]).ok_or("Leaf request z")?,
+                );
+                if !self.decorated_origins.contains(&k)
+                    || (p.0.div_euclid(16) - k.0).abs() > 1
+                    || (p.2.div_euclid(16) - k.1).abs() > 1
+                {
+                    return Err("Unowned leaf request".into());
+                }
+                self.plain_leaf_requests.push((k, p));
+            }
+            for _ in 0..parse_count(it.next(), "source_tree_leaf_states ", 5_000_000)? {
+                let v = it
+                    .next()
+                    .ok_or("Missing leaf state")?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if v.len() != 5 || v[0] != "source_tree_leaf_state" {
+                    return Err("Invalid source tree leaf state".into());
+                }
+                let p = (
+                    coord(v[1]).ok_or("Leaf state x")?,
+                    v[2].parse::<i32>()
+                        .ok()
+                        .filter(|y| (-64..320).contains(y))
+                        .ok_or("Leaf state y")?,
+                    coord(v[3]).ok_or("Leaf state z")?,
+                );
+                let b = v[4]
+                    .parse::<NativeId>()
+                    .ok()
+                    .filter(|b| crate::oak_leaves::is_leaf(*b))
+                    .ok_or("Invalid generated leaf ID")?;
+                if self
+                    .decoration_cells
+                    .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                    .and_then(|c| c.get(&p))
+                    != Some(&b)
+                    || self.plain_leaf_states.insert(p, b).is_some()
+                {
+                    return Err("Unowned/duplicate leaf state".into());
+                }
+            }
+            let mut store = crate::hive::Store::default();
+            for _ in 0..parse_count(it.next(), "generated_hives ", 100000)? {
+                store
+                    .parse_row(it.next().ok_or("Missing pending source hive")?, -64, 320)
+                    .ok_or("Invalid pending hive")?;
+            }
+            for (p, h) in store.nests {
+                if self
+                    .decoration_cells
+                    .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                    .and_then(|c| c.get(&p))
+                    != Some(&crate::hive::NEST_SOUTH_EMPTY)
+                {
+                    return Err("Unowned pending hive".into());
+                }
+                self.plain_hives.insert(
+                    p,
+                    crate::oak_tree::HivePlan {
+                        pos: p,
+                        occupied_ticks: h
+                            .occupants
+                            .into_iter()
+                            .map(|o| (o.ticks_in_hive, o.min_ticks_in_hive))
+                            .collect(),
+                    },
+                );
             }
         }
         Ok(())
@@ -8259,7 +8494,7 @@ fn source_fern_worldgen_combined_when_supplied() {
         for (label, order) in [("-forward", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
             let mut t = SourceTerrain::open(&jar, None, &table, 2641)
                 .unwrap()
-                .enable_latest()
+                .enable_v23()
                 .unwrap();
             let txt = std::fs::read_to_string(
                 dir.join(format!("source-fern-combined-{region}{label}.tsv")),
@@ -8481,5 +8716,284 @@ fn source_fern_worldgen_combined_when_supplied() {
     assert_eq!((count, large_count, all_count), (256, 142, 66423));
     println!(
         "fern_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
+    );
+}
+
+#[test]
+fn source_plains_tree_worldgen_combined_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_HIVE_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    use std::collections::BTreeMap;
+    let (mut count, mut all_count, mut large_count) = (0, 0, 0);
+    for (region, ox, oz) in [("positive", -383, -95)] {
+        for (label, order) in [("-forward", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_v24()
+                .unwrap();
+            let txt = std::fs::read_to_string(
+                dir.join(format!("source-tree-combined-{region}{label}.tsv")),
+            )
+            .unwrap();
+            let mut freeze_trace = BTreeMap::new();
+            let mut grass_trace = BTreeMap::new();
+            let mut tree_trace = BTreeMap::new();
+            let mut source_requests = Vec::new();
+            let (
+                mut trace,
+                mut cluster_trace,
+                mut pointed_trace,
+                mut old_trace,
+                mut lichen_trace,
+                mut expected_all,
+            ) = (
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+            );
+            let mut posts = Vec::new();
+            let mut expected_large = 0;
+            for l in txt.lines() {
+                let p = l.split_whitespace().collect::<Vec<_>>();
+                match p[0] {
+                    "Q" => {
+                        source_requests.push((
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<i32>().unwrap(),
+                                p[4].parse::<i32>().unwrap(),
+                                p[5].parse::<i32>().unwrap(),
+                            ),
+                        ));
+                    }
+                    "V" => {
+                        let i = p[3].parse::<usize>().unwrap();
+                        if i == 12 {
+                            assert_eq!(p[4], "55");
+                            tree_trace.insert(
+                                (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                                (
+                                    p[5].parse::<bool>().unwrap(),
+                                    p[6].parse::<i64>().unwrap() as u64,
+                                ),
+                            );
+                            continue;
+                        }
+                        assert_eq!(crate::grass_gen::INDICES[i], p[4].parse::<i32>().unwrap());
+                        grass_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                i,
+                            ),
+                            (
+                                p[5].parse::<bool>().unwrap(),
+                                p[6].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "Z" => {
+                        freeze_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "T" => {
+                        pointed_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "C" => {
+                        cluster_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "G" | "L" => {
+                        let map = if p[0] == "G" {
+                            &mut trace
+                        } else {
+                            &mut lichen_trace
+                        };
+                        map.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<bool>().unwrap(),
+                                p[4].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "F" => {
+                        old_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                p[3].parse::<usize>().unwrap(),
+                            ),
+                            p[5].parse::<i64>().unwrap() as u64,
+                        );
+                    }
+                    "B" => {
+                        let q = (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        );
+                        expected_all.insert(q, (p[4].to_owned(), p[5].to_owned()));
+                        if p[5].starts_with("Block{minecraft:oak_log}")
+                            || p[5].starts_with("Block{minecraft:oak_leaves}")
+                        {
+                            expected_large += 1;
+                        }
+                    }
+                    "P" => posts.push((
+                        p[1].parse::<i32>().unwrap(),
+                        p[2].parse::<i32>().unwrap(),
+                        p[3].parse::<i32>().unwrap(),
+                    )),
+                    _ => {}
+                }
+            }
+            for dx in order {
+                for dz in -1..=1 {
+                    t.iron_origin((ox + dx, oz + dz)).unwrap();
+                }
+            }
+            assert_eq!(
+                trace, t.large_trace,
+                "large stage2 actual source RNG {region} {label}"
+            );
+            assert_eq!(
+                cluster_trace, t.cluster_trace,
+                "cluster stage7 RNG {region} {label}"
+            );
+            assert_eq!(
+                pointed_trace, t.pointed_trace,
+                "pointed stage7 RNG {region} {label}"
+            );
+            assert_eq!(old_trace, t.iron_trace, "later ore RNG {region} {label}");
+            assert_eq!(
+                tree_trace, t.plain_tree_trace,
+                "Original tree stage9 index 55 trace"
+            );
+            assert_eq!(
+                source_requests, t.plain_leaf_requests,
+                "Source tree leaf edge request order"
+            );
+            assert_eq!(
+                grass_trace, t.grass_trace,
+                "stage9 grass RNG {region} {label}"
+            );
+            assert_eq!(
+                freeze_trace, t.freeze_trace,
+                "freeze stage10 RNG {region} {label}"
+            );
+            assert_eq!(
+                lichen_trace, t.lichen_trace,
+                "later lichen RNG {region} {label}"
+            );
+            let name = |b| {
+                let st = crate::palette::game_state(b);
+                if crate::world::ice_decor_state(b)
+                    || crate::lichen::is_lichen(b)
+                    || crate::pointed::profile(b).is_some()
+                    || crate::snowy::STATES.contains(&b)
+                    || crate::tall_grass::is_tall(b)
+                    || crate::fern::is_large(b)
+                    || matches!(
+                        b,
+                        crate::world::LOG | crate::world::LOG_X | crate::world::LOG_Z
+                    )
+                    || crate::oak_leaves::is_leaf(b)
+                    || crate::hive::profile(b).is_some()
+                    || crate::decorators::is_decorator(b)
+                {
+                    format!(
+                        "Block{{{}}}[{}]",
+                        st.name,
+                        st.properties
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                } else {
+                    st.name.trim_start_matches("minecraft:").to_owned()
+                }
+            };
+            let mut all = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                let raw = t.raw_chunk((cx, oz)).unwrap();
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        let a = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                            + p.1
+                            + 64) as usize];
+                        let (a, b) = (name(a), name(b));
+                        if a != b {
+                            all.insert(p, (a, b));
+                        }
+                    }
+                }
+            }
+            let diff = all
+                .iter()
+                .filter(|(k, v)| expected_all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            let missing = expected_all
+                .iter()
+                .filter(|(k, v)| all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            assert!(
+                all == expected_all,
+                "combined stage2 {region} {label} actual {} expected {} diff {diff:?} missing {missing:?}",
+                all.len(),
+                expected_all.len()
+            );
+            let mut got = t
+                .decoration_post
+                .iter()
+                .filter(|p| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .copied()
+                .collect::<Vec<_>>();
+            got.sort_by_key(|p| (p.0.div_euclid(16), p.1.div_euclid(16)));
+            assert_eq!(got, posts, "Post order {region} {label}");
+            count += grass_trace.len();
+            all_count += all.len();
+            large_count += expected_large;
+            println!(
+                "source_plains_tree_combined={region}{label} stage9_grass_traces={} oak_states={expected_large} all_cells={} post_marks={}",
+                grass_trace.len(),
+                all.len(),
+                posts.len()
+            );
+        }
+    }
+    assert_eq!(large_count, 118);
+    println!(
+        "plains_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
     );
 }
