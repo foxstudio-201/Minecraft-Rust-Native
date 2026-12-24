@@ -1628,6 +1628,27 @@ impl World {
         ] {
             self.react_lava_at((x + dx, y + dy, z + dz));
         }
+        // Leaves use BlockBehaviour.UPDATE_SHAPE_ORDER: west,east,north,south,down,up.
+        // Keep the prior unrelated snow/fluids/decorator order unchanged.
+        for (dx, dy, dz) in [
+            (-1, 0, 0),
+            (1, 0, 0),
+            (0, 0, -1),
+            (0, 0, 1),
+            (0, -1, 0),
+            (0, 1, 0),
+        ] {
+            let v = (x + dx, y + dy, z + dz);
+            let id = self.get(v.0, v.1, v.2);
+            if let Some(leaf) = crate::oak_leaves::profile(id) {
+                if crate::oak_leaves::needs_tick(leaf, crate::oak_leaves::neighbor_distance(b)) {
+                    self.leaf_queue.schedule(v);
+                }
+                if leaf.wet {
+                    self.schedule_fluid(v, crate::fluid::FluidKind::Water);
+                }
+            }
+        }
         // Source updateShape checks snow or crystal on changed neighboring state.
         for (dx, dy, dz) in crate::ice_placement::DIRS {
             let v = (x + dx, y + dy, z + dz);
@@ -1652,14 +1673,7 @@ impl World {
                     self.spawn_drop(v, stack);
                 }
             }
-            if let Some(leaf) = crate::oak_leaves::profile(id) {
-                if crate::oak_leaves::needs_tick(leaf, crate::oak_leaves::neighbor_distance(b)) {
-                    self.leaf_queue.schedule(v);
-                }
-                if leaf.wet {
-                    self.schedule_fluid(v, crate::fluid::FluidKind::Water);
-                }
-            }
+
             if let Some(next) = crate::ice_placement::update_neighbor(self, v, id, p) {
                 self.set(v, next);
             }
@@ -8960,5 +8974,172 @@ fn source_oak_leaf_runtime_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "source_leaf_tool_rows=28 actual_leaf_distance_queue_cross_chunk=true pending_save_reopen=true dry_decay_air=true wet_decay_water=true right_click_persistent=true shears_drop_and_rng_exact=true"
+    );
+}
+
+#[test]
+fn source_oak_leaf_dual_path_queue_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_DUAL_LEAF_REFERENCE") else {
+        return;
+    };
+    use crate::oak_leaves as leaf;
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    let p = |x| (x, 111, 8);
+    let control = (17, 111, 9);
+    w.set(p(14), LOG);
+    w.set(p(20), LOG);
+    for x in 15i32..=19 {
+        w.set(
+            p(x),
+            leaf::id(leaf::Leaf {
+                distance: (x - 14).min(20 - x) as u8,
+                persistent: false,
+                wet: false,
+            }),
+        );
+    }
+    w.set(
+        control,
+        leaf::id(leaf::Leaf {
+            distance: 4,
+            persistent: true,
+            wet: false,
+        }),
+    );
+    w.leaf_queue = leaf::Queue::default();
+    for x in 15..=19 {
+        let a = p(x);
+        w.leaf_queue.track(a, w.get(a.0, a.1, a.2));
+    }
+    let mut actual_tick = 0u64;
+    let mut expected_events = Vec::new();
+    let mut snapshots = 0;
+    let mut events = 0;
+    let path =
+        std::env::temp_dir().join(format!("source-leaf-dual-path-{}.xyo", std::process::id()));
+    let snapshot = |w: &World, v: &[&str], l: &str| {
+        let dist = |a: Pos| {
+            let b = w.get(a.0, a.1, a.2);
+            leaf::profile(b).map_or(if b == AIR { -1 } else { 0 }, |s| s.distance as i32)
+        };
+        let encoded = w.leaf_queue.encode();
+        let pending = encoded
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .nth(3)
+            .unwrap()
+            .parse::<u32>()
+            .unwrap();
+        assert_eq!(pending, v[2].parse::<u32>().unwrap(), "{l} pending");
+        for x in 15..=19 {
+            assert_eq!(
+                dist(p(x)),
+                v[(x - 12) as usize].parse::<i32>().unwrap(),
+                "{l} leaf {x}"
+            );
+        }
+        assert_eq!(dist(control), v[8].parse::<i32>().unwrap(), "{l} control");
+        assert_eq!(
+            leaf::profile(w.get(control.0, control.1, control.2))
+                .unwrap()
+                .persistent,
+            v[9] == "true",
+            "{l}"
+        );
+    };
+    let advance = |w: &mut World, expected: &mut Vec<Pos>| {
+        let encoded = w.leaf_queue.encode();
+        let due = w.leaf_queue.tick + 1;
+        let ready = encoded
+            .lines()
+            .filter_map(|l| {
+                let v = l.split_whitespace().collect::<Vec<_>>();
+                if v.first() != Some(&"leaf_tick") {
+                    return None;
+                }
+                let t = v[4].parse::<u64>().unwrap();
+                (t <= due).then(|| {
+                    (
+                        v[1].parse().unwrap(),
+                        v[2].parse().unwrap(),
+                        v[3].parse().unwrap(),
+                    )
+                })
+            })
+            .collect::<Vec<Pos>>();
+        assert_eq!(ready, *expected, "Exact Java leaf scheduler event order");
+        expected.clear();
+        w.advance_leaf_tick();
+    };
+    for l in std::fs::read_to_string(std::path::Path::new(&dir).join("source-dual-leaf-path.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "REMOVE" => {
+                let t = v[1].parse::<u64>().unwrap();
+                if t > actual_tick {
+                    while actual_tick < t {
+                        advance(&mut w, &mut expected_events);
+                        actual_tick += 1
+                    }
+                }
+                let x = v[2].parse::<i32>().unwrap();
+                w.set(p(x), AIR);
+                if x == 14 {
+                    let player = w.spawn();
+                    w.save(&path, &player).unwrap();
+                    let (mut restored, _) = World::restore(&path).unwrap();
+                    restored.load_chunk((0, 0));
+                    restored.load_chunk((1, 0));
+                    w = restored;
+                }
+            }
+            "E" => {
+                expected_events.push((
+                    v[2].parse().unwrap(),
+                    v[3].parse().unwrap(),
+                    v[4].parse().unwrap(),
+                ));
+                events += 1;
+            }
+            "T" => {
+                let t = v[1].parse::<u64>().unwrap();
+                if t <= 25 && t > actual_tick {
+                    while actual_tick < t {
+                        advance(&mut w, &mut expected_events);
+                        actual_tick += 1
+                    }
+                }
+                snapshot(&w, &v, l);
+                snapshots += 1;
+            }
+            "DECAY" => {
+                for x in 15..=19 {
+                    assert!(w.decay_leaf_at(p(x)));
+                }
+                assert!(!w.decay_leaf_at(control));
+            }
+            _ => panic!("{l}"),
+        }
+    }
+    assert_eq!(snapshots, 28);
+    assert_eq!(events, 21);
+    assert!(expected_events.is_empty());
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_dual_leaf_path_snapshots={snapshots} exact_scheduler_events={events} near_log_removed_save_reopen_before_tick=true farther_log_path_preserved_then_removed=true controlled_decay_persistent_control=true"
     );
 }

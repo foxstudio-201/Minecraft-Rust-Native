@@ -1275,6 +1275,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_FANCY_OAK_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            fancy_oak_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("fancy-oak-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_OAK_LEAF_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -13505,6 +13517,118 @@ unsafe fn oak_leaf_world_proof(
         Renderer::capture(&dir.join("native-oak-leaf-reopened.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-oak-leaf-proof.txt"),format!("normal_source_world=true diagnostic_platform=true direct_source_oak_feature=true natural_selector_not_enabled=true source_logs={logs} source_leaves={leaves} pending_queue_save_reopen=true actual_persistent_leaf_rightclick=true dry_decay_air=true waterlogged_decay_water=true actual_shears_drop=1 actual_shears_damage=1 original_tree_preserved=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+#[inline(never)]
+unsafe fn fancy_oak_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::oak_leaves as leaf;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original oak reference missing")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let spec = oak_tree::OakSpec::load(&mut r)?;
+        oak_tree::OakSpec::verify_fancy(&mut r)?;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 8, -93 * 16 + 8);
+        let mut p = w.spawn();
+        p.x = x as f32 + 0.5;
+        p.y = 113.;
+        p.z = z as f32 + 0.5;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        for dx in -8..=8 {
+            for dz in -8..=15 {
+                for y in 110..=133 {
+                    w.set((x + dx, y, z + dz), AIR);
+                }
+                w.set((x + dx, 110, z + dz), GRASS);
+            }
+        }
+        let mut seed = None;
+        let mut selected = None;
+        for s in -31i32..1000 {
+            let mut rng = crate::ore_feature::DecorationRandom::new(s as u64);
+            if let Some(t) =
+                spec.place_fancy((x, 111, z), &mut rng, &|a| w.get(a.0, a.1, a.2), -64, 320)
+            {
+                if t.values().filter(|&&b| b == LOG_X || b == LOG_Z).count() >= 3
+                    && t.values().filter(|&&b| leaf::profile(b).is_some()).count() > 140
+                {
+                    seed = Some(s);
+                    selected = Some(t);
+                    break;
+                }
+            }
+        }
+        let tree = selected.ok_or("No branching exact fancy oak fixture")?;
+        let axis_y = tree.values().filter(|&&b| b == LOG).count();
+        let axis_x = tree.values().filter(|&&b| b == LOG_X).count();
+        let axis_z = tree.values().filter(|&&b| b == LOG_Z).count();
+        let leaves = tree
+            .values()
+            .filter(|&&b| leaf::profile(b).is_some())
+            .count();
+        assert!(axis_y > 0 && axis_x + axis_z >= 3 && leaves > 140);
+        for (a, b) in &tree {
+            w.set(*a, *b);
+        }
+        for _ in 0..20 {
+            w.advance_leaf_tick();
+        }
+        for (a, b) in &tree {
+            assert_eq!(
+                w.get(a.0, a.1, a.2),
+                *b,
+                "fancy exact source state at {a:?}"
+            );
+        }
+        p.x = x as f32 + 2.5;
+        p.z = z as f32 + 13.;
+        p.y = 115.;
+        p.yaw = 0.;
+        p.pitch = 7.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fancy-oak-direct-feature.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let save = dir.join("fancy-oak-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 1);
+        for (a, b) in &tree {
+            assert_eq!(w.get(a.0, a.1, a.2), *b);
+        }
+        p.x = x as f32 - 4.5;
+        p.z = z as f32 + 10.;
+        p.y = 119.;
+        p.yaw = 25.;
+        p.pitch = -4.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fancy-oak-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-fancy-oak-proof.txt"),format!("normal_source_world=true diagnostic_platform=true direct_source_fancy_oak_feature=true natural_selector_not_enabled=true source_seed={} source_axis_y={axis_y} source_axis_x={axis_x} source_axis_z={axis_z} source_leaves={leaves} save_reopen_exact=true\n",seed.unwrap())).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

@@ -241,3 +241,268 @@ fn source_oak_feature_fixture_when_supplied() {
     assert_eq!((count, writes), (336, 14617));
     println!("source_oak_direct_runs={count} exact_source_writes={writes}");
 }
+
+// Independently implemented Fancy Oak configured-feature behavior, validated by the installed source.
+impl OakSpec {
+    pub fn verify_fancy(r: &mut crate::assets::Reference) -> Result<(), String> {
+        let v = r.base_json("data/minecraft/worldgen/feature/fancy_oak.json")?;
+        if v != serde_json::json!({"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:fancy_foliage_placer","height":4,"offset":4,"radius":2},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size","limit":0,"min_clipped_height":4,"upper_size":0},"trunk_placer":{"type":"minecraft:fancy_trunk_placer","base_height":3,"height_rand_a":11,"height_rand_b":0},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}}})
+        {
+            return Err("Unknown original fancy oak feature".into());
+        }
+        Ok(())
+    }
+    fn fancy_free(&self, b: NativeId) -> bool {
+        self.valid(b) || matches!(b, LOG | LOG_X | LOG_Z)
+    }
+    fn fancy_line(a: Pos, b: Pos) -> Vec<Pos> {
+        let dx = b.0 - a.0;
+        let dy = b.1 - a.1;
+        let dz = b.2 - a.2;
+        let n = dx.abs().max(dy.abs()).max(dz.abs());
+        if n == 0 {
+            return vec![a];
+        }
+        (0..=n)
+            .map(|i| {
+                let at = |d: i32| (0.5f32 + i as f32 * (d as f32 / n as f32)).floor() as i32;
+                (a.0 + at(dx), a.1 + at(dy), a.2 + at(dz))
+            })
+            .collect()
+    }
+    fn fancy_limb(
+        &self,
+        a: Pos,
+        b: Pos,
+        base: &impl Fn(Pos) -> NativeId,
+        w: &mut BTreeMap<Pos, NativeId>,
+    ) {
+        for q in Self::fancy_line(a, b) {
+            let old = w.get(&q).copied().unwrap_or_else(|| base(q));
+            if !self.valid(old) {
+                continue;
+            }
+            let dx = (q.0 - a.0).abs();
+            let dz = (q.2 - a.2).abs();
+            let id = if dx.max(dz) == 0 {
+                LOG
+            } else if dx >= dz {
+                LOG_X
+            } else {
+                LOG_Z
+            };
+            w.insert(q, id);
+        }
+    }
+    pub fn place_fancy(
+        &self,
+        p: Pos,
+        r: &mut impl OreRandom,
+        base: &impl Fn(Pos) -> NativeId,
+        min: i32,
+        max: i32,
+    ) -> Option<BTreeMap<Pos, NativeId>> {
+        let h = 3 + r.next_int(12) as i32 + r.next_int(1) as i32;
+        if p.1 < min + 1 || p.1 + h + 1 > max {
+            return None;
+        }
+        let mut free = h;
+        for y in 0..=h + 1 {
+            if !self.fancy_free(base((p.0, p.1 + y, p.2))) {
+                free = y - 2;
+                break;
+            }
+        }
+        if free < h && free < 4 {
+            return None;
+        }
+        let total = free + 2;
+        let trunk = (total as f64 * 0.618).floor() as i32;
+        let top = p.1 + trunk;
+        let mut w = BTreeMap::new();
+        let below = (p.0, p.1 - 1, p.2);
+        if !self
+            .below_preserve
+            .contains(&crate::palette::game_state(base(below)).name)
+        {
+            w.insert(below, DIRT);
+        }
+        let mut clusters = vec![((p.0, p.1 + total - 5, p.2), top)];
+        let tries = 1.min((1.382 + (total as f64 / 13.).powi(2)).floor() as i32);
+        for layer in (0..=total - 5).rev() {
+            if (layer as f32) < total as f32 * 0.3 {
+                continue;
+            }
+            let half = total as f32 / 2.;
+            let d = half - layer as f32;
+            let shape = if d == 0. {
+                half
+            } else if d.abs() >= half {
+                0.
+            } else {
+                (half * half - d * d).sqrt()
+            } * 0.5;
+            for _ in 0..tries {
+                let radius = shape as f64 * (r.next_float() as f64 + 0.328);
+                let angle = (r.next_float() * 2.) as f64 * std::f64::consts::PI;
+                let x = (radius * angle.sin() + 0.5).floor() as i32;
+                let z = (radius * angle.cos() + 0.5).floor() as i32;
+                let q = (p.0 + x, p.1 + layer - 1, p.2 + z);
+                let above = (q.0, q.1 + 5, q.2);
+                if !Self::fancy_line(q, above)
+                    .into_iter()
+                    .all(|a| self.fancy_free(base(a)))
+                {
+                    continue;
+                }
+                let branch =
+                    (q.1 as f64 - ((x * x + z * z) as f64).sqrt() * 0.381).min(top as f64) as i32;
+                let a = (p.0, branch, p.2);
+                if Self::fancy_line(a, q)
+                    .into_iter()
+                    .all(|v| self.fancy_free(base(v)))
+                {
+                    clusters.push((q, branch));
+                }
+            }
+        }
+        self.fancy_limb(p, (p.0, top, p.2), base, &mut w);
+        for &(q, branch) in &clusters {
+            let a = (p.0, branch, p.2);
+            if a != q && (branch - p.1) as f64 >= total as f64 * 0.2 {
+                self.fancy_limb(a, q, base, &mut w);
+            }
+        }
+        for (q, branch) in clusters {
+            if ((branch - p.1) as f64) < total as f64 * 0.2 {
+                continue;
+            }
+            for y in (0..=4).rev() {
+                let rad: i32 = if y == 0 || y == 4 { 2 } else { 3 };
+                for x in -rad..=rad {
+                    for z in -rad..=rad {
+                        if (x.abs() as f32 + 0.5).powi(2) + (z.abs() as f32 + 0.5).powi(2)
+                            > (rad * rad) as f32
+                        {
+                            continue;
+                        }
+                        let a = (q.0 + x, q.1 + y, q.2 + z);
+                        let b = w.get(&a).copied().unwrap_or_else(|| base(a));
+                        if self.valid(b) {
+                            let wet =
+                                matches!(fluid_state(b), Some((crate::fluid::FluidKind::Water, 0)));
+                            w.insert(
+                                a,
+                                leaf::id(leaf::Leaf {
+                                    distance: 7,
+                                    persistent: false,
+                                    wet,
+                                }),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let mut queue = VecDeque::new();
+        for (&q, &b) in &w {
+            if matches!(b, LOG | LOG_X | LOG_Z) {
+                queue.push_back((q, 0u8));
+            }
+        }
+        while let Some((q, d)) = queue.pop_front() {
+            if d >= 6 {
+                continue;
+            }
+            for (dx, dy, dz) in crate::ice_placement::DIRS {
+                let a = (q.0 + dx, q.1 + dy, q.2 + dz);
+                if let Some(&b) = w.get(&a) {
+                    if let Some(mut s) = leaf::profile(b) {
+                        if s.distance > d + 1 {
+                            s.distance = d + 1;
+                            w.insert(a, leaf::id(s));
+                            queue.push_back((a, d + 1));
+                        }
+                    }
+                }
+            }
+        }
+        Some(w)
+    }
+}
+#[test]
+fn source_fancy_oak_feature_fixture_when_supplied() {
+    let Ok(d) = std::env::var("XYO_FANCY_OAK_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let spec = OakSpec::load(&mut r).unwrap();
+    OakSpec::verify_fancy(&mut r).unwrap();
+    let mut expected = BTreeMap::new();
+    let mut got = BTreeMap::new();
+    let mut count = 0;
+    let mut writes = 0;
+    let mut previous = String::new();
+    for l in std::fs::read_to_string(std::path::Path::new(&d).join("source-fancy-oak-feature.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "F" => {
+                assert_eq!(got, expected, "{previous}");
+                expected.clear();
+                got.clear();
+                let scene = v[1].parse::<i32>().unwrap();
+                let seed = v[2].parse::<i64>().unwrap() as u64;
+                let mut rng = crate::ore_feature::DecorationRandom::new(seed);
+                let result = spec.place_fancy(
+                    (0, 111, 0),
+                    &mut rng,
+                    &|a| fixture((a.0, a.1 - 111, a.2), scene),
+                    -64,
+                    320,
+                );
+                assert_eq!(result.is_some(), v[3].parse::<bool>().unwrap(), "{l}");
+                if let Some(w) = result {
+                    got = w
+                        .into_iter()
+                        .map(|(a, b)| ((a.0, a.1 - 111, a.2), b))
+                        .filter(|(a, b)| fixture(*a, scene) != *b)
+                        .collect()
+                }
+                assert_eq!(rng.next_long() as i64, v[4].parse::<i64>().unwrap(), "{l}");
+                assert_eq!(got.len(), v[5].parse::<usize>().unwrap(), "{l}");
+                previous = l.to_owned();
+                count += 1;
+            }
+            "B" => {
+                let b = if let Some(s) = leaf::parse_key(v[4]) {
+                    leaf::id(s)
+                } else {
+                    match v[4] {
+                        "Block{minecraft:oak_log}[axis=y]" => LOG,
+                        "Block{minecraft:oak_log}[axis=x]" => LOG_X,
+                        "Block{minecraft:oak_log}[axis=z]" => LOG_Z,
+                        "Block{minecraft:dirt}" => DIRT,
+                        _ => panic!("{l}"),
+                    }
+                };
+                expected.insert(
+                    (
+                        v[1].parse().unwrap(),
+                        v[2].parse().unwrap(),
+                        v[3].parse().unwrap(),
+                    ),
+                    b,
+                );
+                writes += 1;
+            }
+            _ => panic!("{l}"),
+        }
+    }
+    assert_eq!(got, expected, "{previous}");
+    assert_eq!((count, writes), (336, 40793));
+    println!("source_fancy_oak_direct_runs={count} exact_source_writes={writes}");
+}

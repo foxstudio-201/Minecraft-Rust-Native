@@ -2713,5 +2713,19 @@
       "Original direct simple oak feature only, no natural source tree selector, fancy, beehive or fallen tree yet.",
       "Existing old-generator leaf states are not retroactively changed. New native leaf edits use the source distance and random-decay lifecycle."
     ]
+  },
+  "sourceFancyOak": {
+    "checkpoint": "15.6-dev",
+    "verifiedExeSha256": "8A4420579E2EA5F4D6EB3BF8DEFE5ACA0A6FB86E601A1B0AD40B83FC1B8D334A",
+    "nativeTests": 193,
+    "originalFancyOakDirectRuns": 336,
+    "originalFancyOakDirectWrites": 40793,
+    "dualLeafSourceSnapshots": 28,
+    "dualLeafSourceEvents": 21,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true direct_source_fancy_oak_feature=true natural_selector_not_enabled=true source_seed=-30 source_axis_y=8 source_axis_x=0 source_axis_z=5 source_leaves=181 save_reopen_exact=true\n",
+    "limitations": [
+      "Original direct fancy oak feature; full natural tree selectors, beehive, fallen trees and other species remain ongoing.",
+      "The leaf update order is source-verified; no change to old generator markers."
+    ]
   }
 }
