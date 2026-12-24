@@ -1434,6 +1434,37 @@ impl World {
                 }
                 for pos in positions {
                     let p = (pos[0], pos[1], pos[2]);
+                    if let Some(l) = crate::lichen::profile(self.get(p.0, p.1, p.2)) {
+                        if l.wet {
+                            self.process_fluid_event(crate::fluid::FluidKind::Water, p);
+                        }
+                        let mut mask = l.mask;
+                        for (i, (x, y, z)) in crate::lichen::DIRS.into_iter().enumerate() {
+                            if mask & (1 << i) != 0
+                                && crate::lichen::support_face(self, (p.0 + x, p.1 + y, p.2 + z), i)
+                                    == Some(false)
+                            {
+                                mask &= !(1 << i)
+                            }
+                        }
+                        if mask != l.mask || mask == 0 {
+                            self.set(
+                                p,
+                                if mask == 0 {
+                                    if l.wet { WATER_START } else { AIR }
+                                } else {
+                                    crate::lichen::state(mask, l.wet)
+                                },
+                            );
+                        }
+                        if l.wet
+                            && crate::lichen::profile(self.get(p.0, p.1, p.2))
+                                .is_some_and(|x| x.wet)
+                        {
+                            self.schedule_fluid(p, crate::fluid::FluidKind::Water);
+                        }
+                        continue;
+                    }
                     if let Some((kind, _)) = contained_fluid(self.get(p.0, p.1, p.2)) {
                         self.process_fluid_event(kind, p);
                         if kind == crate::fluid::FluidKind::Lava {
@@ -2931,7 +2962,11 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_wide = self.edits.values().any(|&b| crate::lichen::is_lichen(b))
+        let with_wide = self
+            .source
+            .as_ref()
+            .is_some_and(|s| s.borrow().generator_marker() == "overworld_source_lichen_v16")
+            || self.edits.values().any(|&b| crate::lichen::is_lichen(b))
             || (0..51)
                 .filter(|&i| i != 41)
                 .any(|i| p.inventory_stack(i).id >= crate::source_catalog::ITEM_BASE)
@@ -3503,6 +3538,7 @@ impl World {
                     | "overworld_source_all_underground_v13"
                     | "overworld_source_springs_v14"
                     | "overworld_source_ice_decor_v15"
+                    | "overworld_source_lichen_v16"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -3522,6 +3558,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3539,6 +3576,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3555,6 +3593,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3570,6 +3609,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3584,6 +3624,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3597,6 +3638,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3609,6 +3651,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3620,6 +3663,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3630,6 +3674,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3639,6 +3684,7 @@ impl World {
                                 | "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
@@ -3647,15 +3693,30 @@ impl World {
                             "overworld_source_all_underground_v13"
                                 | "overworld_source_springs_v14"
                                 | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
                     .and_then(|t| {
                         t.enable_springs(matches!(
                             g,
-                            "overworld_source_springs_v14" | "overworld_source_ice_decor_v15"
+                            "overworld_source_springs_v14"
+                                | "overworld_source_ice_decor_v15"
+                                | "overworld_source_lichen_v16"
                         ))
                     })
-                    .and_then(|t| t.enable_ice_decor(g == "overworld_source_ice_decor_v15"))
+                    .and_then(|t| {
+                        t.enable_ice_decor(matches!(
+                            g,
+                            "overworld_source_ice_decor_v15" | "overworld_source_lichen_v16"
+                        ))
+                    })
+                    .and_then(|t| {
+                        if g == "overworld_source_lichen_v16" {
+                            t.enable_lichen()
+                        } else {
+                            Ok(t)
+                        }
+                    })
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)
@@ -6188,7 +6249,7 @@ fn source_v14_save_border_preserved_v15_when_supplied() {
     };
     assert_eq!(snapshot(&old), snapshot(&reopened));
     assert!(reopened.source_error().is_none());
-    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v15().unwrap());
     fresh.load_chunk(k);
     fresh.load_chunk(neighbor);
     let changes = snapshot(&fresh)
@@ -6208,5 +6269,88 @@ fn source_v14_save_border_preserved_v15_when_supplied() {
     std::fs::remove_file(file).unwrap();
     println!(
         "source_v14_old_save_neighbor_cells=98304 border_edit_preserved=true old_generator_marker_preserved=true new_v15_cells_changed={changes}"
+    );
+}
+
+#[test]
+fn source_v15_border_preserved_v16_lichen_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_LICHEN_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let ox = 444;
+    let oz = 212;
+    let mut old = World::new_source(open(2641).unwrap().enable_v15().unwrap());
+    old.load_chunk((ox, oz));
+    let edit = (ox * 16 + 15, 100, oz * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    let p = old.spawn();
+    let path = std::env::temp_dir().join(format!(
+        "xyocraft-v15-lichen-border-{}.xyo",
+        std::process::id()
+    ));
+    old.save(&path, &p).unwrap();
+    let (mut reopened, r) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(reopened.get(edit.0, edit.1, edit.2), PLANK);
+    old.load_chunk((ox + 1, oz));
+    reopened.load_chunk((ox + 1, oz));
+    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    fresh.load_chunk((ox, oz));
+    fresh.load_chunk((ox + 1, oz));
+    assert_eq!(
+        fresh.source.as_ref().unwrap().borrow().generator_marker(),
+        "overworld_source_lichen_v16"
+    );
+    let mut old_cells = 0;
+    let mut natural = 0;
+    for cx in ox..=ox + 1 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in oz * 16..oz * 16 + 16 {
+                for y in -64..320 {
+                    let b = old.get(x, y, z);
+                    assert_eq!(reopened.get(x, y, z), b, "v15 changed at {x},{y},{z}");
+                    old_cells += 1;
+                    if crate::lichen::is_lichen(fresh.get(x, y, z)) {
+                        natural += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(natural > 0);
+    reopened.save(&path, &r).unwrap();
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("generator overworld_source_ice_decor_v15")
+    );
+    let f = fresh.spawn();
+    fresh.save(&path, &f).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.starts_with("XYO_VOXEL_WORLD 79\n")
+            && text.contains("generator overworld_source_lichen_v16")
+    );
+    let (mut opened, _) = World::restore_with_source(&path, open).unwrap();
+    opened.load_chunk((ox, oz));
+    opened.load_chunk((ox + 1, oz));
+    for cx in ox..=ox + 1 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in oz * 16..oz * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(
+                        opened.get(x, y, z),
+                        fresh.get(x, y, z),
+                        "v16 reopen mismatch {x},{y},{z}"
+                    );
+                }
+            }
+        }
+    }
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "old_v15_cells={old_cells} old_border_save_preserved=true fresh_v16_natural_lichen={natural} v16_reopen_exact=true"
     );
 }

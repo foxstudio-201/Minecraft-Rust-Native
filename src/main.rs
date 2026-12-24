@@ -22,6 +22,7 @@ mod furnace;
 mod ice_decor;
 mod ice_placement;
 mod lichen;
+mod lichen_gen;
 mod lightblocks;
 mod lightdata;
 mod lighting;
@@ -1051,6 +1052,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let loot = loot.as_ref().ok_or("Source loot missing")?;
             lichen_world_proof(&cfg, &mut renderer, dir, env, sky, moon, loot)?;
             fs::write(dir.join("lichen-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_LICHEN_STAGE9_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            lichen_stage9_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("lichen-stage9-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
             return Ok(());
         }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
@@ -10873,6 +10887,112 @@ unsafe fn snowball_world_proof(
 }
 
 use crate::world::NativeId;
+
+#[inline(never)]
+unsafe fn lichen_stage9_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        for x in 444..=445 {
+            w.load_chunk((x, 212));
+        }
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        let mut natural = Vec::new();
+        for x in 7104..7136 {
+            for z in 3392..3408 {
+                for y in -64..320 {
+                    let b = w.get(x, y, z);
+                    if let Some(l) = lichen::profile(b) {
+                        natural.push(((x, y, z), l));
+                    }
+                }
+            }
+        }
+        assert!(!natural.is_empty(), "No native natural lichen");
+        // Camera must see a source-generated (not manually placed) face from actual air.
+        let mut chosen = None;
+        'find: for &(target, l) in &natural {
+            for f in 0..6 {
+                if l.mask & (1 << f) == 0 {
+                    continue;
+                }
+                let normal = lichen::DIRS[f];
+                let point = [
+                    target.0 as f32 + 0.5 + normal.0 as f32 * 0.47,
+                    target.1 as f32 + 0.5 + normal.1 as f32 * 0.47,
+                    target.2 as f32 + 0.5 + normal.2 as f32 * 0.47,
+                ];
+                for distance in [2.5f32, 1.5, 0.8] {
+                    let eye = [
+                        point[0] - normal.0 as f32 * distance,
+                        point[1] - normal.1 as f32 * distance,
+                        point[2] - normal.2 as f32 * distance,
+                    ];
+                    if w.get(
+                        eye[0].floor() as i32,
+                        eye[1].floor() as i32,
+                        eye[2].floor() as i32,
+                    ) != AIR
+                    {
+                        continue;
+                    }
+                    p.x = eye[0];
+                    p.y = eye[1] - 1.62;
+                    p.z = eye[2];
+                    let delta = [point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]];
+                    p.yaw = delta[0].atan2(-delta[2]).to_degrees();
+                    p.pitch = delta[1]
+                        .atan2((delta[0] * delta[0] + delta[2] * delta[2]).sqrt())
+                        .to_degrees();
+                    if w.hit(p.eye(), p.direction(), 4.5)
+                        .is_some_and(|h| h.block == target)
+                    {
+                        chosen = Some((target, l.id));
+                        break 'find;
+                    }
+                }
+            }
+        }
+        let (target, state) =
+            chosen.ok_or("No natural lichen face visible from source air camera")?;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        assert_eq!(w.get(target.0, target.1, target.2), state);
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-source-natural-lichen.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("lichen-stage9-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut reopened, p2) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(reopened.get(target.0, target.1, target.2), state);
+        live.refresh(renderer, &mut reopened, &p2, env, sky, moon)?;
+        renderer.sync(&mut reopened, &p2);
+        renderer.draw(&reopened, &p2, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-source-natural-lichen-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-stage9-lichen-proof.txt"),format!("normal_source_world=true generator_v16=true no_manual_edits=true source_generated_lichen_count={} selected_pos={target:?} native_id={state} save_reopen_exact=true\n",natural.len())).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
 
 #[inline(never)]
 unsafe fn lichen_world_proof(

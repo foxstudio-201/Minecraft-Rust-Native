@@ -2358,5 +2358,28 @@
       "Shears other blocks, fluid bucket and arbitrary flowing-water interactions still deferred.",
       "No claim of all 37,840 states playable."
     ]
+  },
+  "sourceNaturalGlowLichen": {
+    "checkpoint": "13.7-dev",
+    "verifiedExeSha256": "098FE7634FA91C023B5402367CBB08E88F359BBDD10AFD11EEC02DD2A02E6532",
+    "nativeTests": 137,
+    "generator": "overworld_source_lichen_v16",
+    "sourceStage": 9,
+    "sourceIndex": 2,
+    "regions": 2,
+    "orders": 2,
+    "sourceRngTraces": 48,
+    "lushLichen": 7,
+    "oceanLichen": 1,
+    "priorCellRegression": true,
+    "oldV15Cells": 196608,
+    "oldBorderPreserved": true,
+    "v16ReopenExact": true,
+    "runtimeProof": "normal_source_world=true generator_v16=true no_manual_edits=true source_generated_lichen_count=7 selected_pos=(7107, -7, 3406) native_id=76184 save_reopen_exact=true\n",
+    "limitations": [
+      "Dripstone block is the one unimplemented original eligible host; no substitution.",
+      "Other source stage9 features and complete biome/worldgen not yet implemented.",
+      "Source water and bone meal interactions separate upcoming checkpoint."
+    ]
   }
 }

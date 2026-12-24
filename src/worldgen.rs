@@ -2862,6 +2862,8 @@ pub struct SourceTerrain {
     remaining: Option<crate::underground::RemainingSet>,
     springs: Option<crate::springs::Springs>,
     ice_decor: Option<crate::ice_decor::IceDecor>,
+    lichen_gen: Option<crate::lichen_gen::LichenGen>,
+    lichen_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
     ice_decor_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
     spring_ticks: Vec<(crate::ore_feature::Pos, NativeId, u32)>,
     spring_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
@@ -2922,6 +2924,8 @@ impl SourceTerrain {
             remaining: None,
             springs: None,
             ice_decor: None,
+            lichen_gen: None,
+            lichen_trace: Default::default(),
             ice_decor_trace: Default::default(),
             spring_ticks: Default::default(),
             spring_trace: Default::default(),
@@ -3129,7 +3133,26 @@ impl SourceTerrain {
         }
         Ok(self)
     }
+    pub fn enable_lichen(mut self) -> Result<Self> {
+        if self.ice_decor.is_none() {
+            return Err("Lichen requires source v15".into());
+        }
+        let names = self
+            .biomes
+            .entries
+            .iter()
+            .map(|b| b.name.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        self.lichen_gen = Some(crate::lichen_gen::LichenGen::load(
+            &mut self.reference,
+            names,
+        )?);
+        Ok(self)
+    }
     pub fn enable_latest(self) -> Result<Self> {
+        self.enable_v15()?.enable_lichen()
+    }
+    pub fn enable_v15(self) -> Result<Self> {
         self.enable_v14()?.enable_ice_decor(true)
     }
     pub fn enable_v14(self) -> Result<Self> {
@@ -3226,10 +3249,12 @@ impl SourceTerrain {
             .enable_canyon(true)?
             .enable_postprocessing(true)
     }
-    pub const LATEST_GENERATOR: &'static str = "overworld_source_ice_decor_v15";
+    pub const LATEST_GENERATOR: &'static str = "overworld_source_lichen_v16";
     pub fn generator_marker(&self) -> &'static str {
-        if self.ice_decor.is_some() {
+        if self.lichen_gen.is_some() {
             Self::LATEST_GENERATOR
+        } else if self.ice_decor.is_some() {
+            "overworld_source_ice_decor_v15"
         } else if self.springs.is_some() {
             "overworld_source_springs_v14"
         } else if self.remaining.is_some() {
@@ -3375,6 +3400,9 @@ impl SourceTerrain {
                             if let Some(s) = &self.ice_decor {
                                 full_feature_mask |=
                                     s.mask(biome).ok_or("Source ice decor biome")?;
+                            }
+                            if self.lichen_gen.as_ref().is_some_and(|g| g.biome(biome)) {
+                                full_feature_mask |= 1u64 << 60
                             }
                             full_feature_biomes.insert(biome.to_owned());
                         }
@@ -3686,6 +3714,7 @@ impl SourceTerrain {
         let remaining = self.remaining.clone();
         let springs = self.springs.clone();
         let ice_decor = self.ice_decor.clone();
+        let lichen_gen = self.lichen_gen.clone();
         let mut mask = 0u64;
         if !self.ordered_enabled {
             for x in (k.0 - 1) * 4..(k.0 + 2) * 4 {
@@ -3985,6 +4014,31 @@ impl SourceTerrain {
                         .insert((k.0, k.1, i), (placed, r.next_long()));
                 }
             }
+            if let Some(g) = &lichen_gen {
+                if mask & (1u64 << 60) != 0 {
+                    r.feature_seed(d, 2, 9);
+                    let base = |p: crate::ore_feature::Pos| {
+                        self.decoration_cells
+                            .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                            .and_then(|c| c.get(&p))
+                            .copied()
+                            .unwrap_or_else(|| base_cell(p))
+                    };
+                    let biome =
+                        |p: crate::ore_feature::Pos| g.biome(self.biomes.get([p.0, p.1, p.2]));
+                    let ocean = |b| block_valid(b) && springs.as_ref().unwrap().ocean_floor(b);
+                    let placed = g.place(
+                        k,
+                        &mut r,
+                        base,
+                        biome,
+                        ocean,
+                        &mut writes,
+                        &mut self.decoration_post,
+                    );
+                    self.lichen_trace.insert(k, (placed, r.next_long()));
+                }
+            }
             let v = std::sync::Arc::new(writes.into_iter().collect::<Vec<_>>());
             for &(p, b) in v.iter() {
                 self.decoration_cells
@@ -4264,6 +4318,7 @@ impl SourceTerrain {
                             )
                         || self.springs.is_some() && matches!(*b, WATER_START | LAVA_START)
                         || self.ice_decor.is_some() && ice_decor_state(*b)
+                        || self.lichen_gen.is_some() && crate::lichen::is_lichen(*b)
                 })
                 .ok_or("Source ore state")?;
             let k = (pos.0.div_euclid(16), pos.2.div_euclid(16));
@@ -6006,7 +6061,7 @@ fn source_ice_decor_when_supplied() {
         for (label, order) in [("forward", [-1, 0, 1, 2]), ("reverse", [0, 1, 2, -1])] {
             let mut t = SourceTerrain::open(&jar, None, &table, 2641)
                 .unwrap()
-                .enable_latest()
+                .enable_v15()
                 .unwrap();
             let path = dir.join(format!("source-ice-decor-{region}-{label}.tsv"));
             let source = std::fs::read_to_string(&path).unwrap();
@@ -6203,7 +6258,7 @@ fn source_ice_decor_when_supplied() {
             let saved = t.encode_decoration();
             let mut restored = SourceTerrain::open(&jar, None, &table, 2641)
                 .unwrap()
-                .enable_latest()
+                .enable_v15()
                 .unwrap();
             restored.decode_decoration(&mut saved.lines()).unwrap();
             assert_eq!(saved, restored.encode_decoration());
@@ -6223,3 +6278,174 @@ fn source_ice_decor_when_supplied() {
 }
 
 use crate::world::NativeId;
+
+#[test]
+fn source_stage9_lichen_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_LICHEN_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    use std::collections::BTreeMap;
+    let only = std::env::var("XYO_LICHEN_REGION").ok();
+    for (region, ox, oz) in [("lush", 444, 212), ("ocean", 0, 0)] {
+        if only.as_deref().is_some_and(|n| n != region) {
+            continue;
+        }
+        for (label, order) in [("forward", [-1, 0, 1, 2]), ("reverse", [0, 1, 2, -1])] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_v15()
+                .unwrap()
+                .enable_lichen()
+                .unwrap();
+            let source = std::fs::read_to_string(
+                dir.join(format!("source-lichen-dynamic-{region}-{label}.tsv")),
+            )
+            .unwrap();
+            let mut trace = BTreeMap::new();
+            let mut expected = BTreeMap::new();
+            let mut expected_all = BTreeMap::new();
+            let mut old_trace = BTreeMap::new();
+            let mut posts = Vec::new();
+            for l in source.lines() {
+                let p = l.split_whitespace().collect::<Vec<_>>();
+                match p[0] {
+                    "L" => {
+                        trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<bool>().unwrap(),
+                                p[4].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "B" => {
+                        let q = (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        );
+                        expected_all.insert(q, (p[4].to_owned(), p[5].to_owned()));
+                        if p[5].contains("glow_lichen") {
+                            expected.insert(q, p[5].to_owned());
+                        }
+                    }
+                    "F" => {
+                        old_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                p[3].parse::<usize>().unwrap(),
+                            ),
+                            p[5].parse::<i64>().unwrap() as u64,
+                        );
+                    }
+                    "P" => {
+                        posts.push((
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            for dx in order {
+                for dz in -1..=1 {
+                    t.iron_origin((ox + dx, oz + dz)).unwrap();
+                }
+            }
+            let mismatches = trace
+                .iter()
+                .filter(|(k, v)| t.lichen_trace.get(k) != Some(v))
+                .map(|(k, v)| (k, v, t.lichen_trace.get(k)))
+                .collect::<Vec<_>>();
+            assert!(
+                mismatches.is_empty() && trace.len() == t.lichen_trace.len(),
+                "Lichen RNG {region} {label}: mismatch {mismatches:?} actual {} expected {}",
+                t.lichen_trace.len(),
+                trace.len()
+            );
+            let mut actual = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        if crate::lichen::is_lichen(b) {
+                            let s = crate::palette::game_state(b);
+                            actual.insert(
+                                p,
+                                format!(
+                                    "Block{{{}}}[{}]",
+                                    s.name,
+                                    s.properties
+                                        .iter()
+                                        .map(|(k, v)| format!("{k}={v}"))
+                                        .collect::<Vec<_>>()
+                                        .join(",")
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+            assert_eq!(actual, expected, "Lichen natural cells {region} {label}");
+            assert_eq!(t.iron_trace, old_trace, "Prior feature RNG must stay exact");
+            let name = |b| {
+                let st = crate::palette::game_state(b);
+                if crate::world::ice_decor_state(b) || crate::lichen::is_lichen(b) {
+                    format!(
+                        "Block{{{}}}[{}]",
+                        st.name,
+                        st.properties
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                } else {
+                    st.name.trim_start_matches("minecraft:").to_owned()
+                }
+            };
+            let mut all = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                let raw = t.raw_chunk((cx, oz)).unwrap();
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        let a = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                            + p.1
+                            + 64) as usize];
+                        let (a, b) = (name(a), name(b));
+                        if a != b {
+                            all.insert(p, (a, b));
+                        }
+                    }
+                }
+            }
+            assert_eq!(
+                all, expected_all,
+                "All source changed blocks {region} {label}"
+            );
+            let mut got = t
+                .decoration_post
+                .iter()
+                .filter(|p| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .copied()
+                .collect::<Vec<_>>();
+            got.sort_by_key(|p| (p.0.div_euclid(16), p.1.div_euclid(16)));
+            // Compare original block-post mark multiplicity for the exact target two chunks.
+            assert_eq!(got, posts, "Lichen source post marks {region} {label}");
+            println!(
+                "source_lichen_region={region} order={label} traces={} native_lichen={} source_post_marks={}",
+                trace.len(),
+                actual.len(),
+                got.len()
+            );
+        }
+    }
+}

@@ -620,3 +620,11 @@ fn source_lichen_model_and_actual_placement_when_supplied() {
         "source_lichen_model_masks=64 source_baked_quads={quads} all_6_plane_offsets_exact=true actual_right_click_two_faces=true shears_two_drops=true"
     );
 }
+pub fn support_id(id: NativeId, face: usize) -> Option<bool> {
+    if !block_valid(id) {
+        return None;
+    }
+    let s = crate::palette::game_state(id);
+    let k = registry::key(&s.name, &s.properties);
+    data().ok()?.support.get(&k).map(|a| a[face])
+}
