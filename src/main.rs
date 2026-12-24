@@ -1221,6 +1221,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_PRECIPITATION_TICK_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            precipitation_tick_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("precipitation-tick-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -8043,6 +8056,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut paused = false;
                 let mut water_accumulator = 0f64;
                 let mut ice_light_sampler: Option<lightblocks::LocalBlockLight> = None;
+                let mut precipitation_runtime: Option<precipitation_tick::Runtime> = None;
                 let mut previous_player_position = p.physical_position();
                 let mut camera_eye = p.pose.eye();
                 let mut camera_eye_old = camera_eye;
@@ -8534,7 +8548,32 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
 
                             w.tick_environment();
                             w.advance_water_tick();
-                            if w.has_frozen_random_sections() {
+                            if w.has_source_terrain() {
+                                if ice_light_sampler.is_none() {
+                                    ice_light_sampler = Some(lightblocks::LocalBlockLight::load(
+                                        &lightblocks::installed_profiles()?,
+                                    )?);
+                                }
+                                if precipitation_runtime.is_none() {
+                                    let jar = cfg
+                                        .reference
+                                        .clone()
+                                        .or_else(assets::default_reference)
+                                        .ok_or("Original precipitation reference missing")?;
+                                    let mut reference = assets::Reference::open(
+                                        &jar,
+                                        cfg.assets_root.as_deref(),
+                                        &[],
+                                    )?;
+                                    precipitation_runtime = Some(
+                                        precipitation_tick::Runtime::installed(&mut reference)?,
+                                    );
+                                }
+                                w.advance_source_random_tick(
+                                    precipitation_runtime.as_ref().unwrap(),
+                                    ice_light_sampler.as_ref().unwrap(),
+                                )?;
+                            } else if w.has_frozen_random_sections() {
                                 if ice_light_sampler.is_none() {
                                     ice_light_sampler = Some(lightblocks::LocalBlockLight::load(
                                         &lightblocks::installed_profiles()?,
@@ -11995,6 +12034,7 @@ unsafe fn pointed_gen_world_proof(
     }
 }
 mod freeze_surface;
+mod precipitation_tick;
 
 mod snowy;
 
@@ -12540,6 +12580,132 @@ unsafe fn snow_random_world_proof(
         Renderer::capture(&dir.join("native-snow-random-dark-reopened.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-snow-random-proof.txt"),format!("normal_source_world=true diagnostic_snow=true actual_block_light_hot={hot} actual_block_light_dark={cold} exact_scheduler_positions=3 source_snow_random_melt=1 snowy_neighbor_updated=true no_item_drop=true dark_preserved=true loaded_halo_deferred=0 save_reopen_exact=true no_renderer_light_dependency=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+#[inline(never)]
+unsafe fn precipitation_tick_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original precipitation reference missing")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let native = precipitation_tick::Runtime::installed(&mut r)?;
+        let light = lightblocks::LocalBlockLight::load(&lightblocks::installed_profiles()?)?;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let key = (-191, -279);
+        let mut p = w.spawn();
+        p.x = key.0 as f32 * 16. + 8.;
+        p.y = 103.;
+        p.z = key.1 as f32 * 16. + 8.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        let mut trial = farm::FarmRandom::new(2641);
+        let mut chosen = None;
+        for _ in 0..4096 {
+            let before = trial;
+            let hits = precipitation_tick::selected_columns(&mut trial, key, 3);
+            if hits.len() == 2 && hits[0].0 != hits[1].0 && hits[0].2 != hits[1].2 {
+                chosen = Some((before, hits));
+                break;
+            }
+        }
+        let (before, hits) = chosen.ok_or("No two-column controlled source selector sample")?;
+        let a = (hits[0].0, 100, hits[0].2);
+        let b = (hits[1].0, 100, hits[1].2);
+        assert_eq!(
+            w.source_biome(a.0, a.1 + 1, a.2).as_deref(),
+            Some("minecraft:snowy_plains")
+        );
+        assert_eq!(
+            w.source_biome(b.0, b.1 + 1, b.2).as_deref(),
+            Some("minecraft:snowy_plains")
+        );
+        for q in [a, b] {
+            for y in q.1..w.max_y() {
+                if w.get(q.0, y, q.2) != AIR {
+                    w.set((q.0, y, q.2), AIR);
+                }
+            }
+            w.set((q.0, q.1 - 1, q.2), STONE);
+        }
+        w.set(a, GRASS);
+        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            w.set((b.0 + dx, b.1, b.2 + dz), STONE);
+        }
+        w.set(b, WATER_START);
+        assert!(light.level(&w, (a.0, a.1 + 1, a.2))?.unwrap() < 10);
+        assert!(light.level(&w, b)?.unwrap() < 10);
+        w.weather.raining = true;
+        w.weather.rain = 1.;
+        w.weather.previous_rain = 1.;
+        w.farm_random = Some(before);
+        p.x = a.0 as f32 + 0.5;
+        p.y = a.1 as f32 + 1.1;
+        p.z = a.2 as f32 + 4.;
+        p.yaw = 0.;
+        p.pitch = -25.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-precipitation-before.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.chunks
+            .retain(|&(cx, cz), _| (cx - key.0).abs() <= 1 && (cz - key.1).abs() <= 1);
+        assert_eq!(w.chunks.len(), 9);
+        let report = w.advance_source_random_tick(&native, &light)?;
+        assert!(report.0 >= 1 && report.1 >= 1, "{report:?}");
+        assert_eq!(w.get(a.0, a.1 + 1, a.2), SNOW_START);
+        assert_eq!(w.get(a.0, a.1, a.2), snowy::GRASS_SNOWY);
+        assert_eq!(w.get(b.0, b.1, b.2), ice_block::BLOCK);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-precipitation-snow.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.x = b.0 as f32 + 0.5;
+        p.y = b.1 as f32 + 1.1;
+        p.z = b.2 as f32 + 4.;
+        p.yaw = 0.;
+        p.pitch = -25.;
+        let path = dir.join("precipitation-isolated.xyo");
+        let saved_rng = w.farm_random.unwrap();
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        let restored_rng = w.farm_random.unwrap();
+        assert_eq!(
+            (saved_rng.selector, saved_rng.random),
+            (restored_rng.selector, restored_rng.random)
+        );
+        assert_eq!(w.get(a.0, a.1 + 1, a.2), SNOW_START);
+        assert_eq!(w.get(a.0, a.1, a.2), snowy::GRASS_SNOWY);
+        assert_eq!(w.get(b.0, b.1, b.2), ice_block::BLOCK);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-precipitation-ice-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-precipitation-proof.txt"),format!("normal_source_world=true actual_snowy_plains=true diagnostic_selected_columns=true original_per_chunk_selector=true runtime_snow_accumulated=true runtime_edge_water_frozen=true snowy_neighbor_updated=true source_default_cap=1 save_reopen_exact=true scheduler_rng_reopen_exact=true source_selector_hits={hits:?} report={report:?}\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

@@ -2573,5 +2573,20 @@
       "Original snow layer random melt on supported loaded sections; all other random-tick block types remain in development.",
       "Full snow blocks and powder snow unchanged. Source precipitation accumulation is a separate checkpoint."
     ]
+  },
+  "sourcePrecipitationTick": {
+    "checkpoint": "14.9-dev",
+    "verifiedExeSha256": "FC77128674E267511414096C14B6AE18129350758F335138241D599D55A726A8",
+    "nativeTests": 170,
+    "sourcePrecipitationCases": 432,
+    "sourceSelectorChunks": 960,
+    "sourceTrials": 2880,
+    "sourceSelectedColumns": 56,
+    "defaultSnowCap": 1,
+    "runtimeProof": "normal_source_world=true actual_snowy_plains=true diagnostic_selected_columns=true original_per_chunk_selector=true runtime_snow_accumulated=true runtime_edge_water_frozen=true snowy_neighbor_updated=true source_default_cap=1 save_reopen_exact=true scheduler_rng_reopen_exact=true source_selector_hits=[(-3041, 7, -4454), (-3051, 3, -4451)] report=(1, 1, 0, 0)\n",
+    "limitations": [
+      "Source per-chunk precipitation plus supported native random-ticking block sections in loaded Normal worlds; all original random tick callbacks and full server RNG ordering not yet implemented.",
+      "Default cap1 only in live gameplay; other source cap values tested, no GUI/gamerule support yet, other precipitation callbacks pending."
+    ]
   }
 }

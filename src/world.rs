@@ -3093,6 +3093,99 @@ impl World {
         self.farm_random = Some(rng);
         changes
     }
+
+    /// Original per-chunk ordering: precipitation trials before supported randomly-ticking sections.
+    /// Current native subset does not claim full server RNG equivalence (other callbacks not yet ported).
+    pub fn advance_source_random_tick(
+        &mut self,
+        precip: &crate::precipitation_tick::Runtime,
+        light: &crate::lightblocks::LocalBlockLight,
+    ) -> Result<(usize, usize, usize, usize), String> {
+        let keys = self
+            .chunks
+            .keys()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut rng = self
+            .farm_random
+            .unwrap_or_else(|| crate::farm::FarmRandom::new(self.seed));
+        let rain = f64::from(self.weather.rain) > 0.2;
+        let (mut freeze, mut snow, mut melt, mut deferred) = (0, 0, 0, 0);
+        let mut edited = std::collections::BTreeMap::<Key, std::collections::BTreeSet<i32>>::new();
+        for (&(x, y, z), &b) in &self.edits {
+            if farmland(b) || wheat(b) || redstone_lit(b) {
+                edited
+                    .entry(Self::key(x, z))
+                    .or_default()
+                    .insert(y.div_euclid(16) * 16);
+            }
+        }
+        for k in keys {
+            let halo = (k.0 - 1..=k.0 + 1)
+                .all(|x| (k.1 - 1..=k.1 + 1).all(|z| self.chunks.contains_key(&(x, z))));
+            if halo {
+                for (x, _, z) in crate::precipitation_tick::selected_columns(&mut rng, k, 3) {
+                    match precip.column(
+                        self,
+                        light,
+                        x,
+                        z,
+                        rain,
+                        crate::precipitation_tick::DEFAULT_MAX_SNOW,
+                    )? {
+                        Some((i, s)) => {
+                            freeze += usize::from(i);
+                            snow += usize::from(s)
+                        }
+                        None => deferred += 1,
+                    }
+                }
+            }
+            let mut sections = edited.remove(&k).unwrap_or_default();
+            if halo {
+                if let Some(c) = self.chunks.get(&k) {
+                    for (i, &n) in c.frozen_counts.iter().enumerate() {
+                        if n != 0 {
+                            sections.insert(c.min_y + i as i32 * 16);
+                        }
+                    }
+                }
+            }
+            for y in sections {
+                for _ in 0..3 {
+                    let p = rng.position(k.0 * 16, y, k.1 * 16);
+                    let state = self.get(p.0, p.1, p.2);
+                    if halo && (state == crate::ice_block::BLOCK || snow_layer(state).is_some()) {
+                        match light.level(self, p)? {
+                            Some(level) => {
+                                let next = if state == crate::ice_block::BLOCK
+                                    && crate::ice_block::random_melt(level)
+                                {
+                                    Some(WATER_START)
+                                } else if snow_layer(state).is_some()
+                                    && crate::snowy::random_melt(level)
+                                {
+                                    Some(AIR)
+                                } else {
+                                    None
+                                };
+                                if let Some(next) = next {
+                                    if self.set(p, next) {
+                                        melt += 1
+                                    }
+                                }
+                            }
+                            None => deferred += 1,
+                        }
+                    } else if let Some(b) = crate::farm::cell_tick(self, p, &mut rng) {
+                        self.set(p, b);
+                    }
+                }
+            }
+        }
+        self.farm_random = Some(rng);
+        Ok((freeze, snow, melt, deferred))
+    }
     pub fn has_frozen_random_sections(&self) -> bool {
         self.chunks
             .values()
