@@ -69,6 +69,9 @@ fn f32_value(v: &Value) -> Result<f32> {
     }
     Ok(val)
 }
+pub(crate) fn source_rgb(v: &Value) -> Result<[f32; 3]> {
+    color_value(v)
+}
 fn color_value(v: &Value) -> Result<[f32; 3]> {
     rgb(v.as_str().ok_or("Expected source RGB")?)
 }
@@ -463,6 +466,7 @@ fn rgba(v: &Value) -> Result<[f32; 4]> {
 }
 pub struct SkyEnvironment {
     base: [SkyAttributes; 3],
+    biome_profiles: crate::biome_visual::BiomeVisualProfiles,
     sky: Track<3>,
     fog: Track<3>,
     star: Track<1>,
@@ -493,6 +497,7 @@ impl SkyEnvironment {
         let tracks = &day["tracks"];
         Ok(Self {
             base: base.try_into().map_err(|_| "Sky dimension count")?,
+            biome_profiles: crate::biome_visual::BiomeVisualProfiles::load(r)?,
             sky: Track::read(&tracks[SKY_BACK], period, color_value)?,
             fog: Track::read(&tracks[FOG_BACK], period, color_value)?,
             star: Track::read(&tracks[STAR_B], period, |v| Ok([f32_value(v)?]))?,
@@ -505,7 +510,33 @@ impl SkyEnvironment {
         })
     }
     pub fn sample(&self, dim: usize, tick: i64, rain: f32, thunder: f32) -> Result<SkyAttributes> {
-        let mut a = *self.base.get(dim).ok_or("Unknown sky dimension")?;
+        let a = *self.base.get(dim).ok_or("Unknown sky dimension")?;
+        self.sample_base(dim, a, tick, rain, thunder)
+    }
+    /// Original static dimension+biome spatial layer before day/timeline and weather.
+    pub fn sample_world(
+        &self,
+        w: &crate::world::World,
+        cache: &mut crate::biome_visual::BiomeVisualCache,
+        camera: [f64; 3],
+        tick: i64,
+        rain: f32,
+        thunder: f32,
+    ) -> Result<SkyAttributes> {
+        let b = cache.sample(w, camera, &self.biome_profiles)?;
+        let mut a = self.base[0];
+        a.sky = b.sky;
+        a.fog = b.fog;
+        self.sample_base(0, a, tick, rain, thunder)
+    }
+    fn sample_base(
+        &self,
+        dim: usize,
+        mut a: SkyAttributes,
+        tick: i64,
+        rain: f32,
+        thunder: f32,
+    ) -> Result<SkyAttributes> {
         if dim != 0 {
             return Ok(a);
         }

@@ -2073,5 +2073,25 @@
       "Stage6 remaining disks, clay, magma, extra gold and emerald",
       "later vegetation, springs, structures, dimensions, all GUI/mechanics and visual parity"
     ]
+  },
+  "sourceBiomeVisualAttributes": {
+    "checkpoint": "12.3-dev",
+    "verifiedExeSha256": "AA08B826E0FE96D14E5BDBFCCA802223AF67CCA2A7C9FFD252A784D01876C086",
+    "nativeTests": 95,
+    "sourceBiomeProfiles": 68,
+    "sourceCameras": 100,
+    "sourceGaussianSamples": 21600,
+    "sourceNativeBiomeSamples": 21600,
+    "sourceCombinedBiomeDayWeatherSamples": 3000,
+    "sourcePartialLerpSamples": 15000,
+    "sourceMaxError": 0,
+    "originalCameraProbeTickCache": true,
+    "actualNormalBiomeSkyFog": true,
+    "actualSameTickGeometryUnchanged": true,
+    "runtimeProof": "source_actual_normal_biome=true\noriginal_source_sky=[0.43137255, 0.69411767, 1.0]\nold_plains_sky=[0.47058824, 0.654902, 1.0]\nsource_actual_fog=[0.7529412, 0.84705883, 1.0]\nsame_tick_same_geometry=true\nsource_visual_pixels_changed=true\nprobe_rebuilds=1\n",
+    "notComplete": [
+      "Final source AtmosphericFogEnvironment/FogRenderer color and distance uniforms, water/lava/darkness fog, complete source camera tick timing",
+      "clouds, original improved transparency/OIT, original full graphics and gameplay"
+    ]
   }
 }

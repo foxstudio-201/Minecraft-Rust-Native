@@ -2,6 +2,7 @@
 mod anvil;
 mod ao;
 mod assets;
+mod biome_visual;
 mod carver;
 mod clock;
 mod collision;
@@ -7308,6 +7309,46 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         Renderer::capture(&dir.join("native-clock-day.bmp"), 1280, 720)
                             .map_err(|e| e.to_string())?;
                         let count = renderer.stats();
+                        let current = source_sky.sample_world(
+                            &source_scene,
+                            &mut biome_visual::BiomeVisualCache::new(),
+                            source_camera.eye().map(f64::from),
+                            6000,
+                            0.,
+                            0.,
+                        )?;
+                        let old = source_sky.sample(0, 6000, 0., 0.)?;
+                        assert_ne!(
+                            current.sky, old.sky,
+                            "Source Badlands color must differ from fallback plains"
+                        );
+                        renderer.set_proof_sky(Some(old), moon.phase(6000), 0.);
+                        renderer.draw(&source_scene, &source_camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-biome-old-plains-sky.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        live.refresh(
+                            &mut renderer,
+                            &mut source_scene,
+                            &source_camera,
+                            env,
+                            source_sky,
+                            moon,
+                        )?;
+                        renderer.draw(&source_scene, &source_camera, 1280, 720);
+                        Renderer::capture(
+                            &dir.join("native-biome-source-badlands-sky.bmp"),
+                            1280,
+                            720,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        assert_ne!(
+                            fs::read(dir.join("native-biome-old-plains-sky.bmp"))
+                                .map_err(|e| e.to_string())?,
+                            fs::read(dir.join("native-biome-source-badlands-sky.bmp"))
+                                .map_err(|e| e.to_string())?
+                        );
+                        assert_eq!(renderer.stats(), count);
+                        fs::write(dir.join("native-biome-visual-proof.txt"),format!("source_actual_normal_biome=true\noriginal_source_sky={:?}\nold_plains_sky={:?}\nsource_actual_fog={:?}\nsame_tick_same_geometry=true\nsource_visual_pixels_changed=true\nprobe_rebuilds={}\n",current.sky,old.sky,current.fog,live.biome_visual.rebuilds)).map_err(|e|e.to_string())?;
                         source_scene.clock.total = 18000;
                         let t = Instant::now();
                         live.refresh(
@@ -8880,6 +8921,9 @@ struct LiveEnvironment {
     revision: u64,
     clock_tick: Option<i64>,
     last_weather: Option<(u32, u32)>,
+    biome_visual: biome_visual::BiomeVisualCache,
+    visual_probe: biome_visual::BiomeVisualProbe,
+    visual_clock_key: Option<(i64, i64)>,
 }
 impl LiveEnvironment {
     fn new(profiles: PathBuf, ao: PathBuf) -> Self {
@@ -8890,6 +8934,9 @@ impl LiveEnvironment {
             revision: 0,
             clock_tick: None,
             last_weather: None,
+            biome_visual: biome_visual::BiomeVisualCache::new(),
+            visual_probe: biome_visual::BiomeVisualProbe::new(),
+            visual_clock_key: None,
         }
     }
     fn refresh(
@@ -8945,7 +8992,6 @@ impl LiveEnvironment {
             } else {
                 renderer.set_proof_table(table);
             }
-            renderer.set_proof_sky(Some(sky.sample(0, t, rain, thunder)?), moon.phase(t), rain);
             self.clock_tick = Some(t);
             self.last_weather = Some(history);
         }
@@ -8953,6 +8999,31 @@ impl LiveEnvironment {
             renderer.update_proof_lighting(w, false)?;
             self.revision = w.revision;
         }
+        // Original EnvironmentAttributeProbe caches the first value in a game tick,
+        // then interpolates last->current at render partial. The source WeatherAccess
+        // uses full-tick precipitation for its environment layer. A manual native QA
+        // time jump in the same game tick resets just this color probe.
+        let gt = w.clock.game_time;
+        if self
+            .visual_clock_key
+            .is_some_and(|(old_game, old_day)| old_game == gt && old_day != t)
+        {
+            self.visual_probe = biome_visual::BiomeVisualProbe::new();
+        }
+        self.visual_clock_key = Some((gt, t));
+        let (r, t_h) = w.weather.sample(1.);
+        let colors = self.visual_probe.sample(gt, partial, || {
+            let a =
+                sky.sample_world(w, &mut self.biome_visual, p.eye().map(f64::from), t, r, t_h)?;
+            Ok(biome_visual::BiomeVisual {
+                sky: a.sky,
+                fog: a.fog,
+            })
+        })?;
+        let mut visual = sky.sample(0, t, rain, thunder)?;
+        visual.sky = colors.sky;
+        visual.fog = colors.fog;
+        renderer.set_proof_sky(Some(visual), moon.phase(t), rain);
         Ok(())
     }
 }
@@ -9068,7 +9139,14 @@ unsafe fn weather_gpu_proof(
                     .map(|v| (v * 255.).round().clamp(0., 255.) as u8);
             }
         }
-        let state = source_sky.sample(0, rain_scene.clock.total, rain_level, thunder_level)?;
+        let state = source_sky.sample_world(
+            &rain_scene,
+            &mut biome_visual::BiomeVisualCache::new(),
+            rain_camera.eye().map(f64::from),
+            rain_scene.clock.total,
+            rain_level,
+            thunder_level,
+        )?;
         assert!(renderer.source_weather_environment_matches(state, weather_table));
         // Exact same game tick/environment, with only precipitation geometry omitted.
         renderer.clear_weather_frame();
