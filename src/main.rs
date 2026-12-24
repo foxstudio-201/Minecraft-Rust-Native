@@ -1275,6 +1275,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_FERN_WORLDGEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            fern_worldgen_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("fern-worldgen-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_TALL_GRASS_WORLDGEN_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -12777,7 +12790,7 @@ unsafe fn grass_worldgen_proof(
         let mut w = new_normal_world(cfg, 2641)?;
         assert_eq!(
             w.source_generator_marker(),
-            Some("overworld_source_tall_grass_v22")
+            Some("overworld_source_fern_v23")
         );
         let mut p = w.spawn();
         p.motion_position = None;
@@ -12837,7 +12850,7 @@ unsafe fn grass_worldgen_proof(
             .map_err(|e| e.to_string())?;
         assert_eq!(
             w.source_generator_marker(),
-            Some("overworld_source_tall_grass_v22")
+            Some("overworld_source_fern_v23")
         );
         for (_, target, _) in &targets[..2] {
             assert_eq!(w.get(target.0, target.1, target.2), SHORT_GRASS)
@@ -12980,7 +12993,7 @@ unsafe fn tall_grass_worldgen_proof(
         let mut w = new_normal_world(cfg, 2641)?;
         assert_eq!(
             w.source_generator_marker(),
-            Some("overworld_source_tall_grass_v22")
+            Some("overworld_source_fern_v23")
         );
         let (ox, oz) = (-160, 119);
         for cx in ox..=ox + 1 {
@@ -13035,7 +13048,7 @@ unsafe fn tall_grass_worldgen_proof(
                 .map_err(|e| e.to_string())?;
         assert_eq!(
             w.source_generator_marker(),
-            Some("overworld_source_tall_grass_v22")
+            Some("overworld_source_fern_v23")
         );
         assert_eq!(w.get(target.0, target.1, target.2), AIR);
         assert_eq!(w.get(target.0, target.1 + 1, target.2), AIR);
@@ -13197,6 +13210,119 @@ unsafe fn fern_world_proof(
             3
         );
         fs::write(dir.join("native-fern-proof.txt"),"normal_source_world=true diagnostic_placement=true source_fern_and_large_fern=true vertical_seam=111_112 blocked_upper_no_half=true actual_right_click_both_items=true save_reopen_exact=true large_fern_shears_yield=2 small_fern_shears_yield=1 shears_damage_total=2 natural_generation_not_in_scope=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn fern_worldgen_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::fern as f;
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_fern_v23")
+        );
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let mut report = Vec::new();
+        let mut large_target = None;
+        let mut small_target = None;
+        for (region, ox, oz) in [("taiga", 571, -80), ("jungle", -762, -14)] {
+            for cx in ox..=ox + 1 {
+                w.load_chunk((cx, oz));
+            }
+            let mut small = Vec::new();
+            let mut large = Vec::new();
+            for x in ox * 16..(ox + 2) * 16 {
+                for z in oz * 16..(oz + 1) * 16 {
+                    for y in (-64..319).rev() {
+                        let b = w.get(x, y, z);
+                        if b == f::FERN {
+                            small.push((x, y, z));
+                        } else if b == f::LOWER {
+                            let a = (x, y, z);
+                            assert!(f::paired(&w, a, f::LOWER));
+                            assert!(f::valid_lower(&w, a));
+                            large.push(a);
+                        }
+                    }
+                }
+            }
+            assert!(!small.is_empty(), "{region} natural fern missing");
+            if region == "taiga" {
+                assert!(!large.is_empty(), "No source large fern in taiga");
+                large_target = Some(large[0]);
+            } else {
+                small_target = Some(small[small.len() / 2]);
+            }
+            let a = if region == "taiga" {
+                large[0]
+            } else {
+                small[small.len() / 2]
+            };
+            p.x = a.0 as f32 + 0.5;
+            p.y = a.1 as f32 + 2.0;
+            p.z = a.2 as f32 + 4.;
+            p.yaw = 0.;
+            p.pitch = -27.;
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-fern-natural-{region}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            report.push((region, small.len(), large.len(), a));
+        }
+        let a = large_target.unwrap();
+        let preserved = small_target.unwrap();
+        let below = (a.0, a.1 - 1, a.2);
+        assert!(w.set(below, AIR));
+        assert_eq!(w.get(a.0, a.1, a.2), AIR);
+        assert_eq!(w.get(a.0, a.1 + 1, a.2), AIR);
+        let path = dir.join("fern-v23-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_fern_v23")
+        );
+        assert_eq!(w.get(a.0, a.1, a.2), AIR);
+        assert_eq!(w.get(a.0, a.1 + 1, a.2), AIR);
+        assert_eq!(w.get(preserved.0, preserved.1, preserved.2), f::FERN);
+        p.x = a.0 as f32 + 0.5;
+        p.y = a.1 as f32 + 2.;
+        p.z = a.2 as f32 + 4.;
+        p.yaw = 0.;
+        p.pitch = -27.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-fern-natural-removed-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-fern-worldgen-proof.txt"),format!("normal_source_world=true generator_v23=true actual_natural_small_and_large_fern=true original_weighted_fern_features=true source_rtree_tie_selection=true no_manual_placement=true support_removal_pair=true save_reopen_exact=true targets={report:?}\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

@@ -2321,11 +2321,164 @@ pub fn verify_surface_materials(r: &mut crate::assets::Reference, path: &Path) -
     Ok(report)
 }
 // Original biome zoom is distinct from the quart climate lookup.
+// Source RTree search visits child nodes in fixed order, prunes only when
+// the bounding distance cannot improve the best, and retains a previous
+// source leaf on ties. Depth-first leaf order has the same first-minimum
+// result as the full tree, while retaining the source previous-leaf rule.
+struct SourceBiomeIndex {
+    order: Vec<usize>,
+    last: Option<usize>,
+    cache: std::collections::HashMap<[i32; 3], ([i64; 6], usize, i64)>,
+}
+impl SourceBiomeIndex {
+    fn load() -> Result<Self> {
+        #[cfg(test)]
+        let source = std::env::var("XYO_FERN_GENERATION_REFERENCE")
+            .ok()
+            .map(std::path::PathBuf::from);
+        #[cfg(not(test))]
+        let source: Option<std::path::PathBuf> = None;
+        let p = match source {
+            Some(d) => d.join("source-biome-rtree-order.tsv"),
+            None => std::env::current_exe()
+                .map_err(|e| e.to_string())?
+                .parent()
+                .ok_or("Native source data directory")?
+                .join("source-data/source-biome-rtree-order.tsv"),
+        };
+        use sha2::{Digest, Sha256};
+        let b = std::fs::read(p).map_err(|e| e.to_string())?;
+        if format!("{:x}", Sha256::digest(&b))
+            != "04438f1fcb2131f5797bca51f12ebdb2d9c5bd5ac2b5d1b0cab83b496e2082ab"
+        {
+            return Err("Source biome traversal order hash mismatch".into());
+        }
+        let order = std::str::from_utf8(&b)
+            .map_err(|e| e.to_string())?
+            .lines()
+            .map(|l| l.parse::<usize>().map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>>>()?;
+        let unique = order
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        if order.len() != 7595 || unique.len() != 7595 || !unique.iter().copied().eq(0..7595) {
+            return Err("Source biome traversal order not a permutation".into());
+        }
+        Ok(Self {
+            order,
+            last: None,
+            cache: Default::default(),
+        })
+    }
+    fn nearest(&self, target: [i64; 6], entries: &[BiomeClimateEntry]) -> (usize, i64) {
+        let idx = *self
+            .order
+            .iter()
+            .min_by_key(|&&i| entries[i].fitness(target))
+            .unwrap();
+        (idx, entries[idx].fitness(target))
+    }
+    fn choose(
+        &mut self,
+        target: [i64; 6],
+        first: usize,
+        dist: i64,
+        entries: &[BiomeClimateEntry],
+    ) -> usize {
+        let idx = self
+            .last
+            .filter(|&i| entries[i].fitness(target) == dist)
+            .unwrap_or(first);
+        self.last = Some(idx);
+        idx
+    }
+    fn choose_cached(
+        &mut self,
+        p: [i32; 3],
+        target: [i64; 6],
+        entries: &[BiomeClimateEntry],
+    ) -> usize {
+        let (first, dist) = if let Some((_, i, d)) = self.cache.get(&p) {
+            (*i, *d)
+        } else {
+            let (i, d) = self.nearest(target, entries);
+            self.cache.insert(p, (target, i, d));
+            (i, d)
+        };
+        self.choose(target, first, dist, entries)
+    }
+}
+#[test]
+fn source_biome_rtree_ties_when_supplied() {
+    let Ok(d) = std::env::var("XYO_FERN_GENERATION_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(d);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let mut b = NativeBiomeResolver::new(
+        &mut r,
+        2641,
+        &dir.with_file_name("milestone-39dev-biome-reference"),
+    )
+    .unwrap();
+    let target = [-1804, 2999, 1256, 1688, 5999, 7659];
+    assert_eq!(b.zoom_quart([9136, -4, -1294]), [2284, -1, -323]);
+    assert_eq!(b.router.quart_climate(2284, -1, -323), target);
+    b.enable_source_index().unwrap();
+    assert_eq!(b.get([9136, -4, -1294]), "minecraft:lush_caves");
+    let mut idx = SourceBiomeIndex::load().unwrap();
+    let mut n = 0;
+    for l in std::fs::read_to_string(dir.join("source-biome-rtree-choices.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        let target = std::array::from_fn(|i| v[i].parse::<i64>().unwrap());
+        let (first, dist) = idx.nearest(target, &b.entries);
+        let chosen = idx.choose(target, first, dist, &b.entries);
+        assert_eq!(chosen, v[6].parse::<usize>().unwrap(), "{l}");
+        assert_eq!(b.entries[chosen].name, v[7], "{l}");
+        n += 1;
+    }
+    assert_eq!(n, 4096);
+    let history = std::fs::read_to_string(dir.join("source-biome-history-choices.tsv")).unwrap();
+    let mut mode = None;
+    let mut h = SourceBiomeIndex::load().unwrap();
+    let mut rows = 0;
+    for l in history.lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        let m = v[0].parse::<u8>().unwrap();
+        if mode != Some(m) {
+            h.last = None;
+            mode = Some(m)
+        }
+        let t = std::array::from_fn(|i| v[i + 2].parse::<i64>().unwrap());
+        let (first, dist) = h.nearest(t, &b.entries);
+        if v[1] == "prime" {
+            assert_eq!(
+                b.entries.iter().filter(|e| e.fitness(t) == dist).count(),
+                1,
+                "Source history prime must be unique"
+            );
+        }
+        let chosen = h.choose(t, first, dist, &b.entries);
+        assert_eq!(chosen, v[8].parse::<usize>().unwrap(), "{l}");
+        assert_eq!(b.entries[chosen].name, v[9], "{l}");
+        rows += 1;
+    }
+    assert_eq!(rows, 5);
+    println!(
+        "source_rtree_tie_sequence={n} exact_source_leaf_order=7595 exact_climate_target=true prior_leaf_retained=true known_tie_history_rows={rows} cold=7591 prime_taiga=5915 prime_lush=7591"
+    );
+}
 struct NativeBiomeResolver {
     router: ClimateRouter,
     entries: Vec<BiomeClimateEntry>,
     cache: std::collections::HashMap<[i32; 3], usize>,
     zoom: i64,
+    source_index: Option<SourceBiomeIndex>,
 }
 impl NativeBiomeResolver {
     fn new(r: &mut crate::assets::Reference, seed: u64, table: &Path) -> Result<Self> {
@@ -2359,9 +2512,25 @@ impl NativeBiomeResolver {
             entries,
             cache: Default::default(),
             zoom,
+            source_index: None,
         })
     }
+    fn enable_source_index(&mut self) -> Result<()> {
+        if !self.cache.is_empty() {
+            return Err("Source biome index must initialize before terrain".into());
+        }
+        self.source_index = Some(SourceBiomeIndex::load()?);
+        Ok(())
+    }
     fn quart(&mut self, p: [i32; 3]) -> usize {
+        if let Some(index) = self.source_index.as_mut() {
+            let target = index
+                .cache
+                .get(&p)
+                .map(|c| c.0)
+                .unwrap_or_else(|| self.router.quart_climate(p[0], p[1], p[2]));
+            return index.choose_cached(p, target, &self.entries);
+        }
         if let Some(i) = self.cache.get(&p) {
             return *i;
         }
@@ -2882,10 +3051,11 @@ pub struct SourceTerrain {
     freeze_gen: Option<std::sync::Arc<crate::freeze_gen::FreezeGen>>,
     freeze_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
     source_freeze_chunks: std::collections::HashMap<(i32, i32), bool>,
+    fern_gen_enabled: bool,
     tall_grass_enabled: bool,
     grass_gen: Option<std::sync::Arc<crate::grass_gen::GrassGen>>,
     grass_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
-    source_grass_chunks: std::collections::HashMap<(i32, i32), u8>,
+    source_grass_chunks: std::collections::HashMap<(i32, i32), u16>,
     ice_decor_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
     spring_ticks: Vec<(crate::ore_feature::Pos, NativeId, u32)>,
     spring_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
@@ -2963,6 +3133,7 @@ impl SourceTerrain {
             freeze_gen: None,
             freeze_trace: Default::default(),
             source_freeze_chunks: Default::default(),
+            fern_gen_enabled: false,
             tall_grass_enabled: false,
             grass_gen: None,
             grass_trace: Default::default(),
@@ -3282,8 +3453,19 @@ impl SourceTerrain {
         self.tall_grass_enabled = true;
         Ok(self)
     }
-    pub fn enable_latest(self) -> Result<Self> {
+    pub fn enable_v22(self) -> Result<Self> {
         self.enable_v21()?.enable_tall_grass()
+    }
+    pub fn enable_fern_gen(mut self) -> Result<Self> {
+        if !self.tall_grass_enabled {
+            return Err("Fern generation requires v22".into());
+        }
+        self.biomes.enable_source_index()?;
+        self.fern_gen_enabled = true;
+        Ok(self)
+    }
+    pub fn enable_latest(self) -> Result<Self> {
+        self.enable_v22()?.enable_fern_gen()
     }
     pub fn enable_v15(self) -> Result<Self> {
         self.enable_v14()?.enable_ice_decor(true)
@@ -3382,10 +3564,12 @@ impl SourceTerrain {
             .enable_canyon(true)?
             .enable_postprocessing(true)
     }
-    pub const LATEST_GENERATOR: &'static str = "overworld_source_tall_grass_v22";
+    pub const LATEST_GENERATOR: &'static str = "overworld_source_fern_v23";
     pub fn generator_marker(&self) -> &'static str {
-        if self.tall_grass_enabled {
+        if self.fern_gen_enabled {
             Self::LATEST_GENERATOR
+        } else if self.tall_grass_enabled {
+            "overworld_source_tall_grass_v22"
         } else if self.grass_gen.is_some() {
             "overworld_source_grass_v21"
         } else if self.freeze_gen.is_some() {
@@ -3519,7 +3703,7 @@ impl SourceTerrain {
         let mut source_mask = 0u16;
         let mut full_feature_mask = 0u64;
         let mut freeze_in_palette = false;
-        let mut grass_in_palette = 0u8;
+        let mut grass_in_palette = 0u16;
         let mut full_feature_biomes = std::collections::HashSet::<String>::new();
         for x in 0..16usize {
             for z in 0..16usize {
@@ -3561,8 +3745,14 @@ impl SourceTerrain {
                                 full_feature_mask |= 1u64 << 63
                             }
                             if let Some(g) = &self.grass_gen {
-                                grass_in_palette |=
-                                    g.mask(biome) & if self.tall_grass_enabled { 255 } else { 63 };
+                                grass_in_palette |= g.mask(biome)
+                                    & if self.fern_gen_enabled {
+                                        4095
+                                    } else if self.tall_grass_enabled {
+                                        255
+                                    } else {
+                                        63
+                                    };
                             }
                             if self.freeze_gen.as_ref().is_some_and(|g| g.biome(biome)) {
                                 freeze_in_palette = true
@@ -3893,7 +4083,7 @@ impl SourceTerrain {
         let freeze_gen = self.freeze_gen.clone();
         let mut freeze_mask = false;
         let grass_gen = self.grass_gen.clone();
-        let mut grass_mask = 0u8;
+        let mut grass_mask = 0u16;
         let mut mask = 0u64;
         if !self.ordered_enabled {
             for x in (k.0 - 1) * 4..(k.0 + 2) * 4 {
@@ -4305,12 +4495,14 @@ impl SourceTerrain {
                 }
             }
             if let Some(g) = &grass_gen {
-                for &i in if self.tall_grass_enabled {
+                for &i in if self.fern_gen_enabled {
+                    crate::grass_gen::FERN_ORDER.as_slice()
+                } else if self.tall_grass_enabled {
                     crate::grass_gen::TALL_ORDER.as_slice()
                 } else {
                     crate::grass_gen::ORDER.as_slice()
                 } {
-                    if grass_mask & (1u8 << i) != 0 {
+                    if grass_mask & (1u16 << i) != 0 {
                         r.feature_seed(d, crate::grass_gen::INDICES[i], 9);
                         let base = |p: crate::ore_feature::Pos| {
                             self.decoration_cells
@@ -4322,7 +4514,7 @@ impl SourceTerrain {
                         let mut biome = |p: crate::ore_feature::Pos| {
                             g.biome(i, self.biomes.get([p.0, p.1, p.2]))
                         };
-                        let placed = if i >= 6 {
+                        let placed = if matches!(i, 6 | 7 | 10) {
                             g.place_tall(
                                 i,
                                 k,
@@ -4642,6 +4834,7 @@ impl SourceTerrain {
                             && (*b == crate::ice_block::BLOCK || crate::snowy::STATES.contains(b))
                         || self.grass_gen.is_some() && *b == SHORT_GRASS
                         || self.tall_grass_enabled && crate::tall_grass::is_tall(*b)
+                        || self.fern_gen_enabled && crate::fern::is_fern(*b)
                 })
                 .ok_or_else(|| {
                     format!(
@@ -7816,7 +8009,7 @@ fn source_tall_grass_worldgen_combined_when_supplied() {
         for (label, order) in [("-forward", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
             let mut t = SourceTerrain::open(&jar, None, &table, 2641)
                 .unwrap()
-                .enable_latest()
+                .enable_v22()
                 .unwrap();
             let txt = std::fs::read_to_string(
                 dir.join(format!("source-tall-grass-combined-{region}{label}.tsv")),
@@ -8037,5 +8230,248 @@ fn source_tall_grass_worldgen_combined_when_supplied() {
     assert_eq!((count, large_count, all_count), (252, 36, 78873));
     println!(
         "grass_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
+    );
+}
+
+#[test]
+fn source_fern_worldgen_combined_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_FERN_GENERATION_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    use std::collections::BTreeMap;
+    let (mut count, mut all_count, mut large_count) = (0, 0, 0);
+    for (region, ox, oz) in [
+        ("taiga", 571, -80),
+        ("old-growth", 889, 384),
+        ("jungle", -762, -14),
+    ] {
+        for (label, order) in [("-forward", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_latest()
+                .unwrap();
+            let txt = std::fs::read_to_string(
+                dir.join(format!("source-fern-combined-{region}{label}.tsv")),
+            )
+            .unwrap();
+            let mut freeze_trace = BTreeMap::new();
+            let mut grass_trace = BTreeMap::new();
+            let (
+                mut trace,
+                mut cluster_trace,
+                mut pointed_trace,
+                mut old_trace,
+                mut lichen_trace,
+                mut expected_all,
+            ) = (
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+            );
+            let mut posts = Vec::new();
+            let mut expected_large = 0;
+            for l in txt.lines() {
+                let p = l.split_whitespace().collect::<Vec<_>>();
+                match p[0] {
+                    "V" => {
+                        let i = p[3].parse::<usize>().unwrap();
+                        assert_eq!(crate::grass_gen::INDICES[i], p[4].parse::<i32>().unwrap());
+                        grass_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                i,
+                            ),
+                            (
+                                p[5].parse::<bool>().unwrap(),
+                                p[6].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "Z" => {
+                        freeze_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "T" => {
+                        pointed_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "C" => {
+                        cluster_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "G" | "L" => {
+                        let map = if p[0] == "G" {
+                            &mut trace
+                        } else {
+                            &mut lichen_trace
+                        };
+                        map.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<bool>().unwrap(),
+                                p[4].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "F" => {
+                        old_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                p[3].parse::<usize>().unwrap(),
+                            ),
+                            p[5].parse::<i64>().unwrap() as u64,
+                        );
+                    }
+                    "B" => {
+                        let q = (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        );
+                        expected_all.insert(q, (p[4].to_owned(), p[5].to_owned()));
+                        if p[5] == "fern" || p[5].starts_with("Block{minecraft:large_fern}") {
+                            expected_large += 1;
+                        }
+                    }
+                    "P" => posts.push((
+                        p[1].parse::<i32>().unwrap(),
+                        p[2].parse::<i32>().unwrap(),
+                        p[3].parse::<i32>().unwrap(),
+                    )),
+                    _ => {}
+                }
+            }
+            for dx in order {
+                for dz in -1..=1 {
+                    t.iron_origin((ox + dx, oz + dz)).unwrap();
+                }
+            }
+            assert_eq!(
+                trace, t.large_trace,
+                "large stage2 actual source RNG {region} {label}"
+            );
+            assert_eq!(
+                cluster_trace, t.cluster_trace,
+                "cluster stage7 RNG {region} {label}"
+            );
+            assert_eq!(
+                pointed_trace, t.pointed_trace,
+                "pointed stage7 RNG {region} {label}"
+            );
+            assert_eq!(old_trace, t.iron_trace, "later ore RNG {region} {label}");
+            assert_eq!(
+                grass_trace, t.grass_trace,
+                "stage9 grass RNG {region} {label}"
+            );
+            assert_eq!(
+                freeze_trace, t.freeze_trace,
+                "freeze stage10 RNG {region} {label}"
+            );
+            assert_eq!(
+                lichen_trace, t.lichen_trace,
+                "later lichen RNG {region} {label}"
+            );
+            let name = |b| {
+                let st = crate::palette::game_state(b);
+                if crate::world::ice_decor_state(b)
+                    || crate::lichen::is_lichen(b)
+                    || crate::pointed::profile(b).is_some()
+                    || crate::snowy::STATES.contains(&b)
+                    || crate::tall_grass::is_tall(b)
+                    || crate::fern::is_large(b)
+                {
+                    format!(
+                        "Block{{{}}}[{}]",
+                        st.name,
+                        st.properties
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                } else {
+                    st.name.trim_start_matches("minecraft:").to_owned()
+                }
+            };
+            let mut all = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                let raw = t.raw_chunk((cx, oz)).unwrap();
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        let a = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                            + p.1
+                            + 64) as usize];
+                        let (a, b) = (name(a), name(b));
+                        if a != b {
+                            all.insert(p, (a, b));
+                        }
+                    }
+                }
+            }
+            let diff = all
+                .iter()
+                .filter(|(k, v)| expected_all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            let missing = expected_all
+                .iter()
+                .filter(|(k, v)| all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            assert!(
+                all == expected_all,
+                "combined stage2 {region} {label} actual {} expected {} diff {diff:?} missing {missing:?}",
+                all.len(),
+                expected_all.len()
+            );
+            let mut got = t
+                .decoration_post
+                .iter()
+                .filter(|p| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .copied()
+                .collect::<Vec<_>>();
+            got.sort_by_key(|p| (p.0.div_euclid(16), p.1.div_euclid(16)));
+            assert_eq!(got, posts, "Post order {region} {label}");
+            count += grass_trace.len();
+            all_count += all.len();
+            large_count += expected_large;
+            println!(
+                "source_fern_combined={region}{label} stage9_grass_traces={} fern_states={expected_large} all_cells={} post_marks={}",
+                grass_trace.len(),
+                all.len(),
+                posts.len()
+            );
+        }
+    }
+    assert_eq!((count, large_count, all_count), (256, 142, 66423));
+    println!(
+        "fern_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
     );
 }

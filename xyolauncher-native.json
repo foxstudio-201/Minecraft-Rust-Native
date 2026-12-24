@@ -2666,5 +2666,32 @@
       "Fern and large fern exact direct placement and shears/drop lifecycle verified. Natural fern-bearing stage9 generation remains for next checkpoint.",
       "Three placement cases use unsupported original substrate, no fabricated mapping."
     ]
+  },
+  "sourceFernGeneration": {
+    "checkpoint": "15.4-dev",
+    "verifiedExeSha256": "E6232B6CA3C0EA463BF1224917CC0C0627547FD1045C88B6C1A11768AA280AF5",
+    "nativeTests": 186,
+    "generator": "overworld_source_fern_v23",
+    "sourceDirectRuns": 1280,
+    "sourceDirectWrites": 52468,
+    "sourceCombinedTraces": 256,
+    "sourceCombinedFernStates": 142,
+    "sourceCombinedChangedCells": 66423,
+    "sourceStage9Indices": [
+      61,
+      63,
+      43,
+      14
+    ],
+    "sourceBiomeRTreeLeaves": 7595,
+    "sourceBiomeRTreeSequence": 4096,
+    "sourceTieHistoryRows": 5,
+    "sourceRTreeOrderSha256": "04438F1FCB2131F5797BCA51F12EBDB2D9C5BD5AC2B5D1B0CAB83B496E2082AB",
+    "legacyV22BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true generator_v23=true actual_natural_small_and_large_fern=true original_weighted_fern_features=true source_rtree_tie_selection=true no_manual_placement=true support_removal_pair=true save_reopen_exact=true targets=[(\"taiga\", 9, 1, (9162, 72, -1265)), (\"jungle\", 57, 0, (-12175, 72, -219))]\n",
+    "limitations": [
+      "Four original fern-bearing stage9 placed-feature profiles verified. Tree and flower features remain in development.",
+      "v23 restores original RTree tie traversal and previous-result semantics; old generator v22 and earlier preserved. Current exact leaf traversal is not yet optimized."
+    ]
   }
 }

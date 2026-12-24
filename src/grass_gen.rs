@@ -2,7 +2,7 @@
 use crate::{ore_feature::OreRandom, world::*};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-pub const NAMES: [&str; 8] = [
+pub const NAMES: [&str; 12] = [
     "patch_grass_meadow",
     "patch_grass_plain",
     "patch_grass_savanna",
@@ -11,10 +11,15 @@ pub const NAMES: [&str; 8] = [
     "patch_grass_badlands",
     "patch_tall_grass",
     "patch_tall_grass_2",
+    "patch_grass_taiga",
+    "patch_grass_taiga_2",
+    "patch_large_fern",
+    "patch_grass_jungle",
 ];
-pub const INDICES: [i32; 8] = [38, 57, 15, 64, 62, 71, 11, 29];
+pub const INDICES: [i32; 12] = [38, 57, 15, 64, 62, 71, 11, 29, 61, 63, 43, 14];
 pub const ORDER: [usize; 6] = [2, 0, 1, 4, 3, 5];
 pub const TALL_ORDER: [usize; 8] = [6, 2, 7, 0, 1, 4, 3, 5];
+pub const FERN_ORDER: [usize; 12] = [6, 11, 2, 7, 0, 10, 1, 8, 4, 9, 3, 5];
 pub const LICHEN_INDEX: i32 = 0;
 pub const SUPPORT_NAMES: [&str; 11] = [
     "minecraft:dirt",
@@ -37,15 +42,23 @@ enum Count {
     Fixed(i32),
     Noise { above: i32, below: i32, level: f64 },
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Short,
+    Tall,
+    LargeFern,
+    Weighted { grass: u32, fern: u32, jungle: bool },
+}
 struct Spec {
     count: Count,
     tries: i32,
     rarity: Option<u32>,
+    kind: Kind,
 }
 pub struct GrassGen {
     specs: Vec<Spec>,
     support: BTreeSet<String>,
-    biomes: BTreeMap<String, u8>,
+    biomes: BTreeMap<String, u16>,
     noise: crate::worldgen::SourceBiomeInfoNoise,
 }
 fn tag(
@@ -90,15 +103,48 @@ impl GrassGen {
             let v = r.base_json(&format!(
                 "data/minecraft/worldgen/placed_feature/{name}.json"
             ))?;
-            let tall = name.starts_with("patch_tall_grass");
-            if v["feature"]
-                != if tall {
-                    "minecraft:tall_grass"
-                } else {
-                    "minecraft:grass"
-                }
-            {
+            let (kind, feature) = match name {
+                "patch_tall_grass" | "patch_tall_grass_2" => (Kind::Tall, "tall_grass"),
+                "patch_large_fern" => (Kind::LargeFern, "large_fern"),
+                "patch_grass_taiga" | "patch_grass_taiga_2" => (
+                    Kind::Weighted {
+                        grass: 1,
+                        fern: 4,
+                        jungle: false,
+                    },
+                    "taiga_grass",
+                ),
+                "patch_grass_jungle" => (
+                    Kind::Weighted {
+                        grass: 3,
+                        fern: 1,
+                        jungle: true,
+                    },
+                    "grass_jungle",
+                ),
+                _ => (Kind::Short, "grass"),
+            };
+            let tall = matches!(kind, Kind::Tall | Kind::LargeFern);
+            if v["feature"] != format!("minecraft:{feature}") {
                 return Err("Unexpected configured grass source".into());
+            }
+            let provider =
+                r.base_json(&format!("data/minecraft/worldgen/feature/{feature}.json"))?;
+            let expected = match kind {
+                Kind::Short => serde_json::json!({"id":"minecraft:short_grass"}),
+                Kind::Tall => {
+                    serde_json::json!({"id":"minecraft:tall_grass","properties":{"half":"lower"}})
+                }
+                Kind::LargeFern => {
+                    serde_json::json!({"id":"minecraft:large_fern","properties":{"half":"lower"}})
+                }
+                Kind::Weighted { grass, fern, .. } => {
+                    serde_json::json!({"type":"minecraft:weighted","entries":[{"data":"minecraft:short_grass","weight":grass},{"data":"minecraft:fern","weight":fern}]})
+                }
+            };
+            if provider != serde_json::json!({"type":"minecraft:simple_block","to_place":expected})
+            {
+                return Err(format!("Unknown original vegetation provider {feature}"));
             }
             let a = v["placement"]
                 .as_array()
@@ -141,7 +187,11 @@ impl GrassGen {
                 || a[i + 3]["type"] != "minecraft:count"
                 || a[i + 4]["type"] != "minecraft:offset"
                 || a[i + 5]
-                    != serde_json::json!({"type":"minecraft:block_predicate_filter","predicate":{"type":"minecraft:matching_block_tag","tag":"minecraft:air"}})
+                    != if matches!(kind, Kind::Weighted { jungle: true, .. }) {
+                        serde_json::json!({"type":"minecraft:block_predicate_filter","predicate":{"type":"minecraft:all_of","predicates":[{"type":"minecraft:matching_block_tag","tag":"minecraft:air"},{"type":"minecraft:not","predicate":{"type":"minecraft:matching_blocks","blocks":"minecraft:podzol","offset":[0,-1,0]}}]}})
+                    } else {
+                        serde_json::json!({"type":"minecraft:block_predicate_filter","predicate":{"type":"minecraft:matching_block_tag","tag":"minecraft:air"}})
+                    }
             {
                 return Err(format!("Unexpected source grass modifier chain {name}"));
             }
@@ -156,6 +206,7 @@ impl GrassGen {
                 count,
                 tries: int(&a[i + 3]["count"])?,
                 rarity,
+                kind,
             });
         }
         let expected = SUPPORT_NAMES
@@ -172,7 +223,7 @@ impl GrassGen {
                 .trim_end_matches(".json")
                 .to_owned();
             let v = r.base_json(&path)?;
-            let mut mask = 0u8;
+            let mut mask = 0u16;
             if let Some(l) = v["features"].get(9).and_then(Value::as_array) {
                 for i in 0..NAMES.len() {
                     if l.iter()
@@ -194,7 +245,7 @@ impl GrassGen {
             noise: crate::worldgen::SourceBiomeInfoNoise::new(),
         })
     }
-    pub fn mask(&self, name: &str) -> u8 {
+    pub fn mask(&self, name: &str) -> u16 {
         self.biomes
             .get(name.trim_start_matches("minecraft:"))
             .copied()
@@ -216,8 +267,12 @@ impl GrassGen {
         motion: &impl Fn(NativeId) -> Result<bool, String>,
         writes: &mut BTreeMap<Pos, NativeId>,
     ) -> Result<bool, String> {
-        assert!(i >= 6);
         let spec = &self.specs[i];
+        let (lower, upper) = match spec.kind {
+            Kind::Tall => (crate::tall_grass::LOWER, crate::tall_grass::UPPER),
+            Kind::LargeFern => (crate::fern::LOWER, crate::fern::UPPER),
+            _ => return Err("Not a source double plant".into()),
+        };
         let count = match spec.count {
             Count::Fixed(n) => n,
             Count::Noise {
@@ -266,8 +321,8 @@ impl GrassGen {
                     && writes.get(&above).copied().unwrap_or_else(|| base(above)) == AIR
                     && self.may_survive(writes.get(&below).copied().unwrap_or_else(|| base(below)))
                 {
-                    writes.insert(p, crate::tall_grass::LOWER);
-                    writes.insert(above, crate::tall_grass::UPPER);
+                    writes.insert(p, lower);
+                    writes.insert(above, upper);
                     any = true;
                 }
             }
@@ -323,10 +378,30 @@ impl GrassGen {
                     continue;
                 }
                 let below = (p.0, p.1 - 1, p.2);
-                if writes.get(&p).copied().unwrap_or_else(|| base(p)) == AIR
-                    && self.may_survive(writes.get(&below).copied().unwrap_or_else(|| base(below)))
-                {
-                    writes.insert(p, SHORT_GRASS);
+                let below = writes.get(&below).copied().unwrap_or_else(|| base(below));
+                if writes.get(&p).copied().unwrap_or_else(|| base(p)) != AIR {
+                    continue;
+                }
+                let block = match spec.kind {
+                    Kind::Short => SHORT_GRASS,
+                    Kind::Weighted {
+                        grass,
+                        fern,
+                        jungle,
+                    } => {
+                        if jungle && crate::palette::game_state(below).name == "minecraft:podzol" {
+                            continue;
+                        }
+                        if r.next_int(grass + fern) < grass {
+                            SHORT_GRASS
+                        } else {
+                            crate::fern::FERN
+                        }
+                    }
+                    _ => panic!("Not a source single plant"),
+                };
+                if self.may_survive(below) {
+                    writes.insert(p, block);
                     any = true;
                 }
             }
@@ -346,7 +421,13 @@ fn fixture(p: Pos, scene: i32) -> NativeId {
         return STONE;
     }
     if y == h {
-        return if scene == 2 {
+        return if scene == 4 {
+            if (x + z).rem_euclid(2) == 0 {
+                terrain_id("podzol").unwrap()
+            } else {
+                GRASS
+            }
+        } else if scene == 2 {
             match (x + z).rem_euclid(5) {
                 0 => DIRT,
                 1 => SAND,
@@ -511,5 +592,97 @@ fn source_tall_grass_placed_when_supplied() {
     assert_eq!((count, writes), (512, 2526));
     println!(
         "source_tall_grass_placed_runs={count} exact_source_writes={writes} exact_random_consumption=true paired_states=1263"
+    );
+}
+
+#[test]
+fn source_fern_placed_when_supplied() {
+    let Ok(d) = std::env::var("XYO_FERN_GENERATION_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let g = GrassGen::load(&mut r).unwrap();
+    let freeze = crate::freeze_gen::FreezeGen::load(&mut r, Vec::<String>::new()).unwrap();
+    let mut expected = BTreeMap::new();
+    let mut got = BTreeMap::new();
+    let mut count = 0;
+    let mut writes = 0;
+    let mut previous = String::new();
+    let finish = |expected: &BTreeMap<Pos, NativeId>, got: &BTreeMap<Pos, NativeId>, prev: &str| {
+        assert_eq!(got, expected, "{prev}")
+    };
+    for l in std::fs::read_to_string(std::path::Path::new(&d).join("source-fern-placed.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "F" => {
+                finish(&expected, &got, &previous);
+                expected.clear();
+                got.clear();
+                let i = NAMES.iter().position(|n| *n == v[1]).unwrap();
+                assert!(i >= 8);
+                let scene = v[3].parse::<i32>().unwrap();
+                let seed = v[4].parse::<u64>().unwrap();
+                let k = (
+                    v[5].parse::<i32>().unwrap().div_euclid(16),
+                    v[6].parse::<i32>().unwrap().div_euclid(16),
+                );
+                let mut rng = crate::ore_feature::DecorationRandom::new(seed);
+                assert_eq!(
+                    if i == 10 {
+                        g.place_tall(
+                            i,
+                            k,
+                            &mut rng,
+                            &|p| fixture(p, scene),
+                            &mut |_| true,
+                            &|b| freeze.motion_blocking(b),
+                            &mut got,
+                        )
+                        .unwrap()
+                    } else {
+                        g.place(
+                            i,
+                            k,
+                            &mut rng,
+                            &|p| fixture(p, scene),
+                            &mut |_| true,
+                            &mut got,
+                        )
+                    },
+                    v[7].parse::<bool>().unwrap(),
+                    "{l}"
+                );
+                assert_eq!(rng.next_long() as i64, v[8].parse::<i64>().unwrap(), "{l}");
+                assert_eq!(got.len(), v[9].parse::<usize>().unwrap(), "{l}");
+                previous = l.to_owned();
+                count += 1;
+            }
+            "B" => {
+                let b = match v[4] {
+                    "Block{minecraft:large_fern}[half=lower]" => crate::fern::LOWER,
+                    "Block{minecraft:large_fern}[half=upper]" => crate::fern::UPPER,
+                    "Block{minecraft:fern}" => crate::fern::FERN,
+                    "Block{minecraft:short_grass}" => SHORT_GRASS,
+                    _ => panic!("{l}"),
+                };
+                let p = (
+                    v[1].parse().unwrap(),
+                    v[2].parse().unwrap(),
+                    v[3].parse().unwrap(),
+                );
+                assert!(expected.insert(p, b).is_none());
+                writes += 1;
+            }
+            _ => panic!("{l}"),
+        }
+    }
+    finish(&expected, &got, &previous);
+    assert_eq!((count, writes), (1280, 52468));
+    println!(
+        "source_tall_grass_placed_runs={count} exact_source_writes={writes} exact_random_consumption=true large_fern_pairs=674"
     );
 }
