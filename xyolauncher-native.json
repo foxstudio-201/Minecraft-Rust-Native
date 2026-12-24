@@ -2137,5 +2137,24 @@
       "Original Improved Transparency OIT and sky+cloud background blend live, Java full horizon pixel comparison, underwater/lava/potion fog",
       "Complete original Video Settings, all graphics/gameplay, full render distance, actual entity and particle fog/lighting"
     ]
+  },
+  "sourceOrderIndependentTransparency": {
+    "checkpoint": "12.6-dev",
+    "verifiedExeSha256": "A27F923D1C01A3FDC8C494616A5A434EE8529FC76C81A2A9714364235F8071F5",
+    "nativeTests": 107,
+    "sourceOriginalOitGpuCases": 72,
+    "sourceOriginalOitGpuMax8bitError": 1,
+    "sourceGeneratedUneditedWaterSurfaceCells": 51416,
+    "liveWaterAndWeatherOit": true,
+    "actualCloudDepthOcclusion": true,
+    "actualVideoSettingsAndPersistence": true,
+    "horizonProof": "actual_source_normal_world=true\ncontrolled_stone_wall_cells=928\nsame_camera_tick_terrain_cloud_mesh=true\nsource_fog_frame=AtmosphericFrame { color: [0.67329, 0.80917597, 1.0, 1.0], ranges: FogRanges { environmental_start: 0.0, environmental_end: 1024.0, distance_start: 43.2, distance_end: 48.0, sky_end: 48.0, cloud_end: 2048.0 }, sky_occluder: [-1.0, -8.0] }\nsource_cloud_depth_target=OitDiagnostics { cloud_pixels: 327022, clouds_behind_opaque: 45052, clouds_in_front_opaque: 55076, accumulated_pixels: 281970, bins_pixels: 281970 }\noff_vs_sky_changed_bytes=9793\nsky_vs_both_changed_bytes=360581\ntransparency_only_vs_both_changed_bytes=130231\nactual_source_glsl_core_oit=true\nfull_java_client_horizon_match_not_claimed=true\n",
+    "wetProof": "actual_normal_ocean=true\nsource_generated_unedited_water_surface_cells=51416\nwater_cells=51416\nsource_weather_columns=([255, 186], 0, 0)\nsource_oit_targets=OitDiagnostics { cloud_pixels: 139334, clouds_behind_opaque: 0, clouds_in_front_opaque: 0, accumulated_pixels: 654994, bins_pixels: 654994 }\nsource_fluid_same_mesh_across_classic_and_all_oit_passes=true\n",
+    "shaderProof": "actual_source_oit_multitarget_cases=72\nsource_math_vs_actual_gpu_max_8bit_error=1\nactual_original_source_glsl_vs_native_max_8bit_error=1\nsource_depth_bins=8\nsource_transmittance_targets=2\ngl_error=0\n",
+    "guiProof": "source_option_order=true\nactual_gui_navigation=true\ncloud_status_range_and_improved_fog_input=true\nimproved_transparency_input=true\nsettings_persisted=true\nunsupported_controls_disabled=true\n",
+    "notComplete": [
+      "Glass, entities and arbitrary translucent particles not routed yet",
+      "Full Java client horizon pixel comparison, renderer resize QA, medium fog, water tint and lighting, all graphics/gameplay and full render distance"
+    ]
   }
 }

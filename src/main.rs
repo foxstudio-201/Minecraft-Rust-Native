@@ -24,6 +24,9 @@ mod lightdata;
 mod lighting;
 mod mining;
 mod nbt;
+mod oit_gl;
+mod oit_math;
+mod oit_shader_qa;
 mod ore_feature;
 mod palette;
 mod powder;
@@ -799,6 +802,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             report = reference.inventory()?;
             if let Some(dir) = cfg.proof.as_ref() {
                 fog_shader_qa::verify(&mut reference, dir)?;
+                oit_shader_qa::verify(&mut reference, dir)?;
             }
             if runtime_profiles.is_some()
                 || (is_proof || cfg.live_source_lighting) && cfg.sky_reference.is_some()
@@ -866,6 +870,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(assets) = cloud_assets {
             renderer.load_clouds(assets)?;
             renderer.load_source_fog()?;
+            renderer.load_source_oit()?;
         }
         if let Some(assets) = weather_assets {
             renderer.load_weather(assets);
@@ -888,7 +893,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         renderer.fov = options.fov as f64;
         renderer.set_cloud_settings(options.cloud_status, options.cloud_range);
         renderer.set_improved_fog(options.improved_fog);
+        renderer.set_improved_transparency(options.improved_transparency);
         renderer.set_improved_fog(options.improved_fog);
+        renderer.set_improved_transparency(options.improved_transparency);
         if let Some(dir) = cfg
             .proof
             .as_ref()
@@ -914,6 +921,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             renderer.sync(&mut scene, &camera);
             atmosphere_gpu_proof(&mut renderer, dir, &scene, &camera)?;
             fs::write(dir.join("fog-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_OIT_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            oit_horizon_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("oit-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
@@ -1168,6 +1187,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             renderer.fov = options.fov as f64;
                             renderer.set_cloud_settings(options.cloud_status, options.cloud_range);
                             renderer.set_improved_fog(options.improved_fog);
+                            renderer.set_improved_transparency(options.improved_transparency);
                         } else if click && !last && page == startup::Page::Create {
                             match form.click(width, height, pt.x, pt.y) {
                                 startup::CreateClick::Back => page = startup::Page::Worlds,
@@ -6404,10 +6424,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     Renderer::capture(&dir.join("native-video-quality.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     startup::test_video_controls(&mut video_opts, &mut video_tab)?;
+                    startup::settings_scroll(&mut video_tab, 720, 1280, -100.);
+                    ui.draw_settings(video_opts, video_tab, 1280, 720, (800, 340), 0., false);
+                    Renderer::capture(&dir.join("native-video-oit-on.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+
                     let vp = dir.join("video-test.xyo");
                     video_opts.save(&vp)?;
                     assert_eq!(startup::NativeOptions::load(&vp), video_opts);
-                    fs::write(dir.join("native-video-settings-proof.txt"),"source_option_order=true\nactual_gui_navigation=true\ncloud_status_range_and_improved_fog_input=true\nsettings_persisted=true\nunsupported_controls_disabled=true\n").map_err(|e|e.to_string())?;
+                    fs::write(dir.join("native-video-settings-proof.txt"),"source_option_order=true\nactual_gui_navigation=true\ncloud_status_range_and_improved_fog_input=true\nimproved_transparency_input=true\nsettings_persisted=true\nunsupported_controls_disabled=true\n").map_err(|e|e.to_string())?;
                     let mut mouse_opts = startup::NativeOptions::default();
                     let mut tab = startup::SettingsTab::Main;
                     startup::settings_input(
@@ -7544,6 +7569,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             &source_camera,
                             &mut live,
                         )?;
+                        oit_horizon_proof(&cfg, &mut renderer, dir, env, source_sky, moon)?;
                         // Actual Normal Ice Caves world, not a Flat fixture or copied Java mesh.
                         let mut old_ice =
                             World::new_source(open_source_terrain(&cfg, 2641)?.enable_v11()?);
@@ -7939,6 +7965,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         renderer.fov = options.fov as f64;
                         renderer.set_cloud_settings(options.cloud_status, options.cloud_range);
                         renderer.set_improved_fog(options.improved_fog);
+                        renderer.set_improved_transparency(options.improved_transparency);
                         last_left = l;
                         last_right = r;
                     } else if paused && l && !last_left {
@@ -8256,6 +8283,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     }
                     renderer.prepare_weather(&w, &render_player, t as f32)?;
                     renderer.draw(&w, &render_player, width, height);
+                    if let Some(e) = renderer.source_oit_error() {
+                        return Err(e);
+                    }
                     if let Some(ui) = startup_ui.as_ref() {
                         ui.draw_food_counts(&p, width, height, false);
                     }
@@ -9239,6 +9269,173 @@ impl LiveEnvironment {
     }
 }
 
+// Controlled actual Normal source world QA: original terrain/resources/camera; a
+// deliberately marked stone wall at the source fog transition provides cloud-depth overlap.
+// This does not claim an original Java world screenshot or natural mountain placement.
+unsafe fn oit_horizon_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut world = new_normal_world(cfg, 2641)?;
+        let mut camera = world.spawn();
+        camera.x = 1417.5;
+        camera.z = 2350.5;
+        let cloud_height = sky.sample_clouds(6000, 0., 0.)?[4];
+        camera.y = cloud_height - 8.;
+        camera.yaw = 0.;
+        camera.pitch = ((cloud_height - camera.eye()[1]) / 45.5)
+            .atan()
+            .to_degrees();
+        camera.motion_position = None;
+        world.clock.total = 6000;
+        world.stream(camera.x, camera.z, 3);
+        let mut placed = 0;
+        for z in [2305] {
+            for x in 1388..=1445 {
+                for y in (cloud_height.floor() as i32 - 8)..=(cloud_height.floor() as i32 + 7) {
+                    if world.set((x, y, z), STONE) {
+                        placed += 1;
+                    }
+                }
+            }
+        }
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut world, &camera, env, sky, moon)?;
+        renderer.sync(&mut world, &camera);
+        let count = renderer.stats();
+        let cloud = renderer.cloud_info().ok_or("Source cloud missing")?;
+        let frame = renderer.atmosphere_info().ok_or("Source sky fog missing")?;
+        for (name, improved, trans) in [
+            ("native-oit-fog-off", false, false),
+            ("native-oit-sky-only", true, false),
+            ("native-oit-both", true, true),
+            ("native-oit-transparency-only", false, true),
+        ] {
+            renderer.set_improved_fog(improved);
+            renderer.set_improved_transparency(trans);
+            renderer.draw(&world, &camera, 1280, 720);
+            if let Some(e) = renderer.source_oit_error() {
+                return Err(e);
+            }
+            assert_eq!(renderer.source_oit_active(), trans);
+            assert_eq!(renderer.stats(), count);
+            assert_eq!(renderer.cloud_info().unwrap(), cloud);
+            Renderer::capture(&dir.join(format!("{name}.bmp")), 1280, 720)
+                .map_err(|e| e.to_string())?;
+        }
+        renderer.set_improved_fog(true);
+        renderer.set_improved_transparency(true);
+        renderer.draw(&world, &camera, 1280, 720);
+        let d = renderer.source_oit_diagnostics()?;
+        if d.cloud_pixels == 0
+            || d.clouds_behind_opaque == 0
+            || d.accumulated_pixels == 0
+            || d.bins_pixels == 0
+        {
+            return Err(format!(
+                "Controlled OIT horizon missing cloud/terrain overlap {d:?}"
+            ));
+        }
+        let read =
+            |name: &str| fs::read(dir.join(format!("{name}.bmp"))).map_err(|e| e.to_string());
+        let a = read("native-oit-fog-off")?;
+        let b = read("native-oit-sky-only")?;
+        let c = read("native-oit-both")?;
+        let t = read("native-oit-transparency-only")?;
+        let diff = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(x, y)| x != y).count();
+        let off_sky = diff(&a, &b);
+        let sky_both = diff(&b, &c);
+        let trans_both = diff(&t, &c);
+        if off_sky == 0 || sky_both == 0 || trans_both == 0 {
+            return Err(format!(
+                "No branch pixel effect Off/Sky={off_sky},Sky/Both={sky_both},OIT Only/Both={trans_both}"
+            ));
+        }
+        fs::write(dir.join("native-oit-horizon-proof.txt"),format!("actual_source_normal_world=true\ncontrolled_stone_wall_cells={placed}\nsame_camera_tick_terrain_cloud_mesh=true\nsource_fog_frame={frame:?}\nsource_cloud_depth_target={d:?}\noff_vs_sky_changed_bytes={off_sky}\nsky_vs_both_changed_bytes={sky_both}\ntransparency_only_vs_both_changed_bytes={trans_both}\nactual_source_glsl_core_oit=true\nfull_java_client_horizon_match_not_claimed=true\n")).map_err(|e|e.to_string())?;
+        // Ordinary actual Normal ocean scene. Water and precipitation share the same three OIT stages.
+        let mut wet = new_normal_world(cfg, 2641)?;
+        let mut p = wet.spawn();
+        p.x = 0.5;
+        p.y = 68.;
+        p.z = 0.5;
+        p.yaw = 20.;
+        p.pitch = -8.;
+        p.motion_position = None;
+        wet.clock.total = 6000;
+        let mut wet_live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        wet.weather.raining = true;
+        wet.weather.rain = 1.;
+        wet.weather.previous_rain = 1.;
+        wet.weather.rain_time = 1000;
+        wet.weather.thunder_time = 1000;
+        wet_live.refresh(renderer, &mut wet, &p, env, sky, moon)?;
+        renderer.sync(&mut wet, &p);
+        renderer.prepare_weather(&wet, &p, 1.)?;
+        let weather = renderer.weather_counts();
+        let natural_water = Renderer::world_fluid_cells(&wet, &p)
+            .iter()
+            .filter(|(q, c)| {
+                matches!(
+                    c,
+                    crate::fluid::Cell::Fluid(crate::fluid::FluidKind::Water, _)
+                ) && !wet.edits.contains_key(q)
+            })
+            .count();
+        if natural_water == 0 {
+            return Err(
+                "No unedited generated source ocean fluid surfaces in loaded palettes".into(),
+            );
+        }
+        let fluid = Renderer::world_fluid_cells(&wet, &p)
+            .values()
+            .filter(|c| {
+                matches!(
+                    c,
+                    crate::fluid::Cell::Fluid(crate::fluid::FluidKind::Water, _)
+                )
+            })
+            .count();
+        if fluid == 0 || weather.0[0] + weather.0[1] == 0 {
+            return Err(format!(
+                "Source ocean wet OIT fixture missing actual water/precipitation: water={fluid} weather={weather:?}"
+            ));
+        }
+        renderer.set_improved_transparency(false);
+        renderer.draw(&wet, &p, 1280, 720);
+        let fluid_rebuilds = renderer.fluid_geometry_rebuild_count();
+        Renderer::capture(&dir.join("native-oit-ocean-classic.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.set_improved_transparency(true);
+        renderer.draw(&wet, &p, 1280, 720);
+        let wd = renderer.source_oit_diagnostics()?;
+        assert_eq!(
+            fluid_rebuilds,
+            renderer.fluid_geometry_rebuild_count(),
+            "OIT passes reused source fluid mesh"
+        );
+        Renderer::capture(&dir.join("native-oit-ocean-source.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        if wd.accumulated_pixels == 0 || wd.bins_pixels == 0 {
+            return Err("Actual wet OIT accumulator empty".into());
+        }
+        fs::write(dir.join("native-oit-wet-proof.txt"),format!("actual_normal_ocean=true\nsource_generated_unedited_water_surface_cells={natural_water}\nwater_cells={fluid}\nsource_weather_columns={weather:?}\nsource_oit_targets={wd:?}\nsource_fluid_same_mesh_across_classic_and_all_oit_passes=true\n")).map_err(|e|e.to_string())?;
+        renderer.set_improved_transparency(false);
+        renderer.set_improved_fog(true);
+        renderer.clear_weather_frame();
+        Ok(())
+    }
+}
 unsafe fn atmosphere_gpu_proof(
     renderer: &mut Renderer,
     dir: &std::path::Path,

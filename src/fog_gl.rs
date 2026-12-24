@@ -302,10 +302,21 @@ impl FogGl {
             (self.terrain.active_texture)(0x84c0);
         }
     }
-    pub unsafe fn terrain_begin(&self, frame: AtmosphericFrame, eye: [f32; 3], improved: bool) {
+    pub fn sky_texture(&self) -> u32 {
+        self.sky_tex
+    }
+    pub unsafe fn terrain_begin(
+        &self,
+        frame: AtmosphericFrame,
+        eye: [f32; 3],
+        improved: bool,
+        cloud: Option<[u32; 2]>,
+    ) {
         unsafe {
             self.terrain.bind();
-            let mode = if improved {
+            let mode = if improved && cloud.is_some() {
+                ImprovedFogMode::SkyClouds
+            } else if improved {
                 ImprovedFogMode::Sky
             } else {
                 ImprovedFogMode::Off
@@ -324,6 +335,13 @@ impl FogGl {
                 (self.terrain.active_texture)(0x84c1);
                 glBindTexture(GL_TEXTURE_2D, self.sky_tex);
                 (self.terrain.active_texture)(0x84c0)
+            }
+            if let Some([color, depth]) = cloud.filter(|_| improved) {
+                (self.terrain.active_texture)(0x84c2);
+                glBindTexture(GL_TEXTURE_2D, color);
+                (self.terrain.active_texture)(0x84c3);
+                glBindTexture(GL_TEXTURE_2D, depth);
+                (self.terrain.active_texture)(0x84c0);
             }
             glDisable(GL_FOG);
         }

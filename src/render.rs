@@ -336,6 +336,7 @@ struct HudTextures {
 pub struct FluidVisuals {
     animations: Vec<crate::fluid::Animation>,
     tint: [f32; 3],
+    texture_cache: std::cell::RefCell<Option<([u32; 5], [usize; 5])>>,
 }
 impl FluidVisuals {
     pub fn load(src: &mut assets::Reference) -> Result<Self, String> {
@@ -365,12 +366,126 @@ impl FluidVisuals {
         .into_iter()
         .map(|(n, a)| crate::fluid::Animation::load(src, n, a))
         .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self { animations, tint })
+        Ok(Self {
+            animations,
+            tint,
+            texture_cache: std::cell::RefCell::new(None),
+        })
+    }
+    unsafe fn textures_at(&self, tick: u64) -> ([u32; 5], [usize; 5]) {
+        let mut cache = self.texture_cache.borrow_mut();
+        let (mut textures, mut frames) = cache.unwrap_or(([0; 5], [usize::MAX; 5]));
+        for (i, a) in self.animations.iter().enumerate() {
+            let frame = a.frame(tick);
+            if frames[i] != frame {
+                if textures[i] != 0 {
+                    unsafe {
+                        glDeleteTextures(1, &textures[i]);
+                    }
+                }
+                textures[i] = unsafe {
+                    upload(&Image {
+                        width: a.width as usize,
+                        height: a.height as usize,
+                        rgba: a.pixels[frame].clone(),
+                    })
+                };
+                frames[i] = frame;
+            }
+        }
+        *cache = Some((textures, frames));
+        (textures, frames)
+    }
+}
+impl Drop for FluidVisuals {
+    fn drop(&mut self) {
+        if let Some((textures, _)) = self.texture_cache.get_mut().take() {
+            unsafe {
+                glDeleteTextures(5, textures.as_ptr());
+            }
+        }
+    }
+}
+type FluidFace = (
+    crate::fluid::FluidKind,
+    Pos,
+    crate::fluid::SurfaceFace,
+    usize,
+    [[f32; 2]; 4],
+);
+struct PreparedFluid {
+    textures: [u32; 5],
+    frames: [usize; 5],
+    tint: [f32; 3],
+    faces: std::rc::Rc<Vec<FluidFace>>,
+    order: Vec<usize>,
+}
+impl PreparedFluid {
+    unsafe fn draw(&self, filter: Option<crate::fluid::FluidKind>, classic: bool) {
+        use crate::fluid::FluidKind;
+        unsafe {
+            glEnable(GL_TEXTURE_2D);
+            glEnable(GL_DEPTH_TEST);
+            glEnable(GL_CULL_FACE);
+            glCullFace(GL_BACK);
+            glFrontFace(GL_CCW);
+            glDisable(GL_ALPHA_TEST);
+            if classic {
+                glEnable(GL_FOG);
+            } else {
+                glDisable(GL_FOG);
+            }
+            for &index in &self.order {
+                let (kind, (x, y, z), f, tex, uv) = &self.faces[index];
+                if filter.is_some_and(|k| k != *kind) {
+                    continue;
+                }
+                let shade = f.shade as f32 / 255.;
+                if *kind == FluidKind::Water {
+                    if classic {
+                        glEnable(GL_BLEND);
+                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                        glDepthMask(0);
+                    }
+                    glColor4f(
+                        self.tint[0] * shade,
+                        self.tint[1] * shade,
+                        self.tint[2] * shade,
+                        1.,
+                    );
+                } else {
+                    if classic {
+                        glDisable(GL_BLEND);
+                        glDepthMask(1);
+                    }
+                    glColor4f(shade, shade, shade, 1.);
+                }
+                glBindTexture(GL_TEXTURE_2D, self.textures[*tex]);
+                glBegin(GL_QUADS);
+                for i in 0..4 {
+                    glTexCoord2f(uv[i][0], uv[i][1]);
+                    let v = f.vertices[i];
+                    glVertex3f(*x as f32 + v[0], *y as f32 + v[1], *z as f32 + v[2]);
+                }
+                glEnd();
+            }
+            if classic {
+                glDisable(GL_BLEND);
+                glDepthMask(1);
+            }
+            glDisable(GL_CULL_FACE);
+            glDisable(GL_TEXTURE_2D);
+            glDisable(GL_FOG);
+        }
     }
 }
 pub struct Renderer {
     pub fov: f64,
     fluid_visuals: Option<FluidVisuals>,
+    fluid_cells_cache:
+        std::cell::RefCell<Option<((u64, u64, Key, i32, i32), std::rc::Rc<Vec<FluidFace>>)>>,
+
+    fluid_mesh_rebuilds: std::cell::Cell<usize>,
     fluid_clock: std::time::Instant,
     qa_fluid_frame: Option<u64>,
     tex: u32,
@@ -390,6 +505,10 @@ pub struct Renderer {
     fog_gl: Option<crate::fog_gl::FogGl>,
     atmospheric: Option<crate::atmosphere::AtmosphericFrame>,
     improved_fog: bool,
+    improved_transparency: bool,
+    oit_gl: Option<crate::oit_gl::OitGl>,
+    oit_last: std::cell::Cell<bool>,
+    oit_error: std::cell::RefCell<Option<String>>,
     cloud_status: u8,
     cloud_range: i32,
     cloud_gl: Option<crate::cloud_gl::CloudGl>,
@@ -465,6 +584,8 @@ impl Renderer {
             Self {
                 fov: 70.,
                 fluid_visuals: None,
+                fluid_cells_cache: std::cell::RefCell::new(None),
+                fluid_mesh_rebuilds: std::cell::Cell::new(0),
                 fluid_clock: std::time::Instant::now(),
                 qa_fluid_frame: None,
                 tex,
@@ -484,6 +605,10 @@ impl Renderer {
                 fog_gl: None,
                 atmospheric: None,
                 improved_fog: true,
+                improved_transparency: false,
+                oit_gl: None,
+                oit_last: std::cell::Cell::new(false),
+                oit_error: std::cell::RefCell::new(None),
                 cloud_status: 2,
                 cloud_range: 128,
                 cloud_gl: None,
@@ -523,6 +648,31 @@ impl Renderer {
     pub fn cloud_range(&self) -> i32 {
         self.cloud_range
     }
+    pub unsafe fn load_source_oit(&mut self) -> Result<(), String> {
+        self.oit_gl = Some(unsafe { crate::oit_gl::OitGl::new()? });
+        Ok(())
+    }
+    pub fn set_improved_transparency(&mut self, on: bool) {
+        self.improved_transparency = on
+    }
+    pub fn source_oit_active(&self) -> bool {
+        self.oit_last.get()
+    }
+    pub fn source_oit_error(&self) -> Option<String> {
+        self.oit_error.borrow().clone()
+    }
+    pub unsafe fn source_oit_diagnostics(&self) -> Result<crate::oit_gl::OitDiagnostics, String> {
+        if !self.oit_last.get() {
+            return Err("Live source OIT not active".into());
+        }
+        unsafe {
+            self.oit_gl
+                .as_ref()
+                .ok_or("Native OIT missing")?
+                .diagnostics()
+        }
+    }
+
     pub fn set_improved_fog(&mut self, on: bool) {
         self.improved_fog = on
     }
@@ -647,7 +797,7 @@ impl Renderer {
             .map(|f| (f.counts, f.skipped_none, f.roof_skipped))
             .unwrap_or(([0, 0], 0, 0))
     }
-    unsafe fn draw_weather(&self, eye: [f32; 3]) {
+    unsafe fn draw_weather(&self, eye: [f32; 3], classic: bool) {
         let (Some(textures), Some(frame), Some(light)) = (
             self.weather_textures,
             self.weather_frame.as_ref(),
@@ -661,13 +811,19 @@ impl Renderer {
             glPushMatrix();
             glTranslatef(eye[0], eye[1], eye[2]);
             glEnable(GL_DEPTH_TEST);
-            glDepthMask(0);
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            if classic {
+                glDepthMask(0);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            }
             glDisable(GL_CULL_FACE);
             glDisable(GL_ALPHA_TEST);
             glEnable(GL_TEXTURE_2D);
-            glEnable(GL_FOG);
+            if classic {
+                glEnable(GL_FOG);
+            } else {
+                glDisable(GL_FOG);
+            }
             for (i, vertices) in frame.meshes.iter().enumerate() {
                 glBindTexture(GL_TEXTURE_2D, textures[i]);
                 glBegin(GL_QUADS);
@@ -680,9 +836,11 @@ impl Renderer {
                 glEnd();
             }
             glDisable(GL_TEXTURE_2D);
-            glDisable(GL_BLEND);
+            if classic {
+                glDisable(GL_BLEND);
+                glDepthMask(1);
+            }
             glDisable(GL_FOG);
-            glDepthMask(1);
             glColor4f(1., 1., 1., 1.);
             glPopMatrix();
         }
@@ -693,33 +851,60 @@ impl Renderer {
     /// Native fluid render scope includes full solids, air, pure fluids and oak slab shapes. Other partial shapes unsupported.
     pub fn world_fluid_cells(w: &World, p: &Player) -> BTreeMap<Pos, crate::fluid::Cell> {
         use crate::fluid::Cell;
+        let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
         let mut out = BTreeMap::new();
-        for (&(x, y, z), &b) in &w.edits {
-            let Some((k, l)) = contained_fluid(b) else {
-                continue;
-            };
-            if (x as f32 - p.x).abs() > 48. || (z as f32 - p.z).abs() > 48. {
+        for (&k, chunk) in &w.chunks {
+            if (k.0 - key.0).abs() > 3 || (k.1 - key.1).abs() > 3 {
                 continue;
             }
-            out.insert((x, y, z), Cell::Fluid(k, l));
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    for dx in -1..=1 {
-                        let q = (x + dx, y + dy, z + dz);
-                        let b = w.get(q.0, q.1, q.2);
-                        let c = if let Some((kind, level)) = contained_fluid(b) {
-                            Cell::Fluid(kind, level)
-                        } else if b == AIR || plant(b) {
-                            Cell::Air
-                        } else {
-                            Cell::Solid
-                        };
-                        out.insert(q, c);
-                    }
+            for (q, kind, level) in chunk.fluid_positions(k) {
+                // Six fully internal same-fluid faces cannot be visible. Surface geometry
+                // samples all 27 real neighboring cells later, not guessed air at map edges.
+                let visible = NORMALS.iter().any(|d| {
+                    contained_fluid(w.get(q.0 + d[0], q.1 + d[1], q.2 + d[2]))
+                        .is_none_or(|(k, _)| k != kind)
+                });
+                if visible {
+                    out.insert(q, Cell::Fluid(kind, level));
                 }
             }
         }
+        // Legacy isolated/editor states before the loaded chunk has been constructed.
+        for (&q, &b) in &w.edits {
+            let k = World::key(q.0, q.2);
+            if w.chunks.contains_key(&k) || (k.0 - key.0).abs() > 3 || (k.1 - key.1).abs() > 3 {
+                continue;
+            }
+            if let Some((kind, level)) = contained_fluid(b) {
+                out.insert(q, Cell::Fluid(kind, level));
+            }
+        }
         out
+    }
+    pub fn fluid_geometry_rebuild_count(&self) -> usize {
+        self.fluid_mesh_rebuilds.get()
+    }
+    fn live_fluid_geometry(&self, w: &World, p: &Player) -> std::rc::Rc<Vec<FluidFace>> {
+        let key = (
+            w.seed,
+            w.revision,
+            World::key(p.x.floor() as i32, p.z.floor() as i32),
+            w.min_y(),
+            w.max_y(),
+        );
+        if self
+            .fluid_cells_cache
+            .borrow()
+            .as_ref()
+            .is_none_or(|(k, _)| *k != key)
+        {
+            let cells = Self::world_fluid_cells(w, p);
+            let mesh = std::rc::Rc::new(Self::build_fluid_faces(&cells, Some(w)));
+            *self.fluid_cells_cache.borrow_mut() = Some((key, mesh));
+            self.fluid_mesh_rebuilds
+                .set(self.fluid_mesh_rebuilds.get() + 1);
+        }
+        self.fluid_cells_cache.borrow().as_ref().unwrap().1.clone()
     }
     pub unsafe fn load_proof_celestials(&mut self, images: &[Image; 9]) {
         unsafe {
@@ -834,6 +1019,7 @@ impl Renderer {
     }
     pub fn set_proof_lighting(&mut self, lights: Option<crate::lightblocks::ProofLighting>) {
         self.proof_lighting = lights;
+        *self.fluid_cells_cache.borrow_mut() = None;
         self.atmospheric = None;
         self.weather_frame = None;
         self.weather_cache = None;
@@ -981,6 +1167,12 @@ impl Renderer {
             glDisable(GL_BLEND);
             glViewport(0, 0, width, height);
             let frame = self.atmospheric;
+            self.oit_last.set(false);
+            *self.oit_error.borrow_mut() = None;
+            let oit = self
+                .oit_gl
+                .as_ref()
+                .filter(|_| self.improved_transparency && frame.is_some());
             let bg = frame
                 .map(|f| [f.color[0], f.color[1], f.color[2]])
                 .or_else(|| self.proof_sky.map(|s| s.sky))
@@ -1026,6 +1218,29 @@ impl Renderer {
                     }
                 }
             }
+            let mut cloud_oit = None;
+            let mut active_oit = None;
+            if let Some(oit) = oit {
+                // Original LevelRenderer draws cloud color and depth separately before terrain
+                // when improved transparency is enabled.
+                match oit.cloud_begin(width, height) {
+                    Ok(()) => {
+                        if !self.cloud_qa_hidden {
+                            if let (Some(c), Some(gl)) = (&self.clouds, &self.cloud_gl) {
+                                gl.render(c, p.pitch, p.yaw);
+                            }
+                        }
+                        oit.cloud_end();
+                        cloud_oit = oit.cloud_textures();
+                        active_oit = Some(oit);
+                    }
+                    Err(e) => {
+                        *self.oit_error.borrow_mut() =
+                            Some(format!("Native source OIT framebuffer unavailable: {e}"));
+                        oit.cloud_end();
+                    }
+                }
+            }
             let eye = p.eye();
             glTranslatef(-eye[0], -eye[1], -eye[2]);
             glEnable(GL_FOG);
@@ -1034,7 +1249,7 @@ impl Renderer {
             glEnable(GL_TEXTURE_2D);
             glBindTexture(GL_TEXTURE_2D, self.tex);
             if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
-                gl.terrain_begin(f, eye, self.improved_fog);
+                gl.terrain_begin(f, eye, self.improved_fog, cloud_oit);
             }
             // Native terrain quads are wound clockwise as seen from the exterior.
             // Source terrain pipeline culls back faces, especially opposite coplanar cross faces.
@@ -1272,34 +1487,89 @@ impl Renderer {
             glDisable(GL_ALPHA_TEST);
             glDisable(GL_TEXTURE_2D);
             glDisable(GL_FOG);
-            if let Some(visuals) = self.fluid_visuals.as_ref() {
-                let cells = Self::world_fluid_cells(w, p);
-                if !cells.is_empty() {
-                    if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
-                        gl.terrain_begin(f, eye, self.improved_fog);
-                    }
-                    let _ = Self::render_fluid_cells(
-                        visuals,
-                        &cells,
-                        p,
-                        self.qa_fluid_frame.unwrap_or_else(|| {
+            if let (Some(oit), Some(frame), Some(fog)) = (active_oit, frame, &self.fog_gl) {
+                // Prepare fluid geometry once for all stages; lava goes through opaque terrain
+                // before copying its final opaque depth for the order-independent water passes.
+                let mut fluid = None;
+                if let Some(visuals) = self.fluid_visuals.as_ref() {
+                    let faces = self.live_fluid_geometry(w, p);
+                    if !faces.is_empty() {
+                        let tick = self.qa_fluid_frame.unwrap_or_else(|| {
                             (self.fluid_clock.elapsed().as_millis() / 50) as u64
-                        }),
-                        Some(w),
-                    );
-                    if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
-                        gl.terrain_end();
+                        });
+                        fluid = Some(Self::prepare_fluid_draw(visuals, faces, p, tick, false));
                     }
                 }
-            }
-            // Source executeClassicTransparency draws clouds after translucent
-            // terrain/features and before weather, with opaque depth intact.
-            if !self.cloud_qa_hidden {
-                if let (Some(c), Some(gl)) = (&self.clouds, &self.cloud_gl) {
-                    gl.render(c, p.pitch, p.yaw);
+                if let Some(f) = fluid.as_ref() {
+                    fog.terrain_begin(frame, eye, self.improved_fog, cloud_oit);
+                    f.draw(Some(crate::fluid::FluidKind::Lava), true);
+                    fog.terrain_end();
                 }
+                use crate::oit_gl::Phase;
+                oit.start_bounds();
+                for phase in [Phase::Bounds, Phase::Transmittance, Phase::Accumulate] {
+                    match phase {
+                        Phase::Bounds => {}
+                        Phase::Transmittance => oit.begin_transmittance(projection),
+                        Phase::Accumulate => oit.begin_accumulate(),
+                    }
+                    if let Some(f) = fluid.as_ref() {
+                        oit.begin_geometry(
+                            phase,
+                            projection,
+                            frame,
+                            eye,
+                            false,
+                            fog.sky_texture(),
+                            self.improved_fog,
+                        );
+                        f.draw(Some(crate::fluid::FluidKind::Water), false);
+                        oit.end_geometry(phase);
+                    }
+                    oit.begin_geometry(
+                        phase,
+                        projection,
+                        frame,
+                        [0.; 3],
+                        true,
+                        fog.sky_texture(),
+                        false,
+                    );
+                    self.draw_weather(eye, false);
+                    oit.end_geometry(phase);
+                    oit.draw_cloud_layer(phase, projection);
+                }
+                oit.finish(projection);
+                self.oit_last.set(true);
+                glDisable(GL_TEXTURE_2D);
+                glDisable(GL_FOG);
+                glColor4f(1., 1., 1., 1.);
+            } else {
+                if let Some(visuals) = self.fluid_visuals.as_ref() {
+                    let faces = self.live_fluid_geometry(w, p);
+                    if !faces.is_empty() {
+                        if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
+                            gl.terrain_begin(f, eye, self.improved_fog, cloud_oit);
+                        }
+                        let tick = self.qa_fluid_frame.unwrap_or_else(|| {
+                            (self.fluid_clock.elapsed().as_millis() / 50) as u64
+                        });
+                        let f = Self::prepare_fluid_draw(visuals, faces, p, tick, true);
+                        f.draw(None, true);
+                        if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
+                            gl.terrain_end();
+                        }
+                    }
+                }
+                // Source executeClassicTransparency draws clouds after translucent
+                // terrain/features and before weather, with opaque depth intact.
+                if !self.cloud_qa_hidden {
+                    if let (Some(c), Some(gl)) = (&self.clouds, &self.cloud_gl) {
+                        gl.render(c, p.pitch, p.yaw);
+                    }
+                }
+                self.draw_weather(eye, true);
             }
-            self.draw_weather(eye);
             if let Some((pos, _)) = w.ray(eye, p.direction(), 5.0) {
                 let (x, y, z) = (pos.0 as f32, pos.1 as f32, pos.2 as f32);
                 glColor3f(0.08, 0.08, 0.10);
@@ -1385,23 +1655,21 @@ impl Renderer {
         tick: u64,
         world: Option<&World>,
     ) -> Result<(usize, [usize; 5]), String> {
+        let faces = std::rc::Rc::new(Self::build_fluid_faces(cells, world));
+        let f = unsafe { Self::prepare_fluid_draw(visual, faces, p, tick, true) };
+        let answer = (f.faces.len(), f.frames);
+        unsafe {
+            f.draw(None, true);
+        }
+        Ok(answer)
+    }
+    fn build_fluid_faces(
+        cells: &BTreeMap<Pos, crate::fluid::Cell>,
+        world: Option<&World>,
+    ) -> Vec<FluidFace> {
         use crate::fluid::{
             Cell, FluidKind, face_texture, flow_vector_shaped, surface_faces_shaped,
         };
-        let tint = visual.tint;
-        let mut textures = [0; 5];
-        let mut frames = [0; 5];
-        for (i, a) in visual.animations.iter().enumerate() {
-            let frame = a.frame(tick);
-            frames[i] = frame;
-            textures[i] = unsafe {
-                upload(&Image {
-                    width: a.width as usize,
-                    height: a.height as usize,
-                    rgba: a.pixels[frame].clone(),
-                })
-            };
-        }
         let mut faces = Vec::new();
         for (&(x, y, z), &c) in cells {
             let Cell::Fluid(kind, _) = c else { continue };
@@ -1411,10 +1679,20 @@ impl Renderer {
             for dy in -1..=1 {
                 for dz in -1..=1 {
                     for dx in -1..=1 {
-                        sample[i] = *cells.get(&(x + dx, y + dy, z + dz)).unwrap_or(&Cell::Air);
                         if let Some(w) = world {
-                            shapes[i] = slab_shape(w.get(x + dx, y + dy, z + dz));
+                            let b = w.get(x + dx, y + dy, z + dz);
+                            shapes[i] = slab_shape(b);
+                            sample[i] = if let Some((k, l)) = contained_fluid(b) {
+                                Cell::Fluid(k, l)
+                            } else if b == AIR || plant(b) {
+                                Cell::Air
+                            } else {
+                                Cell::Solid
+                            };
+                        } else {
+                            sample[i] = *cells.get(&(x + dx, y + dy, z + dz)).unwrap_or(&Cell::Air);
                         }
+
                         i += 1;
                     }
                 }
@@ -1422,61 +1700,48 @@ impl Renderer {
             let flow = flow_vector_shaped(sample, shapes);
             for face in surface_faces_shaped(sample, shapes) {
                 let (tex, uv) = face_texture(&face, kind, flow);
-                let distance = face
-                    .vertices
+                faces.push((kind, (x, y, z), face, tex, uv));
+            }
+        }
+        faces
+    }
+    unsafe fn prepare_fluid_draw(
+        visual: &FluidVisuals,
+        faces: std::rc::Rc<Vec<FluidFace>>,
+        p: &Player,
+        tick: u64,
+        sorted: bool,
+    ) -> PreparedFluid {
+        use crate::fluid::FluidKind;
+        let (textures, frames) = unsafe { visual.textures_at(tick) };
+        let mut order = (0..faces.len()).collect::<Vec<_>>();
+        if sorted {
+            let eye = p.eye();
+            let dist = |i: usize| {
+                let (_, pos, f, _, _) = &faces[i];
+                f.vertices
                     .iter()
                     .map(|v| {
-                        let a = x as f32 + v[0] - p.x;
-                        let b = y as f32 + v[1] - p.eye()[1];
-                        let c = z as f32 + v[2] - p.z;
+                        let a = pos.0 as f32 + v[0] - p.x;
+                        let b = pos.1 as f32 + v[1] - eye[1];
+                        let c = pos.2 as f32 + v[2] - p.z;
                         a * a + b * b + c * c
                     })
-                    .sum::<f32>();
-                faces.push((kind, distance, (x, y, z), face, tex, uv));
-            }
+                    .sum::<f32>()
+            };
+            order.sort_by(|&a, &b| {
+                (faces[a].0 == FluidKind::Water)
+                    .cmp(&(faces[b].0 == FluidKind::Water))
+                    .then_with(|| dist(b).total_cmp(&dist(a)))
+            });
         }
-        faces.sort_by(|a, b| {
-            (a.0 == FluidKind::Water)
-                .cmp(&(b.0 == FluidKind::Water))
-                .then_with(|| b.1.total_cmp(&a.1))
-        });
-        unsafe {
-            glEnable(GL_TEXTURE_2D);
-            glEnable(GL_DEPTH_TEST);
-            glEnable(GL_CULL_FACE);
-            glCullFace(GL_BACK);
-            glFrontFace(GL_CCW);
-            glDisable(GL_ALPHA_TEST);
-            glEnable(GL_FOG);
-            for (kind, _, (x, y, z), f, tex, uv) in &faces {
-                let shade = f.shade as f32 / 255.;
-                if *kind == FluidKind::Water {
-                    glEnable(GL_BLEND);
-                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                    glDepthMask(0);
-                    glColor4f(tint[0] * shade, tint[1] * shade, tint[2] * shade, 1.);
-                } else {
-                    glDisable(GL_BLEND);
-                    glDepthMask(1);
-                    glColor4f(shade, shade, shade, 1.);
-                }
-                glBindTexture(GL_TEXTURE_2D, textures[*tex]);
-                glBegin(GL_QUADS);
-                for i in 0..4 {
-                    glTexCoord2f(uv[i][0], uv[i][1]);
-                    let v = f.vertices[i];
-                    glVertex3f(*x as f32 + v[0], *y as f32 + v[1], *z as f32 + v[2]);
-                }
-                glEnd();
-            }
-            glDisable(GL_BLEND);
-            glDisable(GL_CULL_FACE);
-            glDisable(GL_TEXTURE_2D);
-            glDisable(GL_FOG);
-            glDepthMask(1);
-            glDeleteTextures(5, textures.as_ptr());
+        PreparedFluid {
+            textures,
+            frames,
+            tint: visual.tint,
+            faces,
+            order,
         }
-        Ok((faces.len(), frames))
     }
     pub unsafe fn draw_hud(&self, p: &Player, width: i32, height: i32) {
         unsafe {
@@ -2441,4 +2706,40 @@ pub fn furnace_hover(w: i32, h: i32, x: i32, y: i32) -> Option<usize> {
         let (a, b) = crate::furnace::slot_pos(slot).unwrap();
         x >= a && x < a + 16 && y >= b && y < b + 16
     })
+}
+#[test]
+fn generated_palette_fluid_surfaces_are_rendered_without_edits() {
+    let mut world = World::new_flat(
+        2641,
+        FlatSpec {
+            min: 0,
+            height: 16,
+            layers: vec![BEDROCK, WATER_START, WATER_START],
+        },
+    );
+    let mut p = world.spawn();
+    p.x = 0.5;
+    p.z = 0.5;
+    world.stream(p.x, p.z, 1);
+    assert!(world.edits.is_empty());
+    let surface = Renderer::world_fluid_cells(&world, &p);
+    assert!(surface.contains_key(&(0, 2, 0)));
+    let faces = Renderer::build_fluid_faces(&surface, Some(&world));
+    assert!(faces.iter().any(
+        |(kind, pos, f, _, _)| *kind == crate::fluid::FluidKind::Water
+            && *pos == (0, 2, 0)
+            && f.normal == "UP"
+    ));
+    assert!(
+        !faces
+            .iter()
+            .any(|(_, pos, f, _, _)| *pos == (0, 1, 0) && f.normal == "UP")
+    );
+    // The fluid continues over the loaded chunk boundary; missing local edit
+    // entries must not fabricate a vertical water wall at that seam.
+    assert!(
+        !faces
+            .iter()
+            .any(|(_, pos, f, _, _)| *pos == (15, 2, 0) && f.normal == "EAST")
+    );
 }

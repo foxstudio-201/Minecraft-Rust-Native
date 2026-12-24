@@ -385,6 +385,7 @@ pub struct NativeOptions {
     pub scroll_log: i16,
     pub discrete_scroll: bool,
     pub improved_fog: bool,
+    pub improved_transparency: bool,
     pub cloud_status: u8,
     pub cloud_range: i32,
 }
@@ -398,6 +399,7 @@ impl Default for NativeOptions {
             scroll_log: 0,
             discrete_scroll: false,
             improved_fog: true,
+            improved_transparency: false,
             cloud_status: 2,
             cloud_range: 128,
         }
@@ -427,6 +429,7 @@ impl NativeOptions {
             }
             out.discrete_scroll = v["discrete_scroll"].as_bool().unwrap_or(false);
             out.improved_fog = v["improved_fog"].as_bool().unwrap_or(true);
+            out.improved_transparency = v["improved_transparency"].as_bool().unwrap_or(false);
             out.cloud_status = v["cloud_status"].as_u64().filter(|v| *v <= 2).unwrap_or(2) as u8;
             out.cloud_range = v["cloud_range"]
                 .as_i64()
@@ -456,7 +459,7 @@ impl NativeOptions {
         }
         std::fs::write(
             p,
-            serde_json::to_vec(&serde_json::json!({"fov":self.fov,"sensitivity":self.sensitivity,"invert_x":self.invert_x,"invert_y":self.invert_y,"scroll_log":self.scroll_log,"discrete_scroll":self.discrete_scroll,"improved_fog":self.improved_fog,"cloud_status":self.cloud_status,"cloud_range":self.cloud_range})).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&serde_json::json!({"fov":self.fov,"sensitivity":self.sensitivity,"invert_x":self.invert_x,"invert_y":self.invert_y,"scroll_log":self.scroll_log,"discrete_scroll":self.discrete_scroll,"improved_fog":self.improved_fog,"improved_transparency":self.improved_transparency,"cloud_status":self.cloud_status,"cloud_range":self.cloud_range})).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())
     }
@@ -572,6 +575,9 @@ pub fn settings_input(
                     }
                     match key {
                         "options.improvedFog" if edge => opt.improved_fog = !opt.improved_fog,
+                        "options.improvedTransparency" if edge => {
+                            opt.improved_transparency = !opt.improved_transparency
+                        }
                         "options.renderClouds" if edge => {
                             opt.cloud_status = (opt.cloud_status + 1) % 3
                         }
@@ -749,6 +755,24 @@ pub(crate) fn test_video_controls(o: &mut NativeOptions, tab: &mut SettingsTab) 
     );
     if o.improved_fog {
         return Err("Improved fog control did not toggle".into());
+    }
+    let trans = video_rows(w, scroll)
+        .into_iter()
+        .find(|(_, k, _)| *k == "options.improvedTransparency")
+        .unwrap()
+        .0;
+    settings_input(
+        o,
+        tab,
+        1280,
+        720,
+        (trans.i + trans.w / 2) * 1280 / w,
+        (trans.j + 10) * 720 / h,
+        true,
+        true,
+    );
+    if !o.improved_transparency {
+        return Err("Improved transparency source UI did not toggle".into());
     }
     settings_scroll(tab, 720, 1280, 10.);
     let SettingsTab::Video(scroll) = *tab else {
@@ -2535,7 +2559,10 @@ impl StartupUi {
                 }
                 let enabled = matches!(
                     key,
-                    "options.improvedFog" | "options.renderClouds" | "options.renderCloudsDistance"
+                    "options.improvedFog"
+                        | "options.renderClouds"
+                        | "options.renderCloudsDistance"
+                        | "options.improvedTransparency"
                 );
                 let hover = r.contains(mx, my) && my >= 33 && my < h - 33;
                 if key == "options.renderCloudsDistance" {
@@ -2579,7 +2606,15 @@ impl StartupUi {
                         )
                     ),
                     "options.improvedTransparency" => {
-                        format!("{}: {}", self.tr(key), self.tr("options.off"))
+                        format!(
+                            "{}: {}",
+                            self.tr(key),
+                            self.tr(if opt.improved_transparency {
+                                "options.on"
+                            } else {
+                                "options.off"
+                            })
+                        )
                     }
                     _ => self.tr(key).to_owned(),
                 };

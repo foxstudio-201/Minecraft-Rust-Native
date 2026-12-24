@@ -646,6 +646,29 @@ impl Chunk {
             .set(Self::index(x, y, z), crate::palette::game_state(b))
             .expect("Known state palette invariant");
     }
+    // Iterates actual stored fluid states, including unedited source-generated terrain.
+    // Whole nonfluid palette sections are skipped; no synthetic ocean data.
+    pub fn fluid_positions(&self, key: Key) -> Vec<(Pos, crate::fluid::FluidKind, u8)> {
+        let mut out = Vec::new();
+        for (sy, section) in self.sections.iter().enumerate() {
+            if !section.palette.iter().any(|s| {
+                crate::palette::native_projection(s)
+                    .and_then(contained_fluid)
+                    .is_some()
+            }) {
+                continue;
+            }
+            for i in 0..4096 {
+                if let Some((kind, level)) = section.projected(i).and_then(contained_fluid) {
+                    let x = (i % 16) as i32 + key.0 * 16;
+                    let z = ((i / 16) % 16) as i32 + key.1 * 16;
+                    let y = self.min_y + sy as i32 * 16 + (i / 256) as i32;
+                    out.push(((x, y, z), kind, level));
+                }
+            }
+        }
+        out
+    }
     pub fn palette_stats(&self) -> (usize, usize) {
         (
             self.sections.iter().map(|s| s.palette.len()).sum(),
