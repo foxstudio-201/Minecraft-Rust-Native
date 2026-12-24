@@ -116,7 +116,10 @@ pub const CRYSTAL_START: NativeId = 169;
 pub const CRYSTAL_END: NativeId = 180;
 pub const MAX_STATE: NativeId = 180;
 pub fn block_valid(b: NativeId) -> bool {
-    b <= MAX_STATE || crate::lichen::is_lichen(b) || b == crate::dripstone::BLOCK
+    b <= MAX_STATE
+        || crate::lichen::is_lichen(b)
+        || b == crate::dripstone::BLOCK
+        || crate::pointed::profile(b).is_some()
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -256,6 +259,7 @@ pub fn contained_fluid(b: NativeId) -> Option<(crate::fluid::FluidKind, u8)> {
     if wet_slab(b)
         || crystal_state(b).is_some_and(|(_, wet)| wet)
         || crate::lichen::profile(b).is_some_and(|p| p.wet)
+        || crate::pointed::profile(b).is_some_and(|p| p.wet)
     {
         Some((crate::fluid::FluidKind::Water, 0))
     } else {
@@ -386,7 +390,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 129] = [
+pub const CATALOG: [NativeId; 130] = [
     GRASS,
     DIRT,
     STONE,
@@ -516,6 +520,7 @@ pub const CATALOG: [NativeId; 129] = [
     crate::lichen::SHEARS,
     crate::lichen_interactions::BONE_MEAL,
     crate::dripstone::ITEM,
+    crate::pointed::ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -680,6 +685,10 @@ pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
         b if snow_layer(b).is_some() => {
             Some(([0.; 3], [1., snow_layer(b).unwrap() as f32 / 8., 1.]))
         }
+        b if crate::pointed::profile(b).is_some() => Some(crate::pointed::shape_offset(
+            crate::pointed::profile(b).unwrap(),
+            [0.; 3],
+        )),
         b if crystal_state(b).is_some() => Some(crystal_box(crystal_state(b).unwrap().0)),
         SLAB_BOTTOM | SLAB_WET_BOTTOM => Some(([0.; 3], [1., 0.5, 1.])),
         SLAB_TOP | SLAB_WET_TOP => Some(([0., 0.5, 0.], [1.; 3])),
@@ -693,6 +702,7 @@ pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
         || b == POWDER_SNOW
         || crystal_state(b).is_some()
         || crate::lichen::is_lichen(b)
+        || crate::pointed::profile(b).is_some()
         || b == FENCE
         || plant(b)
         || stair_state(b).is_some()
@@ -1570,6 +1580,19 @@ impl World {
             if let Some(next) = crate::lichen::neighbor(self, v, id, p) {
                 self.set(v, next);
             }
+            if let Some(s) = crate::pointed::profile(id) {
+                if s.up || !self.falling.has_pointed_pending(v) {
+                    match crate::pointed::neighbor(self, v, id, p) {
+                        crate::pointed::Update::None => {}
+                        crate::pointed::Update::State(next) => {
+                            self.set(v, next);
+                        }
+                        crate::pointed::Update::LostSupport { delay } => {
+                            self.falling.schedule_pointed(v, id, delay)
+                        }
+                    }
+                }
+            }
         }
         let above = self.get(x, y + 1, z);
         if plant(above)
@@ -1912,6 +1935,7 @@ impl World {
                     && b != LEAVES
                     && !plant(b)
                     && !crate::lichen::is_lichen(b)
+                    && crate::pointed::profile(b).is_none()
                     && slab_shape(b) == 0
                     && (stair_state(b).is_none() || {
                         let m = self.occupied_mask(q);
@@ -1927,6 +1951,9 @@ impl World {
     pub fn model_key(&self, p: Pos, b: NativeId) -> Option<String> {
         if let Some(l) = crate::lichen::profile(b) {
             return Some(format!("glow_lichen/{}", l.mask));
+        }
+        if let Some(s) = crate::pointed::profile(b) {
+            return Some(crate::pointed::key(s));
         }
         if let Some(k) = generic_cube_key(b) {
             return Some(k);
@@ -1960,7 +1987,7 @@ impl World {
     }
     pub fn occupied_mask(&self, p: Pos) -> u8 {
         let b = self.get(p.0, p.1, p.2);
-        if crate::lichen::is_lichen(b) {
+        if crate::lichen::is_lichen(b) || crate::pointed::profile(b).is_some() {
             return 0;
         }
         if let Some((f, top)) = stair_state(b) {
@@ -1979,6 +2006,11 @@ impl World {
         let b = self.get(p.0, p.1, p.2);
         if let Some(l) = crate::lichen::profile(b) {
             return l.boxes;
+        }
+        if let Some(s) = crate::pointed::profile(b) {
+            let mut out = [None; 8];
+            out[0] = Some(crate::pointed::shape(s, p));
+            return out;
         }
         let mut out = [None; 8];
         if b == FENCE {
@@ -2497,6 +2529,7 @@ impl World {
                                     | ICE_CRYSTAL_ITEM
                                     | crate::lichen::LICHEN_ITEM
                                     | crate::dripstone::ITEM
+                                    | crate::pointed::ITEM
                             )
                     {
                         return true;
@@ -2599,6 +2632,9 @@ impl World {
                         crate::lichen_interactions::support_all(self, h.block, l.mask),
                     )
                     .unwrap_or(b)
+                } else if let Some(s) = crate::pointed::profile(b) {
+                    crate::pointed::pickup_water(b, crate::pointed::supported(self, h.block, s.up))
+                        .unwrap_or(b)
                 } else {
                     AIR
                 },
@@ -2615,7 +2651,8 @@ impl World {
         );
         if item == WATER_BUCKET
             && (slab_shape(self.get(h.block.0, h.block.1, h.block.2)) != 0
-                || crate::lichen::is_lichen(self.get(h.block.0, h.block.1, h.block.2)))
+                || crate::lichen::is_lichen(self.get(h.block.0, h.block.1, h.block.2))
+                || crate::pointed::profile(self.get(h.block.0, h.block.1, h.block.2)).is_some())
         {
             q = h.block;
         }
@@ -2645,6 +2682,8 @@ impl World {
                         .is_some_and(|(_, wet)| wet)
                     || crate::lichen::profile(self.get(h.block.0, h.block.1, h.block.2))
                         .is_some_and(|p| p.wet)
+                    || crate::pointed::profile(self.get(h.block.0, h.block.1, h.block.2))
+                        .is_some_and(|p| p.wet)
                 {
                     WATER_START
                 } else {
@@ -2665,6 +2704,9 @@ impl World {
         }
         if held == crate::dripstone::ITEM {
             return crate::dripstone::place(self, p, h.block, h.face);
+        }
+        if held == crate::pointed::ITEM {
+            return crate::pointed::place(self, p, h.block, h.face);
         }
         if held == crate::lichen::LICHEN_ITEM {
             return crate::lichen::place(self, p, h.block, h.face);
@@ -2782,7 +2824,14 @@ impl World {
         self.drop_sequence = self.drop_sequence.wrapping_add(1);
         let mut item = crate::drops::spawn_block(
             (b.x, b.y.floor() as i32, b.z),
-            ItemStack::new(b.b, 1),
+            ItemStack::new(
+                if crate::pointed::profile(b.b).is_some() {
+                    crate::pointed::ITEM
+                } else {
+                    b.b
+                },
+                1,
+            ),
             self.drop_sequence,
             self.seed,
         );
@@ -2887,6 +2936,36 @@ impl World {
             .collect::<Vec<_>>();
         for (k, (p, b)) in due {
             self.falling.pending.remove(&k);
+            if crate::pointed::profile(b).is_some() {
+                let current = self.get(p.0, p.1, p.2);
+                if let Some(s) = crate::pointed::profile(current) {
+                    if s.up {
+                        if !crate::pointed::supported(self, p, true) {
+                            self.set(p, if s.wet { WATER_START } else { AIR });
+                            self.spawn_drop(p, ItemStack::new(crate::pointed::ITEM, 1));
+                        }
+                    } else {
+                        let mut q = p;
+                        while let Some(mut state) = crate::pointed::profile(self.get(q.0, q.1, q.2))
+                        {
+                            if state.up {
+                                break;
+                            }
+                            let wet = state.wet;
+                            self.set(q, if wet { WATER_START } else { AIR });
+                            state.wet = false;
+                            self.falling
+                                .bodies
+                                .push(crate::falling::Body::new(q, crate::pointed::id(state)));
+                            if state.thickness <= 1 {
+                                break;
+                            }
+                            q.1 -= 1;
+                        }
+                    }
+                }
+                continue;
+            }
             if self.get(p.0, p.1, p.2) == b
                 && crate::falling::free(self.get(p.0, p.1 - 1, p.2))
                 && p.1 >= self.min_y()
@@ -2904,6 +2983,10 @@ impl World {
             let copy = b;
             let landed = b.tick(|a, z| crate::falling::support(self, copy, a, z));
             if landed {
+                if crate::pointed::profile(b.b).is_some() {
+                    self.spawn_falling_drop(b);
+                    continue;
+                }
                 let p = (b.x, b.y.floor() as i32, b.z);
                 if crate::falling::free(self.get(p.0, p.1, p.2))
                     && !crate::falling::free(self.get(p.0, p.1 - 1, p.2))
@@ -2915,7 +2998,17 @@ impl World {
             } else if b.time > 600
                 || b.time > 100 && (b.y < self.min_y() as f64 || b.y >= self.max_y() as f64)
             {
-                self.spawn_drop((b.x, b.y.floor() as i32, b.z), ItemStack::new(b.b, 1));
+                self.spawn_drop(
+                    (b.x, b.y.floor() as i32, b.z),
+                    ItemStack::new(
+                        if crate::pointed::profile(b.b).is_some() {
+                            crate::pointed::ITEM
+                        } else {
+                            b.b
+                        },
+                        1,
+                    ),
+                );
             } else {
                 self.falling.bodies.push(b);
             }
@@ -4587,7 +4680,7 @@ impl World {
                     row[5].parse::<i32>().map_err(|_| invalid())?,
                 );
                 let b = row[6].parse::<NativeId>().map_err(|_| invalid())?;
-                if !crate::falling::gravity_block(b)
+                if !crate::falling::gravity_block(b) && crate::pointed::profile(b).is_none()
                     || order == 0
                     || order > w.falling.sequence
                     || w.falling.pending.insert((due, order), (p, b)).is_some()
@@ -4612,7 +4705,7 @@ impl World {
                     velocity: row[5].parse().map_err(|_| invalid())?,
                     time: row[6].parse().map_err(|_| invalid())?,
                 };
-                if !crate::falling::gravity_block(b.b)
+                if !crate::falling::gravity_block(b.b) && crate::pointed::profile(b.b).is_none()
                     || !b.y.is_finite()
                     || !b.velocity.is_finite()
                     || b.time > 600

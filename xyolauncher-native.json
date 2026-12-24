@@ -2416,5 +2416,27 @@
       "37,840 registered states are not all playable.",
       "No full source world parity."
     ]
+  },
+  "sourcePointedDripstone": {
+    "checkpoint": "14.0-dev",
+    "verifiedExeSha256": "75319692187B123F7EAD2A4845E87EBA68A0A36E17E5806F448A4D850C38D69D",
+    "nativeTests": 148,
+    "sourceLightProfiles": 470,
+    "sourceLightPairs": 1325400,
+    "sourcePointedStates": 20,
+    "sourceOffsets": 396,
+    "sourceVerticalContexts": 15376,
+    "sourceSupportLifeCases": 8,
+    "sourceWaterCases": 120,
+    "sourceBucketPickup": 40,
+    "sourceModels": 10,
+    "sourceModelQuads": 40,
+    "runtimeProof": "normal_source_world=true diagnostic_cave=true original_models=true actual_rightclick_up_down=true source_save_reopen=true source_falling_delay2=true actual_falling_and_item_drop=true\n",
+    "limitations": [
+      "Natural large,cluster and pointed dripstone generation next.",
+      "Entity damage, fluid transfer to cauldron and natural growth pending.",
+      "Mixed icicle adjacency source verified; icicle itself not yet playable.",
+      "No full source world parity."
+    ]
   }
 }

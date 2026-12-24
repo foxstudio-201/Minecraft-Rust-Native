@@ -4,7 +4,7 @@ use std::path::Path;
 pub fn profile(name: &str) -> Option<(f32, bool)> {
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "snow" => return Some((1., false)),
-        "ice_crystal" | "dripstone_block" => return Some((2., true)),
+        "ice_crystal" | "dripstone_block" | "pointed_dripstone" => return Some((2., true)),
         "clay" => return Some((1., true)),
         "magma_block" => return Some((2., true)),
         "emerald_ore" | "deepslate_emerald_ore" => return Some((2., false)),
@@ -285,7 +285,7 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     if local == "glow_lichen" {
         return Some((if id == crate::lichen::SHEARS { 2. } else { 1. }, true));
     }
-    if local == "dripstone_block" {
+    if local == "dripstone_block" || local == "pointed_dripstone" {
         return Some(match id {
             WOODEN_PICKAXE => (2., true),
             STONE_PICKAXE => (4., true),

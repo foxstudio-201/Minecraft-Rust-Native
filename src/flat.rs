@@ -53,6 +53,7 @@ pub fn is_flat(id: NativeId) -> bool {
             crate::lichen::LICHEN_ITEM
                 | crate::lichen::SHEARS
                 | crate::lichen_interactions::BONE_MEAL
+                | crate::pointed::ITEM
         )
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -204,6 +205,7 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
             (crate::lichen::LICHEN_ITEM, "glow_lichen"),
             (crate::lichen::SHEARS, "shears"),
             (crate::lichen_interactions::BONE_MEAL, "bone_meal"),
+            (crate::pointed::ITEM, "pointed_dripstone"),
         ])
     {
         let initial: Value =
@@ -317,6 +319,7 @@ fn seed(id: NativeId) -> Option<u64> {
         crate::lichen::LICHEN_ITEM => Some(501),
         crate::lichen::SHEARS => Some(1279),
         crate::lichen_interactions::BONE_MEAL => Some(1239),
+        crate::pointed::ITEM => Some(1599),
         _ => None,
     }
 }

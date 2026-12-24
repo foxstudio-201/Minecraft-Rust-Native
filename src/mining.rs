@@ -29,6 +29,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "snow" => Some((0.1, false)),
         "glow_lichen" => Some((0.2, true)),
         "dripstone_block" => Some((1.5, false)),
+        "pointed_dripstone" => Some((1.5, true)),
         "ice_crystal" => Some((1.5, true)),
         "clay" => Some((0.6, true)),
         "magma_block" => Some((0.5, false)),
@@ -456,7 +457,10 @@ impl Loot {
         let mut by_tool = BTreeMap::new();
         let mut by_stone = BTreeMap::new();
         let mut by_shovel = BTreeMap::new();
-        for b in (1..=MAX_STATE).chain([crate::dripstone::BLOCK]) {
+        for b in (1..=MAX_STATE)
+            .chain([crate::dripstone::BLOCK])
+            .chain(crate::pointed::START..=crate::pointed::END)
+        {
             let name = &crate::palette::game_state(b).name;
             let Some((hard, correct)) = hardness(name) else {
                 continue;
@@ -742,6 +746,9 @@ impl Loot {
                 &[]
             });
         }
+        if crate::pointed::profile(b).is_some() {
+            return self.drops(b);
+        }
         if id == crate::lichen::SHEARS {
             return if b == crate::dripstone::BLOCK {
                 Some(&[])
@@ -925,6 +932,7 @@ impl Controller {
             if wet_slab(state)
                 || crystal_state(state).is_some_and(|(_, wet)| wet)
                 || crate::lichen::profile(state).is_some_and(|p| p.wet)
+                || crate::pointed::profile(state).is_some_and(|p| p.wet)
             {
                 WATER_START
             } else {

@@ -11,7 +11,7 @@ struct Support {
 static PROFILE: OnceLock<Result<BTreeMap<String, Support>, String>> = OnceLock::new();
 fn paths() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     #[cfg(test)]
-    if let Ok(d) = std::env::var("XYO_DRIPSTONE_REFERENCE") {
+    if let Ok(d) = std::env::var("XYO_POINTED_REFERENCE") {
         let d = std::path::PathBuf::from(d);
         return Ok((
             d.join("source-placement-support.tsv"),
@@ -42,9 +42,9 @@ fn load() -> Result<BTreeMap<String, Support>, String> {
     let a = std::fs::read(a).map_err(|e| e.to_string())?;
     let b = std::fs::read(b).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&a))
-        != "b09faee0a7787bb8b73b2540f768439745e19afc6ad4941501e7a7641abf67cd"
+        != "c58ec0fc59710c7416db7c033835f13586ea75be045924975cae3505d436d9b5"
         || format!("{:x}", Sha256::digest(&b))
-            != "6a015644b86d05f30a4159c57abffec6ea7476eef4dcd953b88fd419681367d8"
+            != "cf77fe521e6bf5ca4fd8b0ea8ff514cc2d8803ea38abaeaf142757bcbaf29e2b"
     {
         return Err("Ice placement profile hash mismatch".into());
     }
@@ -69,7 +69,7 @@ fn load() -> Result<BTreeMap<String, Support>, String> {
             return Err("Duplicate placement profile".into());
         }
     }
-    if out.len() != 450 {
+    if out.len() != 470 {
         return Err("Incomplete placement profile".into());
     }
     Ok(out)
@@ -79,6 +79,9 @@ fn support(w: &World, p: Pos) -> Option<Support> {
     let state = crate::palette::effective_state(w, p, b);
     let key = registry::key(&state.name, &state.properties);
     PROFILE.get_or_init(load).as_ref().ok()?.get(&key).copied()
+}
+pub fn sturdy_face(w: &World, p: Pos, f: usize) -> bool {
+    support(w, p).is_some_and(|v| v.face[f])
 }
 pub const DIRS: [Pos; 6] = [
     (0, 0, -1),

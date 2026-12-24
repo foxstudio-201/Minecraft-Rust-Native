@@ -35,6 +35,7 @@ mod oit_math;
 mod oit_shader_qa;
 mod ore_feature;
 mod palette;
+mod pointed;
 mod powder;
 mod registry;
 mod render;
@@ -1093,6 +1094,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let loot = loot.as_ref().ok_or("Source loot missing")?;
             dripstone_world_proof(&cfg, &mut renderer, dir, env, sky, moon, loot)?;
             fs::write(dir.join("dripstone-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_POINTED_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            pointed_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("pointed-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
@@ -11310,6 +11323,122 @@ unsafe fn dripstone_world_proof(
         Renderer::capture(&dir.join("native-dripstone-mined.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-dripstone-proof.txt"),"normal_source_world=true diagnostic_cave=true actual_source_wide_block_item=true source_lichen_host=true save_reopen_exact=true actual_pickaxe_drop=true no_wrong_lichen_drop=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn pointed_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        for x in -33..=-31 {
+            w.load_chunk((x, -120));
+        }
+        let base = (-512, -10, -1914);
+        let at = |x: i32, y: i32, z: i32| (base.0 + x, base.1 + y, base.2 + z);
+        for x in -2..=6 {
+            for z in -2..=6 {
+                w.set(at(x, -1, z), STONE);
+                for y in 0..=5 {
+                    w.set(at(x, y, z), AIR);
+                }
+            }
+        }
+        w.set(at(2, 4, 0), STONE);
+        w.set(at(3, 3, 2), GLOWSTONE);
+        let mut p = w.spawn();
+        p.x = base.0 as f32 + 0.5;
+        p.y = base.1 as f32;
+        p.z = base.2 as f32 + 3.5;
+        p.yaw = 0.;
+        p.pitch = -30.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = true;
+        p.selected = 0;
+        for i in 0..37 {
+            p.set_inventory_stack(i, ItemStack::EMPTY)
+        }
+        p.set_inventory_stack(27, ItemStack::new(pointed::ITEM, 5));
+        let hit = w
+            .hit(p.eye(), p.direction(), 4.5)
+            .ok_or("Floor not visible")?;
+        assert_eq!(hit.face, (0, 1, 0));
+        let up_at = (hit.block.0, hit.block.1 + 1, hit.block.2);
+        assert!(w.interact_item(&mut p, true));
+        assert!(pointed::profile(w.get(up_at.0, up_at.1, up_at.2)).is_some_and(|q| q.up));
+        p.x = base.0 as f32 + 2.5;
+        p.pitch = 40.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        let hit = w
+            .hit(p.eye(), p.direction(), 4.5)
+            .ok_or("Ceiling not visible")?;
+        assert_eq!(hit.face, (0, -1, 0));
+        let down_at = (hit.block.0, hit.block.1 - 1, hit.block.2);
+        assert!(w.interact_item(&mut p, true));
+        assert!(pointed::profile(w.get(down_at.0, down_at.1, down_at.2)).is_some_and(|q| !q.up));
+        assert_eq!(p.hotbar_counts[0], 3);
+        let support = hit.block;
+        p.x = base.0 as f32 + 1.5;
+        p.z = base.2 as f32 + 4.5;
+        p.pitch = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-pointed-placed.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("pointed-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        w.load_chunk(World::key(down_at.0, down_at.2));
+        assert_eq!(p.hotbar[0], pointed::ITEM);
+        assert!(pointed::profile(w.get(up_at.0, up_at.1, up_at.2)).is_some_and(|q| q.up));
+        assert!(pointed::profile(w.get(down_at.0, down_at.1, down_at.2)).is_some_and(|q| !q.up));
+        w.set(support, AIR);
+        assert!(w.falling.has_pointed_pending(down_at));
+        w.advance_falling_tick();
+        assert!(pointed::profile(w.get(down_at.0, down_at.1, down_at.2)).is_some());
+        w.advance_falling_tick();
+        assert_eq!(w.get(down_at.0, down_at.1, down_at.2), AIR);
+        assert_eq!(w.falling.bodies.len(), 1);
+        for _ in 0..3 {
+            w.advance_falling_tick()
+        }
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-pointed-falling.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        for _ in 0..100 {
+            w.advance_falling_tick()
+        }
+        assert!(w.falling.bodies.is_empty());
+        assert!(
+            w.drops
+                .iter()
+                .any(|d| d.stack.id == pointed::ITEM && d.stack.count == 1)
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-pointed-landed.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-pointed-proof.txt"),"normal_source_world=true diagnostic_cave=true original_models=true actual_rightclick_up_down=true source_save_reopen=true source_falling_delay2=true actual_falling_and_item_drop=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }

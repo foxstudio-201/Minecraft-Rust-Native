@@ -992,6 +992,24 @@ fn build_model_examples(
         );
         cases.push((format!("glow_lichen/{mask}"), "glow_lichen", p));
     }
+    for (i, n) in crate::pointed::THICKNESS.into_iter().enumerate() {
+        for up in [true, false] {
+            let state = crate::pointed::Point {
+                up,
+                thickness: i,
+                wet: false,
+            };
+            cases.push((
+                crate::pointed::key(state),
+                "pointed_dripstone",
+                props(&[
+                    ("vertical_direction", if up { "up" } else { "down" }),
+                    ("thickness", n),
+                    ("waterlogged", "false"),
+                ]),
+            ));
+        }
+    }
     let mut models = BTreeMap::new();
     for (key, name, p) in cases {
         let state = r.json(&format!("assets/minecraft/blockstates/{name}.json"))?;

@@ -44,7 +44,7 @@ fn triangle(r: &mut impl OreRandom, n: i32) -> i32 {
 }
 fn profile_path() -> Result<std::path::PathBuf, String> {
     #[cfg(test)]
-    if let Ok(d) = std::env::var("XYO_DRIPSTONE_REFERENCE") {
+    if let Ok(d) = std::env::var("XYO_POINTED_REFERENCE") {
         return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"));
     }
     #[cfg(test)]
@@ -171,7 +171,7 @@ impl IceDecor {
         }
         let data = std::fs::read(profile_path()?).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&data))
-            != "6a015644b86d05f30a4159c57abffec6ea7476eef4dcd953b88fd419681367d8"
+            != "cf77fe521e6bf5ca4fd8b0ea8ff514cc2d8803ea38abaeaf142757bcbaf29e2b"
         {
             return Err("Ice decor support source hash mismatch".into());
         }
@@ -193,7 +193,7 @@ impl IceDecor {
                 return Err("Duplicate ice decor profile".into());
             }
         }
-        if all.len() != 450 {
+        if all.len() != 470 {
             return Err("Missing source ice decor profiles".into());
         }
         let mut solid = BTreeMap::new();

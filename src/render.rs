@@ -217,6 +217,11 @@ fn mesh(
                         models.get(&key)
                     }
                 }) {
+                    let shift = if crate::pointed::profile(b).is_some() {
+                        crate::pointed::offset((x, y, z)).map(|v| v as f32)
+                    } else {
+                        [0.; 3]
+                    };
                     for q in model {
                         if let Some(f) = q.cull_face {
                             let n = NORMALS[f];
@@ -250,7 +255,11 @@ fn mesh(
                                 l.flat_sample((x, y, z), (x + n[0], y + n[1], z + n[2]), q.shade)
                             });
                             out.push(Vertex {
-                                pos: [x as f32 + v[0], y as f32 + v[1], z as f32 + v[2]],
+                                pos: [
+                                    x as f32 + v[0] + shift[0],
+                                    y as f32 + v[1] + shift[1],
+                                    z as f32 + v[2] + shift[2],
+                                ],
                                 uv: [
                                     (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / tiles as f32,
                                     uv[1].clamp(0.001, 0.999),
@@ -1391,6 +1400,7 @@ impl Renderer {
                 glTranslatef(b.x as f32, b.y as f32, b.z as f32);
                 glBindTexture(GL_TEXTURE_2D, self.tex);
                 if let Some(model) = generic_cube_key(b.b)
+                    .or_else(|| crate::pointed::profile(b.b).map(crate::pointed::key))
                     .as_ref()
                     .and_then(|key| self.models.get(key))
                 {
