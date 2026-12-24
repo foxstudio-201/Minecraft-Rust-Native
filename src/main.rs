@@ -29,6 +29,7 @@ mod stars;
 mod startup;
 mod tool;
 mod travel;
+mod weather;
 mod world;
 mod worldgen;
 
@@ -739,6 +740,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut sky_source = None;
         let mut moon_source = None;
         let mut celestial_images = None;
+        let mut weather_assets = None;
         let mut startup_ui = None;
         let mut recipes = None;
         let mut smelt_recipes = None;
@@ -838,12 +840,21 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 }
             }
             fluid_visuals = Some(render::FluidVisuals::load(&mut reference)?);
+            if runtime_profiles.is_some() || is_proof {
+                weather_assets = Some(weather::WeatherAssets::load(
+                    &mut reference,
+                    &weather::WeatherAssets::source_file()?,
+                )?);
+            }
             let atlas = assets::build_atlas(&mut reference, cfg.proof.is_some())?;
             report.push_str(&atlas.summary);
             atlas
         };
         let mut renderer = Renderer::new(atlas);
         renderer.set_fluid_visuals(fluid_visuals);
+        if let Some(assets) = weather_assets {
+            renderer.load_weather(assets);
+        }
         if let Some(items) = flat_items.as_ref() {
             renderer.load_flat(items);
         }
@@ -860,6 +871,43 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut options = startup::NativeOptions::load(&cfg.world);
         let mut settings_tab = startup::SettingsTab::Main;
         renderer.fov = options.fov as f64;
+        // Internal QA-only entry uses the same proof function as the complete GPU regression.
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_WEATHER_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            let mut source_scene = new_normal_world(&cfg, 2641)?;
+            let mut source_camera = source_scene.spawn();
+            source_camera.x = 1417.5;
+            source_camera.z = 2350.5;
+            source_camera.y = 104.;
+            source_camera.yaw = 0.;
+            source_camera.pitch = -12.;
+            source_camera.motion_position = None;
+            source_scene.clock.total = 24005;
+            let mut live = LiveEnvironment::new(
+                lightblocks::installed_profiles()?,
+                lightblocks::installed_profiles()?,
+            );
+            weather_gpu_proof(
+                &cfg,
+                &mut renderer,
+                dir,
+                env,
+                sky,
+                moon,
+                &mut source_scene,
+                &source_camera,
+                &mut live,
+            )?;
+            fs::write(dir.join("weather-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+
         'session: loop {
             let mut return_title = false;
             if let Some(ui) = startup_ui.as_ref() {
@@ -7309,6 +7357,17 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         );
                         fs::write(dir.join("native-clock-runtime-proof.txt"),format!("actual_default_runtime_shared_helper=true\nlocal_profiles_hash_valid=true\nsource_real_normal_world=true\nsource_day_night_sky=true\nsource_clock_wrap=23995_to_24005\nclock_save_reopen=true\nlight_volume_initial_mesh_ms={initial}\nlight_table_refresh_us={recolor}\nterrain_mesh_count_unchanged=true\nclear_weather_only=true\n")).map_err(|e|e.to_string())?;
 
+                        weather_gpu_proof(
+                            &cfg,
+                            &mut renderer,
+                            dir,
+                            env,
+                            source_sky,
+                            moon,
+                            &mut source_scene,
+                            &source_camera,
+                            &mut live,
+                        )?;
                         renderer.set_proof_lighting(None);
                         fs::write(dir.join("source-environment-render-proof.txt"),format!("{report}actual_world_mesh=PASS\nnear_glowstone={near:?}\nroof_opening={sky:?}\nstone_cube_AO={}\nnoncube_AO=false\nexplicit_bounded_fixture=true\nfixture_camera_and_clock_explicit=true\n",cfg.ao_reference.is_some())).map_err(|e|e.to_string())?;
                     }
@@ -7416,7 +7475,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         while death_clock >= 0.05 {
                             death_clock -= 0.05;
                             death_flow.tick();
-                            w.clock.tick();
+                            w.tick_environment();
                             w.advance_water_tick();
                         }
                         let mut mouse = POINT::default();
@@ -7446,16 +7505,22 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         last_left = l;
                         last_right = r;
                         if let Some(runtime) = live_environment.as_mut() {
-                            runtime.refresh(
+                            runtime.refresh_at(
                                 &mut renderer,
                                 &mut w,
                                 &p,
                                 env_source.as_ref().ok_or("Missing source environment")?,
                                 sky_source.as_ref().ok_or("Missing source sky")?,
                                 moon_source.as_ref().ok_or("Missing source moon")?,
+                                (death_clock / 0.05).clamp(0., 1.) as f32,
                             )?;
                         }
                         renderer.sync(&mut w, &p);
+                        renderer.prepare_weather(
+                            &w,
+                            &p,
+                            (death_clock / 0.05).clamp(0., 1.) as f32,
+                        )?;
                         renderer.draw(&w, &p, width, height);
                         if p.health <= 0. {
                             if let Some(ui) = startup_ui.as_ref() {
@@ -7819,7 +7884,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 mining_control.tick(&mut w, &mut p, active && l, loot);
                             }
 
-                            w.clock.tick();
+                            w.tick_environment();
                             w.advance_water_tick();
                             w.advance_farm_tick();
                             w.advance_falling_tick();
@@ -7831,13 +7896,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     }
                     renderer.set_crack_stage(mining_control.stage());
                     if let Some(runtime) = live_environment.as_mut() {
-                        runtime.refresh(
+                        runtime.refresh_at(
                             &mut renderer,
                             &mut w,
                             &p,
                             env_source.as_ref().ok_or("Missing source environment")?,
                             sky_source.as_ref().ok_or("Missing source sky")?,
                             moon_source.as_ref().ok_or("Missing source moon")?,
+                            (water_accumulator / 0.05).clamp(0., 1.) as f32,
                         )?;
                     }
                     renderer.sync(&mut w, &p);
@@ -7863,6 +7929,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: interp[2] as f32,
                         ..p
                     };
+                    renderer.prepare_weather(&w, &render_player, t as f32)?;
                     renderer.draw(&w, &render_player, width, height);
                     if let Some(ui) = startup_ui.as_ref() {
                         ui.draw_food_counts(&p, width, height, false);
@@ -8672,6 +8739,7 @@ struct LiveEnvironment {
     center: Option<Key>,
     revision: u64,
     clock_tick: Option<i64>,
+    last_weather: Option<(u32, u32)>,
 }
 impl LiveEnvironment {
     fn new(profiles: PathBuf, ao: PathBuf) -> Self {
@@ -8681,6 +8749,7 @@ impl LiveEnvironment {
             center: None,
             revision: 0,
             clock_tick: None,
+            last_weather: None,
         }
     }
     fn refresh(
@@ -8692,11 +8761,25 @@ impl LiveEnvironment {
         sky: &environment::SkyEnvironment,
         moon: &stars::MoonTimeline,
     ) -> Result<(), String> {
+        self.refresh_at(renderer, w, p, env, sky, moon, 1.)
+    }
+    fn refresh_at(
+        &mut self,
+        renderer: &mut Renderer,
+        w: &mut World,
+        p: &Player,
+        env: &environment::Environment,
+        sky: &environment::SkyEnvironment,
+        moon: &stars::MoonTimeline,
+        partial: f32,
+    ) -> Result<(), String> {
         let t = w.clock.total;
         let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
         let moved = self.center != Some(key);
-        if moved || self.clock_tick != Some(t) {
-            let uniforms = env.sample(0, t, 0., 0.)?.lightmap(0., 0.);
+        let (rain, thunder) = w.weather.sample(partial);
+        let history = (rain.to_bits(), thunder.to_bits());
+        if moved || self.clock_tick != Some(t) || self.last_weather != Some(history) {
+            let uniforms = env.sample(0, t, rain, thunder)?.lightmap(0., 0.);
             let mut table = [[0u8; 3]; 256];
             for s in 0..16 {
                 for b in 0..16 {
@@ -8722,8 +8805,9 @@ impl LiveEnvironment {
             } else {
                 renderer.set_proof_table(table);
             }
-            renderer.set_proof_sky(Some(sky.sample(0, t, 0., 0.)?), moon.phase(t), 0.);
+            renderer.set_proof_sky(Some(sky.sample(0, t, rain, thunder)?), moon.phase(t), rain);
             self.clock_tick = Some(t);
+            self.last_weather = Some(history);
         }
         if self.revision != w.revision {
             renderer.update_proof_lighting(w, false)?;
@@ -8731,4 +8815,279 @@ impl LiveEnvironment {
         }
         Ok(())
     }
+}
+
+unsafe fn weather_gpu_proof(
+    cfg: &Launch,
+    mut renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    source_sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+    mut source_scene: &mut World,
+    source_camera: &Player,
+    live: &mut LiveEnvironment,
+) -> Result<(), String> {
+    unsafe {
+        // The same shared source runtime path, now with exact source weather.
+        // Badlands has no precipitation even in a global storm.
+        source_scene.weather.raining = true;
+        source_scene.weather.thundering = true;
+        source_scene.weather.rain_time = 1000;
+        source_scene.weather.thunder_time = 1000;
+        for _ in 0..128 {
+            source_scene.tick_environment();
+        }
+        let (rain, thunder) = source_scene.weather.sample(1.);
+        assert_eq!((rain, thunder), (1., 1.));
+        live.refresh_at(
+            &mut renderer,
+            &mut source_scene,
+            &source_camera,
+            env,
+            source_sky,
+            moon,
+            1.,
+        )?;
+        renderer.sync(&mut source_scene, &source_camera);
+        renderer.prepare_weather(&source_scene, &source_camera, 1.)?;
+        let dry = renderer.weather_counts();
+        assert_eq!(dry.0, [0, 0]);
+        assert!(dry.1 > 0);
+        renderer.draw(&source_scene, &source_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-weather-dry-badlands.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        // A real Normal 26.4.1 ocean source chunk, not Flat terrain or a fake image.
+        let mut rain_scene = new_normal_world(&cfg, 2641)?;
+        let mut rain_camera = rain_scene.spawn();
+        rain_camera.x = 0.5;
+        rain_camera.y = 68.;
+        rain_camera.z = 0.5;
+        rain_camera.yaw = 20.;
+        rain_camera.pitch = -8.;
+        rain_camera.motion_position = None;
+        rain_scene.clock.total = 6000;
+        let mut rain_live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        rain_live.refresh(
+            &mut renderer,
+            &mut rain_scene,
+            &rain_camera,
+            env,
+            source_sky,
+            moon,
+        )?;
+        renderer.sync(&mut rain_scene, &rain_camera);
+        renderer.prepare_weather(&rain_scene, &rain_camera, 1.)?;
+        renderer.draw(&rain_scene, &rain_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-weather-clear-ocean.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        rain_scene.weather.raining = true;
+        rain_scene.weather.rain_time = 1000;
+        rain_scene.weather.thunder_time = 1000;
+        for _ in 0..128 {
+            rain_scene.tick_environment();
+        }
+        rain_live.refresh_at(
+            &mut renderer,
+            &mut rain_scene,
+            &rain_camera,
+            env,
+            source_sky,
+            moon,
+            0.37,
+        )?;
+        renderer.sync(&mut rain_scene, &rain_camera);
+        let start = Instant::now();
+        renderer.prepare_weather(&rain_scene, &rain_camera, 0.37)?;
+        let rain_ms = start.elapsed().as_micros();
+        let wet = renderer.weather_counts();
+        renderer.set_qa_fluid_frame(Some(rain_scene.clock.game_time as u64));
+        let fingerprint = renderer.weather_fingerprint();
+        let start = Instant::now();
+        renderer.prepare_weather(&rain_scene, &rain_camera, 0.37)?;
+        let cached_rain_us = start.elapsed().as_micros();
+        assert_eq!(renderer.weather_fingerprint(), fingerprint);
+        assert!(
+            wet.0[0] > 0,
+            "Original ocean weather unexpectedly has no rain: {wet:?}"
+        );
+        renderer.draw(&rain_scene, &rain_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-weather-rain.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let (rain_level, thunder_level) = rain_scene.weather.sample(0.37);
+        let uniforms = env
+            .sample(0, rain_scene.clock.total, rain_level, thunder_level)?
+            .lightmap(0., 0.);
+        let mut weather_table = [[0u8; 3]; 256];
+        for sk in 0..16 {
+            for b in 0..16 {
+                weather_table[sk * 16 + b] = lighting::sample(uniforms, b as u8, sk as u8)
+                    .map(|v| (v * 255.).round().clamp(0., 255.) as u8);
+            }
+        }
+        let state = source_sky.sample(0, rain_scene.clock.total, rain_level, thunder_level)?;
+        assert!(renderer.source_weather_environment_matches(state, weather_table));
+        // Exact same game tick/environment, with only precipitation geometry omitted.
+        renderer.clear_weather_frame();
+        renderer.draw(&rain_scene, &rain_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-weather-rain-no-columns.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        assert_ne!(
+            fs::read(dir.join("native-weather-rain.bmp")).map_err(|e| e.to_string())?,
+            fs::read(dir.join("native-weather-rain-no-columns.bmp")).map_err(|e| e.to_string())?
+        );
+        renderer.prepare_weather(&rain_scene, &rain_camera, 0.37)?;
+        let roof = (2, 90, 0);
+        assert!(rain_scene.set(roof, STONE));
+        rain_live.refresh(
+            &mut renderer,
+            &mut rain_scene,
+            &rain_camera,
+            env,
+            source_sky,
+            moon,
+        )?;
+        renderer.sync(&mut rain_scene, &rain_camera);
+        renderer.prepare_weather(&rain_scene, &rain_camera, 0.37)?;
+        let covered = renderer.weather_counts();
+        if covered.0.iter().sum::<usize>() + 1 != wet.0.iter().sum::<usize>()
+            || covered.2 != wet.2 + 1
+        {
+            return Err(format!(
+                "Actual source roof columns before {wet:?}, after {covered:?}"
+            ));
+        }
+        assert!(wet.0[0] > 0 && wet.0[1] > 0);
+        assert!(rain_scene.set(roof, AIR));
+        let saved = dir.join("native-weather-world.xyo");
+        rain_scene
+            .save(&saved, &rain_camera)
+            .map_err(|e| e.to_string())?;
+        let (reopen, _) =
+            World::restore_with_source(&saved, |seed| open_source_terrain(&cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(reopen.clock, rain_scene.clock);
+        assert_eq!(reopen.weather_rng, rain_scene.weather_rng);
+        assert_eq!(reopen.weather.rain_time, rain_scene.weather.rain_time);
+        assert!(reopen.weather.raining && reopen.weather.rain == 1.);
+        // Frozen ocean with actual iceberg terrain at the original source coordinates.
+        let mut snow_scene = new_normal_world(&cfg, 2641)?;
+        let mut snow_camera = snow_scene.spawn();
+        snow_camera.x = -2941.5;
+        snow_camera.y = 125.;
+        snow_camera.z = 6940.5;
+        snow_camera.yaw = 0.;
+        snow_camera.pitch = -22.;
+        snow_camera.motion_position = None;
+        snow_scene.clock.total = 6000;
+        snow_scene.weather.raining = true;
+        snow_scene.weather.rain_time = 1000;
+        snow_scene.weather.thunder_time = 1000;
+        for _ in 0..128 {
+            snow_scene.tick_environment();
+        }
+        let mut snow_live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        snow_live.refresh_at(
+            &mut renderer,
+            &mut snow_scene,
+            &snow_camera,
+            env,
+            source_sky,
+            moon,
+            0.37,
+        )?;
+        renderer.sync(&mut snow_scene, &snow_camera);
+        renderer.prepare_weather(&snow_scene, &snow_camera, 0.37)?;
+        let frozen = renderer.weather_counts();
+        assert!(
+            frozen.0[1] > 0,
+            "Original frozen ocean weather unexpectedly no snow: {frozen:?}"
+        );
+        renderer.draw(&snow_scene, &snow_camera, 1280, 720);
+        Renderer::capture(&dir.join("native-weather-snow.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        // Saved pre-latest v7 Normal cave from this actual QA run: reload, storm,
+        // no precipitation below the real source terrain roof, then retain its generator.
+        let old_cave_file = dir.join("native-cave-overworld.xyo");
+        let (mut old_cave, cave_eye) =
+            World::restore_with_source(&old_cave_file, |seed| open_source_terrain(&cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert!(
+            fs::read_to_string(&old_cave_file)
+                .map_err(|e| e.to_string())?
+                .contains("generator overworld_source_cave_ore_v7")
+        );
+        old_cave.clock.total = 6000;
+        old_cave.weather.raining = true;
+        old_cave.weather.rain_time = 1000;
+        old_cave.weather.thunder_time = 1000;
+        for _ in 0..47 {
+            old_cave.tick_environment();
+        }
+        assert!(old_cave.weather.rain > 0. && old_cave.weather.rain < 1.);
+        let mid = dir.join("native-weather-old-cave-mid.xyo");
+        old_cave.save(&mid, &cave_eye).map_err(|e| e.to_string())?;
+        let (mut old_cave_reopen, cave_eye) =
+            World::restore_with_source(&mid, |seed| open_source_terrain(&cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(old_cave_reopen.clock, old_cave.clock);
+        assert_eq!(old_cave_reopen.weather_rng, old_cave.weather_rng);
+        assert_eq!(
+            old_cave_reopen.weather.rain_time,
+            old_cave.weather.rain_time
+        );
+        assert_eq!(old_cave_reopen.weather.rain, 1.); // exact new ServerLevel.prepareWeather on load
+        assert!(
+            fs::read_to_string(&mid)
+                .map_err(|e| e.to_string())?
+                .contains("generator overworld_source_cave_ore_v7")
+        );
+        let mut cave_live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        cave_live.refresh_at(
+            &mut renderer,
+            &mut old_cave_reopen,
+            &cave_eye,
+            env,
+            source_sky,
+            moon,
+            1.,
+        )?;
+        renderer.sync(&mut old_cave_reopen, &cave_eye);
+        renderer.prepare_weather(&old_cave_reopen, &cave_eye, 1.)?;
+        let cave_counts = renderer.weather_counts();
+        if cave_counts.0 != [0, 0] || cave_counts.2 != 441 {
+            return Err(format!("Actual older cave weather columns {cave_counts:?}"));
+        }
+        renderer.set_qa_fluid_frame(Some(old_cave_reopen.clock.game_time as u64));
+        renderer.draw(&old_cave_reopen, &cave_eye, 1280, 720);
+        Renderer::capture(&dir.join("native-weather-old-cave-dry.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.clear_weather_frame();
+        renderer.draw(&old_cave_reopen, &cave_eye, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-weather-old-cave-no-columns.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        assert_eq!(
+            fs::read(dir.join("native-weather-old-cave-dry.bmp")).map_err(|e| e.to_string())?,
+            fs::read(dir.join("native-weather-old-cave-no-columns.bmp"))
+                .map_err(|e| e.to_string())?
+        );
+        fs::write(dir.join("native-weather-old-save-proof.txt"),format!("old_generator=v7\nmid_transition_save=true\noriginal_prepare_on_reload=true\nsource_clock_and_rng_preserved=true\nactual_cave_roof_columns={}\nactual_precipitation_columns=0\nsame_tick_cave_pixels_unchanged=true\nweather_global_intensity=1\n",cave_counts.2)).map_err(|e|e.to_string())?;
+        fs::write(dir.join("native-weather-runtime-proof.txt"),format!("rain_source_normal_world=true\nrain_columns={:?}\nsnow_columns={:?}\nsource_actual_biome_edge_mixed_rain_and_snow=true\nbadlands_no_precipitation={:?}\nsource_motion_blocking_roof_one_column=true\nroof_counts={covered:?}\nsource_biome_precipitation=true\nsame_tick_weather_environment_table=true\nactual_weather_pixels_changed=true\nsource_weather_save_reopen=true\nrain_frame_us={rain_ms}\ncached_rain_frame_us={cached_rain_us}\nweather_cached_fingerprint_equal=true\nnative_transparent_compositor=true\noriginal_oit_not_yet_ported=true\n",wet.0,frozen.0,dry)).map_err(|e|e.to_string())?;
+
+        renderer.set_qa_fluid_frame(None);
+    }
+    Ok(())
 }

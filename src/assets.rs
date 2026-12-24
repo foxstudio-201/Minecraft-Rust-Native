@@ -255,6 +255,13 @@ impl Reference {
             version,
         })
     }
+    pub(crate) fn base_biome_paths(&self) -> Vec<String> {
+        self.names
+            .iter()
+            .filter(|n| n.starts_with("data/minecraft/worldgen/biome/") && n.ends_with(".json"))
+            .cloned()
+            .collect()
+    }
     pub(crate) fn base_recipe_paths(&self) -> Vec<String> {
         self.names
             .iter()

@@ -2019,5 +2019,36 @@
       "exact AO for every model, fluid/item lighting, full render pipeline, source gamma and dynamic flicker",
       "infinite streaming and full original gameplay/GUI"
     ]
+  },
+  "sourceWeatherAndPrecipitation": {
+    "checkpoint": "12.1-dev",
+    "verifiedExeSha256": "2CDF07ECD532372D188E9C40BA664094BFF910515DA5C37768C61D404A8A7120",
+    "nativeTests": 89,
+    "sourceWeatherCases": 144,
+    "sourceWeatherTicks": 18432,
+    "sourceWeatherRngMatches": 144,
+    "sourceWeatherMeshColumns": 288,
+    "sourceWeatherMeshVertices": 1152,
+    "sourceWeatherMeshRngMatches": 288,
+    "sourceBiomePrecipitationRows": 6528,
+    "sourceBiomes": 68,
+    "sourceWeatherHeightProfiles": 297,
+    "nativeWeatherHeightStates": 157,
+    "actualRegistryTagsBound": true,
+    "sourceReloadPreparations": 4,
+    "sourceMismatches": 0,
+    "normalDefaultWeather": true,
+    "sourceNativeRainSnow": true,
+    "oldCaveGeneratorV7": true,
+    "oldCaveRoofColumns": 441,
+    "midTransitionSaveReopen": true,
+    "sameTickSkyTableAndPixels": true,
+    "exactWeatherContextCache": true,
+    "runtimeProof": "rain_source_normal_world=true\nrain_columns=[255, 186]\nsnow_columns=[24, 417]\nsource_actual_biome_edge_mixed_rain_and_snow=true\nbadlands_no_precipitation=([0, 0], 441, 0)\nsource_motion_blocking_roof_one_column=true\nroof_counts=([255, 185], 0, 1)\nsource_biome_precipitation=true\nsame_tick_weather_environment_table=true\nactual_weather_pixels_changed=true\nsource_weather_save_reopen=true\nrain_frame_us=3443\ncached_rain_frame_us=18\nweather_cached_fingerprint_equal=true\nnative_transparent_compositor=true\noriginal_oit_not_yet_ported=true\n",
+    "notComplete": [
+      "original RenderPearl/OIT compositor, precipitation particles, sounds, lightning",
+      "clouds, complete biome visual blending, global server RNG sequence and complete Vanilla gameplay/graphics",
+      "old native Normal save tested, actual Java upgraded Anvil world importer not complete"
+    ]
   }
 }

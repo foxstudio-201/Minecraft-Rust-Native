@@ -4959,3 +4959,162 @@ fn source_deep_ore_if_supplied() {
         );
     }
 }
+
+#[derive(Clone, Copy)]
+pub struct BiomeWeather {
+    pub temperature: f32,
+    pub has_precipitation: bool,
+    pub frozen: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Precipitation {
+    None,
+    Rain,
+    Snow,
+}
+pub struct PrecipitationSampler {
+    temperature: LegacySimplex,
+    frozen: IcebergTemperature,
+}
+impl PrecipitationSampler {
+    pub fn new() -> Self {
+        Self {
+            temperature: LegacySimplex::new(&mut LegacyBiomeRandom::new(1234)),
+            frozen: IcebergTemperature::new(),
+        }
+    }
+    pub fn sample(&self, b: BiomeWeather, p: [i32; 3], sea: i32) -> (f32, Precipitation) {
+        let [x, y, z] = p;
+        let mut t = b.temperature;
+        if b.frozen && self.frozen.melt(x, z, false) {
+            t = 0.2
+        }
+        let h = sea + 17;
+        if y > h {
+            let n = self
+                .temperature
+                .get((x as f32 / 8.) as f64, (z as f32 / 8.) as f64)
+                * 8.;
+            t -= ((n + y as f32) - h as f32) * 0.05 / 40.;
+        }
+        (
+            t,
+            if !b.has_precipitation {
+                Precipitation::None
+            } else if t >= 0.15 {
+                Precipitation::Rain
+            } else {
+                Precipitation::Snow
+            },
+        )
+    }
+}
+pub struct PrecipitationProfiles {
+    profiles: std::collections::BTreeMap<String, BiomeWeather>,
+    sampler: PrecipitationSampler,
+    sea: i32,
+}
+impl PrecipitationProfiles {
+    pub fn load(r: &mut crate::assets::Reference) -> Result<Self> {
+        let mut profiles = std::collections::BTreeMap::new();
+        for path in r.base_biome_paths() {
+            let name = path
+                .trim_start_matches("data/minecraft/worldgen/biome/")
+                .trim_end_matches(".json");
+            let v = r.base_json(&path)?;
+            let temp = v["temperature"]
+                .as_f64()
+                .ok_or("Source biome temperature")? as f32;
+            let precip = v["has_precipitation"]
+                .as_bool()
+                .ok_or("Source biome precipitation")?;
+            let frozen = match v
+                .get("temperature_modifier")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("none")
+            {
+                "none" => false,
+                "frozen" => true,
+                _ => return Err("Unknown original biome temperature modifier".into()),
+            };
+            profiles.insert(
+                name.to_owned(),
+                BiomeWeather {
+                    temperature: temp,
+                    has_precipitation: precip,
+                    frozen,
+                },
+            );
+        }
+        let sea = r.base_json("data/minecraft/worldgen/noise_settings/overworld.json")?["sea_level"]
+            .as_i64()
+            .ok_or("Original overworld sea level")? as i32;
+        if profiles.len() != 68 || sea != 63 {
+            return Err(format!(
+                "Unexpected original climate profiles/sea level: {}/{}",
+                profiles.len(),
+                sea
+            ));
+        }
+        Ok(Self {
+            profiles,
+            sampler: PrecipitationSampler::new(),
+            sea,
+        })
+    }
+    pub fn sample(&self, name: &str, p: [i32; 3]) -> Result<(f32, Precipitation)> {
+        let b = *self
+            .profiles
+            .get(name.trim_start_matches("minecraft:"))
+            .ok_or_else(|| format!("Unknown precip biome {name}"))?;
+        Ok(self.sampler.sample(b, p, self.sea))
+    }
+}
+#[test]
+fn original_biome_precipitation_when_supplied() {
+    let Ok(q) = std::env::var("XYO_WEATHER_REFERENCE") else {
+        return;
+    };
+    let q = std::path::PathBuf::from(q);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut reference = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let sampler = PrecipitationProfiles::load(&mut reference).unwrap();
+    let mut max = 0f32;
+    let mut rows = 0;
+    let mut names = std::collections::BTreeSet::new();
+    let mut types = [0; 3];
+    for l in std::fs::read_to_string(q.join("source-precipitation.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let p = l.split_whitespace().collect::<Vec<_>>();
+        let (t, c) = sampler
+            .sample(
+                p[0],
+                [
+                    p[1].parse().unwrap(),
+                    p[2].parse().unwrap(),
+                    p[3].parse().unwrap(),
+                ],
+            )
+            .unwrap();
+        let want = match p[5] {
+            "RAIN" => Precipitation::Rain,
+            "SNOW" => Precipitation::Snow,
+            "NONE" => Precipitation::None,
+            _ => panic!(),
+        };
+        assert_eq!(c, want, "{l} actual {t}");
+        let err = (t - p[4].parse::<f32>().unwrap()).abs();
+        assert!(err <= 0.0000002, "{l} actual {t} error {err}");
+        max = max.max(err);
+        rows += 1;
+        names.insert(p[0].to_owned());
+        types[c as usize] += 1;
+    }
+    assert_eq!((rows, names.len()), (6528, 68));
+    println!(
+        "source_precipitation_rows={rows}\nsource_precipitation_biomes={}\nsource_precipitation_type_mismatches=0\nmax_temperature_abs_error={max}\nnone_rain_snow={types:?}",
+        names.len()
+    );
+}

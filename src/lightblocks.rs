@@ -37,7 +37,7 @@ fn decode_mask(text: &str) -> Result<[u64; 4]> {
     }
     Ok(result)
 }
-fn parse_state(key: &str) -> Result<palette::State> {
+pub(crate) fn parse_state(key: &str) -> Result<palette::State> {
     let mut props = BTreeMap::new();
     let name = if let Some((name, rest)) = key.split_once('[') {
         let list = rest.strip_suffix(']').ok_or("Invalid state key brackets")?;

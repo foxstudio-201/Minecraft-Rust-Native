@@ -905,6 +905,8 @@ impl Player {
 pub struct World {
     pub seed: u64,
     pub clock: crate::clock::Clock,
+    pub weather: crate::weather::Weather,
+    pub weather_rng: crate::weather::LegacyWeatherRng,
     pub revision: u64,
     pub flat: Option<FlatSpec>,
     source: Option<std::cell::RefCell<crate::worldgen::SourceTerrain>>,
@@ -1125,6 +1127,8 @@ impl World {
         Self {
             seed,
             clock: Default::default(),
+            weather: Default::default(),
+            weather_rng: crate::weather::LegacyWeatherRng::seeded(seed),
             revision: 0,
             flat: None,
             source: None,
@@ -1171,6 +1175,10 @@ impl World {
     }
     pub fn source_biome(&self, x: i32, y: i32, z: i32) -> Option<String> {
         Some(self.source.as_ref()?.borrow_mut().biome(x, y, z))
+    }
+    pub fn tick_environment(&mut self) {
+        self.clock.tick();
+        self.weather.tick(true, true, &mut self.weather_rng);
     }
     pub fn min_y(&self) -> i32 {
         self.flat.as_ref().map_or(0, |s| s.min)
@@ -2667,7 +2675,8 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_clock = self.clock != crate::clock::Clock::default();
+        let with_weather = self.weather != crate::weather::Weather::default();
+        let with_clock = self.clock != crate::clock::Clock::default() || with_weather;
         let with_powder = p.snow.active() || with_clock;
         let has_tools = has_tools || with_powder;
         let has_motion = has_tools
@@ -2691,7 +2700,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_clock {
+            if with_weather {
+                if self.flat.is_some() { 75 } else { 74 }
+            } else if with_clock {
                 if self.flat.is_some() { 73 } else { 72 }
             } else if with_powder {
                 if self.flat.is_some() { 71 } else { 70 }
@@ -2926,6 +2937,9 @@ impl World {
         if with_clock {
             s.push_str(&self.clock.encode());
         }
+        if with_weather {
+            s.push_str(&self.weather.encode(self.weather_rng));
+        }
         let mut palette = BTreeMap::new();
         let mut cells = Vec::new();
         for (&p, &b) in &self.edits {
@@ -2963,10 +2977,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_clock = matches!(
+        let with_weather = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 72") | Some("XYO_VOXEL_WORLD 73")
+            Some("XYO_VOXEL_WORLD 74") | Some("XYO_VOXEL_WORLD 75")
         );
+        let with_clock = with_weather
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 72") | Some("XYO_VOXEL_WORLD 73")
+            );
         let with_powder = with_clock
             || matches!(
                 raw_header,
@@ -3040,7 +3059,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 66")
             | Some("XYO_VOXEL_WORLD 68")
             | Some("XYO_VOXEL_WORLD 70")
-            | Some("XYO_VOXEL_WORLD 72") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 72")
+            | Some("XYO_VOXEL_WORLD 74") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -3056,7 +3076,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 67")
             | Some("XYO_VOXEL_WORLD 69")
             | Some("XYO_VOXEL_WORLD 71")
-            | Some("XYO_VOXEL_WORLD 73") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 73")
+            | Some("XYO_VOXEL_WORLD 75") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -4153,6 +4174,11 @@ impl World {
         if with_clock {
             w.clock =
                 crate::clock::Clock::decode(it.next().ok_or_else(invalid)?).ok_or_else(invalid)?;
+        }
+        if with_weather {
+            (w.weather, w.weather_rng) =
+                crate::weather::Weather::decode(it.next().ok_or_else(invalid)?)
+                    .ok_or_else(invalid)?;
         }
         let mut palette = Vec::new();
         let mut expected = BTreeMap::new();
@@ -5591,4 +5617,31 @@ fn source_clock_save_preserves_playable_state() {
         assert_eq!(restored.clock, w.clock);
     }
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn source_weather_save_and_prepare() {
+    let mut w = World::new(2641);
+    w.weather.raining = true;
+    w.weather.thundering = true;
+    for _ in 0..47 {
+        w.tick_environment();
+    }
+    assert!(w.weather.rain > 0. && w.weather.rain < 1.);
+    let f = std::env::temp_dir().join(format!("xyocraft-weather-save-{}.xyo", std::process::id()));
+    w.save(&f, &w.spawn()).unwrap();
+    let (mut restored, _) = World::restore(&f).unwrap();
+    assert_eq!(restored.clock, w.clock);
+    assert_eq!(restored.weather_rng, w.weather_rng);
+    let mut expected = w.weather;
+    expected.prepare();
+    assert_eq!(restored.weather, expected);
+    let mut rng = w.weather_rng;
+    for _ in 0..300 {
+        expected.tick(true, true, &mut rng);
+        restored.tick_environment();
+        assert_eq!(expected, restored.weather);
+        assert_eq!(rng, restored.weather_rng);
+    }
+    std::fs::remove_file(f).unwrap();
 }

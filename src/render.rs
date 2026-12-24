@@ -372,6 +372,7 @@ pub struct Renderer {
     pub fov: f64,
     fluid_visuals: Option<FluidVisuals>,
     fluid_clock: std::time::Instant,
+    qa_fluid_frame: Option<u64>,
     tex: u32,
     hud: Option<HudTextures>,
     models: BTreeMap<String, Vec<ModelQuad>>,
@@ -384,6 +385,10 @@ pub struct Renderer {
     proof_lighting: Option<crate::lightblocks::ProofLighting>,
     proof_sky: Option<crate::environment::SkyAttributes>,
     celestial_textures: Option<[u32; 9]>,
+    weather_assets: Option<crate::weather::WeatherAssets>,
+    weather_textures: Option<[u32; 2]>,
+    weather_frame: Option<crate::weather::WeatherFrame>,
+    weather_cache: Option<crate::weather::WeatherColumnCache>,
     proof_moon: usize,
     proof_rain: f32,
     proof_stars: Vec<[f32; 3]>,
@@ -453,6 +458,7 @@ impl Renderer {
                 fov: 70.,
                 fluid_visuals: None,
                 fluid_clock: std::time::Instant::now(),
+                qa_fluid_frame: None,
                 tex,
                 hud,
                 models: atlas.models,
@@ -465,6 +471,10 @@ impl Renderer {
                 proof_lighting: None,
                 proof_sky: None,
                 celestial_textures: None,
+                weather_assets: None,
+                weather_textures: None,
+                weather_frame: None,
+                weather_cache: None,
                 proof_moon: 0,
                 proof_rain: 0.,
                 proof_stars: Vec::new(),
@@ -473,6 +483,120 @@ impl Renderer {
                 faces: atlas.faces,
                 tiles: (atlas.width / atlas.height) as usize,
             }
+        }
+    }
+    pub unsafe fn load_weather(&mut self, assets: crate::weather::WeatherAssets) {
+        unsafe {
+            self.weather_textures = Some(assets.images.each_ref().map(|image| {
+                let t = upload(image);
+                glBindTexture(GL_TEXTURE_2D, t);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT as i32);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT as i32);
+                t
+            }));
+        }
+        self.weather_assets = Some(assets);
+    }
+    pub fn prepare_weather(&mut self, w: &World, p: &Player, partial: f32) -> Result<(), String> {
+        self.weather_frame = None;
+        if w.weather.sample(partial).0 <= 0. {
+            return Ok(());
+        }
+        let Some(assets) = self.weather_assets.as_ref() else {
+            return Ok(());
+        };
+        let light = self
+            .proof_lighting
+            .as_ref()
+            .ok_or("Source weather requires source light volume")?;
+        let eye = p.eye();
+        if self
+            .weather_cache
+            .as_ref()
+            .is_none_or(|c| !c.valid(w, eye, 10))
+        {
+            self.weather_cache = Some(crate::weather::WeatherColumnCache::build(
+                w,
+                eye,
+                10,
+                &assets.profiles,
+                &assets.motion_blocking,
+                &assets.motion_states,
+                light,
+            )?);
+        }
+        self.weather_frame = Some(self.weather_cache.as_ref().unwrap().frame(w, eye, partial));
+        Ok(())
+    }
+    pub fn set_qa_fluid_frame(&mut self, tick: Option<u64>) {
+        self.qa_fluid_frame = tick;
+    }
+    pub fn clear_weather_frame(&mut self) {
+        self.weather_frame = None;
+    }
+    pub fn source_weather_environment_matches(
+        &self,
+        expected: crate::environment::SkyAttributes,
+        table: [[u8; 3]; 256],
+    ) -> bool {
+        self.proof_sky.is_some_and(|s| {
+            s.sky == expected.sky
+                && s.fog == expected.fog
+                && s.star_brightness == expected.star_brightness
+                && s.angles == expected.angles
+                && s.sunset == expected.sunset
+        }) && self
+            .proof_lighting
+            .as_ref()
+            .is_some_and(|l| l.table == table)
+    }
+    pub fn weather_fingerprint(&self) -> Option<u64> {
+        self.weather_frame.as_ref().map(|f| f.fingerprint())
+    }
+    pub fn weather_counts(&self) -> ([usize; 2], usize, usize) {
+        self.weather_frame
+            .as_ref()
+            .map(|f| (f.counts, f.skipped_none, f.roof_skipped))
+            .unwrap_or(([0, 0], 0, 0))
+    }
+    unsafe fn draw_weather(&self, eye: [f32; 3]) {
+        let (Some(textures), Some(frame), Some(light)) = (
+            self.weather_textures,
+            self.weather_frame.as_ref(),
+            self.proof_lighting.as_ref(),
+        ) else {
+            return;
+        };
+        unsafe {
+            // Exact original column geometry/color/light, composited by the current native
+            // transparent path until the original order-independent transparency is ported.
+            glPushMatrix();
+            glTranslatef(eye[0], eye[1], eye[2]);
+            glEnable(GL_DEPTH_TEST);
+            glDepthMask(0);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_CULL_FACE);
+            glDisable(GL_ALPHA_TEST);
+            glEnable(GL_TEXTURE_2D);
+            glEnable(GL_FOG);
+            for (i, vertices) in frame.meshes.iter().enumerate() {
+                glBindTexture(GL_TEXTURE_2D, textures[i]);
+                glBegin(GL_QUADS);
+                for v in vertices {
+                    let rgb = light.sample_color(v.light, 1., 1.);
+                    glColor4f(rgb[0], rgb[1], rgb[2], (v.color >> 24) as f32 / 255.);
+                    glTexCoord2f(v.uv[0], v.uv[1]);
+                    glVertex3f(v.p[0], v.p[1], v.p[2]);
+                }
+                glEnd();
+            }
+            glDisable(GL_TEXTURE_2D);
+            glDisable(GL_BLEND);
+            glDisable(GL_FOG);
+            glDepthMask(1);
+            glColor4f(1., 1., 1., 1.);
+            glPopMatrix();
         }
     }
     pub fn set_fluid_visuals(&mut self, visuals: Option<FluidVisuals>) {
@@ -618,6 +742,8 @@ impl Renderer {
     }
     pub fn set_proof_lighting(&mut self, lights: Option<crate::lightblocks::ProofLighting>) {
         self.proof_lighting = lights;
+        self.weather_frame = None;
+        self.weather_cache = None;
         self.mesh.clear();
         self.last = None;
     }
@@ -1024,11 +1150,14 @@ impl Renderer {
                         visuals,
                         &cells,
                         p,
-                        (self.fluid_clock.elapsed().as_millis() / 50) as u64,
+                        self.qa_fluid_frame.unwrap_or_else(|| {
+                            (self.fluid_clock.elapsed().as_millis() / 50) as u64
+                        }),
                         Some(w),
                     );
                 }
             }
+            self.draw_weather(eye);
             if let Some((pos, _)) = w.ray(eye, p.direction(), 5.0) {
                 let (x, y, z) = (pos.0 as f32, pos.1 as f32, pos.2 as f32);
                 glColor3f(0.08, 0.08, 0.10);
