@@ -433,3 +433,170 @@ fn source_ice_actual_shovel_placement_when_supplied() {
         "source_ice_native_actual_layers=8 native_crystal_placement=true shovel_durability=true saved_item_drops=true"
     );
 }
+pub fn update_neighbor(w: &World, p: Pos, b: u8, changed: Pos) -> Option<u8> {
+    // Minecraft SnowLayerBlock.updateShape checks canSurvive on ANY neighbor update.
+    if snow_layer(b).is_some() {
+        let s = support(w, (p.0, p.1 - 1, p.2))?;
+        return (!s.snow).then_some(AIR);
+    }
+    // AbstractCrystalClusterBlock.updateShape checks support only opposite FACING.
+    if let Some((f, wet)) = crystal_state(b) {
+        let base = sub(p, DIRS[f]);
+        if changed != base {
+            return None;
+        }
+        let s = support(w, base)?;
+        return (!s.face[f]).then_some(if wet { WATER_START } else { AIR });
+    }
+    None
+}
+#[test]
+fn source_ice_neighbor_when_supplied() {
+    use crate::world::*;
+    let Ok(d) = std::env::var("XYO_ICE_NEIGHBOR_REFERENCE") else {
+        return;
+    };
+    let txt = std::fs::read_to_string(std::path::PathBuf::from(d).join("source-ice-neighbor.tsv"))
+        .unwrap();
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    let p = (0, 101, 0);
+    let mut n = 0;
+    let mut deferred = 0;
+    let native = |k: &str| -> Option<u8> {
+        (0..=MAX_STATE).find(|&b| {
+            let s = crate::palette::game_state(b);
+            registry::key(&s.name, &s.properties) == k
+        })
+    };
+    for l in txt.lines() {
+        let f = l.split('\t').collect::<Vec<_>>();
+        assert_eq!(f.len(), 7);
+        let Some(changed) = native(f[3]) else {
+            assert_eq!(f[3], "minecraft:ice");
+            deferred += 1;
+            continue;
+        };
+        let b = native(f[0]).unwrap();
+        let face = DIRS[CRYSTAL_FACING.iter().position(|&x| x == f[1]).unwrap()];
+        let base = sub(p, face);
+        let q = if f[2] == "true" { base } else { add(p, face) };
+        for x in -2..=2 {
+            for y in -2..=2 {
+                for z in -2..=2 {
+                    w.set(add(p, (x, y, z)), AIR);
+                }
+            }
+        }
+        w.set(base, STONE);
+        w.set(p, b);
+        if q != base {
+            w.set(q, STONE);
+        }
+        let before = w.drops.len();
+        w.set(q, changed);
+        let actual = w.get(p.0, p.1, p.2);
+        assert_eq!(actual, native(f[4]).unwrap(), "{l}");
+        assert_eq!(
+            w.drops.len() - before,
+            f[5].parse::<usize>().unwrap(),
+            "{l}"
+        );
+        assert_eq!(f[6], "{}");
+        n += 1;
+    }
+    assert_eq!((n, deferred), (120, 40));
+    println!(
+        "source_ice_neighbor_actual_cases={n} unsupported_ice={deferred} wet_restore_source_water=true"
+    );
+}
+#[test]
+fn source_ice_neighbor_cross_chunk_light_when_supplied() {
+    let Ok(d) = std::env::var("XYO_ICE_NEIGHBOR_REFERENCE") else {
+        return;
+    };
+    let Ok(profiles) = std::env::var("XYO_RUNTIME_LIGHT_PROFILES") else {
+        return;
+    };
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    w.load_chunk((0, 1));
+    w.load_chunk((1, 1));
+    let mut saved = Vec::new();
+    let mut n = 0;
+    for (f, face) in DIRS.iter().copied().enumerate() {
+        for wet in [false, true] {
+            let support = (
+                if f == 3 { 16 } else { 15 },
+                5 + f as i32 * 3,
+                if wet { 10 } else { 4 },
+            );
+            let target = add(support, face);
+            assert!(w.set(support, STONE));
+            if wet {
+                assert!(w.set(target, WATER_START));
+            }
+            let placed = placement(&w, support, face, ICE_CRYSTAL_ITEM);
+            assert_eq!(placed.p, target);
+            assert_eq!(placed.block, Some(crystal_id(f, wet)));
+            assert!(w.set(target, placed.block.unwrap()));
+            assert!(w.set(support, AIR));
+            assert_eq!(
+                w.get(target.0, target.1, target.2),
+                if wet { WATER_START } else { AIR }
+            );
+            assert!(!w.set(support, AIR));
+            assert!(w.drops.is_empty());
+            saved.push((target, if wet { WATER_START } else { AIR }));
+            n += 1;
+        }
+    }
+    for face in DIRS {
+        assert!(
+            placement(&w, (40, 20, 40), face, ICE_CRYSTAL_ITEM)
+                .block
+                .is_none()
+        );
+    }
+    // Actual source emission profile 4 and incremental propagation across chunk x=15/16.
+    let support = (15, 2, 0);
+    let crystal = (16, 2, 0);
+    w.set(support, STONE);
+    assert!(w.set(crystal, crystal_id(1, false)));
+    let dir = std::path::PathBuf::from(profiles);
+    let mut lights =
+        crate::lightblocks::ProofLighting::build(&w, &dir, [[0; 3]; 256], Some(&dir), (0, 0))
+            .unwrap();
+    assert_eq!(lights.levels(crystal).0, 4);
+    assert_eq!(lights.levels((17, 2, 0)).0, 3);
+    assert!(w.set(support, AIR));
+    lights.update(&w, true).unwrap();
+    assert_eq!(lights.levels(crystal).0, 0);
+    assert_eq!(lights.levels((17, 2, 0)).0, 0);
+    assert!(w.drops.is_empty());
+    let path = std::path::PathBuf::from(d).join("native-cross-chunk-ice-support-isolated.xyo");
+    w.save(&path, &w.spawn()).unwrap();
+    let (w2, _) = World::restore(&path).unwrap();
+    for (p, b) in saved {
+        assert_eq!(w2.get(p.0, p.1, p.2), b)
+    }
+    assert_eq!(w2.get(crystal.0, crystal.1, crystal.2), AIR);
+    assert!(w2.drops.is_empty());
+    println!(
+        "source_ice_support_faces=12 rejected=6 cross_chunk=true source_emission_4_native_light_reset=true no_drop_duplicate=true save_reopen=true"
+    );
+}

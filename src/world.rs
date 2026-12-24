@@ -1512,6 +1512,14 @@ impl World {
         ] {
             self.react_lava_at((x + dx, y + dy, z + dz));
         }
+        // Source updateShape checks snow or crystal on changed neighboring state.
+        for (dx, dy, dz) in crate::ice_placement::DIRS {
+            let v = (x + dx, y + dy, z + dz);
+            let id = self.get(v.0, v.1, v.2);
+            if let Some(next) = crate::ice_placement::update_neighbor(self, v, id, p) {
+                self.set(v, next);
+            }
+        }
         let above = self.get(x, y + 1, z);
         if plant(above)
             && !(if wheat(above) {

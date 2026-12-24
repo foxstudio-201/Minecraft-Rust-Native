@@ -2284,5 +2284,24 @@
       "Shovel crafting only currently supported materials: wood, stone, iron, diamond; gold/netherite crafting paths not complete.",
       "Snowball throwing, neighbor support updates, ice regular block and full vanilla parity not yet complete."
     ]
+  },
+  "sourceIceNeighborLifecycle": {
+    "checkpoint": "13.3-dev",
+    "verifiedExeSha256": "BD012F6F0C6740DDD53DF50F2225FB7EE3D39916AE26201932BA9E2289FF3BF3",
+    "nativeTests": 123,
+    "sourceNeighborCases": 160,
+    "nativeExactCases": 120,
+    "regularIceDeferredCases": 40,
+    "sourceAllFacePlacementCases": 12,
+    "rejectedCases": 6,
+    "sourceEmission": 4,
+    "crossChunk": true,
+    "noDuplicateDrop": true,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true snow_support_removed_air=true dry_crystal_support_removed_air=true wet_crystal_support_removed_source_water=true no_drop=true save_reopen=true\n",
+    "limitations": [
+      "Ordinary ice not yet implemented; 40 reference scenarios involving it remain deferred.",
+      "Native source support profile covers current implemented states only.",
+      "Snowball throw and entire vanilla game still incremental."
+    ]
   }
 }

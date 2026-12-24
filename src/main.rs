@@ -1005,6 +1005,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_ICE_NEIGHBOR_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            ice_neighbor_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("ice-neighbor-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -10660,6 +10673,78 @@ unsafe fn ice_mining_world_proof(
                 .any(|d| d.stack == ItemStack::new(SNOWBALL, 8))
         );
         fs::write(dir.join("native-ice-shovel-proof.txt"),"normal_source_world=true diagnostic_platform=true actual_snow_layers=8 actual_crystal_place=true actual_shovel_break=true snowball_drop_count=8 durability=1 save_reopen=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn ice_neighbor_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        for x in -32..=-31 {
+            w.load_chunk((x, -120));
+        }
+        let base = (-512, -10, -1914);
+        let at = |x: i32, y: i32, z: i32| (base.0 + x, base.1 + y, base.2 + z);
+        for x in -3..=4 {
+            for z in -2..=5 {
+                w.set(at(x, -2, z), STONE);
+                for y in -1..=4 {
+                    w.set(at(x, y, z), AIR);
+                }
+            }
+        }
+        w.set(at(0, -1, 0), STONE);
+        w.set(at(1, -1, 0), STONE);
+        w.set(at(2, -1, 0), STONE);
+        w.set(at(0, 0, 0), SNOW_START + 3);
+        w.set(at(1, 0, 0), crystal_id(4, false));
+        w.set(at(2, 0, 0), crystal_id(4, true));
+        w.set(at(0, 3, 3), GLOWSTONE);
+        let mut p = w.spawn();
+        p.x = base.0 as f32 + 1.5;
+        p.y = base.1 as f32 + 0.3;
+        p.z = base.2 as f32 + 3.7;
+        p.motion_position = None;
+        p.yaw = 0.;
+        p.pitch = -20.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-neighbor-before.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let before = w.drops.len();
+        for x in 0..3 {
+            assert!(w.set(at(x, -1, 0), AIR));
+        }
+        assert_eq!(w.get(base.0, base.1, base.2), AIR);
+        assert_eq!(w.get(base.0 + 1, base.1, base.2), AIR);
+        assert_eq!(w.get(base.0 + 2, base.1, base.2), WATER_START);
+        assert_eq!(w.drops.len(), before);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-neighbor-after.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("ice-neighbor-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (w, _) = World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(w.get(base.0, base.1, base.2), AIR);
+        assert_eq!(w.get(base.0 + 1, base.1, base.2), AIR);
+        assert_eq!(w.get(base.0 + 2, base.1, base.2), WATER_START);
+        fs::write(dir.join("native-ice-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true snow_support_removed_air=true dry_crystal_support_removed_air=true wet_crystal_support_removed_source_water=true no_drop=true save_reopen=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }
