@@ -1482,9 +1482,13 @@ impl Renderer {
                     glScalef(0.25, 0.25, 0.25);
                     glTranslatef(-0.5, -0.5, -0.5);
                     glBindTexture(GL_TEXTURE_2D, self.tex);
-                    if let Some(model) = generic_cube_key(drop.stack.id)
-                        .as_ref()
-                        .and_then(|key| self.models.get(key))
+                    if let Some(model) = (if drop.stack.id == SNOW_START {
+                        Some("snow/1".into())
+                    } else {
+                        generic_cube_key(drop.stack.id)
+                    })
+                    .as_ref()
+                    .and_then(|key| self.models.get(key))
                     {
                         for q in model {
                             glColor3f(q.shade, q.shade, q.shade);
@@ -1933,7 +1937,7 @@ impl Renderer {
             if b == AIR {
                 return;
             }
-            if (RAW_COPPER..=ICE_CRYSTAL_ITEM).contains(&b) {
+            if (RAW_COPPER..=NETHERITE_SHOVEL).contains(&b) {
                 if let Some((tex, _, _)) = self.flat_models.get(&b) {
                     sprite(*tex, anchor[0] - 8., anchor[1] - 8., 16., 16.);
                 }
@@ -1998,9 +2002,11 @@ impl Renderer {
                 return;
             }
             glBindTexture(GL_TEXTURE_2D, self.tex);
-            if b == STAIR_START || b == FENCE || generic_cube_key(b).is_some() {
+            if b == STAIR_START || b == FENCE || b == SNOW_START || generic_cube_key(b).is_some() {
                 let model_key = if b == FENCE {
                     "item/fence".into()
+                } else if b == SNOW_START {
+                    "snow/1".into()
                 } else if b == STAIR_START {
                     "oak_stairs/north/bottom/straight".into()
                 } else {

@@ -342,17 +342,31 @@ pub const LAPIS_LAZULI: u8 = 226;
 pub const CLAY_BALL: u8 = 227;
 pub const EMERALD: u8 = 228;
 pub const ICE_CRYSTAL_ITEM: u8 = 229;
+pub const SNOWBALL: u8 = 230;
+pub const WOODEN_SHOVEL: u8 = 231;
+pub const STONE_SHOVEL: u8 = 232;
+pub const IRON_SHOVEL: u8 = 233;
+pub const GOLDEN_SHOVEL: u8 = 234;
+pub const DIAMOND_SHOVEL: u8 = 235;
+pub const NETHERITE_SHOVEL: u8 = 236;
+pub fn shovel(id: u8) -> bool {
+    (WOODEN_SHOVEL..=NETHERITE_SHOVEL).contains(&id)
+}
 pub fn tool_item(id: u8) -> bool {
-    matches!(
-        id,
-        WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE | IRON_PICKAXE
-    )
+    shovel(id)
+        || matches!(
+            id,
+            WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE | IRON_PICKAXE
+        )
 }
 pub fn max_damage(id: u8) -> u16 {
     match id {
-        WOODEN_PICKAXE | WOODEN_HOE => 59,
-        STONE_PICKAXE => 131,
-        IRON_PICKAXE => 250,
+        WOODEN_PICKAXE | WOODEN_HOE | WOODEN_SHOVEL => 59,
+        STONE_PICKAXE | STONE_SHOVEL => 131,
+        IRON_PICKAXE | IRON_SHOVEL => 250,
+        GOLDEN_SHOVEL => 32,
+        DIAMOND_SHOVEL => 1561,
+        NETHERITE_SHOVEL => 2031,
         _ => 0,
     }
 }
@@ -362,7 +376,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [u8; 117] = [
+pub const CATALOG: [u8; 125] = [
     GRASS,
     DIRT,
     STONE,
@@ -480,6 +494,14 @@ pub const CATALOG: [u8; 117] = [
     CLAY_BALL,
     EMERALD,
     ICE_CRYSTAL_ITEM,
+    SNOW_START,
+    SNOWBALL,
+    WOODEN_SHOVEL,
+    STONE_SHOVEL,
+    IRON_SHOVEL,
+    GOLDEN_SHOVEL,
+    DIAMOND_SHOVEL,
+    NETHERITE_SHOVEL,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -540,7 +562,8 @@ impl ItemStack {
 pub fn max_stack(id: u8) -> u8 {
     match id {
         AIR => 0,
-        BUCKET => 16,
+        BUCKET | SNOWBALL => 16,
+        b if shovel(b) => 1,
         WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET | WOODEN_PICKAXE | STONE_PICKAXE
         | WOODEN_HOE | IRON_PICKAXE => 1,
         _ => 64,
@@ -2394,7 +2417,9 @@ impl World {
                     lit_changed = self.activate_redstone(h.block);
                     // Source useItemOn returns SUCCESS for non-BlockItem; valid block
                     // placement passes through to normal right-click placement.
-                    if item == AIR || item >= 200 && item != OAK_SAPLING_ITEM {
+                    if item == AIR
+                        || item >= 200 && !matches!(item, OAK_SAPLING_ITEM | ICE_CRYSTAL_ITEM)
+                    {
                         return true;
                     }
                 }
@@ -2493,7 +2518,10 @@ impl World {
         if !place {
             return self.set(
                 h.block,
-                if wet_slab(self.get(h.block.0, h.block.1, h.block.2)) {
+                if wet_slab(self.get(h.block.0, h.block.1, h.block.2))
+                    || crystal_state(self.get(h.block.0, h.block.1, h.block.2))
+                        .is_some_and(|(_, wet)| wet)
+                {
                     WATER_START
                 } else {
                     AIR
@@ -2501,7 +2529,31 @@ impl World {
             );
         }
         let held = p.hotbar[p.selected];
-        if held == AIR || bucket_item(held) || food_item(held) || held == STICK {
+        if held == AIR
+            || bucket_item(held)
+            || food_item(held)
+            || held == STICK
+            || tool_item(held)
+            || held == SNOWBALL
+        {
+            return false;
+        }
+        if matches!(held, SNOW_START | ICE_CRYSTAL_ITEM) {
+            let candidate = crate::ice_placement::placement(self, h.block, h.face, held);
+            if !candidate.can_place {
+                return false;
+            }
+            if let Some(target) = candidate.block {
+                let before = self.get(candidate.p.0, candidate.p.1, candidate.p.2);
+                if !self.set(candidate.p, target) {
+                    return false;
+                }
+                if !crate::collision::pose_fits(self, p.physical_position(), p.pose) {
+                    self.set(candidate.p, before);
+                    return false;
+                }
+                return true;
+            }
             return false;
         }
         let current = self.get(h.block.0, h.block.1, h.block.2);
@@ -2515,6 +2567,9 @@ impl World {
         } else {
             held
         };
+        if snow_layer(current) == Some(1) {
+            neighbor = h.block;
+        }
         if held == SLAB_BOTTOM {
             let side = h.face.1 == 0;
             let merge = (dry_slab(current) == SLAB_BOTTOM
@@ -2563,6 +2618,7 @@ impl World {
             }
         }
         if before != AIR
+            && snow_layer(before) != Some(1)
             && !(fluid_state(before).is_some()
                 && bounds(target) == Some(([0.; 3], [1.; 3]))
                 && !plant(target)

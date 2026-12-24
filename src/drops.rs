@@ -132,6 +132,7 @@ pub fn supported_item(id: u8) -> bool {
                 id,
                 GRASS | DIRT | STONE | LOG | LEAVES | SAND | PLANK | BEDROCK
             )
+            || id == SNOW_START
             || generic_cube_key(id).is_some())
 }
 pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> DropEntity {
@@ -840,6 +841,7 @@ fn cluster_seed(id: u8) -> Option<u64> {
         158 => Some(672),
         159 => Some(115),
         160 => Some(116),
+        SNOW_START => Some(422),
 
         _ => None,
     }

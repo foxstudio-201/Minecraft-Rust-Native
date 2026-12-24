@@ -2264,5 +2264,25 @@
       "Shovels, snowball, snow layer item and crystal placement pending.",
       "Not all decoration structures, entities, UI, vanilla render, mod or shaderpack features implemented."
     ]
+  },
+  "sourceIceMiningPlacement": {
+    "checkpoint": "13.2-dev",
+    "verifiedExeSha256": "EBF5A6E61C695BC46BC30B3AC10BD6AC9C6E070E095F3DC3E4568C8C7F2791EC",
+    "nativeTests": 121,
+    "sourceMiningCases": 220,
+    "sourcePlacementCases": 166,
+    "sourceDurabilityBarRows": 4064,
+    "sourceSupportedNameToolProfiles": 450,
+    "sourceItems": 9,
+    "sourceFlatItems": 8,
+    "sourceFlatEdgeCount": 348,
+    "sourceFlatQuadCount": 364,
+    "sourceFlatClusterOffsets": 32,
+    "sourceSupportProfiles": 321,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true actual_snow_layers=8 actual_crystal_place=true actual_shovel_break=true snowball_drop_count=8 durability=1 save_reopen=true\n",
+    "limitations": [
+      "Shovel crafting only currently supported materials: wood, stone, iron, diamond; gold/netherite crafting paths not complete.",
+      "Snowball throwing, neighbor support updates, ice regular block and full vanilla parity not yet complete."
+    ]
   }
 }

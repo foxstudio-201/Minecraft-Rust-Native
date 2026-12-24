@@ -20,6 +20,7 @@ mod fog_gl;
 mod fog_shader_qa;
 mod furnace;
 mod ice_decor;
+mod ice_placement;
 mod lightblocks;
 mod lightdata;
 mod lighting;
@@ -988,6 +989,20 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let loot = loot.as_ref().ok_or("Original loot missing")?;
             ice_decoration_world_proof(&cfg, &mut renderer, dir, env, sky, moon, loot)?;
             fs::write(dir.join("ice-decor-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_ICE_MINING_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            let loot = loot.as_ref().ok_or("Original loot missing")?;
+            ice_mining_world_proof(&cfg, &mut renderer, dir, env, sky, moon, loot)?;
+            fs::write(dir.join("ice-mining-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
             return Ok(());
         }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
@@ -10544,4 +10559,107 @@ unsafe fn weather_gpu_proof(
         renderer.set_qa_fluid_frame(None);
     }
     Ok(())
+}
+
+#[inline(never)]
+unsafe fn ice_mining_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+    loot: &mining::Loot,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        for x in -32..=-31 {
+            w.load_chunk((x, -120));
+        }
+        let base = (-512, -10, -1914);
+        let at = |x: i32, y: i32, z: i32| (base.0 + x, base.1 + y, base.2 + z);
+        for x in -2..=4 {
+            for z in -2..=5 {
+                w.set(at(x, -1, z), STONE);
+                for y in 0..=4 {
+                    w.set(at(x, y, z), AIR);
+                }
+            }
+        }
+        w.set(at(0, 3, 3), GLOWSTONE);
+        let mut p = w.spawn();
+        p.x = base.0 as f32 + 0.5;
+        p.y = base.1 as f32 + 1.;
+        p.z = base.2 as f32 + 3.5;
+        p.motion_position = None;
+        p.yaw = 0.;
+        p.selected = 0;
+        for i in 0..37 {
+            p.set_inventory_stack(i, ItemStack::EMPTY)
+        }
+        let aim = |p: &mut Player, q: [f32; 3]| {
+            let e = p.eye();
+            let v = [q[0] - e[0], q[1] - e[1], q[2] - e[2]];
+            p.yaw = v[0].atan2(-v[2]).to_degrees();
+            p.pitch = v[1].atan2((v[0] * v[0] + v[2] * v[2]).sqrt()).to_degrees()
+        };
+        let target =
+            |x: f32, y: f32, z: f32| [base.0 as f32 + x, base.1 as f32 + y, base.2 as f32 + z];
+        p.set_inventory_stack(27, ItemStack::new(SNOW_START, 8));
+        p.set_inventory_stack(28, ItemStack::new(ICE_CRYSTAL_ITEM, 2));
+        p.set_inventory_stack(29, ItemStack::new(IRON_SHOVEL, 1));
+        for n in 0..8 {
+            aim(&mut p, target(0.5, n as f32 / 8. - 0.001, 0.5));
+            assert!(w.interact_item(&mut p, true), "Layer {n}");
+            assert_eq!(w.get(base.0, base.1, base.2), SNOW_START + n);
+        }
+        p.selected = 1;
+        aim(&mut p, target(1.5, -0.001, 0.5));
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(w.get(base.0 + 1, base.1, base.2), crystal_id(4, false));
+        p.selected = 2;
+        aim(&mut p, target(0.65, 0.5, 0.5));
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-shovel-place.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let mut c = mining::Controller::default();
+        for _ in 0..200 {
+            if c.tick(&mut w, &mut p, true, loot) {
+                break;
+            }
+        }
+        assert_eq!(w.get(base.0, base.1, base.2), AIR);
+        assert_eq!(p.inventory_stack(29).damage, 1);
+        assert!(
+            w.drops
+                .iter()
+                .any(|d| d.stack == ItemStack::new(SNOWBALL, 8))
+        );
+        for _ in 0..8 {
+            w.tick_drops(&mut p);
+        }
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-ice-shovel-drop.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("ice-mining-source-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(w.get(base.0 + 1, base.1, base.2), crystal_id(4, false));
+        assert_eq!(p.inventory_stack(29).damage, 1);
+        assert!(
+            w.drops
+                .iter()
+                .any(|d| d.stack == ItemStack::new(SNOWBALL, 8))
+        );
+        fs::write(dir.join("native-ice-shovel-proof.txt"),"normal_source_world=true diagnostic_platform=true actual_snow_layers=8 actual_crystal_place=true actual_shovel_break=true snowball_drop_count=8 durability=1 save_reopen=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
 }

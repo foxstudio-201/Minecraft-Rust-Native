@@ -131,6 +131,7 @@ pub struct Loot {
     by_state: BTreeMap<u8, Option<Vec<ItemStack>>>,
     by_tool: BTreeMap<u8, Option<Vec<ItemStack>>>,
     by_stone: BTreeMap<u8, Option<Vec<ItemStack>>>,
+    by_shovel: BTreeMap<u8, Option<Vec<ItemStack>>>,
 }
 fn cond(v: &Value, block: u8) -> Option<bool> {
     if v.is_null() {
@@ -151,6 +152,12 @@ fn cond(v: &Value, block: u8) -> Option<bool> {
     }
     match v["type"].as_str()? {
         "minecraft:survives_explosion" => Some(true),
+        "minecraft:entity_properties"
+            if v["entity"] == "this"
+                && v["predicate"].as_object().is_some_and(|p| p.is_empty()) =>
+        {
+            Some(true)
+        }
         "minecraft:match_block" => {
             let state = crate::palette::game_state(block);
             let name = v["blocks"].as_str()?;
@@ -185,12 +192,25 @@ fn entry(v: &Value, b: u8) -> Option<(bool, Vec<ItemStack>)> {
         "minecraft:item" => {
             let id = crate::craft::item_id(v["name"].as_str()?)?;
             let mut count = 1;
-            if let Some(mods) = v["modifier"].as_array() {
+            if let Some(mods) = v.get("modifier") {
+                let mods = if let Some(a) = mods.as_array() {
+                    a.iter().collect::<Vec<_>>()
+                } else {
+                    vec![mods]
+                };
                 for m in mods {
                     if cond(&m["condition"], b)? {
                         match m["type"].as_str()? {
                             "minecraft:set_count" => count = m["count"].as_u64()? as u8,
                             "minecraft:explosion_decay" => {}
+                            // The source furnace copies only custom_name from block entity;
+                            // native furnaces have no custom-name component, so this is identity.
+                            "minecraft:copy_components"
+                                if furnace(b)
+                                    && m["source"] == "block_entity"
+                                    && m["include"].as_array().is_some_and(|a| {
+                                        a.len() == 1 && a[0] == "minecraft:custom_name"
+                                    }) => {}
                             "minecraft:apply_bonus"
                                 if matches!(
                                     b,
@@ -433,6 +453,7 @@ impl Loot {
         let mut by_state = BTreeMap::new();
         let mut by_tool = BTreeMap::new();
         let mut by_stone = BTreeMap::new();
+        let mut by_shovel = BTreeMap::new();
         for b in 1..=MAX_STATE {
             let name = &crate::palette::game_state(b).name;
             let Some((hard, correct)) = hardness(name) else {
@@ -440,10 +461,12 @@ impl Loot {
             };
             let tool_correct = crate::tool::profile(name).is_some_and(|p| p.1);
             let stone_correct = crate::tool::profile_for(STONE_PICKAXE, name).is_some_and(|p| p.1);
-            if hard < 0. || (!correct && !tool_correct && !stone_correct) {
+            let shovel_correct = crate::tool::profile_for(WOODEN_SHOVEL, name).is_some_and(|p| p.1);
+            if hard < 0. || (!correct && !tool_correct && !stone_correct && !shovel_correct) {
                 by_state.insert(b, Some(vec![]));
                 by_tool.insert(b, Some(vec![]));
                 by_stone.insert(b, Some(vec![]));
+                by_shovel.insert(b, Some(vec![]));
                 continue;
             }
             let result = (|| {
@@ -487,6 +510,14 @@ impl Loot {
             by_tool.insert(
                 b,
                 if tool_correct {
+                    result.clone()
+                } else {
+                    Some(vec![])
+                },
+            );
+            by_shovel.insert(
+                b,
+                if shovel_correct {
                     result.clone()
                 } else {
                     Some(vec![])
@@ -539,6 +570,7 @@ impl Loot {
             by_state,
             by_tool,
             by_stone,
+            by_shovel,
         }
     }
     pub fn verify_leaf(&self, path: &Path) -> Result<String, String> {
@@ -701,6 +733,9 @@ impl Loot {
         ))
     }
     pub fn tool_drops_for(&self, b: u8, id: u8) -> Option<&[ItemStack]> {
+        if shovel(id) {
+            return self.by_shovel.get(&b)?.as_deref();
+        }
         if id == WOODEN_HOE {
             return self.drops(b);
         }
