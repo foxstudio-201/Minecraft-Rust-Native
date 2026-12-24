@@ -2478,5 +2478,25 @@
       "Complete vanilla worldgen, structures and mobs remain ongoing.",
       "Diagnostic glowstone illuminates source formation without editing it."
     ]
+  },
+  "sourcePointedDripstoneGeneration": {
+    "checkpoint": "14.3-dev",
+    "verifiedExeSha256": "0E52E380895175024B66566F3B5A98A69CA9F9452B55DBC171CF80121C9B4980",
+    "nativeTests": 157,
+    "generator": "overworld_source_pointed_dripstone_v19",
+    "sourceStage": 7,
+    "sourceFeatureIndex": 9,
+    "sourceDirectCases": 40,
+    "sourceDirectCells": 75,
+    "sourceCombinedOriginTraces": 48,
+    "sourceCombinedCells": 49240,
+    "sourcePointedCells": 311,
+    "oldV18BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true generator_v19=true new_since_v18=true source_generated_pointed_count=39 selected_pos=(-3070, -45, 7406) exact_source_state=101228 inspection_light=(-3071, -46, 7405) no_manual_formation_edits=true save_reopen_exact=true\n",
+    "limitations": [
+      "Other stage7 and vegetation features are not yet complete.",
+      "Complete vanilla worldgen, structures and mobs remain ongoing.",
+      "Diagnostic glowstone illuminates source formation without editing it."
+    ]
   }
 }

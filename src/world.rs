@@ -3105,6 +3105,7 @@ impl World {
                 "overworld_source_lichen_v16"
                     | "overworld_source_large_dripstone_v17"
                     | "overworld_source_dripstone_cluster_v18"
+                    | "overworld_source_pointed_dripstone_v19"
             )
         }) || self
             .edits
@@ -3684,6 +3685,7 @@ impl World {
                     | "overworld_source_lichen_v16"
                     | "overworld_source_large_dripstone_v17"
                     | "overworld_source_dripstone_cluster_v18"
+                    | "overworld_source_pointed_dripstone_v19"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -3706,6 +3708,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3726,6 +3729,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3745,6 +3749,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3763,6 +3768,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3780,6 +3786,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3796,6 +3803,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3811,6 +3819,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3825,6 +3834,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3838,6 +3848,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3850,6 +3861,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3861,6 +3873,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3871,6 +3884,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3880,6 +3894,7 @@ impl World {
                                 | "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ))
                     })
                     .and_then(|t| {
@@ -3888,6 +3903,7 @@ impl World {
                             "overworld_source_lichen_v16"
                                 | "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ) {
                             t.enable_lichen()
                         } else {
@@ -3899,6 +3915,7 @@ impl World {
                             g,
                             "overworld_source_large_dripstone_v17"
                                 | "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
                         ) {
                             t.enable_large()
                         } else {
@@ -3906,8 +3923,19 @@ impl World {
                         }
                     })
                     .and_then(|t| {
-                        if g == "overworld_source_dripstone_cluster_v18" {
+                        if matches!(
+                            g,
+                            "overworld_source_dripstone_cluster_v18"
+                                | "overworld_source_pointed_dripstone_v19"
+                        ) {
                             t.enable_cluster()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if g == "overworld_source_pointed_dripstone_v19" {
+                            t.enable_pointed()
                         } else {
                             Ok(t)
                         }
@@ -6762,7 +6790,7 @@ fn source_v17_border_preserved_v18_cluster_when_supplied() {
     reopened.load_chunk((ox, oz));
     assert!(!reopened.chunks.contains_key(&(ox + 1, oz)));
     reopened.load_chunk((ox + 1, oz));
-    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v18().unwrap());
     fresh.load_chunk((ox, oz));
     fresh.load_chunk((ox + 1, oz));
     let (mut old_cells, mut natural) = (0, 0);
@@ -6815,5 +6843,91 @@ fn source_v17_border_preserved_v18_cluster_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "old_v17_border_cells={old_cells} edited_border_preserved=true latest_v18_cluster_natural={natural} v18_save_reopen_exact=true"
+    );
+}
+
+#[test]
+fn source_v18_border_preserved_v19_pointed_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_POINTED_GEN_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let (ox, oz) = (-192, 462);
+    let mut old = World::new_source(open(2641).unwrap().enable_v18().unwrap());
+    old.load_chunk((ox, oz));
+    let edit = (ox * 16 + 15, 100, oz * 16 + 8);
+    old.set(edit, PLANK);
+    assert!(!old.chunks.contains_key(&(ox + 1, oz)));
+    let p = old.spawn();
+    let path = std::env::temp_dir().join(format!("v18-pointed-border-{}.xyo", std::process::id()));
+    old.save(&path, &p).unwrap();
+    let (mut reopened, p) = World::restore_with_source(&path, open).unwrap();
+    let marker = reopened
+        .source
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .generator_marker();
+    assert_eq!(marker, "overworld_source_dripstone_cluster_v18");
+    assert_eq!(reopened.get(edit.0, edit.1, edit.2), PLANK);
+    old.load_chunk((ox + 1, oz));
+    reopened.load_chunk((ox, oz));
+    assert!(!reopened.chunks.contains_key(&(ox + 1, oz)));
+    reopened.load_chunk((ox + 1, oz));
+    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    fresh.load_chunk((ox, oz));
+    fresh.load_chunk((ox + 1, oz));
+    let (mut old_cells, mut natural) = (0, 0);
+    for cx in ox..=ox + 1 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in oz * 16..oz * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(
+                        old.get(x, y, z),
+                        reopened.get(x, y, z),
+                        "v16 mismatch {x},{y},{z}"
+                    );
+                    old_cells += 1;
+                    if fresh.get(x, y, z) != old.get(x, y, z)
+                        && crate::pointed::profile(fresh.get(x, y, z)).is_some()
+                    {
+                        natural += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(natural > 0);
+    assert_eq!(old_cells, 196608);
+    reopened.save(&path, &p).unwrap();
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("generator overworld_source_dripstone_cluster_v18")
+    );
+    let p = fresh.spawn();
+    fresh.save(&path, &p).unwrap();
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("generator overworld_source_pointed_dripstone_v19")
+    );
+    let (mut opened, _) = World::restore_with_source(&path, open).unwrap();
+    opened.load_chunk((ox, oz));
+    opened.load_chunk((ox + 1, oz));
+    for cx in ox..=ox + 1 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in oz * 16..oz * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(opened.get(x, y, z), fresh.get(x, y, z));
+                }
+            }
+        }
+    }
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "old_v18_border_cells={old_cells} edited_border_preserved=true latest_v19_pointed_natural={natural} v19_save_reopen_exact=true"
     );
 }

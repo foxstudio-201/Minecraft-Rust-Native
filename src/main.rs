@@ -38,6 +38,7 @@ mod oit_shader_qa;
 mod ore_feature;
 mod palette;
 mod pointed;
+mod pointed_gen;
 mod powder;
 mod registry;
 mod render;
@@ -1133,6 +1134,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let moon = moon_source.as_ref().ok_or("Source moon missing")?;
             dripstone_cluster_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
             fs::write(dir.join("dripstone-cluster-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_POINTED_GEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            pointed_gen_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("pointed-gen-focused-pass.txt"), "PASS")
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
@@ -11750,6 +11764,152 @@ unsafe fn dripstone_cluster_world_proof(
         )
         .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-dripstone-cluster-proof.txt"),format!("normal_source_world=true generator_v18=true source_generated_pointed_count={} selected_pos={target:?} exact_source_state={state} inspection_light={lamp:?} no_manual_formation_edits=true save_reopen_exact=true\n",natural.len())).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn pointed_gen_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_pointed_dripstone_v19")
+        );
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Missing source JAR")?;
+        let table = cfg
+            .biome_reference
+            .as_ref()
+            .ok_or("Missing biome reference")?;
+        let mut old = World::new_source(
+            worldgen::SourceTerrain::open(&jar, None, table, 2641)?.enable_v18()?,
+        );
+        for x in -192..=-191 {
+            w.load_chunk((x, 462));
+            old.load_chunk((x, 462));
+        }
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        let mut natural = Vec::new();
+        for x in -192 * 16..-190 * 16 {
+            for z in 462 * 16..463 * 16 {
+                for y in -64..320 {
+                    let state = w.get(x, y, z);
+                    if state == old.get(x, y, z) {
+                        continue;
+                    }
+                    if let Some(s) = pointed::profile(state) {
+                        natural.push(((x, y, z), state, s));
+                    }
+                }
+            }
+        }
+        assert!(!natural.is_empty());
+        let mut chosen = None;
+        'find: for &(target, state, s) in &natural {
+            if s.wet {
+                continue;
+            }
+            let (lo, hi) = pointed::shape(s, target);
+            let point = [
+                target.0 as f32 + (lo[0] + hi[0]) * 0.5,
+                target.1 as f32 + (lo[1] + hi[1]) * 0.5,
+                target.2 as f32 + (lo[2] + hi[2]) * 0.5,
+            ];
+            for normal in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)] {
+                for distance in [3.5f32, 2.5, 1.5, 0.9] {
+                    let eye = [
+                        point[0] + normal.0 as f32 * distance,
+                        point[1] + normal.1 as f32 * distance,
+                        point[2] + normal.2 as f32 * distance,
+                    ];
+                    if w.get(
+                        eye[0].floor() as i32,
+                        eye[1].floor() as i32,
+                        eye[2].floor() as i32,
+                    ) != AIR
+                    {
+                        continue;
+                    }
+                    p.x = eye[0];
+                    p.y = eye[1] - 1.62;
+                    p.z = eye[2];
+                    let delta = [point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]];
+                    p.yaw = delta[0].atan2(-delta[2]).to_degrees();
+                    p.pitch = delta[1]
+                        .atan2((delta[0] * delta[0] + delta[2] * delta[2]).sqrt())
+                        .to_degrees();
+                    if w.hit(p.eye(), p.direction(), 4.5)
+                        .is_some_and(|h| h.block == target)
+                    {
+                        chosen = Some((target, state));
+                        break 'find;
+                    }
+                }
+            }
+        }
+        let (target, state) =
+            chosen.ok_or("No source new pointed face visible from actual cave air")?;
+        let mut lamp = None;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let q = (target.0 + dx, target.1 + dy, target.2 + dz);
+                    let b = w.get(q.0, q.1, q.2);
+                    if matches!(b, STONE | DEEPSLATE) && !natural.iter().any(|&(p, _, _)| p == q) {
+                        lamp = Some(q);
+                        break;
+                    }
+                }
+                if lamp.is_some() {
+                    break;
+                }
+            }
+            if lamp.is_some() {
+                break;
+            }
+        }
+        let lamp = lamp.ok_or("No inspection light position beside source new pointed")?;
+        w.set(lamp, GLOWSTONE);
+        assert_eq!(w.get(target.0, target.1, target.2), state);
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-source-pointed-gen.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let path = dir.join("pointed-gen-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut reopened, p2) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(reopened.get(target.0, target.1, target.2), state);
+        live.refresh(renderer, &mut reopened, &p2, env, sky, moon)?;
+        renderer.sync(&mut reopened, &p2);
+        renderer.draw(&reopened, &p2, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-source-pointed-gen-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-pointed-gen-proof.txt"),format!("normal_source_world=true generator_v19=true new_since_v18=true source_generated_pointed_count={} selected_pos={target:?} exact_source_state={state} inspection_light={lamp:?} no_manual_formation_edits=true save_reopen_exact=true\n",natural.len())).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ClusterGen {
     biomes: BTreeSet<String>,
 }
-struct Normal {
-    cached: Option<f64>,
+pub(crate) struct Normal {
+    pub(crate) cached: Option<f64>,
 }
 impl Normal {
     fn gaussian(&mut self, r: &mut impl OreRandom) -> f64 {
@@ -25,7 +25,14 @@ impl Normal {
             return a * d;
         }
     }
-    fn sample(&mut self, r: &mut impl OreRandom, mean: f32, dev: f32, lo: f32, hi: f32) -> f32 {
+    pub(crate) fn sample(
+        &mut self,
+        r: &mut impl OreRandom,
+        mean: f32,
+        dev: f32,
+        lo: f32,
+        hi: f32,
+    ) -> f32 {
         (mean + self.gaussian(r) as f32 * dev).clamp(lo, hi)
     }
 }
@@ -457,15 +464,15 @@ impl ClusterGen {
     pub fn biome(&self, name: &str) -> bool {
         self.biomes.contains(name.trim_start_matches("minecraft:"))
     }
-    pub fn place(
+    pub(crate) fn place_shared(
         &self,
         k: Key,
         r: &mut impl OreRandom,
+        normal: &mut Normal,
         base: impl Fn(Pos) -> NativeId,
         mut biome: impl FnMut(Pos) -> bool,
         w: &mut BTreeMap<Pos, NativeId>,
     ) -> bool {
-        let mut normal = Normal { cached: None };
         let n = 48 + r.next_int(49);
         let allow = |p: Pos| {
             (-64..320).contains(&p.1)
@@ -479,7 +486,7 @@ impl ClusterGen {
             let y = -64 + r.next_int(321) as i32;
             let p = (x, y, z);
             if biome(p) {
-                ok |= Self::direct(p, r, &mut normal, &base, w, &allow)
+                ok |= Self::direct(p, r, normal, &base, w, &allow)
             }
         }
         ok
