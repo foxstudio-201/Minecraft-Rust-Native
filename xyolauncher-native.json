@@ -1994,5 +1994,30 @@
       "ore XP and redstone particles",
       "complete original UI/graphics/gameplay"
     ]
+  },
+  "sourceClockAndRuntimeLighting": {
+    "checkpoint": "12.0-dev",
+    "verifiedExeSha256": "FA8D593033733CE9C41F77F1E2EF79822FB316A264947081F676CBD68E31ABA2",
+    "nativeTests": 83,
+    "sourceClockCases": 72,
+    "sourceClockTicks": 2520,
+    "sourceClockBitMismatches": 0,
+    "sourceClockPersistent": true,
+    "legacy8And9ClockResavePreserved": true,
+    "defaultSourceRuntimeLighting": true,
+    "sourceProfiles": 297,
+    "sourceVerticalHeight": 384,
+    "normalQaActualRenderer": true,
+    "dayNightDawn": true,
+    "initialSourceStreamAndMeshMs": 19280,
+    "timeOnlyRefreshUs": 1551,
+    "meshCountUnchanged": true,
+    "baselinePixelsChanged": 0,
+    "defaultWeatherClearOnly": true,
+    "notComplete": [
+      "clouds and precipitation runtime, biome-dependent fog/sky and source exposure",
+      "exact AO for every model, fluid/item lighting, full render pipeline, source gamma and dynamic flicker",
+      "infinite streaming and full original gameplay/GUI"
+    ]
   }
 }

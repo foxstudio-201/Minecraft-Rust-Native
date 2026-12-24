@@ -3,6 +3,7 @@ mod anvil;
 mod ao;
 mod assets;
 mod carver;
+mod clock;
 mod collision;
 mod craft;
 mod drops;
@@ -678,6 +679,11 @@ unsafe fn message(s: &str) {
 unsafe fn run(mut cfg: Launch) -> Result<(), String> {
     unsafe {
         let is_proof = cfg.proof.is_some();
+        let runtime_profiles = if !is_proof && !cfg.prototype {
+            Some(lightblocks::installed_profiles()?)
+        } else {
+            None
+        };
         let class = wide("XyoRust2641Native");
         let hinstance = GetModuleHandleW(null());
         let wc = WNDCLASSW {
@@ -782,14 +788,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             }
             startup_ui = Some(ui);
             report = reference.inventory()?;
-            if (is_proof || cfg.live_source_lighting) && cfg.sky_reference.is_some() {
+            if runtime_profiles.is_some()
+                || (is_proof || cfg.live_source_lighting) && cfg.sky_reference.is_some()
+            {
                 sky_source = Some(environment::SkyEnvironment::from_reference(&mut reference)?);
+                let moon = stars::MoonTimeline::from_reference(&mut reference)?;
                 if let Some(path) = cfg.star_reference.as_ref() {
-                    let moon = stars::MoonTimeline::from_reference(&mut reference)?;
                     moon.verify(path)?;
-                    moon_source = Some(moon);
                     stars::verify(path)?;
                 }
+                moon_source = Some(moon);
                 let paths = [
                     "sun.png",
                     "moon/full_moon.png",
@@ -814,7 +822,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .map_err(|_| "Celestial texture count")?,
                 );
             }
-            if (is_proof || cfg.live_source_lighting) && cfg.light_block_reference.is_some() {
+            if runtime_profiles.is_some()
+                || (is_proof || cfg.live_source_lighting) && cfg.light_block_reference.is_some()
+            {
                 env_source = Some(environment::Environment::from_reference(&mut reference)?);
             }
             match lighting::sources(&mut reference) {
@@ -840,7 +850,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(images) = crack_images.as_ref() {
             renderer.load_cracks(images);
         }
-        if cfg.star_reference.is_some() {
+        if runtime_profiles.is_some() || cfg.star_reference.is_some() {
             renderer.enable_proof_stars();
         }
         if let Some(images) = celestial_images {
@@ -7215,42 +7225,112 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         renderer.draw(&red_scene, &red_camera, 1280, 720);
                         Renderer::capture(&dir.join("native-redstone-reset.bmp"), 1280, 720)
                             .map_err(|e| e.to_string())?;
-                        fs::write(dir.join("native-redstone-light-proof.txt"),format!("source_profiles=297\nsource_vertical_world_height=384\nsource_world_min_y=-64\nredstone_edited_native_normal_fixture=true\nsource_redstone_right_click_activation=true\nblocklight_before={red_before}\nredstone_emission=9\nneighbor_blocklight=8\nsource_incremental_equals_full=true\nsource_lit_save_reopen=true\nnormal_default_full_lighting_not_yet_enabled=true\n")).map_err(|e|e.to_string())?;
+                        fs::write(dir.join("native-redstone-light-proof.txt"),format!("source_profiles=297\nsource_vertical_world_height=384\nsource_world_min_y=-64\nredstone_edited_native_normal_fixture=true\nsource_redstone_right_click_activation=true\nblocklight_before={red_before}\nredstone_emission=9\nneighbor_blocklight=8\nsource_incremental_equals_full=true\nsource_lit_save_reopen=true\nprevious_source_fixture_only=true\n")).map_err(|e|e.to_string())?;
+
+                        // Use the very same default-runtime environment helper and verified local
+                        // profile cache on the actual Normal source terrain.
+                        let runtime_profile_path = lightblocks::installed_profiles()?;
+                        let moon = moon_source.as_ref().ok_or("Source moon timeline missing")?;
+                        let source_sky = sky_source.as_ref().ok_or("Source sky missing")?;
+                        let mut source_scene = new_normal_world(&cfg, 2641)?;
+                        let mut source_camera = source_scene.spawn();
+                        source_camera.x = 1417.5;
+                        source_camera.z = 2350.5;
+                        source_camera.y = 104.;
+                        source_camera.yaw = 0.;
+                        source_camera.pitch = -12.;
+                        source_camera.motion_position = None;
+                        let mut live = LiveEnvironment::new(
+                            runtime_profile_path.clone(),
+                            runtime_profile_path,
+                        );
+                        source_scene.clock.total = 6000;
+                        let t = Instant::now();
+                        live.refresh(
+                            &mut renderer,
+                            &mut source_scene,
+                            &source_camera,
+                            env,
+                            source_sky,
+                            moon,
+                        )?;
+                        renderer.sync(&mut source_scene, &source_camera);
+                        let initial = t.elapsed().as_millis();
+                        renderer.draw(&source_scene, &source_camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-clock-day.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        let count = renderer.stats();
+                        source_scene.clock.total = 18000;
+                        let t = Instant::now();
+                        live.refresh(
+                            &mut renderer,
+                            &mut source_scene,
+                            &source_camera,
+                            env,
+                            source_sky,
+                            moon,
+                        )?;
+                        let recolor = t.elapsed().as_micros();
+                        renderer.sync(&mut source_scene, &source_camera);
+                        assert_eq!(renderer.stats(), count);
+                        renderer.draw(&source_scene, &source_camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-clock-night.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        source_scene.clock.total = 23995;
+                        for _ in 0..10 {
+                            source_scene.clock.tick();
+                        }
+                        assert_eq!(source_scene.clock.total, 24005);
+                        live.refresh(
+                            &mut renderer,
+                            &mut source_scene,
+                            &source_camera,
+                            env,
+                            source_sky,
+                            moon,
+                        )?;
+                        renderer.sync(&mut source_scene, &source_camera);
+                        renderer.draw(&source_scene, &source_camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-clock-dawn.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                        let file = dir.join("native-clock-world.xyo");
+                        source_scene
+                            .save(&file, &source_camera)
+                            .map_err(|e| e.to_string())?;
+                        let (clock_reopened, _) = World::restore_with_source(&file, |seed| {
+                            open_source_terrain(&cfg, seed)
+                        })
+                        .map_err(|e| e.to_string())?;
+                        assert_eq!(clock_reopened.clock, source_scene.clock);
+                        assert!(
+                            fs::read_to_string(&file)
+                                .map_err(|e| e.to_string())?
+                                .contains("generator overworld_source_deep_ores_post_v11")
+                        );
+                        fs::write(dir.join("native-clock-runtime-proof.txt"),format!("actual_default_runtime_shared_helper=true\nlocal_profiles_hash_valid=true\nsource_real_normal_world=true\nsource_day_night_sky=true\nsource_clock_wrap=23995_to_24005\nclock_save_reopen=true\nlight_volume_initial_mesh_ms={initial}\nlight_table_refresh_us={recolor}\nterrain_mesh_count_unchanged=true\nclear_weather_only=true\n")).map_err(|e|e.to_string())?;
 
                         renderer.set_proof_lighting(None);
-                        fs::write(dir.join("source-environment-render-proof.txt"),format!("{report}actual_world_mesh=PASS\nnear_glowstone={near:?}\nroof_opening={sky:?}\nstone_cube_AO={}\nnoncube_AO=false\nexplicit_bounded_fixture=true\nnormal_play_lighting_not_enabled=true\n",cfg.ao_reference.is_some())).map_err(|e|e.to_string())?;
+                        fs::write(dir.join("source-environment-render-proof.txt"),format!("{report}actual_world_mesh=PASS\nnear_glowstone={near:?}\nroof_opening={sky:?}\nstone_cube_AO={}\nnoncube_AO=false\nexplicit_bounded_fixture=true\nfixture_camera_and_clock_explicit=true\n",cfg.ao_reference.is_some())).map_err(|e|e.to_string())?;
                     }
                     fs::write(dir.join("source-lighting-proof.txt"), info)
                         .map_err(|e| e.to_string())?;
                 }
                 fs::write(dir.join("proof.txt"),format!("engine=Xyo native Rust\nreference_version=26.4.1\nprototype_textures={}\nrenderer={driver}\nchunks={}\nmesh_vertices={}\nworld_edits={}\nshared_break_place=PASS\nfile_roundtrip=PASS\nstartup_mesh_ms={}\nframebuffer=1280x720\n",cfg.prototype,count.0,count.1,loaded.edits.len(),start.elapsed().as_millis())).map_err(|e|e.to_string())?;
             } else {
-                let live_table = if cfg.live_source_lighting {
-                    let env = env_source.as_ref().ok_or(
-                        "Live lighting requires --native-light-block-reference and original JAR",
-                    )?;
-                    if cfg.ao_reference.is_none() || cfg.sky_reference.is_none() {
-                        return Err(
-                            "Live lighting requires original local AO and sky reference profiles"
-                                .into(),
-                        );
-                    }
-                    let uniforms = env.sample(0, 6000, 0., 0.)?.lightmap(0., 0.);
-                    let mut table = [[0u8; 3]; 256];
-                    for s in 0..16 {
-                        for b in 0..16 {
-                            table[s * 16 + b] = lighting::sample(uniforms, b as u8, s as u8)
-                                .map(|v| (v * 255.).round().clamp(0., 255.) as u8);
-                        }
-                    }
-                    if let Some(sky) = sky_source.as_ref() {
-                        renderer.set_proof_sky(Some(sky.sample(0, 6000, 0., 0.)?), 0, 0.);
-                    }
-                    Some(table)
+                let mut live_environment = if let Some(profiles) = runtime_profiles.clone() {
+                    Some(LiveEnvironment::new(profiles.clone(), profiles))
+                } else if cfg.live_source_lighting {
+                    Some(LiveEnvironment::new(
+                        cfg.light_block_reference
+                            .clone()
+                            .ok_or("Missing source light profiles")?,
+                        cfg.ao_reference
+                            .clone()
+                            .ok_or("Missing source AO profiles")?,
+                    ))
                 } else {
                     None
                 };
-                let mut live_center = None;
                 ShowWindow(hwnd, SW_SHOW);
                 windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
                 let mut captured = false;
@@ -7312,7 +7392,6 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         std::thread::sleep(Duration::from_millis(25));
                         continue;
                     }
-                    let mut changed = false;
                     let focus = GetForegroundWindow() == hwnd;
                     let l = focus && down(VK_LBUTTON as i32);
                     let r = focus && down(VK_RBUTTON as i32);
@@ -7337,6 +7416,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         while death_clock >= 0.05 {
                             death_clock -= 0.05;
                             death_flow.tick();
+                            w.clock.tick();
                             w.advance_water_tick();
                         }
                         let mut mouse = POINT::default();
@@ -7365,6 +7445,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                         last_left = l;
                         last_right = r;
+                        if let Some(runtime) = live_environment.as_mut() {
+                            runtime.refresh(
+                                &mut renderer,
+                                &mut w,
+                                &p,
+                                env_source.as_ref().ok_or("Missing source environment")?,
+                                sky_source.as_ref().ok_or("Missing source sky")?,
+                                moon_source.as_ref().ok_or("Missing source moon")?,
+                            )?;
+                        }
                         renderer.sync(&mut w, &p);
                         renderer.draw(&w, &p, width, height);
                         if p.health <= 0. {
@@ -7668,7 +7758,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                         if !newly_captured && ((l && !last_left) || (r && !last_right)) {
                             if l && !last_left && cfg.prototype {
-                                changed |= w.interact(&p, false);
+                                w.interact(&p, false);
                             }
                             if r && !last_right {
                                 if !down(VK_SHIFT as i32) {
@@ -7685,33 +7775,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                         ShowCursor(1);
                                         captured = false;
                                     } else {
-                                        changed |= w.interact_item(&mut p, true);
+                                        w.interact_item(&mut p, true);
                                     }
                                 } else {
-                                    changed |= w.interact_item(&mut p, true);
+                                    w.interact_item(&mut p, true);
                                 }
                             }
                         }
                     }
                     last_left = l;
                     last_right = r;
-                    if let Some(table) = live_table {
-                        let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
-                        if live_center != Some(key) {
-                            w.stream(p.x, p.z, 3);
-                            let lights = lightblocks::ProofLighting::build(
-                                &w,
-                                cfg.light_block_reference.as_deref().unwrap(),
-                                table,
-                                cfg.ao_reference.as_deref(),
-                                key,
-                            )?;
-                            renderer.set_proof_lighting(Some(lights));
-                            live_center = Some(key);
-                        } else if changed {
-                            renderer.update_proof_lighting(&w, false)?;
-                        }
-                    }
                     if !paused {
                         water_accumulator += elapsed;
                         let mut catchup = 0;
@@ -7729,7 +7802,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             } else {
                                 0.
                             };
-                            let redstone_stepped = w.gameplay_travel_tick(
+                            w.gameplay_travel_tick(
                                 &mut p,
                                 f,
                                 side,
@@ -7738,21 +7811,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 active && down(VK_SHIFT as i32),
                                 true,
                             );
-                            if redstone_stepped && live_table.is_some() {
-                                renderer.update_proof_lighting(&w, false)?;
-                            }
                             camera_eye_old = camera_eye;
                             camera_eye += (p.pose.eye() - camera_eye) * 0.5;
                             food_use.tick(&mut p, active && r);
                             w.tick_drops(&mut p);
                             if let Some(loot) = loot.as_ref() {
-                                if mining_control.tick(&mut w, &mut p, active && l, loot)
-                                    && live_table.is_some()
-                                {
-                                    renderer.update_proof_lighting(&w, false)?;
-                                }
+                                mining_control.tick(&mut w, &mut p, active && l, loot);
                             }
 
+                            w.clock.tick();
                             w.advance_water_tick();
                             w.advance_farm_tick();
                             w.advance_falling_tick();
@@ -7763,6 +7830,16 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                     }
                     renderer.set_crack_stage(mining_control.stage());
+                    if let Some(runtime) = live_environment.as_mut() {
+                        runtime.refresh(
+                            &mut renderer,
+                            &mut w,
+                            &p,
+                            env_source.as_ref().ok_or("Missing source environment")?,
+                            sky_source.as_ref().ok_or("Missing source sky")?,
+                            moon_source.as_ref().ok_or("Missing source moon")?,
+                        )?;
+                    }
                     renderer.sync(&mut w, &p);
                     if let Some(e) = w.source_error() {
                         return Err(e);
@@ -8586,5 +8663,72 @@ fn main() {
             unsafe { message(&e) }
         }
         std::process::exit(1);
+    }
+}
+
+struct LiveEnvironment {
+    profiles: PathBuf,
+    ao: PathBuf,
+    center: Option<Key>,
+    revision: u64,
+    clock_tick: Option<i64>,
+}
+impl LiveEnvironment {
+    fn new(profiles: PathBuf, ao: PathBuf) -> Self {
+        Self {
+            profiles,
+            ao,
+            center: None,
+            revision: 0,
+            clock_tick: None,
+        }
+    }
+    fn refresh(
+        &mut self,
+        renderer: &mut Renderer,
+        w: &mut World,
+        p: &Player,
+        env: &environment::Environment,
+        sky: &environment::SkyEnvironment,
+        moon: &stars::MoonTimeline,
+    ) -> Result<(), String> {
+        let t = w.clock.total;
+        let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
+        let moved = self.center != Some(key);
+        if moved || self.clock_tick != Some(t) {
+            let uniforms = env.sample(0, t, 0., 0.)?.lightmap(0., 0.);
+            let mut table = [[0u8; 3]; 256];
+            for s in 0..16 {
+                for b in 0..16 {
+                    table[s * 16 + b] = lighting::sample(uniforms, b as u8, s as u8)
+                        .map(|v| (v * 255.).round().clamp(0., 255.) as u8);
+                }
+            }
+            if moved {
+                w.stream(p.x, p.z, 3);
+                if let Some(e) = w.source_error() {
+                    return Err(e);
+                }
+                let l = lightblocks::ProofLighting::build(
+                    w,
+                    &self.profiles,
+                    table,
+                    Some(&self.ao),
+                    key,
+                )?;
+                renderer.set_proof_lighting(Some(l));
+                self.center = Some(key);
+                self.revision = w.revision;
+            } else {
+                renderer.set_proof_table(table);
+            }
+            renderer.set_proof_sky(Some(sky.sample(0, t, 0., 0.)?), moon.phase(t), 0.);
+            self.clock_tick = Some(t);
+        }
+        if self.revision != w.revision {
+            renderer.update_proof_lighting(w, false)?;
+            self.revision = w.revision;
+        }
+        Ok(())
     }
 }

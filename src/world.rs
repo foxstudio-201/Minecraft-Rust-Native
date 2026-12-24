@@ -904,6 +904,8 @@ impl Player {
 }
 pub struct World {
     pub seed: u64,
+    pub clock: crate::clock::Clock,
+    pub revision: u64,
     pub flat: Option<FlatSpec>,
     source: Option<std::cell::RefCell<crate::worldgen::SourceTerrain>>,
     pub chunks: HashMap<Key, Chunk>,
@@ -1122,6 +1124,8 @@ impl World {
     pub fn new(seed: u64) -> Self {
         Self {
             seed,
+            clock: Default::default(),
+            revision: 0,
             flat: None,
             source: None,
             chunks: HashMap::new(),
@@ -1317,6 +1321,7 @@ impl World {
             return false;
         }
         let old = self.get(x, y, z);
+        self.revision = self.revision.wrapping_add(1);
         if furnace(b) && !furnace(old) {
             self.furnaces.insert(p, crate::furnace::Furnace::default());
         } else if furnace(old) && !furnace(b) {
@@ -2662,7 +2667,8 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_powder = p.snow.active();
+        let with_clock = self.clock != crate::clock::Clock::default();
+        let with_powder = p.snow.active() || with_clock;
         let has_tools = has_tools || with_powder;
         let has_motion = has_tools
             || !self.drops.is_empty()
@@ -2685,7 +2691,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_powder {
+            if with_clock {
+                if self.flat.is_some() { 73 } else { 72 }
+            } else if with_powder {
                 if self.flat.is_some() { 71 } else { 70 }
             } else if !self.furnaces.is_empty() {
                 if self.flat.is_some() { 69 } else { 68 }
@@ -2915,6 +2923,9 @@ impl World {
                 s.push_str(&format!("furnace {x} {y} {z} {}\n", f.encode()));
             }
         }
+        if with_clock {
+            s.push_str(&self.clock.encode());
+        }
         let mut palette = BTreeMap::new();
         let mut cells = Vec::new();
         for (&p, &b) in &self.edits {
@@ -2952,10 +2963,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_powder = matches!(
+        let with_clock = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 70") | Some("XYO_VOXEL_WORLD 71")
+            Some("XYO_VOXEL_WORLD 72") | Some("XYO_VOXEL_WORLD 73")
         );
+        let with_powder = with_clock
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 70") | Some("XYO_VOXEL_WORLD 71")
+            );
         let with_furnaces = with_powder
             || matches!(
                 raw_header,
@@ -3023,7 +3039,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 64")
             | Some("XYO_VOXEL_WORLD 66")
             | Some("XYO_VOXEL_WORLD 68")
-            | Some("XYO_VOXEL_WORLD 70") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 70")
+            | Some("XYO_VOXEL_WORLD 72") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -3038,7 +3055,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 65")
             | Some("XYO_VOXEL_WORLD 67")
             | Some("XYO_VOXEL_WORLD 69")
-            | Some("XYO_VOXEL_WORLD 71") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 71")
+            | Some("XYO_VOXEL_WORLD 73") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -4131,6 +4149,10 @@ impl World {
                     return Err(invalid());
                 }
             }
+        }
+        if with_clock {
+            w.clock =
+                crate::clock::Clock::decode(it.next().ok_or_else(invalid)?).ok_or_else(invalid)?;
         }
         let mut palette = Vec::new();
         let mut expected = BTreeMap::new();
@@ -5371,6 +5393,28 @@ fn older_source_world_border_and_fluid_if_supplied() {
         let (mut resumed, _) = World::restore_with_source(&f, |seed| open(seed)).unwrap();
         assert!(!resumed.chunks.contains_key(&(1, 0)));
         assert_eq!(resumed.get(14, 151, 8), PLANK);
+        // Re-save a genuinely old generator under the new persistent clock format.
+        original.clock.total = 23995;
+        resumed.clock.total = 23995;
+        for _ in 0..10 {
+            original.clock.tick();
+            resumed.clock.tick();
+        }
+        resumed.save(&f, &p).unwrap();
+        assert!(
+            std::fs::read_to_string(&f)
+                .unwrap()
+                .starts_with("XYO_VOXEL_WORLD 73")
+        );
+        assert!(
+            std::fs::read_to_string(&f)
+                .unwrap()
+                .contains(&format!("generator {marker}"))
+        );
+        let (restored, _) = World::restore_with_source(&f, |seed| open(seed)).unwrap();
+        assert_eq!(restored.clock, resumed.clock);
+        assert_eq!(restored.edits, resumed.edits);
+        resumed = restored;
         assert_eq!(
             resumed.pending_water_ticks(),
             original.pending_water_ticks()
@@ -5522,4 +5566,29 @@ fn source_redstone_state_if_supplied() {
     }
     assert!(rows.next().is_none());
     println!("source redstone 14 state/interaction rows and 2 persisted random sequences: exact");
+}
+
+#[test]
+fn source_clock_save_preserves_playable_state() {
+    let mut w = World::new(2641);
+    w.set((4, 58, 4), STONE);
+    w.clock.total = 23995;
+    w.clock.partial = 0.37;
+    w.clock.rate = 0.7;
+    for _ in 0..17 {
+        w.clock.tick();
+    }
+    let p = w.spawn();
+    let path =
+        std::env::temp_dir().join(format!("xyocraft-source-clock-{}.xyo", std::process::id()));
+    w.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore(&path).unwrap();
+    assert_eq!(restored.clock, w.clock);
+    assert_eq!(restored.edits, w.edits);
+    for _ in 0..400 {
+        w.clock.tick();
+        restored.clock.tick();
+        assert_eq!(restored.clock, w.clock);
+    }
+    std::fs::remove_file(path).unwrap();
 }

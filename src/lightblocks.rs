@@ -1365,13 +1365,13 @@ impl ProofLighting {
                 },
             ))
     }
-    pub fn smooth_cube(
+    pub fn smooth_sample(
         &self,
         p: world::Pos,
         face: usize,
         pos: [f32; 3],
         shade: f32,
-    ) -> Option<[f32; 3]> {
+    ) -> Option<(u32, f32, f32)> {
         let cells = self.ao_cells.as_ref()?;
         let info = crate::ao::full_cube(
             face,
@@ -1396,10 +1396,22 @@ impl ProofLighting {
             },
             shade < 0.999 || face == 2,
         );
-        let color = crate::ao::sample_table(&self.table, info.light);
-        Some(color.map(|v| v * info.brightness as f32 / 255.))
+        Some((info.light, info.brightness as f32, 255.))
     }
-    pub fn flat(&self, p: world::Pos, neighbor: world::Pos, shade: f32) -> [f32; 3] {
+    pub fn smooth_cube(
+        &self,
+        p: world::Pos,
+        face: usize,
+        pos: [f32; 3],
+        shade: f32,
+    ) -> Option<[f32; 3]> {
+        self.smooth_sample(p, face, pos, shade)
+            .map(|(packed, num, den)| self.sample_color(packed, num, den))
+    }
+    pub fn sample_color(&self, packed: u32, num: f32, den: f32) -> [f32; 3] {
+        crate::ao::sample_table(&self.table, packed).map(|v| v * num / den)
+    }
+    pub fn flat_sample(&self, p: world::Pos, neighbor: world::Pos, shade: f32) -> (u32, f32, f32) {
         let (b, s) = self.levels(neighbor);
         let b = b.max(
             self.v
@@ -1407,8 +1419,11 @@ impl ProofLighting {
                 .map(|i| self.emission[i])
                 .unwrap_or(0),
         );
-        let rgb = crate::ao::sample_table(&self.table, crate::lightdata::pack(b as u32, s as u32));
-        rgb.map(|c| c * shade)
+        (crate::lightdata::pack(b as u32, s as u32), shade, 1.)
+    }
+    pub fn flat(&self, p: world::Pos, neighbor: world::Pos, shade: f32) -> [f32; 3] {
+        let (packed, num, den) = self.flat_sample(p, neighbor, shade);
+        self.sample_color(packed, num, den)
     }
 }
 
@@ -1486,4 +1501,32 @@ fn original_runtime_light_profiles_if_supplied() {
     check(2, &light);
     std::fs::remove_file(output.join("bounded-light-propagation.json")).unwrap();
     std::fs::remove_dir(output).unwrap();
+}
+
+/// Actual Normal/Flat game uses the exact installed source profiles, never a guessed block opacity.
+pub fn installed_profiles() -> Result<std::path::PathBuf> {
+    use sha2::{Digest as _, Sha256};
+    let path = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .parent()
+        .ok_or("No game directory")?
+        .join("source-data")
+        .join("light-2641");
+    for (file, expected) in [
+        (
+            "states.tsv",
+            "c7109b5d334491e9a9f3161a7ae969154c89550331d6c736595142a11a079feb",
+        ),
+        (
+            "ao-states.tsv",
+            "2a44391b33b25cd9e4f54ab2ee3b0f8847ad555eeb8421855f44ff8ddcc3e233",
+        ),
+    ] {
+        let bytes = std::fs::read(path.join(file))
+            .map_err(|e| format!("Original local light profile {file} unavailable: {e}"))?;
+        if format!("{:x}", Sha256::digest(&bytes)) != expected {
+            return Err(format!("Original local light profile {file} hash mismatch"));
+        }
+    }
+    Ok(path)
 }
