@@ -2860,6 +2860,9 @@ pub struct SourceTerrain {
     deep_ores: Option<crate::ore_feature::DeepSet>,
     ice_ores: Option<crate::ore_feature::IceSet>,
     remaining: Option<crate::underground::RemainingSet>,
+    springs: Option<crate::springs::Springs>,
+    spring_ticks: Vec<(crate::ore_feature::Pos, u8, u32)>,
+    spring_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
     decoration_post: Vec<crate::ore_feature::Pos>,
     source_biome_masks: std::collections::HashMap<(i32, i32), u16>,
     source_full_feature_masks: std::collections::HashMap<(i32, i32), u64>,
@@ -2913,6 +2916,9 @@ impl SourceTerrain {
             deep_ores: None,
             ice_ores: None,
             remaining: None,
+            springs: None,
+            spring_ticks: Default::default(),
+            spring_trace: Default::default(),
             decoration_post: Default::default(),
             source_biome_masks: Default::default(),
             source_full_feature_masks: Default::default(),
@@ -3118,7 +3124,25 @@ impl SourceTerrain {
         Ok(self)
     }
     pub fn enable_latest(self) -> Result<Self> {
+        self.enable_v13()?.enable_springs(true)
+    }
+    pub fn enable_v13(self) -> Result<Self> {
         self.enable_v12()?.enable_remaining(true)
+    }
+    pub fn enable_springs(mut self, enabled: bool) -> Result<Self> {
+        if enabled {
+            if self.remaining.is_none() {
+                return Err("Springs require stage6 v13".into());
+            }
+            let names = self
+                .biomes
+                .entries
+                .iter()
+                .map(|b| b.name.clone())
+                .collect::<std::collections::BTreeSet<_>>();
+            self.springs = Some(crate::springs::Springs::load(&mut self.reference, names)?);
+        }
+        Ok(self)
     }
     pub fn enable_v12(self) -> Result<Self> {
         self.enable_v11()?.enable_ice_ores(true)
@@ -3175,8 +3199,11 @@ impl SourceTerrain {
             .enable_canyon(true)?
             .enable_postprocessing(true)
     }
+    pub const LATEST_GENERATOR: &'static str = "overworld_source_springs_v14";
     pub fn generator_marker(&self) -> &'static str {
-        if self.remaining.is_some() {
+        if self.springs.is_some() {
+            Self::LATEST_GENERATOR
+        } else if self.remaining.is_some() {
             "overworld_source_all_underground_v13"
         } else if self.ice_ores.is_some() {
             "overworld_source_ice_ores_post_v12"
@@ -3313,6 +3340,9 @@ impl SourceTerrain {
                             full_feature_mask |=
                                 r.mask(biome).ok_or("Source full-block remaining biome")?
                                     | i.mask(biome).ok_or("Source full-block ice biome")?;
+                            if let Some(s) = &self.springs {
+                                full_feature_mask |= s.mask(biome).ok_or("Source spring biome")?;
+                            }
                             full_feature_biomes.insert(biome.to_owned());
                         }
                     }
@@ -3621,6 +3651,7 @@ impl SourceTerrain {
         let deep = self.deep_ores.clone();
         let ice = self.ice_ores.clone();
         let remaining = self.remaining.clone();
+        let springs = self.springs.clone();
         let mut mask = 0u64;
         if !self.ordered_enabled {
             for x in (k.0 - 1) * 4..(k.0 + 2) * 4 {
@@ -3678,7 +3709,12 @@ impl SourceTerrain {
                         let begin = (x * 16 + z) * 384;
                         let h = c[begin..begin + 384]
                             .iter()
-                            .rposition(|&b| b != AIR && fluid_state(b).is_none())
+                            .rposition(|&b| {
+                                springs.as_ref().map_or_else(
+                                    || b != AIR && fluid_state(b).is_none(),
+                                    |s| s.ocean_floor(b),
+                                )
+                            })
                             .map(|i| i as i32 - 63)
                             .unwrap_or(-64);
                         heights.insert((cx * 16 + x as i32, cz * 16 + z as i32), h);
@@ -3857,6 +3893,36 @@ impl SourceTerrain {
                 }
                 self.iron_trace.insert((k.0, k.1, i), r.next_long());
             }
+            if let Some(s) = &springs {
+                for i in 0..3 {
+                    if mask & (1u64 << (55 + i)) == 0 {
+                        continue;
+                    }
+                    r.feature_seed(d, i as i32, 8);
+                    let base = |p: crate::ore_feature::Pos| {
+                        self.decoration_cells
+                            .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                            .and_then(|c| c.get(&p))
+                            .copied()
+                            .unwrap_or_else(|| base_cell(p))
+                    };
+                    let biome = |p: crate::ore_feature::Pos| {
+                        s.mask(self.biomes.get([p.0, p.1, p.2]))
+                            .is_some_and(|m| m & (1u64 << (55 + i)) != 0)
+                    };
+                    let placed = s.place(
+                        i,
+                        k,
+                        &mut r,
+                        base,
+                        biome,
+                        &mut writes,
+                        &mut self.spring_ticks,
+                    );
+                    self.spring_trace
+                        .insert((k.0, k.1, i), (placed, r.next_long()));
+                }
+            }
             let v = std::sync::Arc::new(writes.into_iter().collect::<Vec<_>>());
             for &(p, b) in v.iter() {
                 self.decoration_cells
@@ -4007,6 +4073,13 @@ impl SourceTerrain {
         }
         Ok(v)
     }
+    pub fn source_spring_ticks(&self, k: (i32, i32)) -> Vec<(crate::ore_feature::Pos, u8, u32)> {
+        self.spring_ticks
+            .iter()
+            .copied()
+            .filter(|(p, _, _)| (p.0.div_euclid(16), p.2.div_euclid(16)) == k)
+            .collect()
+    }
     pub fn encode_decoration(&self) -> String {
         if !self.ordered_enabled {
             return String::new();
@@ -4026,6 +4099,12 @@ impl SourceTerrain {
             s += &format!("source_decoration_post {}\n", self.decoration_post.len());
             for &(x, y, z) in &self.decoration_post {
                 s += &format!("source_disk_post {x} {y} {z}\n");
+            }
+        }
+        if self.springs.is_some() {
+            s += &format!("source_spring_ticks {}\n", self.spring_ticks.len());
+            for &(p, b, d) in &self.spring_ticks {
+                s += &format!("source_spring {} {} {} {} {}\n", p.0, p.1, p.2, b, d);
             }
         }
         if self.post_enabled {
@@ -4118,6 +4197,7 @@ impl SourceTerrain {
                                     | SAND
                                     | 33
                             )
+                        || self.springs.is_some() && matches!(*b, WATER_START | LAVA_START)
                 })
                 .ok_or("Source ore state")?;
             let k = (pos.0.div_euclid(16), pos.2.div_euclid(16));
@@ -4153,6 +4233,45 @@ impl SourceTerrain {
                     coord(v[3]).ok_or("disk post z")?,
                 );
                 self.decoration_post.push(p);
+            }
+        }
+        if self.springs.is_some() {
+            let n = parse_count(it.next(), "source_spring_ticks ", 5_000_000)?;
+            for _ in 0..n {
+                let v = it
+                    .next()
+                    .ok_or("Missing spring tick")?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if v.len() != 6 || v[0] != "source_spring" {
+                    return Err("Invalid spring tick".into());
+                }
+                let p = (
+                    coord(v[1]).ok_or("Spring x")?,
+                    v[2].parse::<i32>()
+                        .ok()
+                        .filter(|y| (-64..320).contains(y))
+                        .ok_or("Spring y")?,
+                    coord(v[3]).ok_or("Spring z")?,
+                );
+                let b = v[4]
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|b| matches!(*b, WATER_START | LAVA_START))
+                    .ok_or("Spring fluid")?;
+                let d = v[5]
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|d| *d == 0)
+                    .ok_or("Spring delay")?;
+                if !self
+                    .decorated_origins
+                    .contains(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                {
+                    return Err("Unowned spring tick".into());
+                }
+                // A later decoration can replace a block; retain its original schedule call.
+                self.spring_ticks.push((p, b, d));
             }
         }
         if self.post_enabled {
@@ -5475,7 +5594,7 @@ fn source_remaining_underground_when_supplied() {
         for (label, order) in [("forward", [-1, 0, 1, 2]), ("reverse", [0, 1, 2, -1])] {
             let mut t = SourceTerrain::open(&jar, None, &table, 2641)
                 .unwrap()
-                .enable_latest()
+                .enable_v13()
                 .unwrap();
             let path = dir.join(format!("source-underground-{region}-{label}-post.tsv"));
             let source = std::fs::read_to_string(&path).unwrap();
@@ -5587,7 +5706,7 @@ fn source_remaining_underground_when_supplied() {
             let saved = t.encode_decoration();
             let mut restored = SourceTerrain::open(&jar, None, &table, 2641)
                 .unwrap()
-                .enable_latest()
+                .enable_v13()
                 .unwrap();
             restored.decode_decoration(&mut saved.lines()).unwrap();
             assert_eq!(saved, restored.encode_decoration());
@@ -5596,6 +5715,205 @@ fn source_remaining_underground_when_supplied() {
                 traces.len(),
                 expected.len(),
                 t.decoration_post.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn source_springs_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_SPRINGS_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    let only = std::env::var("XYO_SPRINGS_REGION").ok();
+    use std::collections::BTreeMap;
+    for (region, ox, oz) in [
+        ("ocean", 0, 0),
+        ("mountain", 64, 176),
+        ("lush", 444, 212),
+        ("ice", -512, -88),
+        ("grove-east", 825, -411),
+        ("grove-center", 0, -411),
+    ] {
+        if only.as_deref().is_some_and(|v| v != region) {
+            continue;
+        }
+        for (label, order) in [("forward", [-1, 0, 1, 2]), ("reverse", [0, 1, 2, -1])] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_latest()
+                .unwrap();
+            let path = dir.join(format!("source-springs-{region}-{label}.tsv"));
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut traces = BTreeMap::new();
+            let mut expected = BTreeMap::new();
+            let mut expected_post = Vec::new();
+            let mut source_spring_rng = BTreeMap::new();
+            let mut source_ticks = Vec::new();
+            for l in source.lines() {
+                let p = l.split_whitespace().collect::<Vec<_>>();
+                if p[0] == "F" {
+                    traces.insert(
+                        (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<usize>().unwrap(),
+                        ),
+                        p[5].parse::<i64>().unwrap() as u64,
+                    );
+                } else if p[0] == "R" {
+                    source_spring_rng.insert(
+                        (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<usize>().unwrap(),
+                        ),
+                        (
+                            p[4].parse::<bool>().unwrap(),
+                            p[5].parse::<i64>().unwrap() as u64,
+                        ),
+                    );
+                } else if p[0] == "S" {
+                    source_ticks.push((
+                        (
+                            p[3].parse::<i32>().unwrap(),
+                            p[4].parse::<i32>().unwrap(),
+                            p[5].parse::<i32>().unwrap(),
+                        ),
+                        match p[6] {
+                            "water" => crate::world::WATER_START,
+                            "lava" => crate::world::LAVA_START,
+                            _ => panic!("Unexpected source fluid"),
+                        },
+                        p[7].parse::<u32>().unwrap(),
+                    ));
+                } else if p[0] == "B" {
+                    expected.insert(
+                        (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        ),
+                        (p[4].to_owned(), p[5].to_owned()),
+                    );
+                } else if p[0] == "P" {
+                    expected_post.push((
+                        p[1].parse::<i32>().unwrap(),
+                        p[2].parse::<i32>().unwrap(),
+                        p[3].parse::<i32>().unwrap(),
+                    ));
+                } else {
+                    panic!("Unknown source row {l}")
+                }
+            }
+            for dx in order {
+                for dz in -1..=1 {
+                    t.iron_origin((ox + dx, oz + dz)).unwrap();
+                }
+            }
+            let spring_mismatch = source_spring_rng
+                .iter()
+                .filter(|(k, v)| t.spring_trace.get(k) != Some(v))
+                .map(|(k, v)| (k, v, t.spring_trace.get(k)))
+                .take(20)
+                .collect::<Vec<_>>();
+            assert!(
+                spring_mismatch.is_empty() && source_spring_rng.len() == t.spring_trace.len(),
+                "Spring RNG {region} {label}: expected {} actual {} mismatch {spring_mismatch:?}",
+                source_spring_rng.len(),
+                t.spring_trace.len()
+            );
+            assert_eq!(
+                t.spring_ticks, source_ticks,
+                "Exact source schedule calls {region} {label}"
+            );
+            let mismatch = traces
+                .iter()
+                .filter(|(k, v)| t.iron_trace.get(k) != Some(v))
+                .map(|(k, v)| (k, v, t.iron_trace.get(k)))
+                .take(20)
+                .collect::<Vec<_>>();
+            if t.iron_trace.len() != traces.len() || !mismatch.is_empty() {
+                panic!(
+                    "Feature RNG/selection {region} {label}: actual {} expected {} mismatch {mismatch:?}",
+                    t.iron_trace.len(),
+                    traces.len()
+                )
+            }
+            let name = |b| {
+                crate::palette::game_state(b)
+                    .name
+                    .trim_start_matches("minecraft:")
+                    .to_owned()
+            };
+            let mut actual = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                let raw = t.raw_chunk((cx, oz)).unwrap();
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        let old = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                            + p.1
+                            + 64) as usize];
+                        let a = name(old);
+                        let b = name(b);
+                        if a != b {
+                            actual.insert(p, (a, b));
+                        }
+                    }
+                }
+            }
+            if actual != expected {
+                panic!(
+                    "Source blocks {region} {label}, actual {}, expected {}, extras {:?}, missing {:?}",
+                    actual.len(),
+                    expected.len(),
+                    actual
+                        .iter()
+                        .filter(|(p, v)| expected.get(p) != Some(v))
+                        .take(20)
+                        .collect::<Vec<_>>(),
+                    expected
+                        .iter()
+                        .filter(|(p, v)| actual.get(p) != Some(v))
+                        .take(20)
+                        .collect::<Vec<_>>()
+                )
+            }
+            let mut actual_post = t
+                .decoration_post
+                .iter()
+                .copied()
+                .filter(|p| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .collect::<Vec<_>>();
+            actual_post.sort_by_key(|p| (p.0.div_euclid(16), p.1.div_euclid(16)));
+            assert_eq!(
+                actual_post, expected_post,
+                "Source post marks including duplicates/order {region} {label}"
+            );
+            let saved = t.encode_decoration();
+            let mut restored = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_latest()
+                .unwrap();
+            restored.decode_decoration(&mut saved.lines()).unwrap();
+            assert_eq!(saved, restored.encode_decoration());
+            println!(
+                "source_springs_{region}_{label}_stage6_rng={} changed_cells={} disk_post={} save_reopen=true",
+                traces.len(),
+                expected.len(),
+                t.decoration_post.len()
+            );
+            println!(
+                "source_springs_rng={} exact_ticks={} save_reopen=true",
+                source_spring_rng.len(),
+                source_ticks.len()
             );
         }
     }

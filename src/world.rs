@@ -960,7 +960,7 @@ pub struct World {
     pub weather_rng: crate::weather::LegacyWeatherRng,
     pub revision: u64,
     pub flat: Option<FlatSpec>,
-    source: Option<std::cell::RefCell<crate::worldgen::SourceTerrain>>,
+    source: Option<std::cell::RefCell<Box<crate::worldgen::SourceTerrain>>>,
     pub chunks: HashMap<Key, Chunk>,
     pub dirty: HashSet<Key>,
     pub edits: BTreeMap<Pos, u8>,
@@ -1215,7 +1215,8 @@ impl World {
                 layers: vec![STONE],
             },
         );
-        w.source = Some(std::cell::RefCell::new(terrain));
+        // Keep the complete source generator on the heap; repeated save/restore must not stack several source worlds.
+        w.source = Some(std::cell::RefCell::new(Box::new(terrain)));
         w
     }
     pub fn has_source_terrain(&self) -> bool {
@@ -1325,6 +1326,23 @@ impl World {
                         }
                     }
                 };
+                let ticks = self
+                    .source
+                    .as_ref()
+                    .unwrap()
+                    .borrow()
+                    .source_spring_ticks(k);
+                if !ticks.is_empty() {
+                    self.begin_water_clock();
+                }
+                for (p, b, d) in ticks {
+                    let due = self.water_tick + d as u64;
+                    if b == WATER_START {
+                        self.water_queue.schedule(p, due);
+                    } else if b == LAVA_START {
+                        self.lava_queue.schedule(p, due);
+                    }
+                }
                 // The official LevelChunk.postProcessGeneration calls fluid.tick immediately,
                 // rather than scheduling its first event at +5/+30 ticks.
                 if !positions.is_empty() {
@@ -3259,6 +3277,7 @@ impl World {
                     | "overworld_source_deep_ores_post_v11"
                     | "overworld_source_ice_ores_post_v12"
                     | "overworld_source_all_underground_v13"
+                    | "overworld_source_springs_v14"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -3276,6 +3295,7 @@ impl World {
                                 | "overworld_source_deep_ores_post_v11"
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
                     .and_then(|t| {
@@ -3291,6 +3311,7 @@ impl World {
                                 | "overworld_source_deep_ores_post_v11"
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
                     .and_then(|t| {
@@ -3305,6 +3326,7 @@ impl World {
                                 | "overworld_source_deep_ores_post_v11"
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
                     .and_then(|t| {
@@ -3318,6 +3340,7 @@ impl World {
                                 | "overworld_source_deep_ores_post_v11"
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
                     .and_then(|t| {
@@ -3330,6 +3353,7 @@ impl World {
                                 | "overworld_source_deep_ores_post_v11"
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
                     .and_then(|t| {
@@ -3341,6 +3365,7 @@ impl World {
                                 | "overworld_source_deep_ores_post_v11"
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
                     .and_then(|t| {
@@ -3351,6 +3376,7 @@ impl World {
                                 | "overworld_source_deep_ores_post_v11"
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
                     .and_then(|t| {
@@ -3360,6 +3386,7 @@ impl World {
                                 | "overworld_source_deep_ores_post_v11"
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
                     .and_then(|t| {
@@ -3368,6 +3395,7 @@ impl World {
                             "overworld_source_deep_ores_post_v11"
                                 | "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
                     .and_then(|t| {
@@ -3375,9 +3403,16 @@ impl World {
                             g,
                             "overworld_source_ice_ores_post_v12"
                                 | "overworld_source_all_underground_v13"
+                                | "overworld_source_springs_v14"
                         ))
                     })
-                    .and_then(|t| t.enable_remaining(g == "overworld_source_all_underground_v13"))
+                    .and_then(|t| {
+                        t.enable_remaining(matches!(
+                            g,
+                            "overworld_source_all_underground_v13" | "overworld_source_springs_v14"
+                        ))
+                    })
+                    .and_then(|t| t.enable_springs(g == "overworld_source_springs_v14"))
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)
@@ -5766,7 +5801,7 @@ fn source_v12_save_border_preserved_v13_when_supplied() {
     };
     assert_eq!(snapshot(&old), snapshot(&reopened));
     assert!(reopened.source_error().is_none());
-    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v13().unwrap());
     fresh.load_chunk(k);
     fresh.load_chunk(neighbor);
     let changes = snapshot(&fresh)
@@ -5784,5 +5819,67 @@ fn source_v12_save_border_preserved_v13_when_supplied() {
     std::fs::remove_file(file).unwrap();
     println!(
         "source_v12_old_save_neighbor_cells=98304 border_edit_preserved=true old_generator_marker_preserved=true new_v13_cells_changed={changes}"
+    );
+}
+
+#[test]
+fn source_v13_save_border_preserved_v14_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_SPRINGS_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let mut old = World::new_source(open(2641).unwrap().enable_v13().unwrap());
+    let k = (64, 176);
+    let neighbor = (65, 176);
+    old.load_chunk(k);
+    let edit = (k.0 * 16 + 14, 151, k.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&neighbor));
+    let mut p = old.spawn();
+    p.x = edit.0 as f32 + 0.5;
+    p.z = edit.2 as f32 + 0.5;
+    p.y = 152.;
+    let file = std::env::temp_dir().join(format!("xyocraft-v13-border-{}.xyo", std::process::id()));
+    old.save(&file, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&file, |seed| open(seed)).unwrap();
+    assert_eq!(reopened.get(edit.0, edit.1, edit.2), PLANK);
+    assert!(!reopened.chunks.contains_key(&neighbor));
+    old.load_chunk(neighbor);
+    reopened.load_chunk(neighbor);
+    let snapshot = |w: &World| {
+        let mut b = Vec::with_capacity(98304);
+        for x in neighbor.0 * 16..(neighbor.0 + 1) * 16 {
+            for z in neighbor.1 * 16..(neighbor.1 + 1) * 16 {
+                for y in -64..320 {
+                    b.push(w.get(x, y, z));
+                }
+            }
+        }
+        b
+    };
+    assert_eq!(snapshot(&old), snapshot(&reopened));
+    assert!(reopened.source_error().is_none());
+    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    fresh.load_chunk(k);
+    fresh.load_chunk(neighbor);
+    let changes = snapshot(&fresh)
+        .iter()
+        .zip(snapshot(&old))
+        .filter(|(a, b)| **a != *b)
+        .count();
+    assert_eq!(old.get(1055, 89, 2831), STONE);
+    assert_eq!(fresh.get(1055, 89, 2831), WATER_START);
+    assert!(changes > 0, "New v14 source generator must actually differ");
+    reopened.save(&file, &p).unwrap();
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("generator overworld_source_all_underground_v13")
+    );
+    std::fs::remove_file(file).unwrap();
+    println!(
+        "source_v13_old_save_neighbor_cells=98304 border_edit_preserved=true old_generator_marker_preserved=true new_v14_cells_changed={changes}"
     );
 }

@@ -34,6 +34,7 @@ mod registry;
 mod render;
 mod shader_runtime;
 mod shaderpack;
+mod springs;
 mod stars;
 mod startup;
 mod tool;
@@ -963,6 +964,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_SPRINGS_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            spring_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("spring-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -1115,7 +1128,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if live_form_source {
                         assert!(restored.has_source_terrain());
                         let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
-                        assert!(text.contains("generator overworld_source_all_underground_v13"));
+                        assert!(text.contains(&format!(
+                            "generator {}",
+                            worldgen::SourceTerrain::LATEST_GENERATOR
+                        )));
                     }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
@@ -2928,7 +2944,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     assert!(
                         fs::read_to_string(&ore_save)
                             .map_err(|e| e.to_string())?
-                            .contains("generator overworld_source_all_underground_v13")
+                            .contains(&format!(
+                                "generator {}",
+                                worldgen::SourceTerrain::LATEST_GENERATOR
+                            ))
                     );
                     fs::write(dir.join("native-deep-ore-proof.txt"),"actual_normal_v11_deep_ores=true\nsource_natural_diamond_exposure=true\nsource_before_after_worlds=true\nsource_deep_ore_save_reopen=true\nlegacy_v1_v10_preserved=true\n").map_err(|e|e.to_string())?;
                     let ore_mining_dir =
@@ -7579,7 +7598,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         assert!(
                             fs::read_to_string(&file)
                                 .map_err(|e| e.to_string())?
-                                .contains("generator overworld_source_all_underground_v13")
+                                .contains(&format!(
+                                    "generator {}",
+                                    worldgen::SourceTerrain::LATEST_GENERATOR
+                                ))
                         );
                         fs::write(dir.join("native-clock-runtime-proof.txt"),format!("actual_default_runtime_shared_helper=true\nlocal_profiles_hash_valid=true\nsource_real_normal_world=true\nsource_day_night_sky=true\nsource_clock_wrap=23995_to_24005\nclock_save_reopen=true\nlight_volume_initial_mesh_ms={initial}\nlight_table_refresh_us={recolor}\nterrain_mesh_count_unchanged=true\nclear_weather_only=true\n")).map_err(|e|e.to_string())?;
 
@@ -9447,6 +9469,157 @@ unsafe fn underground_mining_proof(
     }
 }
 
+type SpringQueueProof = std::collections::BTreeMap<(u64, u64), world::Pos>;
+fn spring_due(q: &World, p: world::Pos, b: u8) -> Option<u64> {
+    let events = if b == world::WATER_START {
+        &q.water_queue.pending
+    } else {
+        &q.lava_queue.pending
+    };
+    events
+        .iter()
+        .find(|(_, x)| **x == p)
+        .map(|((tick, _), _)| *tick)
+}
+#[inline(never)]
+fn prepare_source_spring_save(
+    cfg: &Launch,
+    save: &std::path::Path,
+) -> Result<(SpringQueueProof, SpringQueueProof), String> {
+    let targets = [
+        ("water", (-8180, 142, -1396), world::WATER_START),
+        ("lava", (-8181, 75, -1399), world::LAVA_START),
+    ];
+    let center = (-512, -88);
+    let mut w = new_normal_world(cfg, 2641)?;
+    let mut prior = World::new_source(open_source_terrain(cfg, 2641)?.enable_v13()?);
+    prior.load_chunk(center);
+    w.load_chunk(center);
+    for (label, p, b) in targets {
+        assert_eq!(prior.get(p.0, p.1, p.2), STONE, "Original v13 host {label}");
+        assert_eq!(w.get(p.0, p.1, p.2), b);
+        assert!(!w.edits.contains_key(&p));
+    }
+    drop(prior);
+    w.stream(-8180.5, -1396.5, 1);
+    if let Some(e) = w.source_error() {
+        return Err(e);
+    }
+    for (label, p, b) in targets {
+        assert_eq!(
+            spring_due(&w, p, b),
+            Some(0),
+            "Generated {label} must queue at source delay 0"
+        );
+    }
+    let mut cam = w.spawn();
+    cam.x = -8180.5;
+    cam.y = 142.;
+    cam.z = -1396.5;
+    cam.motion_position = None;
+    w.save(save, &cam).map_err(|e| e.to_string())?;
+    Ok((w.water_queue.pending.clone(), w.lava_queue.pending.clone()))
+}
+#[inline(never)]
+unsafe fn spring_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let targets = [
+            ("water", (-8180, 142, -1396), world::WATER_START),
+            ("lava", (-8181, 75, -1399), world::LAVA_START),
+        ];
+        let save = dir.join("native-spring-scheduled.xyo");
+        let (water, lava) = prepare_source_spring_save(cfg, &save)?;
+        fs::write(dir.join("spring-progress.txt"), "saved\n").map_err(|e| e.to_string())?;
+        let (mut reopened, _) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        fs::write(dir.join("spring-progress.txt"), "reopened\n").map_err(|e| e.to_string())?;
+        assert_eq!(reopened.water_queue.pending, water);
+        assert_eq!(reopened.lava_queue.pending, lava);
+        reopened.stream(-8180.5, -1396.5, 1);
+        for (label, p, b) in targets {
+            assert_eq!(
+                spring_due(&reopened, p, b),
+                Some(0),
+                "Reopened generated {label} source schedule"
+            );
+        }
+        fs::write(dir.join("spring-progress.txt"), "streamed\n").map_err(|e| e.to_string())?;
+        let executed = reopened.advance_water_tick();
+        fs::write(dir.join("spring-progress.txt"), "executed\n").map_err(|e| e.to_string())?;
+        for (_, p, b) in targets {
+            assert!(executed.contains(&p), "Generated spring did not execute");
+            assert_eq!(reopened.get(p.0, p.1, p.2), b);
+        }
+        let mut report = format!(
+            "source_spring_two_actual_events=true scheduled_delay=0 reopened_due_unchanged=true world_tick={} executed={executed:?}\n",
+            reopened.water_tick
+        );
+        // Separate QA visual cutaway near the untouched generated water/lava source cells.
+        for (label, (x, y, z), b) in targets {
+            let mut view = reopened.spawn();
+            let mut facing = None;
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                if (1..=2).all(|n| {
+                    reopened.get(x + dx * n, y, z + dz * n) == AIR
+                        && reopened.get(x + dx * n, y + 1, z + dz * n) == AIR
+                }) {
+                    facing = Some((dx, dz));
+                    break;
+                }
+            }
+            let cut = facing.is_none();
+            let (dx, dz) = facing.unwrap_or((1, 0));
+            if cut {
+                for n in 1..=3 {
+                    for h in -1..=2 {
+                        for cross in -1..=1 {
+                            reopened.set(
+                                (x + dx * n + dz * cross, y + h, z + dz * n + dx * cross),
+                                AIR,
+                            );
+                        }
+                    }
+                }
+            }
+            assert_eq!(reopened.get(x, y, z), b);
+            assert!(!reopened.edits.contains_key(&(x, y, z)));
+            view.x = x as f32 + 0.5 + dx as f32 * 2.2;
+            view.y = y as f32 - 1.12;
+            view.z = z as f32 + 0.5 + dz as f32 * 2.2;
+            view.yaw = (-(dx as f32)).atan2(dz as f32).to_degrees();
+            view.pitch = 0.;
+            view.motion_position = None;
+            reopened.set((x + dx * 2, y + 1, z + dz * 2), GLOWSTONE);
+            let mut live = LiveEnvironment::new(
+                lightblocks::installed_profiles()?,
+                lightblocks::installed_profiles()?,
+            );
+            live.refresh(renderer, &mut reopened, &view, env, sky, moon)?;
+            renderer.sync(&mut reopened, &view);
+            renderer.draw(&reopened, &view, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-source-spring-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            report += &format!(
+                "{label}_generated_source=({x},{y},{z}) source_target_unedited=true inspection_cutaway={cut} qa_lamp=true\n"
+            );
+        }
+        fs::write(dir.join("native-source-spring-proof.txt"), report).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
 unsafe fn remaining_underground_proof(
     cfg: &Launch,
     renderer: &mut Renderer,
@@ -9462,7 +9635,7 @@ unsafe fn remaining_underground_proof(
             ("clay", 508, 463, world::CLAY, 10, 60),
             ("magma", 508, 463, world::MAGMA_BLOCK, 40, 70),
         ] {
-            let mut w = new_normal_world(cfg, 2641)?;
+            let mut w = World::new_source(open_source_terrain(cfg, 2641)?.enable_v13()?);
             for x in cx..=cx + 1 {
                 w.load_chunk((x, cz));
             }

@@ -2212,5 +2212,32 @@
       "Magma hot-floor/bubbles, fortune, silk touch and non-supported tools/items remain incomplete.",
       "Full vanilla gameplay/worldgen, entities and visuals not complete."
     ]
+  },
+  "sourceSpringGeneration": {
+    "checkpoint": "13.0-dev",
+    "verifiedExeSha256": "A77EEEB0B3EAC53D10B1993FED8662BA41F58464C3830A9490C1A6711864AB06",
+    "nativeTests": 114,
+    "sourceReferenceRegions": 6,
+    "sourceRegionOrderCases": 12,
+    "sourceStage6RngChecks": 4842,
+    "sourceChangedCells": 153169,
+    "sourceStage8RngChecks": 336,
+    "sourceScheduleCalls": 38,
+    "sourceSyntheticCases": 720,
+    "sourceSyntheticPositive": [
+      56,
+      32,
+      24
+    ],
+    "sourceHeightmapNestedTags": 76,
+    "sourceHeightmapNames": 1024,
+    "generator": "overworld_source_springs_v14",
+    "preservedV13SaveBorderCells": 98304,
+    "fluidSpringScheduleDelay": 0,
+    "runtimeProof": "source_spring_two_actual_events=true scheduled_delay=0 reopened_due_unchanged=true world_tick=1 executed=[(-8180, 142, -1396), (-8181, 75, -1399)]\nwater_generated_source=(-8180,142,-1396) source_target_unedited=true inspection_cutaway=true qa_lamp=true\nlava_generated_source=(-8181,75,-1399) source_target_unedited=true inspection_cutaway=true qa_lamp=true\n",
+    "limitations": [
+      "No claim all stage7/9/10, structures, mobs, complete GUI, rendering or mod/shaderpack parity.",
+      "Frozen lava synthetic positive and region RNG verified; no naturally placed frozen lava source in tested regions."
+    ]
   }
 }
