@@ -2,16 +2,19 @@
 use crate::{ore_feature::OreRandom, world::*};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-pub const NAMES: [&str; 6] = [
+pub const NAMES: [&str; 8] = [
     "patch_grass_meadow",
     "patch_grass_plain",
     "patch_grass_savanna",
     "patch_grass_normal",
     "patch_grass_forest",
     "patch_grass_badlands",
+    "patch_tall_grass",
+    "patch_tall_grass_2",
 ];
-pub const INDICES: [i32; 6] = [38, 57, 15, 64, 62, 71];
+pub const INDICES: [i32; 8] = [38, 57, 15, 64, 62, 71, 11, 29];
 pub const ORDER: [usize; 6] = [2, 0, 1, 4, 3, 5];
+pub const TALL_ORDER: [usize; 8] = [6, 2, 7, 0, 1, 4, 3, 5];
 pub const LICHEN_INDEX: i32 = 0;
 pub const SUPPORT_NAMES: [&str; 11] = [
     "minecraft:dirt",
@@ -37,6 +40,7 @@ enum Count {
 struct Spec {
     count: Count,
     tries: i32,
+    rarity: Option<u32>,
 }
 pub struct GrassGen {
     specs: Vec<Spec>,
@@ -86,13 +90,20 @@ impl GrassGen {
             let v = r.base_json(&format!(
                 "data/minecraft/worldgen/placed_feature/{name}.json"
             ))?;
-            if v["feature"] != "minecraft:grass" {
+            let tall = name.starts_with("patch_tall_grass");
+            if v["feature"]
+                != if tall {
+                    "minecraft:tall_grass"
+                } else {
+                    "minecraft:grass"
+                }
+            {
                 return Err("Unexpected configured grass source".into());
             }
             let a = v["placement"]
                 .as_array()
                 .ok_or("Source grass placement list")?;
-            let (i, count) = match a[0]["type"].as_str() {
+            let (mut i, count) = match a[0]["type"].as_str() {
                 Some("minecraft:count") => (1, Count::Fixed(int(&a[0]["count"])?)),
                 Some("minecraft:noise_threshold_count") => (
                     1,
@@ -104,13 +115,28 @@ impl GrassGen {
                             .ok_or("Grass noise threshold")?,
                     },
                 ),
-                Some("minecraft:in_square") => (0, Count::Fixed(1)),
+                Some("minecraft:in_square") | Some("minecraft:rarity_filter") => {
+                    (0, Count::Fixed(1))
+                }
                 _ => return Err("Unknown source grass count".into()),
+            };
+            let rarity = if tall {
+                if a[i]["type"] != "minecraft:rarity_filter" {
+                    return Err("Missing tall grass rarity".into());
+                }
+                let chance = int(&a[i]["chance"])?;
+                if chance <= 0 {
+                    return Err("Invalid tall grass rarity".into());
+                }
+                i += 1;
+                Some(chance as u32)
+            } else {
+                None
             };
             if a.len() != i + 6
                 || a[i] != serde_json::json!({"type":"minecraft:in_square"})
                 || a[i + 1]
-                    != serde_json::json!({"type":"minecraft:heightmap","heightmap":"WORLD_SURFACE_WG"})
+                    != serde_json::json!({"type":"minecraft:heightmap","heightmap":if tall{"MOTION_BLOCKING"}else{"WORLD_SURFACE_WG"}})
                 || a[i + 2] != serde_json::json!({"type":"minecraft:biome"})
                 || a[i + 3]["type"] != "minecraft:count"
                 || a[i + 4]["type"] != "minecraft:offset"
@@ -129,6 +155,7 @@ impl GrassGen {
             specs.push(Spec {
                 count,
                 tries: int(&a[i + 3]["count"])?,
+                rarity,
             });
         }
         let expected = SUPPORT_NAMES
@@ -178,6 +205,74 @@ impl GrassGen {
     }
     pub fn may_survive(&self, b: NativeId) -> bool {
         self.support.contains(&crate::palette::game_state(b).name)
+    }
+    pub fn place_tall(
+        &self,
+        i: usize,
+        k: Key,
+        r: &mut impl OreRandom,
+        base: &impl Fn(Pos) -> NativeId,
+        allow: &mut impl FnMut(Pos) -> bool,
+        motion: &impl Fn(NativeId) -> Result<bool, String>,
+        writes: &mut BTreeMap<Pos, NativeId>,
+    ) -> Result<bool, String> {
+        assert!(i >= 6);
+        let spec = &self.specs[i];
+        let count = match spec.count {
+            Count::Fixed(n) => n,
+            Count::Noise {
+                above,
+                below,
+                level,
+            } => {
+                if f64::from(
+                    self.noise
+                        .get(k.0 as f64 * 16. / 200., k.1 as f64 * 16. / 200.),
+                ) < level
+                {
+                    below
+                } else {
+                    above
+                }
+            }
+        };
+        let mut any = false;
+        let chance = spec.rarity.ok_or("Missing tall rarity")?;
+        for _ in 0..count {
+            if r.next_float() >= 1.0 / chance as f32 {
+                continue;
+            }
+            let x = k.0 * 16 + r.next_int(16) as i32;
+            let z = k.1 * 16 + r.next_int(16) as i32;
+            let mut y = -64;
+            for yy in (-64..320).rev() {
+                let p = (x, yy, z);
+                if motion(writes.get(&p).copied().unwrap_or_else(|| base(p)))? {
+                    y = yy + 1;
+                    break;
+                }
+            }
+            if !allow((x, y, z)) {
+                continue;
+            }
+            for _ in 0..spec.tries {
+                let p = (x + triangle(r, 7), y + triangle(r, 3), z + triangle(r, 7));
+                if !(-64..319).contains(&p.1) {
+                    continue;
+                }
+                let below = (p.0, p.1 - 1, p.2);
+                let above = (p.0, p.1 + 1, p.2);
+                if writes.get(&p).copied().unwrap_or_else(|| base(p)) == AIR
+                    && writes.get(&above).copied().unwrap_or_else(|| base(above)) == AIR
+                    && self.may_survive(writes.get(&below).copied().unwrap_or_else(|| base(below)))
+                {
+                    writes.insert(p, crate::tall_grass::LOWER);
+                    writes.insert(above, crate::tall_grass::UPPER);
+                    any = true;
+                }
+            }
+        }
+        Ok(any)
     }
     pub fn place(
         &self,
@@ -337,5 +432,84 @@ fn source_grass_placed_when_supplied() {
     println!(
         "source_grass_placed_runs={count} exact_source_writes={writes} exact_random_consumption=true source_support_names={}",
         g.support.len()
+    );
+}
+
+#[test]
+fn source_tall_grass_placed_when_supplied() {
+    let Ok(d) = std::env::var("XYO_TALL_GRASS_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let g = GrassGen::load(&mut r).unwrap();
+    let freeze = crate::freeze_gen::FreezeGen::load(&mut r, Vec::<String>::new()).unwrap();
+    let mut expected = BTreeMap::new();
+    let mut got = BTreeMap::new();
+    let mut count = 0;
+    let mut writes = 0;
+    let mut previous = String::new();
+    let finish = |expected: &BTreeMap<Pos, NativeId>, got: &BTreeMap<Pos, NativeId>, prev: &str| {
+        assert_eq!(got, expected, "{prev}")
+    };
+    for l in std::fs::read_to_string(std::path::Path::new(&d).join("source-tall-grass-placed.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "F" => {
+                finish(&expected, &got, &previous);
+                expected.clear();
+                got.clear();
+                let i = NAMES.iter().position(|n| *n == v[1]).unwrap();
+                assert!(i >= 6);
+                let scene = v[3].parse::<i32>().unwrap();
+                let seed = v[4].parse::<u64>().unwrap();
+                let k = (
+                    v[5].parse::<i32>().unwrap().div_euclid(16),
+                    v[6].parse::<i32>().unwrap().div_euclid(16),
+                );
+                let mut rng = crate::ore_feature::DecorationRandom::new(seed);
+                assert_eq!(
+                    g.place_tall(
+                        i,
+                        k,
+                        &mut rng,
+                        &|p| fixture(p, scene),
+                        &mut |_| true,
+                        &|b| freeze.motion_blocking(b),
+                        &mut got
+                    )
+                    .unwrap(),
+                    v[7].parse::<bool>().unwrap(),
+                    "{l}"
+                );
+                assert_eq!(rng.next_long() as i64, v[8].parse::<i64>().unwrap(), "{l}");
+                assert_eq!(got.len(), v[9].parse::<usize>().unwrap(), "{l}");
+                previous = l.to_owned();
+                count += 1;
+            }
+            "B" => {
+                let b = match v[4] {
+                    "Block{minecraft:tall_grass}[half=lower]" => crate::tall_grass::LOWER,
+                    "Block{minecraft:tall_grass}[half=upper]" => crate::tall_grass::UPPER,
+                    _ => panic!("{l}"),
+                };
+                let p = (
+                    v[1].parse().unwrap(),
+                    v[2].parse().unwrap(),
+                    v[3].parse().unwrap(),
+                );
+                assert!(expected.insert(p, b).is_none());
+                writes += 1;
+            }
+            _ => panic!("{l}"),
+        }
+    }
+    finish(&expected, &got, &previous);
+    assert_eq!((count, writes), (512, 2526));
+    println!(
+        "source_tall_grass_placed_runs={count} exact_source_writes={writes} exact_random_consumption=true paired_states=1263"
     );
 }

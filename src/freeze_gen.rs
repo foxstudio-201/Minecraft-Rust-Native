@@ -117,6 +117,13 @@ impl FreezeGen {
     pub fn biome(&self, name: &str) -> bool {
         self.biomes.contains(name)
     }
+    pub fn motion_blocking(&self, b: NativeId) -> Result<bool, String> {
+        let state = key(b);
+        self.motion
+            .get(&state)
+            .copied()
+            .ok_or_else(|| format!("Missing source MOTION_BLOCKING {b} {state}"))
+    }
     pub fn place(
         &self,
         k: (i32, i32),

@@ -2882,6 +2882,7 @@ pub struct SourceTerrain {
     freeze_gen: Option<std::sync::Arc<crate::freeze_gen::FreezeGen>>,
     freeze_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
     source_freeze_chunks: std::collections::HashMap<(i32, i32), bool>,
+    tall_grass_enabled: bool,
     grass_gen: Option<std::sync::Arc<crate::grass_gen::GrassGen>>,
     grass_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
     source_grass_chunks: std::collections::HashMap<(i32, i32), u8>,
@@ -2962,6 +2963,7 @@ impl SourceTerrain {
             freeze_gen: None,
             freeze_trace: Default::default(),
             source_freeze_chunks: Default::default(),
+            tall_grass_enabled: false,
             grass_gen: None,
             grass_trace: Default::default(),
             source_grass_chunks: Default::default(),
@@ -3270,8 +3272,18 @@ impl SourceTerrain {
         )?));
         Ok(self)
     }
-    pub fn enable_latest(self) -> Result<Self> {
+    pub fn enable_v21(self) -> Result<Self> {
         self.enable_v20()?.enable_grass()
+    }
+    pub fn enable_tall_grass(mut self) -> Result<Self> {
+        if self.grass_gen.is_none() {
+            return Err("Tall grass requires v21".into());
+        }
+        self.tall_grass_enabled = true;
+        Ok(self)
+    }
+    pub fn enable_latest(self) -> Result<Self> {
+        self.enable_v21()?.enable_tall_grass()
     }
     pub fn enable_v15(self) -> Result<Self> {
         self.enable_v14()?.enable_ice_decor(true)
@@ -3370,10 +3382,12 @@ impl SourceTerrain {
             .enable_canyon(true)?
             .enable_postprocessing(true)
     }
-    pub const LATEST_GENERATOR: &'static str = "overworld_source_grass_v21";
+    pub const LATEST_GENERATOR: &'static str = "overworld_source_tall_grass_v22";
     pub fn generator_marker(&self) -> &'static str {
-        if self.grass_gen.is_some() {
+        if self.tall_grass_enabled {
             Self::LATEST_GENERATOR
+        } else if self.grass_gen.is_some() {
+            "overworld_source_grass_v21"
         } else if self.freeze_gen.is_some() {
             "overworld_source_freeze_v20"
         } else if self.pointed_gen.is_some() {
@@ -3547,7 +3561,8 @@ impl SourceTerrain {
                                 full_feature_mask |= 1u64 << 63
                             }
                             if let Some(g) = &self.grass_gen {
-                                grass_in_palette |= g.mask(biome);
+                                grass_in_palette |=
+                                    g.mask(biome) & if self.tall_grass_enabled { 255 } else { 63 };
                             }
                             if self.freeze_gen.as_ref().is_some_and(|g| g.biome(biome)) {
                                 freeze_in_palette = true
@@ -4290,7 +4305,11 @@ impl SourceTerrain {
                 }
             }
             if let Some(g) = &grass_gen {
-                for i in crate::grass_gen::ORDER {
+                for &i in if self.tall_grass_enabled {
+                    crate::grass_gen::TALL_ORDER.as_slice()
+                } else {
+                    crate::grass_gen::ORDER.as_slice()
+                } {
                     if grass_mask & (1u8 << i) != 0 {
                         r.feature_seed(d, crate::grass_gen::INDICES[i], 9);
                         let base = |p: crate::ore_feature::Pos| {
@@ -4303,7 +4322,19 @@ impl SourceTerrain {
                         let mut biome = |p: crate::ore_feature::Pos| {
                             g.biome(i, self.biomes.get([p.0, p.1, p.2]))
                         };
-                        let placed = g.place(i, k, &mut r, &base, &mut biome, &mut writes);
+                        let placed = if i >= 6 {
+                            g.place_tall(
+                                i,
+                                k,
+                                &mut r,
+                                &base,
+                                &mut biome,
+                                &|b| freeze_gen.as_ref().unwrap().motion_blocking(b),
+                                &mut writes,
+                            )?
+                        } else {
+                            g.place(i, k, &mut r, &base, &mut biome, &mut writes)
+                        };
                         self.grass_trace
                             .insert((k.0, k.1, i), (placed, r.next_long()));
                     }
@@ -4610,6 +4641,7 @@ impl SourceTerrain {
                         || self.freeze_gen.is_some()
                             && (*b == crate::ice_block::BLOCK || crate::snowy::STATES.contains(b))
                         || self.grass_gen.is_some() && *b == SHORT_GRASS
+                        || self.tall_grass_enabled && crate::tall_grass::is_tall(*b)
                 })
                 .ok_or_else(|| {
                     format!(
@@ -7540,7 +7572,7 @@ fn source_grass_worldgen_combined_when_supplied() {
         for (label, order) in [("-forward", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
             let mut t = SourceTerrain::open(&jar, None, &table, 2641)
                 .unwrap()
-                .enable_latest()
+                .enable_v21()
                 .unwrap();
             let txt = std::fs::read_to_string(
                 dir.join(format!("source-grass-combined-v2-{region}{label}.tsv")),
@@ -7760,6 +7792,249 @@ fn source_grass_worldgen_combined_when_supplied() {
     assert_eq!(count, 120);
     assert_eq!(large_count, 594);
     assert_eq!(all_count, 59120);
+    println!(
+        "grass_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
+    );
+}
+
+#[test]
+fn source_tall_grass_worldgen_combined_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_TALL_GRASS_GENERATION_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    use std::collections::BTreeMap;
+    let (mut count, mut all_count, mut large_count) = (0, 0, 0);
+    for (region, ox, oz) in [
+        ("plains", -381, -93),
+        ("savanna", -159, 119),
+        ("meadow", 793, 477),
+        ("savanna-positive", -160, 119),
+    ] {
+        for (label, order) in [("-forward", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_latest()
+                .unwrap();
+            let txt = std::fs::read_to_string(
+                dir.join(format!("source-tall-grass-combined-{region}{label}.tsv")),
+            )
+            .unwrap();
+            let mut freeze_trace = BTreeMap::new();
+            let mut grass_trace = BTreeMap::new();
+            let (
+                mut trace,
+                mut cluster_trace,
+                mut pointed_trace,
+                mut old_trace,
+                mut lichen_trace,
+                mut expected_all,
+            ) = (
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+            );
+            let mut posts = Vec::new();
+            let mut expected_large = 0;
+            for l in txt.lines() {
+                let p = l.split_whitespace().collect::<Vec<_>>();
+                match p[0] {
+                    "V" => {
+                        let i = p[3].parse::<usize>().unwrap();
+                        assert_eq!(crate::grass_gen::INDICES[i], p[4].parse::<i32>().unwrap());
+                        grass_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                i,
+                            ),
+                            (
+                                p[5].parse::<bool>().unwrap(),
+                                p[6].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "Z" => {
+                        freeze_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "T" => {
+                        pointed_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "C" => {
+                        cluster_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "G" | "L" => {
+                        let map = if p[0] == "G" {
+                            &mut trace
+                        } else {
+                            &mut lichen_trace
+                        };
+                        map.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<bool>().unwrap(),
+                                p[4].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "F" => {
+                        old_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                p[3].parse::<usize>().unwrap(),
+                            ),
+                            p[5].parse::<i64>().unwrap() as u64,
+                        );
+                    }
+                    "B" => {
+                        let q = (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        );
+                        expected_all.insert(q, (p[4].to_owned(), p[5].to_owned()));
+                        if p[5].starts_with("Block{minecraft:tall_grass}") {
+                            expected_large += 1;
+                        }
+                    }
+                    "P" => posts.push((
+                        p[1].parse::<i32>().unwrap(),
+                        p[2].parse::<i32>().unwrap(),
+                        p[3].parse::<i32>().unwrap(),
+                    )),
+                    _ => {}
+                }
+            }
+            for dx in order {
+                for dz in -1..=1 {
+                    t.iron_origin((ox + dx, oz + dz)).unwrap();
+                }
+            }
+            assert_eq!(
+                trace, t.large_trace,
+                "large stage2 actual source RNG {region} {label}"
+            );
+            assert_eq!(
+                cluster_trace, t.cluster_trace,
+                "cluster stage7 RNG {region} {label}"
+            );
+            assert_eq!(
+                pointed_trace, t.pointed_trace,
+                "pointed stage7 RNG {region} {label}"
+            );
+            assert_eq!(old_trace, t.iron_trace, "later ore RNG {region} {label}");
+            assert_eq!(
+                grass_trace, t.grass_trace,
+                "stage9 grass RNG {region} {label}"
+            );
+            assert_eq!(
+                freeze_trace, t.freeze_trace,
+                "freeze stage10 RNG {region} {label}"
+            );
+            assert_eq!(
+                lichen_trace, t.lichen_trace,
+                "later lichen RNG {region} {label}"
+            );
+            let name = |b| {
+                let st = crate::palette::game_state(b);
+                if crate::world::ice_decor_state(b)
+                    || crate::lichen::is_lichen(b)
+                    || crate::pointed::profile(b).is_some()
+                    || crate::snowy::STATES.contains(&b)
+                    || crate::tall_grass::is_tall(b)
+                {
+                    format!(
+                        "Block{{{}}}[{}]",
+                        st.name,
+                        st.properties
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                } else {
+                    st.name.trim_start_matches("minecraft:").to_owned()
+                }
+            };
+            let mut all = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                let raw = t.raw_chunk((cx, oz)).unwrap();
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        let a = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                            + p.1
+                            + 64) as usize];
+                        let (a, b) = (name(a), name(b));
+                        if a != b {
+                            all.insert(p, (a, b));
+                        }
+                    }
+                }
+            }
+            let diff = all
+                .iter()
+                .filter(|(k, v)| expected_all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            let missing = expected_all
+                .iter()
+                .filter(|(k, v)| all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            assert!(
+                all == expected_all,
+                "combined stage2 {region} {label} actual {} expected {} diff {diff:?} missing {missing:?}",
+                all.len(),
+                expected_all.len()
+            );
+            let mut got = t
+                .decoration_post
+                .iter()
+                .filter(|p| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .copied()
+                .collect::<Vec<_>>();
+            got.sort_by_key(|p| (p.0.div_euclid(16), p.1.div_euclid(16)));
+            assert_eq!(got, posts, "Post order {region} {label}");
+            count += grass_trace.len();
+            all_count += all.len();
+            large_count += expected_large;
+            println!(
+                "source_grass_combined={region}{label} stage9_grass_traces={} short_grass_states={expected_large} all_cells={} post_marks={}",
+                grass_trace.len(),
+                all.len(),
+                posts.len()
+            );
+        }
+    }
+    assert_eq!((count, large_count, all_count), (252, 36, 78873));
     println!(
         "grass_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
     );

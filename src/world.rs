@@ -3363,6 +3363,7 @@ impl World {
                     | "overworld_source_pointed_dripstone_v19"
                     | "overworld_source_freeze_v20"
                     | "overworld_source_grass_v21"
+                    | "overworld_source_tall_grass_v22"
             )
         }) || self
             .edits
@@ -3945,6 +3946,7 @@ impl World {
                     | "overworld_source_pointed_dripstone_v19"
                     | "overworld_source_freeze_v20"
                     | "overworld_source_grass_v21"
+                    | "overworld_source_tall_grass_v22"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -3970,6 +3972,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -3993,6 +3996,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4015,6 +4019,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4036,6 +4041,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4056,6 +4062,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4075,6 +4082,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4093,6 +4101,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4110,6 +4119,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4126,6 +4136,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4141,6 +4152,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4155,6 +4167,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4168,6 +4181,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4180,6 +4194,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ))
                     })
                     .and_then(|t| {
@@ -4191,6 +4206,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ) {
                             t.enable_lichen()
                         } else {
@@ -4205,6 +4221,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ) {
                             t.enable_large()
                         } else {
@@ -4218,6 +4235,7 @@ impl World {
                                 | "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ) {
                             t.enable_cluster()
                         } else {
@@ -4230,6 +4248,7 @@ impl World {
                             "overworld_source_pointed_dripstone_v19"
                                 | "overworld_source_freeze_v20"
                                 | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ) {
                             t.enable_pointed()
                         } else {
@@ -4239,7 +4258,9 @@ impl World {
                     .and_then(|t| {
                         if matches!(
                             g,
-                            "overworld_source_freeze_v20" | "overworld_source_grass_v21"
+                            "overworld_source_freeze_v20"
+                                | "overworld_source_grass_v21"
+                                | "overworld_source_tall_grass_v22"
                         ) {
                             t.enable_freeze()
                         } else {
@@ -4247,8 +4268,18 @@ impl World {
                         }
                     })
                     .and_then(|t| {
-                        if g == "overworld_source_grass_v21" {
+                        if matches!(
+                            g,
+                            "overworld_source_grass_v21" | "overworld_source_tall_grass_v22"
+                        ) {
                             t.enable_grass()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if g == "overworld_source_tall_grass_v22" {
+                            t.enable_tall_grass()
                         } else {
                             Ok(t)
                         }
@@ -7535,7 +7566,7 @@ fn source_v20_border_preserved_v21_grass_when_supplied() {
     reopened.load_chunk((ox, oz));
     assert!(!reopened.chunks.contains_key(&(ox + 1, oz)));
     reopened.load_chunk((ox + 1, oz));
-    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v21().unwrap());
     fresh.load_chunk((ox, oz));
     fresh.load_chunk((ox + 1, oz));
     let (mut old_cells, mut natural) = (0, 0);
@@ -7919,5 +7950,104 @@ fn source_tall_grass_seam_save_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "source_vertical_seam=111_112 actual_right_click_pair=true blocked_upper_no_half=true save_reopen_both=true lower_upper_support_cleanup=true source_shears_yield=2 source_shears_damage=1 no_duplicate_rng=true"
+    );
+}
+
+#[test]
+fn source_v21_border_preserved_v22_tall_grass_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_TALL_GRASS_GENERATION_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let (ox, oz) = (-160, 119);
+    let mut old = World::new_source(open(2641).unwrap().enable_v21().unwrap());
+    old.load_chunk((ox, oz));
+    let edit = (ox * 16 + 15, 100, oz * 16 + 8);
+    old.set(edit, PLANK);
+    assert!(!old.chunks.contains_key(&(ox + 1, oz)));
+    let p = old.spawn();
+    let path =
+        std::env::temp_dir().join(format!("v21-tall-grass-border-{}.xyo", std::process::id()));
+    old.save(&path, &p).unwrap();
+    let (mut reopened, p) = World::restore_with_source(&path, open).unwrap();
+    let marker = reopened
+        .source
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .generator_marker();
+    assert_eq!(marker, "overworld_source_grass_v21");
+    assert_eq!(reopened.get(edit.0, edit.1, edit.2), PLANK);
+    old.load_chunk((ox + 1, oz));
+    reopened.load_chunk((ox, oz));
+    assert!(!reopened.chunks.contains_key(&(ox + 1, oz)));
+    reopened.load_chunk((ox + 1, oz));
+    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    fresh.load_chunk((ox, oz));
+    fresh.load_chunk((ox + 1, oz));
+    let (mut old_cells, mut natural) = (0, 0);
+    for cx in ox..=ox + 1 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in oz * 16..oz * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(
+                        old.get(x, y, z),
+                        reopened.get(x, y, z),
+                        "v16 mismatch {x},{y},{z}"
+                    );
+                    old_cells += 1;
+                    if fresh.get(x, y, z) != old.get(x, y, z)
+                        && crate::tall_grass::is_tall(fresh.get(x, y, z))
+                    {
+                        natural += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(natural > 0);
+    assert_eq!(old_cells, 196608);
+    reopened.save(&path, &p).unwrap();
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("generator overworld_source_grass_v21")
+    );
+    let p = fresh.spawn();
+    fresh.save(&path, &p).unwrap();
+    let valid = std::fs::read_to_string(&path).unwrap();
+    assert!(valid.contains("generator overworld_source_tall_grass_v22"));
+    let incompatible = path.with_extension("wrong-v21-tall.xyo");
+    std::fs::write(
+        &incompatible,
+        valid.replace(
+            "generator overworld_source_tall_grass_v22",
+            "generator overworld_source_grass_v21",
+        ),
+    )
+    .unwrap();
+    let err = match World::restore_with_source(&incompatible, open) {
+        Ok(_) => panic!("v21 accepted v22 generated state"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("Source generated state"), "{err}");
+    std::fs::remove_file(incompatible).unwrap();
+    let (mut opened, _) = World::restore_with_source(&path, open).unwrap();
+    opened.load_chunk((ox, oz));
+    opened.load_chunk((ox + 1, oz));
+    for cx in ox..=ox + 1 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in oz * 16..oz * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(opened.get(x, y, z), fresh.get(x, y, z));
+                }
+            }
+        }
+    }
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "old_v21_border_cells={old_cells} edited_border_preserved=true latest_v22_tall_natural={natural} v22_save_reopen_exact=true"
     );
 }

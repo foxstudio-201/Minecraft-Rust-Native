@@ -1260,6 +1260,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_TALL_GRASS_WORLDGEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            tall_grass_worldgen_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("tall-grass-worldgen-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -12751,7 +12764,7 @@ unsafe fn grass_worldgen_proof(
         let mut w = new_normal_world(cfg, 2641)?;
         assert_eq!(
             w.source_generator_marker(),
-            Some("overworld_source_grass_v21")
+            Some("overworld_source_tall_grass_v22")
         );
         let mut p = w.spawn();
         p.motion_position = None;
@@ -12811,7 +12824,7 @@ unsafe fn grass_worldgen_proof(
             .map_err(|e| e.to_string())?;
         assert_eq!(
             w.source_generator_marker(),
-            Some("overworld_source_grass_v21")
+            Some("overworld_source_tall_grass_v22")
         );
         for (_, target, _) in &targets[..2] {
             assert_eq!(w.get(target.0, target.1, target.2), SHORT_GRASS)
@@ -12936,6 +12949,108 @@ unsafe fn tall_grass_world_proof(
         Renderer::capture(&dir.join("native-tall-grass-sheared.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-tall-grass-proof.txt"),"normal_source_world=true diagnostic_placement=true vertical_seam=111_112 blocked_upper_no_half=true actual_right_click_pair=true save_reopen_both=true source_shears_yield=2 source_shears_damage=1 both_removed=true natural_generation_not_in_scope=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+#[inline(never)]
+unsafe fn tall_grass_worldgen_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::tall_grass as tg;
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_tall_grass_v22")
+        );
+        let (ox, oz) = (-160, 119);
+        for cx in ox..=ox + 1 {
+            w.load_chunk((cx, oz));
+        }
+        let mut points = Vec::new();
+        for x in ox * 16..(ox + 2) * 16 {
+            for z in oz * 16..(oz + 1) * 16 {
+                for y in (-64..319).rev() {
+                    if w.get(x, y, z) == tg::LOWER {
+                        let q = (x, y, z);
+                        assert!(tg::paired(&w, q, tg::LOWER));
+                        assert!(tg::valid_lower(&w, q));
+                        points.push(q);
+                    }
+                }
+            }
+        }
+        assert!(
+            points.len() >= 2,
+            "Natural tallgrass positive region missing"
+        );
+        let target = points[points.len() / 2];
+        let preserved = *points.iter().find(|p| **p != target).unwrap();
+        let mut p = w.spawn();
+        p.x = target.0 as f32 + 0.5;
+        p.y = target.1 as f32 + 1.;
+        p.z = target.2 as f32 + 3.7;
+        p.yaw = 0.;
+        p.pitch = -23.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-tall-grass-natural.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let below = (target.0, target.1 - 1, target.2);
+        assert!(w.set(below, AIR));
+        assert_eq!(w.get(target.0, target.1, target.2), AIR);
+        assert_eq!(w.get(target.0, target.1 + 1, target.2), AIR);
+        assert!(tg::paired(&w, preserved, tg::LOWER));
+        let path = dir.join("tall-grass-v22-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_tall_grass_v22")
+        );
+        assert_eq!(w.get(target.0, target.1, target.2), AIR);
+        assert_eq!(w.get(target.0, target.1 + 1, target.2), AIR);
+        assert!(tg::paired(&w, preserved, tg::LOWER));
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-tall-grass-natural-removed-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        p.x = preserved.0 as f32 + 0.5;
+        p.y = preserved.1 as f32 + 2.9;
+        p.z = preserved.2 as f32 + 5.;
+        p.yaw = 0.;
+        p.pitch = -34.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-tall-grass-natural-preserved.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-tall-grass-worldgen-proof.txt"),format!("normal_source_world=true generator_v22=true actual_natural_tall_grass_pairs={} no_manual_placement=true original_two_placed_features=true support_removal_pair=true save_reopen_exact=true target={target:?} preserved={preserved:?}\n",points.len())).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

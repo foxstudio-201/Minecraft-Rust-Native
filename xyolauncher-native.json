@@ -2624,5 +2624,26 @@
       "Tall grass paired lifecycle and direct placement verified. Natural tall grass stage9 generation remains for next checkpoint.",
       "Two unsupported source substrate cases correspond to blocks not yet implemented; no fabricated mapping."
     ]
+  },
+  "sourceTallGrassGeneration": {
+    "checkpoint": "15.2-dev",
+    "verifiedExeSha256": "6D5A647D74C275436C7586BD72ED3E20806D52EA2C7E0BA9D25E64963304E8C6",
+    "nativeTests": 179,
+    "generator": "overworld_source_tall_grass_v22",
+    "sourceDirectRuns": 512,
+    "sourceDirectWrites": 2526,
+    "sourceTallGrassCombinedTraces": 252,
+    "sourceTallGrassCombinedStates": 36,
+    "sourceCombinedChangedCells": 78873,
+    "sourceStage9Indices": [
+      11,
+      29
+    ],
+    "legacyV21BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true generator_v22=true actual_natural_tall_grass_pairs=9 no_manual_placement=true original_two_placed_features=true support_removal_pair=true save_reopen_exact=true target=(-2554, 64, 1904) preserved=(-2560, 63, 1905)\n",
+    "limitations": [
+      "Two original tall-grass placed-feature profiles integrated. Other vegetation and structures remain in development.",
+      "Existing v21 and earlier generator saves retain prior feature set."
+    ]
   }
 }
