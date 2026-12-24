@@ -1860,5 +1860,37 @@
     "sourceSchedules": 4046,
     "sourceMismatches": 0,
     "verifiedExeSha256": "52FF6CDCFA42C748B6ED1EC54156C89E8D16C7F0B8E5BAD085C98ADDDD20F7C3"
+  },
+  "canyonAndPowderSnow": {
+    "sourceMaterialCells": 983040,
+    "combinedFrom": "11.4-dev",
+    "baselineNormalPixelsChanged": 47,
+    "sourceFreezeTicks": 160,
+    "verifiedExeSha256": "468F2B5830B87093AF5CD47EBFFE9D08BCA898714C40C53B610153A140FEADAD",
+    "sourceInsideCases": 6,
+    "actualBucketRoundTrip": true,
+    "sourceSchedules": 8670,
+    "originalFrozenHud": true,
+    "sourceMismatches": 0,
+    "notComplete": [
+      "generated fluid post-processing",
+      "full equipment UI/leather boots wearable",
+      "snow melting, particles and sounds",
+      "remaining features",
+      "full vanilla physics/graphics"
+    ],
+    "sourceTravelTicks": 300,
+    "baselineFramePixelsChanged": 194,
+    "checkpoint": "11.5-dev",
+    "sourcePowderSnowCells": 31,
+    "nativeTests": 72,
+    "sourceStarts": 717,
+    "sourceMaskCells": 35222,
+    "legacyV1V7Preserved": true,
+    "actualColdDamage": true,
+    "sourcePowderCollisionCases": 96,
+    "saveReopen": true,
+    "sourceTravelMaxError": 8.542835594482767E-08,
+    "normalNewWorldGenerator": "overworld_source_all_carvers_ore_v8"
   }
 }

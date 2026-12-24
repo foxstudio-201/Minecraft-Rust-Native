@@ -7,7 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-pub const NAMES: [&str; 22] = [
+pub const NAMES: [&str; 23] = [
     "bucket",
     "water_bucket",
     "lava_bucket",
@@ -30,9 +30,10 @@ pub const NAMES: [&str; 22] = [
     "raw_iron",
     "iron_ingot",
     "iron_pickaxe",
+    "powder_snow_bucket",
 ];
 pub fn is_flat(id: u8) -> bool {
-    (200..=221).contains(&id)
+    (200..=222).contains(&id)
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -265,6 +266,7 @@ fn seed(id: u8) -> Option<u64> {
         219 => Some(1040),
         220 => Some(1041),
         221 => Some(1070),
+        222 => Some(1154),
         _ => None,
     }
 }

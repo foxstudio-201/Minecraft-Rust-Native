@@ -477,6 +477,8 @@ pub(crate) struct HudAssets {
     pub(crate) plant_icons: [Image; 2],
     pub(crate) bucket_icons: [Image; 3],
     pub(crate) heart_icons: [Image; 3],
+    pub(crate) frozen_hearts: [Image; 2],
+    pub(crate) powder_outline: Image,
     pub(crate) food_icons: [Image; 3],
     pub(crate) edible_icons: [Image; 3],
     pub(crate) stick_icon: Image,
@@ -1114,7 +1116,16 @@ fn source_cube(
             return Err("Invalid source cube model weight".into());
         }
         let mesh = bake_variant(r, v, tiles, grass)?;
-        validated_cube(&mesh).map_err(|e| format!("{name}: {e}"))?;
+        if name == "powder_snow" {
+            // Source model has six thin two-sided walls, not one opaque full cube.
+            if mesh.len() != 12
+                || (0..6).any(|f| mesh.iter().filter(|q| q.cull_face == Some(f)).count() != 2)
+            {
+                return Err("Unexpected powder snow source shell".into());
+            }
+        } else {
+            validated_cube(&mesh).map_err(|e| format!("{name}: {e}"))?;
+        }
         out.push((w as u32, mesh));
     }
     if out.iter().map(|(w, _)| *w as u64).sum::<u64>() > i32::MAX as u64 {
@@ -1227,7 +1238,10 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             crate::world::RAW_IRON_BLOCK,
         ])
         .chain(crate::world::TERRAIN_START..=crate::world::TERRAIN_END)
-        .chain([crate::world::DEEPSLATE_COPPER_ORE])
+        .chain([
+            crate::world::DEEPSLATE_COPPER_ORE,
+            crate::world::POWDER_SNOW,
+        ])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(r, b, &mut tile_keys, grass)?;
@@ -1313,6 +1327,8 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         recipe_button:png(r.read("assets/minecraft/textures/gui/sprites/recipe_book/button.png")?)?,
         edible_icons:[png(r.read("assets/minecraft/textures/item/apple.png")?)?,png(r.read("assets/minecraft/textures/item/bread.png")?)?,png(r.read("assets/minecraft/textures/item/cooked_beef.png")?)?],
         air_icons:[png(r.read("assets/minecraft/textures/gui/sprites/hud/air.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/air_bursting.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/air_empty.png")?)?],
+        frozen_hearts:[png(r.read("assets/minecraft/textures/gui/sprites/hud/heart/frozen_full.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/heart/frozen_half.png")?)?],
+        powder_outline:png(r.read("assets/minecraft/textures/misc/powder_snow_outline.png")?)?,
         heart_icons:[png(r.read("assets/minecraft/textures/gui/sprites/hud/heart/container.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/heart/full.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/heart/half.png")?)?],
         food_icons:[png(r.read("assets/minecraft/textures/gui/sprites/hud/food_empty.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/food_full.png")?)?,png(r.read("assets/minecraft/textures/gui/sprites/hud/food_half.png")?)?],
         hotbar: png(r.read("assets/minecraft/textures/gui/sprites/hud/hotbar.png")?)?,

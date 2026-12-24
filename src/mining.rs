@@ -75,6 +75,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "gravel" => Some((0.600000024f32, true)),
         "copper_ore" => Some((3.00000000f32, false)),
         "deepslate_copper_ore" => Some((4.5, false)),
+        "powder_snow" => Some((0.25, true)),
         "coal_ore" => Some((3., false)),
         "deepslate_coal_ore" => Some((4.5, false)),
         "iron_ore" => Some((3., false)),
@@ -385,6 +386,12 @@ impl Loot {
                 )
                 .ok()?;
                 let mut drops = vec![];
+                if name == "powder_snow"
+                    && data.get("pools").is_none()
+                    && data["random_sequence"] == "minecraft:blocks/powder_snow"
+                {
+                    return Some(drops);
+                }
                 for pool in data["pools"].as_array()? {
                     if !cond(&pool["condition"], b)? {
                         continue;

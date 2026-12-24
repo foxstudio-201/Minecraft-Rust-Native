@@ -94,7 +94,8 @@ pub const MUD: u8 = 131;
 pub const PACKED_ICE: u8 = 133;
 pub const RED_SAND: u8 = 135;
 pub const DEEPSLATE_COPPER_ORE: u8 = 145;
-pub const MAX_STATE: u8 = 145;
+pub const POWDER_SNOW: u8 = 146;
+pub const MAX_STATE: u8 = 146;
 pub const TERRAIN_MATERIALS: [&str; 18] = [
     "tuff",
     "calcite",
@@ -202,6 +203,7 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
         DEEPSLATE_IRON_ORE => Some("cube/deepslate_iron_ore".into()),
         RAW_IRON_BLOCK => Some("cube/raw_iron_block".into()),
         DEEPSLATE_COPPER_ORE => Some("cube/deepslate_copper_ore".into()),
+        POWDER_SNOW => Some("cube/powder_snow".into()),
         b if furnace(b) => Some(format!(
             "furnace/{}/{}",
             FACING[((b - FURNACE_START) / 2) as usize],
@@ -234,6 +236,7 @@ pub const CHARCOAL: u8 = 218;
 pub const RAW_IRON: u8 = 219;
 pub const IRON_INGOT: u8 = 220;
 pub const IRON_PICKAXE: u8 = 221;
+pub const POWDER_SNOW_BUCKET: u8 = 222;
 pub fn tool_item(id: u8) -> bool {
     matches!(
         id,
@@ -252,9 +255,9 @@ pub fn food_item(b: u8) -> bool {
     matches!(b, APPLE | BREAD | COOKED_BEEF)
 }
 pub fn bucket_item(b: u8) -> bool {
-    matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET)
+    matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [u8; 97] = [
+pub const CATALOG: [u8; 98] = [
     GRASS,
     DIRT,
     STONE,
@@ -352,6 +355,7 @@ pub const CATALOG: [u8; 97] = [
     IRON_INGOT,
     IRON_PICKAXE,
     FURNACE_START,
+    POWDER_SNOW_BUCKET,
 ];
 pub fn sapling(b: u8) -> bool {
     matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
@@ -410,9 +414,8 @@ pub fn max_stack(id: u8) -> u8 {
     match id {
         AIR => 0,
         BUCKET => 16,
-        WATER_BUCKET | LAVA_BUCKET | WOODEN_PICKAXE | STONE_PICKAXE | WOODEN_HOE | IRON_PICKAXE => {
-            1
-        }
+        WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET | WOODEN_PICKAXE | STONE_PICKAXE
+        | WOODEN_HOE | IRON_PICKAXE => 1,
         _ => 64,
     }
 }
@@ -519,6 +522,7 @@ pub fn occludes(b: u8, face: usize, range: (f32, f32)) -> bool {
     if b == AIR
         || fluid_state(b).is_some()
         || b == LEAVES
+        || b == POWDER_SNOW
         || b == FENCE
         || plant(b)
         || stair_state(b).is_some()
@@ -640,6 +644,7 @@ pub struct Player {
     pub eye_water: bool,
     pub pose: PlayerPose,
     pub swimming: bool,
+    pub snow: crate::powder::SnowState,
     pub camera_eye_override: Option<f32>,
     pub x: f32,
     pub y: f32,
@@ -1473,6 +1478,7 @@ impl World {
                             eye_water: false,
                             pose: PlayerPose::Standing,
                             swimming: false,
+                            snow: Default::default(),
                             camera_eye_override: None,
                             x: x as f32 + 0.5,
                             y: h as f32 + 1.001,
@@ -1509,6 +1515,7 @@ impl World {
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
+            snow: Default::default(),
             camera_eye_override: None,
             x: 0.5,
             y: if self.source.is_some() {
@@ -1667,7 +1674,7 @@ impl World {
             for by in ((y - 0.5).floor() as i32)..=((y + 1.8 - 0.001).floor() as i32) {
                 for bz in ((z - 0.3).floor() as i32)..=((z + 0.3).floor() as i32) {
                     let block = self.get(bx, by, bz);
-                    if plant(block) {
+                    if plant(block) || block == POWDER_SNOW {
                         continue;
                     }
                     for (a, mut b) in self.boxes((bx, by, bz)).into_iter().flatten() {
@@ -1751,6 +1758,7 @@ impl World {
             pose: p.pose,
             swimming: p.swimming,
             fall_distance: p.fall_distance,
+            snow: p.snow,
         };
         let pre = crate::travel::immersion_pose(self, pos, state.velocity, p.pose);
         p.eye_water = pre.eye_water;
@@ -1803,7 +1811,15 @@ impl World {
                 false,
                 multiplier,
             );
-            p.health = (p.health - crate::travel::fall_damage(distance, 1.).max(0) as f32).max(0.);
+            let below = self.get(
+                state.pos[0].floor() as i32,
+                (state.pos[1] - 1e-5).floor() as i32,
+                state.pos[2].floor() as i32,
+            );
+            if below != POWDER_SNOW {
+                p.health =
+                    (p.health - crate::travel::fall_damage(distance, 1.).max(0) as f32).max(0.);
+            }
         }
         p.fall_distance = crate::travel::accumulate_fall(
             p.fall_distance,
@@ -1811,6 +1827,33 @@ impl World {
             state.grounded,
             multiplier,
         );
+        state.snow.clock = state.snow.clock.wrapping_add(1);
+        let snow_steps = crate::powder::contact_steps(
+            self,
+            pos,
+            state.pos,
+            state.pose,
+            p.fall_distance,
+            state.snow.walks,
+            shift,
+        );
+        state.snow.inside = snow_steps > 0;
+        if state.snow.inside
+            && self.get(
+                state.pos[0].floor() as i32,
+                state.pos[1].floor() as i32,
+                state.pos[2].floor() as i32,
+            ) == POWDER_SNOW
+        {
+            state.snow.stuck = true;
+            p.fall_distance = 0.;
+        }
+        state.snow.frozen =
+            crate::powder::freeze_steps(state.snow.frozen, snow_steps, !state.snow.walks);
+        p.health = (p.health
+            - crate::powder::freeze_damage(state.snow.frozen, state.snow.clock, !state.snow.walks))
+        .max(0.);
+        p.snow = state.snow;
         state.pose = crate::travel::choose_pose(self, state.pos, state.pose, state.swimming, shift);
         p.motion_position = Some(state.pos);
         p.motion_velocity = Some(state.velocity);
@@ -2423,7 +2466,8 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_extended = !self.furnaces.is_empty()
+        let has_extended = self.edits.values().any(|&id| id == POWDER_SNOW)
+            || !self.furnaces.is_empty()
             || self.falling.active()
             || self.farm_random.is_some()
             || !self.random_loot.is_empty()
@@ -2438,6 +2482,8 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
+        let with_powder = p.snow.active();
+        let has_tools = has_tools || with_powder;
         let has_motion = has_tools
             || !self.drops.is_empty()
             || self.drop_sequence != 0
@@ -2459,7 +2505,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if !self.furnaces.is_empty() {
+            if with_powder {
+                if self.flat.is_some() { 71 } else { 70 }
+            } else if !self.furnaces.is_empty() {
                 if self.flat.is_some() { 69 } else { 68 }
             } else if self.falling.active() {
                 if self.flat.is_some() { 59 } else { 58 }
@@ -2537,6 +2585,12 @@ impl World {
                 p.saturation,
                 p.exhaustion,
                 p.food_timer
+            ));
+        }
+        if with_powder {
+            s.push_str(&format!(
+                "powder {} {} {} {}\n",
+                p.snow.frozen, p.snow.stuck, p.snow.inside, p.snow.clock
             ));
         }
         s.push_str(&format!(
@@ -2628,7 +2682,8 @@ impl World {
                 s.push('\n');
             }
         }
-        if !self.furnaces.is_empty()
+        if with_powder
+            || !self.furnaces.is_empty()
             || self.falling.active()
             || self.farm_random.is_some()
             || !self.random_loot.is_empty()
@@ -2651,10 +2706,10 @@ impl World {
         }
         if let Some(r) = self.farm_random {
             s.push_str(&format!("farm_random {} {}\n", r.selector, r.random));
-        } else if self.falling.active() || !self.furnaces.is_empty() {
+        } else if with_powder || self.falling.active() || !self.furnaces.is_empty() {
             s.push_str("farm_random none\n");
         }
-        if self.falling.active() || !self.furnaces.is_empty() {
+        if with_powder || self.falling.active() || !self.furnaces.is_empty() {
             let f = &self.falling;
             s.push_str(&format!(
                 "falling {} {} {} {}\n",
@@ -2674,7 +2729,7 @@ impl World {
             }
         }
 
-        if !self.furnaces.is_empty() {
+        if with_powder || !self.furnaces.is_empty() {
             s.push_str(&format!("furnaces {}\n", self.furnaces.len()));
             for (&(x, y, z), f) in &self.furnaces {
                 s.push_str(&format!("furnace {x} {y} {z} {}\n", f.encode()));
@@ -2717,19 +2772,24 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_furnaces = matches!(
+        let with_powder = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 60")
-                | Some("XYO_VOXEL_WORLD 61")
-                | Some("XYO_VOXEL_WORLD 62")
-                | Some("XYO_VOXEL_WORLD 63")
-                | Some("XYO_VOXEL_WORLD 64")
-                | Some("XYO_VOXEL_WORLD 65")
-                | Some("XYO_VOXEL_WORLD 66")
-                | Some("XYO_VOXEL_WORLD 67")
-                | Some("XYO_VOXEL_WORLD 68")
-                | Some("XYO_VOXEL_WORLD 69")
+            Some("XYO_VOXEL_WORLD 70") | Some("XYO_VOXEL_WORLD 71")
         );
+        let with_furnaces = with_powder
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 60")
+                    | Some("XYO_VOXEL_WORLD 61")
+                    | Some("XYO_VOXEL_WORLD 62")
+                    | Some("XYO_VOXEL_WORLD 63")
+                    | Some("XYO_VOXEL_WORLD 64")
+                    | Some("XYO_VOXEL_WORLD 65")
+                    | Some("XYO_VOXEL_WORLD 66")
+                    | Some("XYO_VOXEL_WORLD 67")
+                    | Some("XYO_VOXEL_WORLD 68")
+                    | Some("XYO_VOXEL_WORLD 69")
+            );
         let with_falling = with_furnaces
             || matches!(
                 raw_header,
@@ -2782,7 +2842,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 62")
             | Some("XYO_VOXEL_WORLD 64")
             | Some("XYO_VOXEL_WORLD 66")
-            | Some("XYO_VOXEL_WORLD 68") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 68")
+            | Some("XYO_VOXEL_WORLD 70") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -2796,7 +2857,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 63")
             | Some("XYO_VOXEL_WORLD 65")
             | Some("XYO_VOXEL_WORLD 67")
-            | Some("XYO_VOXEL_WORLD 69") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 69")
+            | Some("XYO_VOXEL_WORLD 71") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -2923,6 +2985,7 @@ impl World {
                     | "overworld_source_badlands_ore_v5"
                     | "overworld_source_surface_extensions_ore_v6"
                     | "overworld_source_cave_ore_v7"
+                    | "overworld_source_all_carvers_ore_v8"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -2934,6 +2997,7 @@ impl World {
                                 | "overworld_source_badlands_ore_v5"
                                 | "overworld_source_surface_extensions_ore_v6"
                                 | "overworld_source_cave_ore_v7"
+                                | "overworld_source_all_carvers_ore_v8"
                         ))
                     })
                     .and_then(|t| {
@@ -2943,6 +3007,7 @@ impl World {
                                 | "overworld_source_badlands_ore_v5"
                                 | "overworld_source_surface_extensions_ore_v6"
                                 | "overworld_source_cave_ore_v7"
+                                | "overworld_source_all_carvers_ore_v8"
                         ))
                     })
                     .and_then(|t| {
@@ -2951,6 +3016,7 @@ impl World {
                             "overworld_source_badlands_ore_v5"
                                 | "overworld_source_surface_extensions_ore_v6"
                                 | "overworld_source_cave_ore_v7"
+                                | "overworld_source_all_carvers_ore_v8"
                         ))
                     })
                     .and_then(|t| {
@@ -2958,9 +3024,16 @@ impl World {
                             g,
                             "overworld_source_surface_extensions_ore_v6"
                                 | "overworld_source_cave_ore_v7"
+                                | "overworld_source_all_carvers_ore_v8"
                         ))
                     })
-                    .and_then(|t| t.enable_caves(g == "overworld_source_cave_ore_v7"))
+                    .and_then(|t| {
+                        t.enable_caves(matches!(
+                            g,
+                            "overworld_source_cave_ore_v7" | "overworld_source_all_carvers_ore_v8"
+                        ))
+                    })
+                    .and_then(|t| t.enable_canyon(g == "overworld_source_all_carvers_ore_v8"))
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)
@@ -3204,6 +3277,24 @@ impl World {
                         return Err(invalid());
                     }
                 }
+            }
+        }
+        let mut snow = crate::powder::SnowState::default();
+        if with_powder {
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 5 || row[0] != "powder" {
+                return Err(invalid());
+            }
+            snow.frozen = row[1].parse().map_err(|_| invalid())?;
+            snow.stuck = row[2].parse().map_err(|_| invalid())?;
+            snow.inside = row[3].parse().map_err(|_| invalid())?;
+            snow.clock = row[4].parse().map_err(|_| invalid())?;
+            if snow.frozen > crate::powder::FULL_FREEZE {
+                return Err(invalid());
             }
         }
         let mut hotbar = HOTBAR;
@@ -3795,7 +3886,7 @@ impl World {
                 return Err(invalid());
             }
             let n = row[1].parse::<usize>().map_err(|_| invalid())?;
-            if n == 0 || n > 100000 {
+            if (n == 0 && !with_powder) || n > 100000 {
                 return Err(invalid());
             }
             for _ in 0..n {
@@ -3942,6 +4033,7 @@ impl World {
                 eye_water,
                 pose,
                 swimming,
+                snow,
                 camera_eye_override: None,
                 x: vals[0] as f32,
                 y: vals[1] as f32,
@@ -4039,6 +4131,7 @@ mod tests {
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
+            snow: Default::default(),
             camera_eye_override: None,
             x: -0.5,
             y: 4.,
@@ -4103,6 +4196,7 @@ mod tests {
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
+            snow: Default::default(),
             camera_eye_override: None,
             x: 0.5,
             y: 5.,
@@ -4180,6 +4274,7 @@ mod tests {
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
+            snow: Default::default(),
             camera_eye_override: None,
             x: 0.5,
             y: 5.,
@@ -4282,6 +4377,7 @@ mod tests {
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
+            snow: Default::default(),
             camera_eye_override: None,
             x: 0.5,
             y: 46.25 - 1.62,
@@ -4372,6 +4468,7 @@ mod tests {
                     eye_water: false,
                     pose: PlayerPose::Standing,
                     swimming: false,
+                    snow: Default::default(),
                     camera_eye_override: None,
                     x: p.0 as f32 + 0.5 - 3. * dx as f32,
                     y: p.1 as f32 + if top { 0.75 } else { 0.25 } - 1.62,
@@ -4579,6 +4676,7 @@ mod tests {
             eye_water: false,
             pose: PlayerPose::Standing,
             swimming: false,
+            snow: Default::default(),
             camera_eye_override: None,
             x: 0.5,
             y: 1.,

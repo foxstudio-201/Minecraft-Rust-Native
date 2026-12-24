@@ -10,6 +10,7 @@ pub struct Travel {
     pub pose: PlayerPose,
     pub swimming: bool,
     pub fall_distance: f64,
+    pub snow: crate::powder::SnowState,
 }
 pub(crate) fn trig(yaw: f32) -> (f64, f64) {
     let a = (yaw * 0.017453292f32) as f64;
@@ -77,7 +78,12 @@ pub fn step(
     authoritative: bool,
     shift: bool,
 ) {
-    let speed = if sprint { 0.13000001f32 } else { 0.1f32 };
+    let speed = if state.snow.frozen == 0 {
+        if sprint { 0.13000001f32 } else { 0.1f32 }
+    } else {
+        let base = 0.1f64 + (-0.05f32 * state.snow.percent()) as f64;
+        (base * if sprint { 1.3 } else { 1. }) as f32
+    };
     if jump && state.grounded {
         ground_jump(state, yaw, sprint);
     }
@@ -111,21 +117,30 @@ pub fn step(
     state.velocity[2] *= horizontal;
 }
 fn move_entity(w: &World, state: &mut Travel, authoritative: bool, shift: bool) -> bool {
+    let mut input = state.velocity;
+    if state.snow.stuck {
+        for i in 0..3 {
+            input[i] *= crate::powder::STUCK[i];
+        }
+        state.velocity = [0.; 3];
+        state.snow.stuck = false;
+    }
     let d = crate::collision::sneak_backoff(
         w,
         state.pos,
         state.pose,
-        state.velocity,
+        input,
         shift,
         state.grounded,
         state.fall_distance,
     );
-    let moved = crate::collision::resolve(
+    let moved = crate::collision::resolve_snow(
         w,
         crate::collision::Bounds::player_pose(state.pos[0], state.pos[1], state.pos[2], state.pose),
         d,
         state.grounded,
         0.6,
+        Some((state.pos[1], state.fall_distance, state.snow.walks, shift)),
     );
     let len2 = |v: [f64; 3]| v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
     let len = len2(moved);
@@ -420,6 +435,7 @@ pub fn verify_fluid_travel(path: &Path) -> Result<String, String> {
         pose: PlayerPose::Standing,
         swimming: false,
         fall_distance: 0.,
+        snow: Default::default(),
     };
     for l in text.lines() {
         let p = l.split('\t').collect::<Vec<_>>();
@@ -462,6 +478,7 @@ pub fn verify_fluid_travel(path: &Path) -> Result<String, String> {
                 pose: PlayerPose::Standing,
                 swimming: false,
                 fall_distance: 0.,
+                snow: Default::default(),
             };
             cases += 1;
         } else if p[0] == "T" {
@@ -795,6 +812,7 @@ pub fn verify(path: &Path) -> Result<String, String> {
         pose: PlayerPose::Standing,
         swimming: false,
         fall_distance: 0.,
+        snow: Default::default(),
     };
     let (mut cases, mut ticks, mut errors, mut max_error, mut sprint, mut yaw) =
         (0, 0, 0, 0f64, false, 0f32);
@@ -823,6 +841,7 @@ pub fn verify(path: &Path) -> Result<String, String> {
                 pose: PlayerPose::Standing,
                 swimming: false,
                 fall_distance: 0.,
+                snow: Default::default(),
             };
             sprint = p[3] == "true";
             yaw = n(2)? as f32;
@@ -926,6 +945,7 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 eye_water: false,
                 pose: PlayerPose::Standing,
                 swimming: false,
+                snow: Default::default(),
                 camera_eye_override: None,
                 x: 0.5,
                 y: 101.,

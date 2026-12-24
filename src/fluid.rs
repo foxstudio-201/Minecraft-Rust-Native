@@ -1388,6 +1388,7 @@ pub fn verify_world_scheduler_kind(
         eye_water: false,
         pose: PlayerPose::Standing,
         swimming: false,
+        snow: Default::default(),
         camera_eye_override: None,
         x: 15.,
         y: 10.,
@@ -1752,6 +1753,9 @@ fn reaction_native(c: u8) -> Result<u8> {
 }
 pub fn bucket_pickup(block: u8) -> Option<u8> {
     use crate::world::*;
+    if block == POWDER_SNOW {
+        return Some(POWDER_SNOW_BUCKET);
+    }
     match contained_fluid(block) {
         Some((FluidKind::Water, 0)) => Some(WATER_BUCKET),
         Some((FluidKind::Lava, 0)) => Some(LAVA_BUCKET),
@@ -1782,6 +1786,7 @@ pub fn bucket_empty(item: u8, block: u8, water_evaporates: bool) -> Option<u8> {
             fluid_id(FluidKind::Water, 0)
         }),
         LAVA_BUCKET => Some(fluid_id(FluidKind::Lava, 0)),
+        POWDER_SNOW_BUCKET => Some(POWDER_SNOW),
         _ => None,
     }
 }

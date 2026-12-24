@@ -223,7 +223,9 @@ fn mesh(
                                 .iter()
                                 .map(|p| p[1])
                                 .fold((1.0f32, 0.0f32), |(a, b), v| (a.min(v), b.max(v)));
-                            if occludes(neighbor, f ^ 1, range) {
+                            if b == POWDER_SNOW && neighbor == POWDER_SNOW
+                                || occludes(neighbor, f ^ 1, range)
+                            {
                                 continue;
                             }
                         }
@@ -320,6 +322,8 @@ struct HudTextures {
     plant_icons: [u32; 2],
     bucket_icons: [u32; 3],
     heart_icons: [u32; 3],
+    frozen_hearts: [u32; 2],
+    powder_outline: u32,
     food_icons: [u32; 3],
     edible_icons: [u32; 3],
     stick_icon: u32,
@@ -434,6 +438,8 @@ impl Renderer {
                 plant_icons: [upload(&h.plant_icons[0]), upload(&h.plant_icons[1])],
                 bucket_icons: h.bucket_icons.each_ref().map(|i| upload(i)),
                 heart_icons: h.heart_icons.each_ref().map(|i| upload(i)),
+                frozen_hearts: h.frozen_hearts.each_ref().map(|i| upload(i)),
+                powder_outline: upload(&h.powder_outline),
                 food_icons: h.food_icons.each_ref().map(|i| upload(i)),
                 edible_icons: h.edible_icons.each_ref().map(|i| upload(i)),
                 stick_icon: upload(&h.stick_icon),
@@ -1201,6 +1207,16 @@ impl Renderer {
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glEnable(GL_TEXTURE_2D);
+            if p.snow.frozen > 0 {
+                sprite_alpha(
+                    h.powder_outline,
+                    0.,
+                    0.,
+                    gw as f32,
+                    gh as f32,
+                    p.snow.percent(),
+                );
+            }
             sprite(h.hotbar, left, y, 182., 22.);
             if p.offhand.id != AIR {
                 sprite(h.offhand_left, cx - 120., gh as f32 - 23., 29., 24.);
@@ -1215,7 +1231,11 @@ impl Renderer {
                 let halves = hp - 2 * i;
                 if halves > 0 {
                     sprite(
-                        h.heart_icons[if halves == 1 { 2 } else { 1 }],
+                        if p.snow.frozen >= crate::powder::FULL_FREEZE {
+                            h.frozen_hearts[usize::from(halves == 1)]
+                        } else {
+                            h.heart_icons[if halves == 1 { 2 } else { 1 }]
+                        },
                         x,
                         status_y,
                         9.,
@@ -1321,7 +1341,7 @@ impl Renderer {
             if b == AIR {
                 return;
             }
-            if (RAW_COPPER..=IRON_PICKAXE).contains(&b) {
+            if (RAW_COPPER..=POWDER_SNOW_BUCKET).contains(&b) {
                 if let Some((tex, _, _)) = self.flat_models.get(&b) {
                     sprite(*tex, anchor[0] - 8., anchor[1] - 8., 16., 16.);
                 }
@@ -1885,6 +1905,9 @@ impl Renderer {
                     h.heart_icons[0],
                     h.heart_icons[1],
                     h.heart_icons[2],
+                    h.frozen_hearts[0],
+                    h.frozen_hearts[1],
+                    h.powder_outline,
                     h.food_icons[0],
                     h.food_icons[1],
                     h.food_icons[2],
@@ -1997,9 +2020,12 @@ unsafe fn upload(img: &Image) -> u32 {
     }
 }
 unsafe fn sprite(tex: u32, x: f32, y: f32, w: f32, h: f32) {
+    unsafe { sprite_alpha(tex, x, y, w, h, 1.) }
+}
+unsafe fn sprite_alpha(tex: u32, x: f32, y: f32, w: f32, h: f32, alpha: f32) {
     unsafe {
         glBindTexture(GL_TEXTURE_2D, tex);
-        glColor4f(1., 1., 1., 1.);
+        glColor4f(1., 1., 1., alpha);
         glBegin(GL_QUADS);
         for (x, y, u, v) in [
             (x, y, 0., 0.),

@@ -238,13 +238,13 @@ impl Mask {
         self.cells.iter().filter(|&&b| b).count()
     }
 }
-fn ellipse(
+fn ellipse_y(
     target: (i32, i32),
     p: [f64; 3],
     hr: f64,
     vr: f64,
     m: &mut Mask,
-    skip: impl Fn(f64, f64, f64) -> bool,
+    skip: impl Fn(f64, f64, f64, i32) -> bool,
 ) {
     let (x0, z0) = (target.0 * 16, target.1 * 16);
     let mid = [(x0 + 8) as f64, (z0 + 8) as f64];
@@ -267,12 +267,22 @@ fn ellipse(
             }
             for y in (ymin + 1..=ymax).rev() {
                 let ny = (y as f64 - 0.5 - p[1]) / vr;
-                if !skip(nx, ny, nz) {
+                if !skip(nx, ny, nz, y) {
                     m.set(x, z, y);
                 }
             }
         }
     }
+}
+fn ellipse(
+    target: (i32, i32),
+    p: [f64; 3],
+    hr: f64,
+    vr: f64,
+    m: &mut Mask,
+    skip: impl Fn(f64, f64, f64) -> bool,
+) {
+    ellipse_y(target, p, hr, vr, m, |x, y, z, _| skip(x, y, z))
 }
 fn reach(target: (i32, i32), p: [f64; 3], step: i32, end: i32, thick: f32) -> bool {
     let dx = p[0] - (target.0 * 16 + 8) as f64;
@@ -363,6 +373,109 @@ fn tunnel(
         });
     }
 }
+struct CanyonProfile {
+    prob: f32,
+    ymin: i32,
+    ymax: i32,
+    rotation: Float,
+    ys: Float,
+    thick: Float,
+    dist: Float,
+    hr: Float,
+    smooth: u32,
+    vr_default: f32,
+    vr_center: f32,
+}
+impl CanyonProfile {
+    fn load(r: &mut crate::assets::Reference) -> Result<Self> {
+        let v: Value =
+            serde_json::from_slice(&r.read("data/minecraft/worldgen/carver/canyon.json")?)
+                .map_err(|e| e.to_string())?;
+        if v["type"] != "minecraft:canyon" || v["y"]["type"] != "minecraft:uniform" {
+            return Err("Unsupported source canyon shape".into());
+        }
+        let shape = &v["shape"];
+        Ok(Self {
+            prob: v["probability"]
+                .as_f64()
+                .ok_or("Missing canyon probability")? as f32,
+            ymin: v["y"]["min_inclusive"]["absolute"]
+                .as_i64()
+                .ok_or("Missing canyon bottom anchor")? as i32,
+            ymax: v["y"]["max_inclusive"]["absolute"]
+                .as_i64()
+                .ok_or("Missing canyon top anchor")? as i32,
+            rotation: Float::parse(&v["vertical_rotation"])?,
+            ys: Float::parse(&shape["y_scale"])?,
+            thick: Float::parse(&shape["thickness"])?,
+            dist: Float::parse(&shape["distance_factor"])?,
+            hr: Float::parse(&shape["horizontal_radius_factor"])?,
+            smooth: shape["width_smoothness"]
+                .as_u64()
+                .filter(|x| *x > 0)
+                .ok_or("Missing canyon smoothness")? as u32,
+            vr_default: shape["vertical_radius_default_factor"]
+                .as_f64()
+                .ok_or("Missing canyon default radius")? as f32,
+            vr_center: shape["vertical_radius_center_factor"]
+                .as_f64()
+                .ok_or("Missing canyon center radius")? as f32,
+        })
+    }
+    fn start(&self, r: &mut Legacy) -> bool {
+        r.float() <= self.prob
+    }
+    fn carve(&self, r: &mut Legacy, target: (i32, i32), origin: (i32, i32), mask: &mut Mask) {
+        let mut p = [
+            (origin.0 * 16 + r.int(16) as i32) as f64,
+            (self.ymin + r.int((self.ymax - self.ymin + 1) as u32) as i32) as f64,
+            (origin.1 * 16 + r.int(16) as i32) as f64,
+        ];
+        let mut yaw = r.float() * std::f32::consts::TAU;
+        let mut pitch = self.rotation.sample(r);
+        let ys = self.ys.sample(r) as f64;
+        let thick = self.thick.sample(r);
+        let end = (112f32 * self.dist.sample(r)) as i32;
+        let mut r = Legacy::new(r.long());
+        let mut widths = [0f32; 384];
+        let mut width = 1.;
+        for (i, v) in widths.iter_mut().enumerate() {
+            if i == 0 || r.int(self.smooth) == 0 {
+                width = 1. + r.float() * r.float();
+            }
+            *v = width * width;
+        }
+        let (mut vy, mut vp) = (0f32, 0f32);
+        for step in 0..end {
+            let rad = 1.5
+                + (sin((std::f32::consts::PI * step as f32 / end as f32) as f64) * thick) as f64;
+            let hr = rad * self.hr.sample(&mut r) as f64;
+            let center = 1. - (0.5 - step as f32 / end as f32).abs() * 2.;
+            let vf = self.vr_default + self.vr_center * center;
+            let vr = vf as f64 * (rad * ys) * (0.75 + r.float() * 0.25) as f64;
+            let cp = cos(pitch as f64);
+            p[0] += (cos(yaw as f64) * cp) as f64;
+            p[1] += sin(pitch as f64) as f64;
+            p[2] += (sin(yaw as f64) * cp) as f64;
+            pitch *= 0.7;
+            pitch += vp * 0.05;
+            yaw += vy * 0.05;
+            vp *= 0.8;
+            vy *= 0.5;
+            vp += (r.float() - r.float()) * r.float() * 2.;
+            vy += (r.float() - r.float()) * r.float() * 4.;
+            if r.int(4) == 0 {
+                continue;
+            }
+            if !reach(target, p, step, end, thick) {
+                return;
+            }
+            ellipse_y(target, p, hr, vr, mask, |x, y, z, block_y| {
+                (x * x + z * z) * widths[(block_y + 63) as usize] as f64 + y * y / 6. >= 1.
+            });
+        }
+    }
+}
 #[derive(Debug, PartialEq, Eq)]
 pub struct Trace {
     pub origin: (i32, i32),
@@ -372,6 +485,7 @@ pub struct Trace {
 }
 pub struct CaveCarvers {
     profiles: [CaveProfile; 2],
+    canyon: Option<CanyonProfile>,
 }
 impl CaveCarvers {
     pub fn load(r: &mut crate::assets::Reference) -> Result<Self> {
@@ -380,7 +494,12 @@ impl CaveCarvers {
                 CaveProfile::load(r, "cave")?,
                 CaveProfile::load(r, "cave_extra_underground")?,
             ],
+            canyon: None,
         })
+    }
+    pub fn enable_canyon(mut self, r: &mut crate::assets::Reference) -> Result<Self> {
+        self.canyon = Some(CanyonProfile::load(r)?);
+        Ok(self)
     }
     pub fn generate(&self, seed: u64, target: (i32, i32)) -> (Mask, Vec<Trace>) {
         let mut mask = Mask::new();
@@ -402,21 +521,52 @@ impl CaveCarvers {
                         next: r.long(),
                     });
                 }
+                if let Some(profile) = self.canyon.as_ref() {
+                    let index = 2;
+                    let mut r =
+                        Legacy::feature(seed.wrapping_add(index as u64), origin.0, origin.1);
+                    let start = profile.start(&mut r);
+                    if start {
+                        profile.carve(&mut r, target, origin, &mut mask)
+                    }
+                    trace.push(Trace {
+                        origin,
+                        index,
+                        start,
+                        next: r.long(),
+                    });
+                }
             }
         }
         (mask, trace)
     }
     pub fn verify(&self, dir: &Path) -> Result<String> {
         let (mut rows, mut cells, mut starts) = (0, 0, 0);
-        for (cx, cz) in [
-            (0, 0),
-            (1, 0),
-            (64, 176),
-            (88, 144),
-            (-184, 432),
-            (-5, 4),
-            (7, -11),
-        ] {
+        let chunks = if self.canyon.is_some() {
+            &[
+                (-24, -17),
+                (-24, -10),
+                (-23, -10),
+                (-24, 8),
+                (-24, 10),
+                (-24, 11),
+                (-24, 12),
+                (-23, 7),
+                (-23, 10),
+                (-23, 16),
+            ][..]
+        } else {
+            &[
+                (0, 0),
+                (1, 0),
+                (64, 176),
+                (88, 144),
+                (-184, 432),
+                (-5, 4),
+                (7, -11),
+            ][..]
+        };
+        for &(cx, cz) in chunks {
             let (mask, tr) = self.generate(2641, (cx, cz));
             let expected = std::fs::read_to_string(dir.join(format!("schedule_{cx}_{cz}.tsv")))
                 .map_err(|e| e.to_string())?;
@@ -433,7 +583,12 @@ impl CaveCarvers {
                     || t.index != index
                     || t.start != start
                     || t.next != next
-                    || v[4] != self.profiles[index].name
+                    || v[4]
+                        != if index == 2 {
+                            "canyon"
+                        } else {
+                            &self.profiles[index].name
+                        }
                 {
                     return Err(format!("Source cave trace ({cx},{cz}) {l}: {t:?}"));
                 }
@@ -487,6 +642,24 @@ fn source_cave_mask_if_supplied() {
     println!(
         "{}",
         CaveCarvers::load(&mut r)
+            .unwrap()
+            .verify(Path::new(&dir))
+            .unwrap()
+    );
+}
+
+#[test]
+fn source_canyon_mask_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_CANYON_CARVER_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    println!(
+        "{}",
+        CaveCarvers::load(&mut r)
+            .unwrap()
+            .enable_canyon(&mut r)
             .unwrap()
             .verify(Path::new(&dir))
             .unwrap()

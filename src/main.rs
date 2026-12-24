@@ -19,6 +19,7 @@ mod mining;
 mod nbt;
 mod ore_feature;
 mod palette;
+mod powder;
 mod registry;
 mod render;
 mod shader_runtime;
@@ -925,7 +926,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if live_form_source {
                         assert!(restored.has_source_terrain());
                         let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
-                        assert!(text.contains("generator overworld_source_cave_ore_v7"));
+                        assert!(text.contains("generator overworld_source_all_carvers_ore_v8"));
                     }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
@@ -2337,7 +2338,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             .enable_badlands(true)?
                             .enable_iceberg(true)?,
                     );
-                    let mut cave_after = new_normal_world(&cfg, 2641)?;
+                    let mut cave_after = World::new_source(
+                        open_source_terrain(&cfg, 2641)?
+                            .enable_iron(true)?
+                            .enable_copper(true)?
+                            .enable_ordered(true)?
+                            .enable_badlands(true)?
+                            .enable_iceberg(true)?
+                            .enable_caves(true)?,
+                    );
                     assert_ne!(cave_before.get(target[0], target[1], target[2]), AIR);
                     assert_eq!(cave_after.get(target[0], target[1], target[2]), AIR);
                     let mut cave_camera = bad_camera.clone();
@@ -2375,6 +2384,177 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             .contains("generator overworld_source_cave_ore_v7")
                     );
                     fs::write(dir.join("native-cave-proof.txt"),format!("{cave_report}source_cave_changed_states={changed}\nactual_source_cave_viewpoint={camera:?}\nsource_cave_target={target:?}\nsource_cave_yaw={yaw}\nsave_restore_v7=true\nlegacy_v1_v6_preserved=true\n")).map_err(|e|e.to_string())?;
+                    let canyon_reference = path
+                        .with_file_name("milestone-114dev-canyon-reference")
+                        .join("all-carved");
+                    let mut canyon_pre = open_source_terrain(&cfg, 2641)?
+                        .enable_badlands(true)?
+                        .enable_iceberg(true)?
+                        .enable_caves(true)?;
+                    let mut canyon_post = open_source_terrain(&cfg, 2641)?
+                        .enable_badlands(true)?
+                        .enable_iceberg(true)?
+                        .enable_caves(true)?
+                        .enable_canyon(true)?;
+                    let canyon_report = canyon_post.verify_cave_materials(&canyon_reference)?;
+                    let (camera, yaw, target, changed) =
+                        worldgen::SourceTerrain::cave_showcase(&mut canyon_pre, &mut canyon_post)?;
+                    let mut canyon_before = World::new_source(
+                        open_source_terrain(&cfg, 2641)?
+                            .enable_iron(true)?
+                            .enable_copper(true)?
+                            .enable_ordered(true)?
+                            .enable_badlands(true)?
+                            .enable_iceberg(true)?
+                            .enable_caves(true)?,
+                    );
+                    let mut canyon_after = new_normal_world(&cfg, 2641)?;
+                    assert_ne!(canyon_before.get(target[0], target[1], target[2]), AIR);
+                    assert_eq!(canyon_after.get(target[0], target[1], target[2]), AIR);
+                    let mut canyon_camera = bad_camera.clone();
+                    canyon_camera.x = camera[0] as f32 + 0.5;
+                    canyon_camera.y = camera[1] as f32;
+                    canyon_camera.z = camera[2] as f32 + 0.5;
+                    canyon_camera.yaw = yaw;
+                    canyon_camera.pitch = 0.;
+                    canyon_camera.motion_position = None;
+                    // This canyon opens a new interior that was solid in v7.
+                    // A camera inside solid rock is not a meaningful comparison image.
+                    if canyon_before.get(camera[0], camera[1], camera[2]) == AIR
+                        && canyon_before.get(camera[0], camera[1] + 1, camera[2]) == AIR
+                    {
+                        renderer.sync(&mut canyon_before, &canyon_camera);
+                        if let Some(e) = canyon_before.source_error() {
+                            return Err(e);
+                        }
+                        renderer.draw(&canyon_before, &canyon_camera, 1280, 720);
+                        Renderer::capture(&dir.join("native-canyon-before.bmp"), 1280, 720)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    renderer.sync(&mut canyon_after, &canyon_camera);
+                    if let Some(e) = canyon_after.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&canyon_after, &canyon_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-canyon-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let save = dir.join("native-canyon-overworld.xyo");
+                    canyon_after
+                        .save(&save, &canyon_camera)
+                        .map_err(|e| e.to_string())?;
+                    let (reopened, _) =
+                        World::restore_with_source(&save, |seed| open_source_terrain(&cfg, seed))
+                            .map_err(|e| e.to_string())?;
+                    assert_eq!(reopened.get(target[0], target[1], target[2]), AIR);
+                    assert!(
+                        fs::read_to_string(&save)
+                            .map_err(|e| e.to_string())?
+                            .contains("generator overworld_source_all_carvers_ore_v8")
+                    );
+                    fs::write(dir.join("native-canyon-proof.txt"),format!("{canyon_report}source_canyon_changed_states_three_view_chunks={changed}\nactual_source_canyon_viewpoint={camera:?}\nsource_canyon_target={target:?}\nsource_canyon_yaw={yaw}\nsave_restore_v8=true\nlegacy_v1_v7_preserved=true\n")).map_err(|e|e.to_string())?;
+                    let powder_path = path.with_file_name("milestone-115dev-powder-snow-reference");
+                    let powder_report =
+                        powder::verify(&powder_path.join("source-powder-snow.tsv"))?
+                            + &powder::verify_travel(
+                                &powder_path.join("source-powder-travel.tsv"),
+                            )?;
+                    assert_eq!(canyon_after.get(-464, 71, -236), POWDER_SNOW);
+                    if let Some(e) = canyon_after.source_error() {
+                        return Err(e);
+                    }
+                    // Native QA fixture exercises exact bucket, cold damage and save/reopen
+                    // on a bounded source model; canyon screenshot is unmodified Normal terrain.
+                    let mut powder_scene = World::new_flat(
+                        2641,
+                        world::FlatSpec {
+                            min: -64,
+                            height: 384,
+                            layers: vec![STONE; 165],
+                        },
+                    );
+                    for x in -1..=1 {
+                        for z in -1..=1 {
+                            for y in 101..=102 {
+                                assert!(powder_scene.set((x, y, z), POWDER_SNOW));
+                            }
+                        }
+                    }
+                    let mut frozen = powder_scene.spawn();
+                    frozen.x = 0.5;
+                    frozen.y = 101.;
+                    frozen.z = 0.5;
+                    frozen.yaw = 0.;
+                    frozen.pitch = 0.;
+                    frozen.motion_position = Some([0.5, 101., 0.5]);
+                    frozen.motion_velocity = Some([0., -0.08 * 0.98f32 as f64, 0.]);
+                    frozen.grounded = true;
+                    frozen.food = 10;
+                    frozen.saturation = 0.;
+                    for _ in 0..160 {
+                        powder_scene.travel_tick_controls(
+                            &mut frozen,
+                            0.,
+                            0.,
+                            false,
+                            false,
+                            false,
+                            true,
+                        );
+                    }
+                    assert_eq!(frozen.snow.frozen, powder::FULL_FREEZE);
+                    assert_eq!(frozen.health, 19.);
+                    renderer.sync(&mut powder_scene, &frozen);
+                    renderer.draw(&powder_scene, &frozen, 1280, 720);
+                    Renderer::capture(&dir.join("native-powder-frozen.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let snow_save = dir.join("native-powder-world.xyo");
+                    powder_scene
+                        .save(&snow_save, &frozen)
+                        .map_err(|e| e.to_string())?;
+                    let (mut powder_scene, mut frozen_reopen) =
+                        World::restore(&snow_save).map_err(|e| e.to_string())?;
+                    assert_eq!(frozen.snow, frozen_reopen.snow);
+                    assert_eq!(frozen_reopen.health, 19.);
+                    frozen_reopen.x = 0.5;
+                    frozen_reopen.y = 103.;
+                    frozen_reopen.z = 0.5;
+                    frozen_reopen.motion_position = Some([0.5, 103., 0.5]);
+                    frozen_reopen.pitch = -90.;
+                    frozen_reopen.selected = 0;
+                    frozen_reopen.set_inventory_stack(27, ItemStack::new(BUCKET, 1));
+                    assert!(powder_scene.interact_item(&mut frozen_reopen, true));
+                    assert_eq!(frozen_reopen.hotbar[0], POWDER_SNOW_BUCKET);
+                    frozen_reopen.x = 3.5;
+                    frozen_reopen.y = 101.;
+                    frozen_reopen.z = 0.5;
+                    frozen_reopen.motion_position = Some([3.5, 101., 0.5]);
+                    frozen_reopen.motion_velocity = Some([0., -0.08 * 0.98f32 as f64, 0.]);
+                    for _ in 0..70 {
+                        powder_scene.travel_tick_controls(
+                            &mut frozen_reopen,
+                            0.,
+                            0.,
+                            false,
+                            false,
+                            false,
+                            true,
+                        );
+                    }
+                    assert_eq!(frozen_reopen.snow.frozen, 0);
+                    // Pose camera above the fixture, while preserving the actual filled bucket.
+                    frozen_reopen.x = 0.5;
+                    frozen_reopen.y = 103.;
+                    frozen_reopen.z = 0.5;
+                    frozen_reopen.motion_position = Some([0.5, 103., 0.5]);
+                    frozen_reopen.pitch = -90.;
+                    renderer.sync(&mut powder_scene, &frozen_reopen);
+                    renderer.draw(&powder_scene, &frozen_reopen, 1280, 720);
+                    Renderer::capture(&dir.join("native-powder-bucket.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    assert!(powder_scene.interact_item(&mut frozen_reopen, true));
+                    assert_eq!(frozen_reopen.hotbar[0], BUCKET);
+                    assert_eq!(powder_scene.get(0, 102, 0), POWDER_SNOW);
+                    fs::write(dir.join("native-powder-proof.txt"),powder_report+"actual_source_normal_powder=true\nsource_material_at_previous_blocker=true\nnative_frozen_ticks=140\nnative_frozen_health=19\nnative_powder_save_reopen=true\nnative_bucket_pickup_and_place=true\noriginal_powder_outline_and_hearts=true\n").map_err(|e|e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {
@@ -6068,6 +6248,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         eye_water: false,
                         pose: PlayerPose::Standing,
                         swimming: false,
+                        snow: Default::default(),
                         camera_eye_override: None,
                         x: 0.5,
                         y: 47.3,
@@ -6141,6 +6322,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         eye_water: false,
                         pose: PlayerPose::Standing,
                         swimming: false,
+                        snow: Default::default(),
                         camera_eye_override: None,
                         x: -0.5,
                         y: 46.25 - 1.62,
@@ -6240,6 +6422,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         eye_water: false,
                         pose: PlayerPose::Standing,
                         swimming: false,
+                        snow: Default::default(),
                         camera_eye_override: None,
                         x: 0.5,
                         y: 54.25 - 1.62,

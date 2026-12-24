@@ -36,6 +36,8 @@ pub(crate) fn item_id(name: &str) -> Option<u8> {
         "cooked_beef" => Some(COOKED_BEEF),
         "bucket" => Some(BUCKET),
         "water_bucket" => Some(WATER_BUCKET),
+        "powder_snow" => Some(POWDER_SNOW),
+        "powder_snow_bucket" => Some(POWDER_SNOW_BUCKET),
         "lava_bucket" => Some(LAVA_BUCKET),
         _ => CATALOG
             .iter()

@@ -2865,6 +2865,7 @@ pub struct SourceTerrain {
     badlands_noise: Option<[Normal; 3]>,
     iceberg: Option<([Normal; 3], IcebergTemperature)>,
     caves: Option<crate::carver::CaveCarvers>,
+    canyon_enabled: bool,
     decorated_origins: std::collections::BTreeSet<(i32, i32)>,
     decoration_cells: std::collections::BTreeMap<
         (i32, i32),
@@ -2908,6 +2909,7 @@ impl SourceTerrain {
             badlands_noise: None,
             iceberg: None,
             caves: None,
+            canyon_enabled: false,
             decorated_origins: Default::default(),
             decoration_cells: Default::default(),
             iron_origins: Default::default(),
@@ -3031,16 +3033,30 @@ impl SourceTerrain {
         }
         Ok(self)
     }
+    pub fn enable_canyon(mut self, enabled: bool) -> Result<Self> {
+        if enabled {
+            let caves = self
+                .caves
+                .take()
+                .ok_or("Canyon requires prior source cave profiles")?;
+            self.caves = Some(caves.enable_canyon(&mut self.reference)?);
+            self.canyon_enabled = true;
+        }
+        Ok(self)
+    }
     pub fn enable_latest(self) -> Result<Self> {
         self.enable_iron(true)?
             .enable_copper(true)?
             .enable_ordered(true)?
             .enable_badlands(true)?
             .enable_iceberg(true)?
-            .enable_caves(true)
+            .enable_caves(true)?
+            .enable_canyon(true)
     }
     pub fn generator_marker(&self) -> &'static str {
-        if self.caves.is_some() && self.ordered_enabled {
+        if self.canyon_enabled && self.ordered_enabled {
+            "overworld_source_all_carvers_ore_v8"
+        } else if self.caves.is_some() && self.ordered_enabled {
             "overworld_source_cave_ore_v7"
         } else if self.iceberg.is_some() && self.ordered_enabled {
             "overworld_source_surface_extensions_ore_v6"
@@ -3843,15 +3859,20 @@ impl SourceTerrain {
         use crate::world::AIR;
         let mut best = None;
         let mut changed = 0;
-        for (cx, cz) in [
-            (0, 0),
-            (1, 0),
-            (64, 176),
-            (88, 144),
-            (-184, 432),
-            (-5, 4),
-            (7, -11),
-        ] {
+        let chunks = if post.canyon_enabled {
+            &[(-24, -17), (-24, -10), (-23, -10)][..]
+        } else {
+            &[
+                (0, 0),
+                (1, 0),
+                (64, 176),
+                (88, 144),
+                (-184, 432),
+                (-5, 4),
+                (7, -11),
+            ][..]
+        };
+        for &(cx, cz) in chunks {
             let a = pre.raw_chunk((cx, cz))?;
             let b = post.raw_chunk((cx, cz))?;
             changed += a.iter().zip(b.iter()).filter(|(a, b)| a != b).count();
@@ -3859,8 +3880,8 @@ impl SourceTerrain {
             for x in 1..15 {
                 for z in 1..15 {
                     for y in -60..300 {
-                        if a[at(x, z, y)] != AIR
-                            || a[at(x, z, y + 1)] != AIR
+                        if (!post.canyon_enabled
+                            && (a[at(x, z, y)] != AIR || a[at(x, z, y + 1)] != AIR))
                             || b[at(x, z, y)] != AIR
                             || b[at(x, z, y + 1)] != AIR
                             || a[at(x, z, y - 1)] == AIR
@@ -3913,15 +3934,31 @@ impl SourceTerrain {
             .ok_or("Missing source caves")?
             .verify(dir)?;
         let mut n = 0;
-        for (cx, cz) in [
-            (0, 0),
-            (1, 0),
-            (64, 176),
-            (88, 144),
-            (-184, 432),
-            (-5, 4),
-            (7, -11),
-        ] {
+        let chunks = if self.canyon_enabled {
+            &[
+                (-24, -17),
+                (-24, -10),
+                (-23, -10),
+                (-24, 8),
+                (-24, 10),
+                (-24, 11),
+                (-24, 12),
+                (-23, 7),
+                (-23, 10),
+                (-23, 16),
+            ][..]
+        } else {
+            &[
+                (0, 0),
+                (1, 0),
+                (64, 176),
+                (88, 144),
+                (-184, 432),
+                (-5, 4),
+                (7, -11),
+            ][..]
+        };
+        for &(cx, cz) in chunks {
             let raw = self.raw_chunk((cx, cz))?;
             let expected = std::fs::read_to_string(dir.join(format!("carved_{cx}_{cz}.tsv")))
                 .map_err(|e| e.to_string())?;
@@ -3942,8 +3979,21 @@ impl SourceTerrain {
                 n += 1;
             }
         }
+        let powder_cells = if self.canyon_enabled {
+            let chunk = self.raw_chunk((-24, 12))?;
+            let count = chunk
+                .iter()
+                .filter(|&&b| b == crate::world::POWDER_SNOW)
+                .count();
+            if count != 31 {
+                return Err(format!("Powder snow source material count {count}"));
+            }
+            count
+        } else {
+            0
+        };
         Ok(format!(
-            "{report}source_cave_material_cells={n}\nsource_cave_material_mismatches=0\n"
+            "{report}source_cave_material_cells={n}\nsource_cave_material_mismatches=0\nsource_cave_powder_snow_cells={powder_cells}\n"
         ))
     }
     pub fn verify_iceberg(pre: &mut Self, post: &mut Self, dir: &Path) -> Result<String> {
@@ -4262,6 +4312,30 @@ fn source_cave_materials_if_supplied() {
         .enable_iceberg(true)
         .unwrap()
         .enable_caves(true)
+        .unwrap();
+    println!("{}", full.verify_cave_materials(&dir).unwrap());
+}
+
+#[test]
+fn source_canyon_materials_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_CANYON_CARVER_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir
+        .parent()
+        .unwrap()
+        .with_file_name("milestone-39dev-biome-reference");
+    let mut full = SourceTerrain::open(&jar, None, &table, 2641)
+        .unwrap()
+        .enable_badlands(true)
+        .unwrap()
+        .enable_iceberg(true)
+        .unwrap()
+        .enable_caves(true)
+        .unwrap()
+        .enable_canyon(true)
         .unwrap();
     println!("{}", full.verify_cave_materials(&dir).unwrap());
 }

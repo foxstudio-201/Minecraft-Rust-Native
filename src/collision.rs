@@ -79,11 +79,41 @@ pub fn sweep(b: Bounds, d: [f64; 3], boxes: &[Bounds]) -> [f64; 3] {
     moved
 }
 pub(crate) fn groups(w: &World, b: Bounds, filter: bool) -> Vec<Bounds> {
+    groups_snow(w, b, filter, None)
+}
+fn groups_snow(
+    w: &World,
+    b: Bounds,
+    filter: bool,
+    context: Option<(f64, f64, bool, bool)>,
+) -> Vec<Bounds> {
     let mut out = Vec::new();
     for z in (b.min[2].floor() as i32 - 1)..=(b.max[2].floor() as i32 + 1) {
         for x in (b.min[0].floor() as i32 - 1)..=(b.max[0].floor() as i32 + 1) {
             for y in (b.min[1].floor() as i32 - 1)..=(b.max[1].floor() as i32 + 1) {
                 let v = w.get(x, y, z);
+                if v == POWDER_SNOW {
+                    let height = context.map_or(0., |(feet, fall, boots, descending)| {
+                        crate::powder::collision_height(
+                            fall,
+                            feet - y as f64,
+                            boots,
+                            descending,
+                            false,
+                            false,
+                        )
+                    });
+                    if height > 0. {
+                        let a = Bounds {
+                            min: [x as f64, y as f64, z as f64],
+                            max: [x as f64 + 1., y as f64 + height, z as f64 + 1.],
+                        };
+                        if !filter || b.intersects(a) {
+                            out.push(a)
+                        }
+                    }
+                    continue;
+                }
                 if plant(v) {
                     continue;
                 }
@@ -254,10 +284,20 @@ pub fn verify_sneak(path: &Path) -> Result<String, String> {
     ))
 }
 pub fn resolve(w: &World, b: Bounds, d: [f64; 3], ground: bool, max_step: f32) -> [f64; 3] {
+    resolve_snow(w, b, d, ground, max_step, None)
+}
+pub fn resolve_snow(
+    w: &World,
+    b: Bounds,
+    d: [f64; 3],
+    ground: bool,
+    max_step: f32,
+    context: Option<(f64, f64, bool, bool)>,
+) -> [f64; 3] {
     if d == [0.; 3] {
         return d;
     }
-    let boxes = groups(w, b.expanded(d), true);
+    let boxes = groups_snow(w, b.expanded(d), true, context);
     let clip = sweep(b, d, &boxes);
     let landed = d[1] != clip[1] && d[1] < 0.;
     if max_step <= 0. || !landed && !ground || d[0] == clip[0] && d[2] == clip[2] {
@@ -272,7 +312,7 @@ pub fn resolve(w: &World, b: Bounds, d: [f64; 3], ground: bool, max_step: f32) -
     if !landed {
         broad = broad.expanded([0., -0.000009999999747378752, 0.]);
     }
-    let step_boxes = groups(w, broad, true);
+    let step_boxes = groups_snow(w, broad, true, context);
     let mut heights = Vec::new();
     for s in &step_boxes {
         for coord in [s.min[1], s.max[1]] {
@@ -416,6 +456,7 @@ pub fn verify_walk(path: &Path, out: &Path) -> Result<String, String> {
         eye_water: false,
         pose: PlayerPose::Standing,
         swimming: false,
+        snow: Default::default(),
         camera_eye_override: None,
         x: 0.5,
         y: 101.,
