@@ -74,6 +74,7 @@ pub fn game_state(b: NativeId) -> &'static State {
         || crate::tall_grass::is_tall(b)
         || crate::fern::is_fern(b)
         || b != LEAVES && crate::oak_leaves::is_leaf(b)
+        || crate::decorators::is_decorator(b)
     {
         return crate::source_catalog::installed()
             .expect("Lichen source registry")
@@ -230,6 +231,9 @@ pub fn game_state(b: NativeId) -> &'static State {
 }
 static GAME_IDS: OnceLock<BTreeMap<StateId, NativeId>> = OnceLock::new();
 pub fn gameplay(s: &State) -> Option<NativeId> {
+    if let Some(b) = crate::decorators::state_id(&s.name, &s.properties) {
+        return Some(b);
+    }
     if s.name == "minecraft:oak_leaves" {
         let distance = s.properties.get("distance")?.parse::<u8>().ok()?;
         if !(1..=7).contains(&distance) || s.properties.len() != 3 {

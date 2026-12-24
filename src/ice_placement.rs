@@ -11,7 +11,8 @@ struct Support {
 static PROFILE: OnceLock<Result<BTreeMap<String, Support>, String>> = OnceLock::new();
 fn paths() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     #[cfg(test)]
-    if let Ok(d) = std::env::var("XYO_FERN_REFERENCE")
+    if let Ok(d) = std::env::var("XYO_FALLEN_OAK_REFERENCE")
+        .or_else(|_| std::env::var("XYO_FERN_REFERENCE"))
         .or_else(|_| std::env::var("XYO_TALL_GRASS_REFERENCE"))
         .or_else(|_| std::env::var("XYO_FREEZE_SURFACE_REFERENCE"))
     {
@@ -53,9 +54,9 @@ fn load() -> Result<BTreeMap<String, Support>, String> {
     let a = std::fs::read(a).map_err(|e| e.to_string())?;
     let b = std::fs::read(b).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&a))
-        != "cfabf9ab1cac296be325434c6db7bcb2f9cfee1556729501c9a8639e8bc5860d"
+        != "1cbc86cc847daa619c71b8b7c8285d639ff4137202bdcf856059a4f415eff50a"
         || format!("{:x}", Sha256::digest(&b))
-            != "a69591e833088b917974d34c0c96ebe13e71b7f90402eec81a12281f0269b21a"
+            != "ec5ea80b3b52e1798f82c9b49db14a6d823874785165baac8db475533c9f441c"
     {
         return Err("Ice placement profile hash mismatch".into());
     }
@@ -80,7 +81,7 @@ fn load() -> Result<BTreeMap<String, Support>, String> {
             return Err("Duplicate placement profile".into());
         }
     }
-    if out.len() != 476 {
+    if out.len() != 510 {
         return Err("Incomplete placement profile".into());
     }
     Ok(out)

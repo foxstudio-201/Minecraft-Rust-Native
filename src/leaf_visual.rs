@@ -45,6 +45,12 @@ impl Colors {
             if count!=result.biome.len()*3{return Err(format!("Incomplete leaf color oracle {count}/{}",result.biome.len()*3));}
             eprintln!("source_leaf_color_java_match={count}");
         }
+        if let Ok(path)=std::env::var("XYO_VINE_COLOR_REFERENCE"){
+            let rows=std::fs::read_to_string(path).map_err(|e|e.to_string())?;let mut count=0;
+            for row in rows.lines(){let f=row.split('\t').collect::<Vec<_>>();if f.len()!=5||f[1]!="Block{minecraft:vine}"||f[2]!="48b518"{return Err(format!("Unexpected vine tint source row {row}"))}
+                let rgb=result.uniform(f[0]);let expected=format!("{:02x}{:02x}{:02x}",rgb[0],rgb[1],rgb[2]);if expected!=f[3]||expected!=f[4]{return Err(format!("Vine biome color mismatch: {row} native={expected}"))}count+=1;
+            }if count!=result.biome.len(){return Err("Incomplete vine source biome colors".into())}eprintln!("source_vine_color_java_match={count}");
+        }
         Ok(result)
     }
     pub(crate) fn uniform(&self,biome:&str)->[u8;3]{
@@ -53,7 +59,7 @@ impl Colors {
     pub(crate) fn world(&self,w:&World,p:Pos,b:NativeId,cache:&mut HashMap<Pos,[u8;3]>)->[f32;3]{
         let state=crate::palette::game_state(b);
         let rgb=match state.name.as_str(){
-            "minecraft:oak_leaves"=>{
+            "minecraft:oak_leaves"|"minecraft:vine"=>{
                 let mut sum=[0u32;3];
                 for z in p.2-2..=p.2+2 {for x in p.0-2..=p.0+2{
                     let rgb=*cache.entry((x,p.1,z)).or_insert_with(||{

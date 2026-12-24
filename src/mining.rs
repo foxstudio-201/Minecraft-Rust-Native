@@ -41,6 +41,8 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "stone" => Some((1.50000000f32, false)),
         "oak_log" => Some((2.00000000f32, true)),
         "oak_leaves" => Some((0.200000003f32, true)),
+        "vine" => Some((0.2, true)),
+        "brown_mushroom" | "red_mushroom" => Some((0., true)),
         "sand" => Some((0.500000000f32, true)),
         "oak_planks" => Some((2.00000000f32, true)),
         "bedrock" => Some((-1.00000000f32, true)),
@@ -133,6 +135,7 @@ pub struct Loot {
     tall_grass: bool,
     fern: bool,
     large_fern: bool,
+    decorator: bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
     by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
@@ -599,6 +602,7 @@ impl Loot {
             tall_grass: crate::tall_grass::source_loot(r),
             fern: crate::fern::source_small_loot(r),
             large_fern: crate::fern::source_loot(r),
+            decorator: crate::decorators::source_loot(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
@@ -918,6 +922,11 @@ impl Controller {
             && name == "minecraft:copper_ore"
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
         let leaf = loot.leaf && crate::oak_leaves::is_leaf(state);
+        let decorator = crate::decorators::is_decorator(state);
+        if decorator && !loot.decorator {
+            self.abort();
+            return false;
+        }
         let wheat = loot.wheat && wheat(state);
         let canonical_state = redstone_unlit(state);
         let correct_deep = deep_ore_name(state).is_some()
@@ -932,13 +941,15 @@ impl Controller {
             } else {
                 state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
             });
-        let Some(items) = (if tall || large_fern || fern || copper || random || leaf || wheat {
-            Some(&[][..])
-        } else if tool_item(selected.id) {
-            loot.tool_drops_for(state, selected.id)
-        } else {
-            loot.drops(state)
-        }) else {
+        let Some(items) =
+            (if tall || large_fern || fern || copper || random || leaf || wheat || decorator {
+                Some(&[][..])
+            } else if tool_item(selected.id) {
+                loot.tool_drops_for(state, selected.id)
+            } else {
+                loot.drops(state)
+            })
+        else {
             self.abort();
             return false;
         };
@@ -1002,6 +1013,12 @@ impl Controller {
         if done {
             if tall_items.id != AIR {
                 w.spawn_drop(pos, tall_items);
+            }
+            if decorator {
+                let drop = crate::decorators::drop(state, selected.id == crate::lichen::SHEARS);
+                if drop.id != AIR {
+                    w.spawn_drop(pos, drop);
+                }
             }
             if tool_item(selected.id) {
                 p.set_inventory_stack(

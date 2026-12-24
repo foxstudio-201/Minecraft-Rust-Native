@@ -54,6 +54,9 @@ pub fn is_flat(id: NativeId) -> bool {
                 | crate::tall_grass::ITEM
                 | crate::fern::FERN_ITEM
                 | crate::fern::ITEM
+                | crate::decorators::VINE_ITEM
+                | crate::decorators::BROWN_ITEM
+                | crate::decorators::RED_ITEM
                 | crate::lichen::LICHEN_ITEM
                 | crate::lichen::SHEARS
                 | crate::lichen_interactions::BONE_MEAL
@@ -214,6 +217,9 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
             (crate::tall_grass::ITEM, "tall_grass"),
             (crate::fern::FERN_ITEM, "fern"),
             (crate::fern::ITEM, "large_fern"),
+            (crate::decorators::VINE_ITEM, "vine"),
+            (crate::decorators::BROWN_ITEM, "brown_mushroom"),
+            (crate::decorators::RED_ITEM, "red_mushroom"),
         ])
     {
         let initial: Value =
@@ -268,6 +274,24 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
             }
             let tint =
                 assets::tint_map(r, "assets/minecraft/textures/colormap/grass.png", 0.5, 1.0)?;
+            for p in image.rgba.chunks_exact_mut(4) {
+                for i in 0..3 {
+                    p[i] = (p[i] as u16 * tint[i] as u16 / 255) as u8;
+                }
+            }
+        }
+        if id == crate::decorators::VINE_ITEM {
+            if initial["model"]["tints"]
+                != serde_json::json!([{"type":"minecraft:constant","value":-12012264}])
+            {
+                return Err("Unexpected original vine item tint".into());
+            }
+            let v = -12012264i32 as u32;
+            let tint = [
+                ((v >> 16) & 255) as u8,
+                ((v >> 8) & 255) as u8,
+                (v & 255) as u8,
+            ];
             for p in image.rgba.chunks_exact_mut(4) {
                 for i in 0..3 {
                     p[i] = (p[i] as u16 * tint[i] as u16 / 255) as u8;

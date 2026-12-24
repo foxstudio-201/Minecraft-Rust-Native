@@ -911,6 +911,7 @@ fn build_model_examples(
     r: &mut Reference,
     tile_keys: &mut Vec<Vec<Layer>>,
     grass: [u8; 3],
+    foliage: [u8; 3],
     report: &mut String,
 ) -> Result<BTreeMap<String, Vec<ModelQuad>>> {
     let mut cases: Vec<(String, &str, BTreeMap<String, String>)> = Vec::new();
@@ -1042,15 +1043,36 @@ fn build_model_examples(
             ));
         }
     }
+    for mask in 0..32u8 {
+        let id = crate::decorators::vine_id(mask);
+        let (_, p) = crate::decorators::name(id).unwrap();
+        cases.push((format!("vine/{mask}"), "vine", p));
+    }
+    for n in ["red_mushroom", "brown_mushroom"] {
+        cases.push((n.into(), n, BTreeMap::new()));
+    }
     let mut models = BTreeMap::new();
     for (key, name, p) in cases {
         let state = r.json(&format!("assets/minecraft/blockstates/{name}.json"))?;
         let mut mesh = Vec::new();
         for v in variants(&state, &p)? {
-            mesh.extend(bake_variant(r, v, tile_keys, grass)?);
+            mesh.extend(bake_variant(
+                r,
+                v,
+                tile_keys,
+                if name == "vine" { [255;3] } else { grass },
+            )?);
         }
         if mesh.is_empty() {
             return Err(format!("No faces in source model {key}"));
+        }
+        if matches!(name,"vine"|"red_mushroom"|"brown_mushroom")&&r.packs.is_empty(){
+            let expected=if name=="vine"{let m=key.strip_prefix("vine/").unwrap().parse::<u8>().unwrap();if m==0{10}else{m.count_ones() as usize*2}}else{4};
+            let path=format!("assets/minecraft/textures/block/{name}.png");
+            if mesh.len()!=expected||mesh.iter().any(|q|q.ambient_occlusion||q.cull_face.is_some()||q.tint_index!=(if name=="vine"{Some(0)}else{None})||tile_keys[q.tile].len()!=1||tile_keys[q.tile][0].path!=path||tile_keys[q.tile][0].tint!=[255;3]||q.uv.iter().any(|v|v.iter().any(|&a|a!=0.&&a!=1.))){
+                return Err(format!("Source decorator model mesh/UV/tint/culling differs: {key}"));
+            }
+            report.push_str(&format!("source_decorator_visual={key} quads={expected} raw_texture={path} original_tint_index={} source_uv_corners=true ambient_occlusion=false\n",name=="vine"));
         }
         let min = mesh
             .iter()
@@ -1246,7 +1268,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     let t = biome["temperature"].as_f64().unwrap_or(0.8);
     let h = biome["downfall"].as_f64().unwrap_or(0.4);
     let grass = tint_map(r, "assets/minecraft/textures/colormap/grass.png", t, h)?;
-    let foliage = [72,181,24];
+    let foliage = tint_map(r, "assets/minecraft/textures/colormap/foliage.png", t, h)?;let item_foliage=[72u8,181,24];
     let mut faces = [[Face::default(); 6]; 9];
     let mut tile_keys: Vec<Vec<Layer>> = Vec::new();
     let mut report = String::new();
@@ -1302,8 +1324,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                     &m.textures,
                 )?;
                 let tint = if v.get("tintindex").is_some() {
-                    if *block == "oak_leaves" {
-                        foliage
+                    if *block == "oak_leaves" { item_foliage
                     } else {
                         grass
                     }
@@ -1331,7 +1352,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             report.push_str(&format!("block={block} state={selector:?} model={id} face={face} uv={:?} rotation={rot} layers={}\n",faces[i+1][f].uv,layers.iter().map(|l|format!("{} tint={:?}",l.path,l.tint)).collect::<Vec<_>>().join(" + ")));
         }
     }
-    let mut models = build_model_examples(r, &mut tile_keys, grass, &mut report)?;
+    let mut models = build_model_examples(r, &mut tile_keys, grass, foliage, &mut report)?;
     let mut weights = BTreeMap::new();
     let leaf_colors=crate::leaf_visual::Colors::load(r)?;
     for b in crate::world::playable_block_ids().filter(|&b|crate::oak_leaves::is_leaf(b)){
@@ -1499,56 +1520,68 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     let mut leaf_mips=Vec::new();
     let mut leaf_mip_tiles=vec![false;tile_keys.len()];
-    // Mips are a separate source leaf atlas, retaining original level0 RGB under alpha0.
-    // Other textures remain byte-identical, and overrides without supported metadata
-    // remain in their original level0 path rather than receiving invented filtering.
+    // Vanilla source cutout atlas for all eligible static, single-layer untinted
+    // terrain sprites. Layered/baked-tint, animated, translucent, and opaque
+    // paths retain their prior rendering until their source pipelines are audited.
     if size.is_power_of_two() && size>=16 {
         for level in 0..=4{leaf_mips.push(vec![0;(width>>level)*(size>>level)*4]);}
-        for (key,mesh) in &models{
-            if !key.starts_with("leaf/"){continue;}
-            for quad in mesh{
-                let tile=quad.tile;
-                if leaf_mip_tiles[tile]{continue;}
-                let layers=&tile_keys[tile];
-                if layers.len()!=1 || layers[0].tint!=[255;3] || animated.contains_key(&layers[0].path){continue;}
-                let path=&layers[0].path;
-                let strategy=r.read(&format!("{path}.mcmeta")).ok().and_then(|raw|serde_json::from_slice::<Value>(&raw).ok())
-                    .and_then(|j|j["texture"]["mipmap_strategy"].as_str().map(str::to_owned));
-                let img=&images[path];
-                if strategy.as_deref()!=Some("dark_cutout")||!img.width.is_power_of_two()||img.width<16{
-                    report.push_str(&format!("source_leaf_mip_pending={path} strategy={strategy:?}\n"));
-                    continue;
-                }
-                let mip=crate::leaf_mipmap::dark_cutout(&img.rgba,img.width,img.height,4);
-                use sha2::{Sha256,Digest};
-                let expected=std::env::var("XYO_LEAF_MIP_REFERENCE").ok().map(|p|std::fs::read_to_string(p)).transpose().map_err(|e|e.to_string())?;
-                for (level,src) in mip.iter().enumerate(){
-                    if r.packs.is_empty() {
-                        if let Some(rows)=expected.as_ref(){
-                            let species=path.strip_prefix("assets/minecraft/textures/block/").and_then(|p|p.strip_suffix("_leaves.png")).ok_or("Unexpected source leaf mip texture")?;
-                            let expected=rows.lines().find_map(|row|{
-                                let f=row.split('\t').collect::<Vec<_>>();
-                                if f.len()==6&&f[0]==species&&f[1]==level.to_string(){Some(f[4])}else{None}
-                            }).ok_or("Missing Java source leaf mip row")?;
-                            let actual=format!("{:x}",Sha256::digest(src));
-                            if actual!=expected{return Err(format!("Leaf mip source mismatch {path} level {level}: {actual} {expected}"));}
-                        }
+        let expected=std::env::var("XYO_LEAF_MIP_REFERENCE").ok().map(|p|std::fs::read_to_string(p)).transpose().map_err(|e|e.to_string())?;
+        let decorator_expected=std::env::var("XYO_DECORATOR_MIP_REFERENCE").ok().map(|p|std::fs::read_to_string(p)).transpose().map_err(|e|e.to_string())?;
+        let all_expected=std::env::var("XYO_ALL_CUTOUT_MIP_REFERENCE").ok().map(|p|std::fs::read_to_string(p)).transpose().map_err(|e|e.to_string())?;
+        use crate::leaf_mipmap::{Strategy,source_mips};
+        use sha2::{Sha256,Digest};
+        let mut count=0;
+        for (tile,layers) in tile_keys.iter().enumerate(){
+            if layers.len()!=1 || layers[0].tint!=[255;3] || animated.contains_key(&layers[0].path){continue;}
+            let path=&layers[0].path;
+            if !path.starts_with("assets/minecraft/textures/block/"){continue;}
+            let img=&images[path];
+            let meta=r.read(&format!("{path}.mcmeta")).ok().and_then(|raw|serde_json::from_slice::<Value>(&raw).ok());
+            let strategy=meta.as_ref().and_then(|j|j["texture"]["mipmap_strategy"].as_str());
+            let Some(strategy)=Strategy::parse(strategy) else {report.push_str(&format!("source_cutout_mip_pending={path} unsupported metadata\n"));continue;};
+            let strategy=strategy.resolved(&img.rgba);
+            let bias=meta.as_ref().and_then(|j|j["texture"]["alpha_cutoff_bias"].as_f64()).unwrap_or(0.) as f32;
+            if !matches!(strategy,Strategy::Cutout|Strategy::StrictCutout|Strategy::DarkCutout)||!img.width.is_power_of_two()||img.width<16||(img.rgba.chunks_exact(4).any(|p|p[3]!=0&&p[3]!=255)&&!(strategy==Strategy::DarkCutout&&path.ends_with("_leaves.png")))||bias!=0.{continue;}
+            let mip=source_mips(&img.rgba,img.width,img.height,4,strategy,bias);
+            let name=path.strip_prefix("assets/minecraft/textures/block/").and_then(|p|p.strip_suffix(".png"));
+            for (level,src) in mip.iter().enumerate(){
+                if r.packs.is_empty() {
+                    if let Some(rows)=all_expected.as_ref(){
+                        let want=rows.lines().find_map(|row|{
+                            let f=row.split('\t').collect::<Vec<_>>();
+                            if f.len()>=5&&f[0]==path&&f[1]==level.to_string(){Some(f[4])}else{None}
+                        }).ok_or_else(||format!("Missing broad Java source mip {path} level {level}"))?;
+                        let actual=format!("{:x}",Sha256::digest(src));
+                        if actual!=want{return Err(format!("Broad source mip mismatch {path} level {level}: {actual} {want}"));}
                     }
-                    let src_size=img.width>>level;
-                    let dest_size=size>>level;
-                    let dest_width=width>>level;
-                    for y in 0..dest_size{for x in 0..dest_size{
-                        let src_at=((y*src_size/dest_size)*src_size+x*src_size/dest_size)*4;
-                        let dst_at=(y*dest_width+tile*dest_size+x)*4;
-                        leaf_mips[level][dst_at..dst_at+4].copy_from_slice(&src[src_at..src_at+4]);
-                    }}
-                    report.push_str(&format!("source_leaf_mip={path} level={level} sha256={:x}\n",Sha256::digest(src)));
+                    let row=if let Some(species)=name.and_then(|p|p.strip_suffix("_leaves")){
+                        expected.as_ref().map(|rows|(rows,species))
+                    }else if matches!(name,Some("vine"|"red_mushroom"|"brown_mushroom")){
+                        decorator_expected.as_ref().map(|rows|(rows,name.unwrap()))
+                    }else{None};
+                    if let Some((rows,species))=row{
+                        let want=rows.lines().find_map(|row|{
+                            let f=row.split('\t').collect::<Vec<_>>();
+                            if f.len()==6&&f[0]==species&&f[1]==level.to_string(){Some(f[4])}else{None}
+                        }).ok_or("Missing Java source mip row")?;
+                        let actual=format!("{:x}",Sha256::digest(src));
+                        if actual!=want{return Err(format!("Source mip mismatch {path} level {level}: {actual} {want}"));}
+                    }
                 }
-                leaf_mip_tiles[tile]=true;
+                let src_size=img.width>>level;let dest_size=size>>level;let dest_width=width>>level;
+                for y in 0..dest_size{for x in 0..dest_size{
+                    let src_at=((y*src_size/dest_size)*src_size+x*src_size/dest_size)*4;
+                    let dst_at=(y*dest_width+tile*dest_size+x)*4;
+                    leaf_mips[level][dst_at..dst_at+4].copy_from_slice(&src[src_at..src_at+4]);
+                }}
+                report.push_str(&format!("source_cutout_mip={path} strategy={strategy:?} level={level} sha256={:x}\n",Sha256::digest(src)));
             }
+            leaf_mip_tiles[tile]=true;count+=1;
         }
+        report.push_str(&format!("source_static_single_layer_cutout_atlas_tiles={count}\n"));
+        if all_expected.is_some()&&r.packs.is_empty(){eprintln!("source_static_cutout_mip_java_match_tiles={count} levels={}",count*5);}
     }
-    report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nitem_default_foliage_tint={foliage:?}\n",images.len(),tile_keys.len(),width,size));
+    report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nplains_tint_foliage={foliage:?}\nitem_default_foliage_tint={item_foliage:?}\n",images.len(),tile_keys.len(),width,size));
     let hud = HudAssets {
         table_gui:png(r.read("assets/minecraft/textures/gui/container/crafting_table.png")?)?,
  furnace_gui:png(r.read("assets/minecraft/textures/gui/container/furnace.png")?)?,

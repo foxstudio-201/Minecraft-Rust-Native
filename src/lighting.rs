@@ -91,7 +91,7 @@ pub struct Uniforms {
     pub night_color: [f32; 3],
 }
 impl Uniforms {
-    fn packed(self) -> [f32; 24] {
+    pub(crate) fn packed(self) -> [f32; 24] {
         let mut p = [0.; 24];
         p[..6].copy_from_slice(&[
             self.sky,

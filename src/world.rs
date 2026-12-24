@@ -125,6 +125,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::tall_grass::is_tall(b)
         || crate::fern::is_fern(b)
         || crate::oak_leaves::is_leaf(b)
+        || crate::decorators::is_decorator(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -144,6 +145,8 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
             crate::fern::UPPER,
         ])
         .chain(crate::oak_leaves::START..crate::oak_leaves::END)
+        .chain([crate::decorators::BROWN, crate::decorators::RED])
+        .chain(crate::decorators::VINE_START..=crate::decorators::VINE_END)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -419,7 +422,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 134] = [
+pub const CATALOG: [NativeId; 137] = [
     GRASS,
     DIRT,
     STONE,
@@ -554,6 +557,9 @@ pub const CATALOG: [NativeId; 134] = [
     crate::tall_grass::ITEM,
     crate::fern::FERN_ITEM,
     crate::fern::ITEM,
+    crate::decorators::VINE_ITEM,
+    crate::decorators::BROWN_ITEM,
+    crate::decorators::RED_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -737,6 +743,7 @@ pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
     if b == AIR
         || fluid_state(b).is_some()
         || crate::oak_leaves::is_leaf(b)
+        || crate::decorators::is_decorator(b)
         || b == POWDER_SNOW
         || b == crate::ice_block::BLOCK
         || crystal_state(b).is_some()
@@ -1677,6 +1684,12 @@ impl World {
                 }
             }
 
+            if let Some(next) = crate::decorators::update(self, v, id, p) {
+                let drop = crate::decorators::drop(id, false);
+                if self.set(v, next) && next == AIR && drop.id != AIR {
+                    self.spawn_drop(v, drop);
+                }
+            }
             if let Some(next) = crate::ice_placement::update_neighbor(self, v, id, p) {
                 self.set(v, next);
             }
@@ -2067,7 +2080,11 @@ impl World {
     }
     pub fn model_key(&self, p: Pos, b: NativeId) -> Option<String> {
         if crate::oak_leaves::is_leaf(b){return Some(format!("leaf/{b}"));}
-        if let Some(key) = crate::tall_grass::model_key(b).or_else(|| crate::fern::model_key(b)) {
+        if let Some(key) = crate::tall_grass::model_key(b)
+            .or_else(|| crate::fern::model_key(b))
+            .or_else(|| crate::decorators::model(b))
+        {
+
             return Some(key);
         }
         if let Some(l) = crate::lichen::profile(b) {
@@ -2108,7 +2125,10 @@ impl World {
     }
     pub fn occupied_mask(&self, p: Pos) -> u8 {
         let b = self.get(p.0, p.1, p.2);
-        if crate::lichen::is_lichen(b) || crate::pointed::profile(b).is_some() {
+        if crate::lichen::is_lichen(b)
+            || crate::pointed::profile(b).is_some()
+            || crate::decorators::is_decorator(b)
+        {
             return 0;
         }
         if let Some((f, top)) = stair_state(b) {
@@ -2125,6 +2145,9 @@ impl World {
     }
     pub fn boxes(&self, p: Pos) -> [Option<Box3>; 8] {
         let b = self.get(p.0, p.1, p.2);
+        if let Some(shape) = crate::decorators::boxes(b) {
+            return shape;
+        }
         if let Some(l) = crate::lichen::profile(b) {
             return l.boxes;
         }
@@ -2185,7 +2208,7 @@ impl World {
     }
     pub fn collision_boxes(&self, p: Pos) -> [Option<Box3>; 8] {
         let b = self.get(p.0, p.1, p.2);
-        if crate::lichen::is_lichen(b) {
+        if crate::lichen::is_lichen(b) || crate::decorators::is_decorator(b) {
             return [None; 8];
         }
         if let Some(n) = snow_layer(b) {
@@ -2659,6 +2682,9 @@ impl World {
                                     | crate::tall_grass::ITEM
                                     | crate::fern::FERN_ITEM
                                     | crate::fern::ITEM
+                                    | crate::decorators::VINE_ITEM
+                                    | crate::decorators::BROWN_ITEM
+                                    | crate::decorators::RED_ITEM
                             )
                     {
                         return true;
@@ -2835,6 +2861,9 @@ impl World {
             || held == crate::lichen_interactions::BONE_MEAL
         {
             return false;
+        }
+        if crate::decorators::item(held) {
+            return crate::decorators::place(self, p, h.block, h.face, held);
         }
         if held == LEAVES {
             return crate::oak_leaves::place(self, h.block, h.face);

@@ -13,7 +13,8 @@ struct State {
 static TABLE: OnceLock<Result<BTreeMap<String, State>, String>> = OnceLock::new();
 fn load() -> Result<BTreeMap<String, State>, String> {
     #[cfg(test)]
-    let dir = std::env::var("XYO_FERN_REFERENCE")
+    let dir = std::env::var("XYO_FALLEN_OAK_REFERENCE")
+        .or_else(|_| std::env::var("XYO_FERN_REFERENCE"))
         .or_else(|_| std::env::var("XYO_TALL_GRASS_REFERENCE"))
         .or_else(|_| std::env::var("XYO_ICE_BLOCK_REFERENCE"))
         .ok()
@@ -30,7 +31,7 @@ fn load() -> Result<BTreeMap<String, State>, String> {
     };
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&bytes))
-        != "ac7e242c28f146ba83874cb1ccd93dd146c30cabce425bf7feebbae7aabb3179"
+        != "ecb172f19020fafdec8321ee3666ad1a1c21eb5e3d1b2c0f98acc4a8d711e717"
     {
         return Err("Source ice profile hash".into());
     }
@@ -67,7 +68,7 @@ fn load() -> Result<BTreeMap<String, State>, String> {
             _ => return Err("Unknown source ice row".into()),
         }
     }
-    if map.len() != 484 {
+    if map.len() != 518 {
         return Err("Incomplete source ice profile".into());
     }
     Ok(map)
@@ -123,7 +124,7 @@ fn source_ice_block_profiles_when_supplied() {
         return;
     };
     let m = load().unwrap();
-    assert_eq!(m.len(), 484);
+    assert_eq!(m.len(), 518);
     let mut w = World::new_flat(
         2641,
         FlatSpec {
@@ -165,7 +166,7 @@ fn source_ice_block_profiles_when_supplied() {
     assert_eq!(block_friction(BLOCK), 0.98);
     assert_eq!(crate::mining::hardness("minecraft:ice"), Some((0.5, true)));
     println!(
-        "source_ice_profiles=484 native_support_cases={n} friction=0.98 hardness=0.5 light_dampening=1"
+        "source_ice_profiles=518 native_support_cases={n} friction=0.98 hardness=0.5 light_dampening=1"
     );
 }
 #[test]

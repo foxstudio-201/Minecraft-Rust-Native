@@ -506,3 +506,168 @@ fn source_fancy_oak_feature_fixture_when_supplied() {
     assert_eq!((count, writes), (336, 40793));
     println!("source_fancy_oak_direct_runs={count} exact_source_writes={writes}");
 }
+// Original Fallen Oak feature: source data validation and a deterministic numerical model.
+// Runtime placement is deliberately not connected until all decorator block states are playable.
+impl OakSpec {
+    pub fn verify_fallen(r: &mut crate::assets::Reference) -> Result<(), String> {
+        let v = r.base_json("data/minecraft/worldgen/feature/fallen_oak_tree.json")?;
+        if v != serde_json::json!({"type":"minecraft:fallen_tree","log_decorators":[{"type":"minecraft:attached_to_logs","block_provider":{"type":"minecraft:weighted","entries":[{"data":"minecraft:red_mushroom","weight":2},{"data":"minecraft:brown_mushroom","weight":1}]},"directions":["up"],"probability":0.1}],"log_length":{"type":"minecraft:uniform","max_inclusive":7,"min_inclusive":4},"stump_decorators":[{"type":"minecraft:trunk_vine"}],"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}}})
+        {
+            return Err("Unexpected fallen oak feature".into());
+        }
+        Ok(())
+    }
+    pub fn place_fallen(
+        &self,
+        p: Pos,
+        r: &mut impl OreRandom,
+        base: &impl Fn(Pos) -> NativeId,
+        solid_top: &impl Fn(Pos) -> bool,
+    ) -> BTreeMap<Pos, NativeId> {
+        use crate::source_catalog::BLOCK_BASE as B;
+        let mut w = BTreeMap::new();
+        w.insert(p, LOG);
+        for (dx, dz, id) in [(-1, 0, 10520), (1, 0, 10535), (0, -1, 10532), (0, 1, 10528)] {
+            let a = (p.0 + dx, p.1, p.2 + dz);
+            if r.next_int(3) > 0 && base(a) == AIR {
+                w.insert(a, B + id);
+            }
+        }
+        let (dx, dz) = [(0, -1), (1, 0), (0, 1), (-1, 0)][r.next_int(4) as usize];
+        let count = 2 + r.next_int(4) as i32;
+        let gap = 2 + r.next_int(2) as i32;
+        let mut start = (p.0 + dx * gap, p.1 + 1, p.2 + dz * gap);
+        let read = |a| w.get(&a).copied().unwrap_or_else(|| base(a));
+        for _ in 0..6 {
+            if self.valid(read(start)) && solid_top((start.0, start.1 - 1, start.2)) {
+                break;
+            }
+            start.1 -= 1;
+        }
+        let mut logs = Vec::new();
+        let mut ground_gap = 0;
+        for i in 0..count {
+            let a = (start.0 + i * dx, start.1, start.2 + i * dz);
+            if !self.valid(read(a)) {
+                return w;
+            }
+            if solid_top((a.0, a.1 - 1, a.2)) {
+                ground_gap = 0
+            } else {
+                ground_gap += 1;
+                if ground_gap > 2 {
+                    return w;
+                }
+            }
+            logs.push(a);
+        }
+        for &a in &logs {
+            w.insert(a, if dx != 0 { LOG_X } else { LOG_Z });
+        }
+        // The original decorator receives a HashSet copied in bucket order, then stably sorts by Y.
+        // The source feature contains at most five logs, so the initial Java bucket count stays at 16.
+        logs.sort_by_key(|&(x, y, z)| {
+            let h = y
+                .wrapping_add(z.wrapping_mul(31))
+                .wrapping_mul(31)
+                .wrapping_add(x) as u32;
+            (h ^ (h >> 16)) & 15
+        });
+        for i in (1..logs.len()).rev() {
+            let j = r.next_int((i + 1) as u32) as usize;
+            logs.swap(i, j);
+        }
+        for a in logs {
+            let _dir = r.next_int(1);
+            let b = (a.0, a.1 + 1, a.2);
+            if r.next_float() <= 0.1 && w.get(&b).copied().unwrap_or_else(|| base(b)) == AIR {
+                let raw = if r.next_int(3) < 2 { 3829 } else { 3828 };
+                w.insert(b, B + raw);
+            }
+        }
+        w
+    }
+}
+#[test]
+fn source_fallen_oak_feature_fixture_when_supplied() {
+    let Ok(d) = std::env::var("XYO_FALLEN_OAK_REFERENCE") else {
+        return;
+    };
+    use crate::source_catalog::BLOCK_BASE as B;
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let spec = OakSpec::load(&mut r).unwrap();
+    OakSpec::verify_fallen(&mut r).unwrap();
+    let mut expected = BTreeMap::new();
+    let mut got = BTreeMap::new();
+    let mut count = 0;
+    let mut writes = 0;
+    let mut previous = String::new();
+    for l in std::fs::read_to_string(std::path::Path::new(&d).join("source-fallen-oak-feature.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "F" => {
+                assert_eq!(got, expected, "{previous}");
+                expected.clear();
+                got.clear();
+                let scene = v[1].parse::<i32>().unwrap();
+                let seed = v[2].parse::<i64>().unwrap() as u64;
+                let mut rng = crate::ore_feature::DecorationRandom::new(seed);
+                assert_eq!(v[3], "true");
+                let base = |a: Pos| fixture((a.0 - 8, a.1 - 111, a.2 - 8), scene);
+                let w = spec.place_fallen((8, 111, 8), &mut rng, &base, &|a| {
+                    matches!(base(a), GRASS | STONE) || base(a) == terrain_id("podzol").unwrap()
+                });
+                got = w
+                    .into_iter()
+                    .filter(|(a, b)| base(*a) != *b)
+                    .map(|(a, b)| ((a.0 - 8, a.1 - 111, a.2 - 8), b))
+                    .collect();
+                assert_eq!(rng.next_long() as i64, v[4].parse::<i64>().unwrap(), "{l}");
+                assert_eq!(got.len(), v[5].parse::<usize>().unwrap(), "{l}");
+                previous = l.to_owned();
+                count += 1;
+            }
+            "B" => {
+                let b = match v[4] {
+                    "Block{minecraft:oak_log}[axis=y]" => LOG,
+                    "Block{minecraft:oak_log}[axis=x]" => LOG_X,
+                    "Block{minecraft:oak_log}[axis=z]" => LOG_Z,
+                    "Block{minecraft:red_mushroom}" => B + 3829,
+                    "Block{minecraft:brown_mushroom}" => B + 3828,
+                    "Block{minecraft:vine}[east=true,north=false,south=false,up=false,west=false]" => {
+                        B + 10520
+                    }
+                    "Block{minecraft:vine}[east=false,north=false,south=false,up=false,west=true]" => {
+                        B + 10535
+                    }
+                    "Block{minecraft:vine}[east=false,north=false,south=true,up=false,west=false]" => {
+                        B + 10532
+                    }
+                    "Block{minecraft:vine}[east=false,north=true,south=false,up=false,west=false]" => {
+                        B + 10528
+                    }
+                    _ => panic!("{l}"),
+                };
+                expected.insert(
+                    (
+                        v[1].parse().unwrap(),
+                        v[2].parse().unwrap(),
+                        v[3].parse().unwrap(),
+                    ),
+                    b,
+                );
+                writes += 1;
+            }
+            _ => panic!("{l}"),
+        }
+    }
+    assert_eq!(got, expected, "{previous}");
+    assert_eq!((count, writes), (336, 2457));
+    println!(
+        "source_fallen_oak_direct_runs={count} source_writes={writes} source_rng_and_decorations_exact=true"
+    );
+}

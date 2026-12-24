@@ -50,7 +50,8 @@ fn load() -> Result<Data, String> {
     let shapes = std::fs::read(path.join("source-lichen-shapes.tsv")).map_err(|e| e.to_string())?;
     let support_path = path.clone();
     #[cfg(test)]
-    let support_path = std::env::var("XYO_FERN_REFERENCE")
+    let support_path = std::env::var("XYO_FALLEN_OAK_REFERENCE")
+        .or_else(|_| std::env::var("XYO_FERN_REFERENCE"))
         .or_else(|_| std::env::var("XYO_TALL_GRASS_REFERENCE"))
         .or_else(|_| std::env::var("XYO_FREEZE_SURFACE_REFERENCE"))
         .or_else(|_| std::env::var("XYO_POINTED_REFERENCE"))
@@ -61,7 +62,7 @@ fn load() -> Result<Data, String> {
     if format!("{:x}", Sha256::digest(&shapes))
         != "361a87efc72f7e2bf8c7365dbee1be10a16393f3b9c4c67ce5ed48a3fcdc79b1"
         || format!("{:x}", Sha256::digest(&support))
-            != "9fad18676be9f55754d6e1d08220735e74d0565b4bec27d4a8322835ac5d9fc1"
+            != "d1f59dd300d1b72c509fcb44f845dc30609d0800e2d9f87736e6e7f4c0b4c97b"
     {
         return Err("Lichen source fixture hash mismatch".into());
     }
@@ -162,7 +163,7 @@ fn load() -> Result<Data, String> {
     }
     if d.by_mask.iter().any(Option::is_none)
         || d.by_id.iter().any(Option::is_none)
-        || d.support.len() != 476
+        || d.support.len() != 510
     {
         return Err("Incomplete lichen source data".into());
     }

@@ -286,6 +286,12 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     if local == "oak_leaves" && id == crate::lichen::SHEARS {
         return Some((15.0, true));
     }
+    if local == "vine" && id == crate::lichen::SHEARS {
+        return Some((2.0, true));
+    }
+    if matches!(local, "vine" | "brown_mushroom" | "red_mushroom") {
+        return Some((1.0, true));
+    }
     if matches!(local, "tall_grass" | "fern" | "large_fern") {
         return Some((1.0, false));
     }

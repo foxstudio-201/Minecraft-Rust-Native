@@ -272,14 +272,14 @@ fn mesh(
                                 l.flat_sample((x, y, z), (x + n[0], y + n[1], z + n[2]), q.shade)
                             });
                             let output =
-                                if crate::oak_leaves::is_leaf(b)&&leaf_mip_tiles.get(q.tile)==Some(&true){
+                                if leaf_mip_tiles.get(q.tile)==Some(&true){
                                     &mut leaf_mesh
                                 } else if b == crate::ice_block::BLOCK && translucent_tiles[q.tile] {
                                     &mut ice_mesh
                                 } else {
                                     &mut out
                                 };
-                            let tint=if crate::oak_leaves::is_leaf(b)&&q.tint_index==Some(0){leaf_colors.world(w,(x,y,z),b,&mut leaf_cache)}else{[1.;3]};
+                            let tint=if (crate::oak_leaves::is_leaf(b)||crate::decorators::vine(b).is_some())&&q.tint_index==Some(0){leaf_colors.world(w,(x,y,z),b,&mut leaf_cache)}else{[1.;3]};
                             output.push(Vertex {
                                 tint,
                                 pos: [
@@ -319,7 +319,9 @@ fn mesh(
                             }
                             l.flat_sample((x, y, z), (x + n[0], y + n[1], z + n[2]), shade)
                         });
-                        out.push(Vertex {
+                        let face=face_data[if b>=SLAB_BOTTOM{PLANK as usize}else{b as usize}][f];
+                        let output=if leaf_mip_tiles.get(face.tile)==Some(&true){&mut leaf_mesh}else{&mut out};
+                        output.push(Vertex {
                             tint:[1.;3],
                             pos: [x as f32 + v[0], y as f32 + v[1], z as f32 + v[2]],
                             uv: assets::uv(
@@ -607,7 +609,7 @@ impl Renderer {
                 glTexParameteri(GL_TEXTURE_2D,0x813D,4); // GL_TEXTURE_MAX_LEVEL
                 for (level,data) in atlas.leaf_mips.iter().enumerate(){
                     glTexImage2D(GL_TEXTURE_2D,level as i32,GL_RGBA as i32,atlas.width>>level,atlas.height>>level,0,GL_RGBA,GL_UNSIGNED_BYTE,data.as_ptr().cast());
-                    if std::env::var_os("XYO_LEAF_MIP_REFERENCE").is_some(){
+                    if std::env::var_os("XYO_LEAF_MIP_REFERENCE").is_some()||std::env::var_os("XYO_DECORATOR_MIP_REFERENCE").is_some(){
                         let mut roundtrip=vec![0u8;data.len()];
                         glGetTexImage(GL_TEXTURE_2D,level as i32,GL_RGBA,GL_UNSIGNED_BYTE,roundtrip.as_mut_ptr().cast());
                         assert_eq!(glGetError(),GL_NO_ERROR,"Source leaf mip GPU upload/readback level {level}");
@@ -865,6 +867,12 @@ impl Renderer {
     }
     pub fn clear_weather_frame(&mut self) {
         self.weather_frame = None;
+    }
+    pub fn source_weather_gpu_table_compare(&self, original:&[[u8;3];256])->Result<(usize,u8),String>{
+        let actual=self.proof_lighting.as_ref().ok_or("No actual live lightmap table")?;
+        let(mut changed,mut max)=(0usize,0u8);
+        for (a,b) in actual.table.iter().zip(original){for k in 0..3{let d=a[k].abs_diff(b[k]);changed+=usize::from(d!=0);max=max.max(d);}}
+        Ok((changed,max))
     }
     pub fn source_weather_environment_matches(
         &self,
@@ -2187,6 +2195,9 @@ impl Renderer {
                         | crate::tall_grass::ITEM
                         | crate::fern::FERN_ITEM
                         | crate::fern::ITEM
+                        | crate::decorators::VINE_ITEM
+                        | crate::decorators::RED_ITEM
+                        | crate::decorators::BROWN_ITEM
                 )
             {
                 if let Some((tex, _, _)) = self.flat_models.get(&b) {

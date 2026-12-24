@@ -1278,6 +1278,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let sky=sky_source.as_ref().ok_or("Source sky missing")?;
             let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             source_light_visual_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            source_weather_visual_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
             if let Some(ui)=startup_ui.as_ref(){
                 let mut opt=startup::NativeOptions::default();
                 let(gamma_tab,ao_tab)=startup::test_source_lighting_controls(&mut opt)?;
@@ -1289,6 +1290,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             }else{return Err("Source UI not loaded".into());}
             fs::write(dir.join("light-visual-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;
             return Ok(())
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_FALLEN_OAK_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            fallen_oak_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("fallen-oak-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
         }
         if let Some(dir) = cfg
             .proof
@@ -12155,6 +12169,7 @@ unsafe fn pointed_gen_world_proof(
         Ok(())
     }
 }
+mod decorators;
 mod fern;
 mod freeze_surface;
 mod grass_gen;
@@ -13667,6 +13682,152 @@ unsafe fn fancy_oak_world_proof(
         Ok(())
     }
 }
+#[inline(never)]
+unsafe fn fallen_oak_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::decorators as d;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original fallen oak reference missing")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let spec = oak_tree::OakSpec::load(&mut r)?;
+        oak_tree::OakSpec::verify_fallen(&mut r)?;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 8, -93 * 16 + 8);
+        let mut p = w.spawn();
+        p.x = x as f32 + 0.5;
+        p.y = 113.;
+        p.z = z as f32 + 0.5;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        for dx in -13..=13 {
+            for dz in -13..=13 {
+                for y in 110..=117 {
+                    w.set((x + dx, y, z + dz), AIR);
+                }
+                w.set((x + dx, 110, z + dz), GRASS);
+            }
+        }
+        let mut chosen = None;
+        for seed in -31i32..1000 {
+            let mut rng = crate::ore_feature::DecorationRandom::new(seed as u64);
+            let t = spec.place_fallen((x, 111, z), &mut rng, &|a| w.get(a.0, a.1, a.2), &|a| {
+                crate::ice_placement::sturdy_face(&w, a, 4)
+            });
+            let logs = t.values().filter(|&&b| b == LOG_X || b == LOG_Z).count();
+            let vines = t.values().filter(|&&b| d::vine(b).is_some()).count();
+            let fungus = t
+                .values()
+                .filter(|&&b| matches!(b, d::BROWN | d::RED))
+                .count();
+            if logs >= 3 && vines >= 2 && fungus >= 1 {
+                chosen = Some((seed, t));
+                break;
+            }
+        }
+        let (seed, tree) = chosen.ok_or("No original fallen oak with vine and mushroom")?;
+        let logs = tree.values().filter(|&&b| b == LOG_X || b == LOG_Z).count();
+        let vines = tree.values().filter(|&&b| d::vine(b).is_some()).count();
+        let mushrooms = tree
+            .values()
+            .filter(|&&b| matches!(b, d::BROWN | d::RED))
+            .count();
+        for (&a, &b) in &tree {
+            if !d::is_decorator(b) {
+                w.set(a, b);
+            }
+        }
+        for (&a, &b) in &tree {
+            if d::is_decorator(b) {
+                w.set(a, b);
+            }
+        }
+        for (&a, &b) in &tree {
+            assert_eq!(w.get(a.0, a.1, a.2), b);
+        }
+        let cx = tree.keys().map(|a| a.0 as f32).sum::<f32>() / tree.len() as f32;
+        let cz = tree.keys().map(|a| a.2 as f32).sum::<f32>() / tree.len() as f32;
+        p.x = cx - 6.;
+        p.z = cz + 8.;
+        p.y = 113.5;
+        p.yaw = 36.87;
+        p.pitch = -19.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fallen-oak-direct-feature.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let save = dir.join("fallen-oak-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 1);
+        for (&a, &b) in &tree {
+            assert_eq!(w.get(a.0, a.1, a.2), b);
+        }
+        w.set((x, 111, z), AIR);
+        for (&a, &b) in &tree {
+            if d::vine(b).is_some() {
+                assert_eq!(w.get(a.0, a.1, a.2), AIR)
+            } else if a != (x, 111, z) {
+                assert_eq!(w.get(a.0, a.1, a.2), b)
+            }
+        }
+        assert!(w.drops.is_empty());
+        p.x = cx - 6.;
+        p.z = cz + 8.;
+        p.y = 113.5;
+        p.yaw = 36.87;
+        p.pitch = -19.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-fallen-oak-reopened-support-removed.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        // Same actual Normal world, separate diagnostic placement after lifecycle proof.
+        for (&at,_) in &tree{w.set(at,AIR);}
+        w.drops.clear(); // Only this isolated QA fixture after old action evidence; no gameplay path change.
+        let (vx,vy,vz)=(x,111,z);
+        for (dx,b) in [(-3,d::vine_id(8)),(0,d::RED),(3,d::BROWN)]{
+            let at=(vx+dx,vy,vz);w.set(at,AIR);w.set((at.0,at.1-1,at.2),terrain_id("podzol").unwrap());
+            if dx==-3 {w.set((at.0,at.1,at.2-1),LOG);}
+            w.set(at,b);assert_eq!(w.get(at.0,at.1,at.2),b,"Diagnostic source decorator placement");
+        }
+        w.clock.total=6000;
+        p.x=vx as f32+0.5;p.y=vy as f32-1.12;p.yaw=0.;p.pitch=0.;p.z=vz as f32+8.5;
+        w.stream(p.x,p.z,2);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);
+        Renderer::capture(&dir.join("native-decorator-mip-close.bmp"),1280,720).map_err(|e|e.to_string())?;
+        p.x=vx as f32+6.5;p.z=vz as f32+6.5;p.yaw=-45.;
+        w.stream(p.x,p.z,2);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);
+        Renderer::capture(&dir.join("native-decorator-mip-side.bmp"),1280,720).map_err(|e|e.to_string())?;
+        p.x=vx as f32+2.5;p.yaw=0.;
+        p.z=vz as f32+39.5;w.stream(p.x,p.z,2);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);
+        Renderer::capture(&dir.join("native-decorator-mip-distance.bmp"),1280,720).map_err(|e|e.to_string())?;
+        fs::write(dir.join("native-decorator-visual-proof.txt"),format!("normal_source_world=true diagnostic_placed_blocks=vine_north,red_mushroom,brown_mushroom actual_source_cutout_sampler=true near_camera_x={} far_camera_x={} camera_eye_y={} near_z={} far_z={} fov=70 viewport=1280x720 time=6000 source_atlas_mips=true\n",vx as f32+0.5,p.x,p.y+1.62,vz as f32+8.5,p.z)).map_err(|e|e.to_string())?;
+        fs::write(dir.join("native-fallen-oak-proof.txt"),format!("normal_source_world=true diagnostic_platform=true direct_source_fallen_oak_feature=true natural_selector_not_enabled=true seed={seed} original_fallen_logs={logs} original_vines={vines} original_mushrooms={mushrooms} save_reopen_exact=true removing_stump_removes_vines=true no_duplicate_drop=true mushroom_preserved=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
 
 unsafe fn source_light_visual_world_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
     let mut w=new_normal_world(cfg,2641)?;
@@ -13731,3 +13892,34 @@ fn verify_source_light_room(renderer:&Renderer,w:&World,stage:&str)->Result<(),S
     eprintln!("source_room_actual_lightmap_levels_match={stage}:{count}");
     Ok(())
 }
+
+
+unsafe fn source_weather_visual_world_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();p.x=0.5;p.y=68.;p.z=0.5;p.yaw=20.;p.pitch=-8.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;w.clock.total=6000;
+ w.weather.raining=true;w.weather.rain_time=1000;w.weather.thunder_time=1000;for _ in 0..128{w.tick_environment();}
+ let (rain,thunder)=w.weather.sample(0.37);let sample=env.sample(0,w.clock.total,rain,thunder)?;
+ let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Source weather lightmap missing")?;let mut r=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;let original=lighting::sources(&mut r)?;
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);assert_eq!(live.flicker.value.to_bits(),0f32.to_bits());
+ assert_eq!(w.clock.total,6128,"Original weather reference tick");assert_eq!(rain.to_bits(),1f32.to_bits());assert_eq!(thunder.to_bits(),0f32.to_bits());
+ let uniforms=[sample.lightmap(0.,0.5),sample.lightmap(0.,0.)];
+ let source_path=std::env::var("XYO_SOURCE_WEATHER_UNIFORMS").map_err(|_|"Independent source Java weather uniform oracle is required")?;
+ let txt=std::fs::read_to_string(source_path).map_err(|e|e.to_string())?;let mut compared=0;
+ for line in txt.lines().filter(|l|l.starts_with("0.5\t")||l.starts_with("0.0\t")){let f=line.split('\t').collect::<Vec<_>>();if f.len()!=25{return Err("Invalid source weather uniform row".into())}let i=if f[0]=="0.5"{0}else{1};for(k,a)in uniforms[i].packed().iter().enumerate(){let b=f[k+1].parse::<f32>().map_err(|e|e.to_string())?;if a.to_bits()!=b.to_bits(){return Err(format!("Original Java weather uniform mismatch gamma {} index {} native {} source {}",f[0],k,a,b));}compared+=1;}}
+ assert_eq!(compared,48,"Two complete source weather uniform rows");eprintln!("source_java_weather_uniforms_exact={compared}");
+ let(report,tables)=lighting::gpu_cases(&original.lightmap,dir,&uniforms,"source-weather-official-lightmap","actual_26_4_1_weather_gamma_default_and_moody_same_inputs")?;fs::write(dir.join("source-weather-official-lightmap-proof.txt"),report).map_err(|e|e.to_string())?;
+ let mut proof=format!("normal_source_world=true seed=2641 weather=rain clock={} partial=0.37 rain={} thunder={} client_flicker=0 same_camera=true original_gpu_table=true\n",w.clock.total,rain,thunder);
+ let mut rows=String::from("gamma\ttime\train\tthunder\tflicker\tsky\tblock\tnight\tdarkness\tboss\tbrightness\tblock_r\tblock_g\tblock_b\tsky_r\tsky_g\tsky_b\tambient_r\tambient_g\tambient_b\tnight_r\tnight_g\tnight_b\n");
+ for (i,(label,gamma)) in [("default",0.5f32),("moody",0.)].into_iter().enumerate(){
+  renderer.set_source_visual_options(true,gamma);live.refresh_at(renderer,&mut w,&p,env,sky,moon,0.37)?;assert_eq!(renderer.source_gamma(),gamma);renderer.sync(&mut w,&p);renderer.prepare_weather(&w,&p,0.37)?;
+  let counts=renderer.weather_counts();assert!(counts.0[0]>0,"Actual source ocean must render rain");
+  let u=uniforms[i];let mut cpu=[[0u8;3];256];for sk in 0..16{for bl in 0..16{cpu[sk*16+bl]=lighting::sample(u,bl as u8,sk as u8).map(|v|(v*255.).round().clamp(0.,255.)as u8);}}
+  let state=sky.sample_world(&w,&mut biome_visual::BiomeVisualCache::new(),p.eye().map(f64::from),w.clock.total,rain,thunder)?;
+  assert!(renderer.source_weather_environment_matches(state,cpu),"Live weather source environment mismatch gamma={gamma}");
+  let(changed,max)=renderer.source_weather_gpu_table_compare(&tables[i])?;assert!(max<=1,"Original GPU live weather table mismatch gamma={gamma}, max={max}");
+  proof.push_str(&format!("gamma={gamma} actual_source_weather_environment_matches=true rain_columns={} original_gpu_table_entries=256 changed_channels={changed} max_channel_error={max}\n",counts.0[0]));
+  let fields=[gamma,w.clock.total as f32,rain,thunder,0.,u.sky,u.block,u.night,u.darkness,u.boss,u.brightness,u.block_tint[0],u.block_tint[1],u.block_tint[2],u.sky_color[0],u.sky_color[1],u.sky_color[2],u.ambient[0],u.ambient[1],u.ambient[2],u.night_color[0],u.night_color[1],u.night_color[2]];
+  rows.push_str(&fields.iter().map(|v|v.to_string()).collect::<Vec<_>>().join("\t"));rows.push('\n');
+  renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-source-weather-gamma-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;
+ }
+ renderer.set_source_visual_options(true,0.5);fs::write(dir.join("native-weather-source-gamma-proof.txt"),proof).map_err(|e|e.to_string())?;fs::write(dir.join("native-weather-source-uniforms.tsv"),rows).map_err(|e|e.to_string())?;Ok(())
+}}

@@ -2749,5 +2749,34 @@
       "Original vanilla default source derivative sampling is integrated for leaf world rendering; RGSS/anisotropic user settings, other material mip pipelines and full original client-frame parity remain open.",
       "Same-view light reference is source-derived, not a full official Java client screenshot. No shaderpack/Iris, player save or launcher changes."
     ]
+  },
+  "sourceFallenOak": {
+    "checkpoint": "15.7-dev",
+    "verifiedExeSha256": "5B698BB1A9FD1350D89CF85CCF0087AEC68D407A8AA42C9300AC07D432EE11E6",
+    "nativeTests": 201,
+    "originalFallenOakDirectRuns": 336,
+    "originalFallenOakWrites": 2457,
+    "originalDecoratorProfiles": 510,
+    "originalLightPairs": 1560600,
+    "sourceVineStates": 32,
+    "sourceMushroomStates": 2,
+    "sourceVineSupportCases": 1344,
+    "sourceVineInheritanceCases": 1024,
+    "sourceMushroomSupportCases": 384,
+    "sourceVinePlacementContexts": 2640,
+    "sourceDecoratorToolLootRows": 68,
+    "sourceVineBiomeColors": 68,
+    "sourceDecoratorMipmapLevels": 15,
+    "sourceDecoratorSamplerGpuCases": 96,
+    "sourceWeatherUniformValues": 48,
+    "sourceWeatherOriginalGpuTableEntries": 512,
+    "sourceWeatherGpuMaxChannelError": 1,
+    "extendedNativeGpuCaptures": 127,
+    "sourceStaticCutoutCoverage": "source_static_cutout_mip_java_match_tiles=26 levels=130",
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true direct_source_fallen_oak_feature=true natural_selector_not_enabled=true seed=-29 original_fallen_logs=3 original_vines=2 original_mushrooms=1 save_reopen_exact=true removing_stump_removes_vines=true no_duplicate_drop=true mushroom_preserved=true\n",
+    "limitations": [
+      "Direct source fallen oak feature with actual vine/mushroom blocks; natural tree selector not enabled yet.",
+      "Random spreading, climbing and giant mushroom bonemeal features are deferred; current source models, state shapes, placement, support updates, loot and save/reopen are verified."
+    ]
   }
 }
