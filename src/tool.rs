@@ -72,6 +72,14 @@ pub fn profile(name: &str) -> Option<(f32, bool)> {
         "copper_ore" | "deepslate_copper_ore" => Some((2.0f32, false)),
         "coal_ore" | "deepslate_coal_ore" => Some((2., true)),
         "iron_ore" | "deepslate_iron_ore" | "raw_iron_block" => Some((2., false)),
+        "gold_ore"
+        | "deepslate_gold_ore"
+        | "redstone_ore"
+        | "deepslate_redstone_ore"
+        | "diamond_ore"
+        | "deepslate_diamond_ore"
+        | "lapis_ore"
+        | "deepslate_lapis_ore" => Some((2., false)),
         "raw_copper_block" => Some((2.0f32, false)),
         "basalt" => Some((2.0f32, true)),
         "soul_soil" => Some((1.0f32, true)),
@@ -265,6 +273,25 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: u8) -> Result<Str
 }
 
 pub fn profile_for(id: u8, name: &str) -> Option<(f32, bool)> {
+    if matches!(
+        name.strip_prefix("minecraft:").unwrap_or(name),
+        "gold_ore"
+            | "deepslate_gold_ore"
+            | "redstone_ore"
+            | "deepslate_redstone_ore"
+            | "diamond_ore"
+            | "deepslate_diamond_ore"
+            | "lapis_ore"
+            | "deepslate_lapis_ore"
+    ) {
+        return match id {
+            WOODEN_PICKAXE => Some((2., false)),
+            STONE_PICKAXE => Some((4., name.ends_with("lapis_ore"))),
+            IRON_PICKAXE => Some((6., true)),
+            WOODEN_HOE => Some((1., false)),
+            _ => None,
+        };
+    }
     if id == WOODEN_HOE {
         return crate::mining::hardness(name).map(|(_, c)| {
             (

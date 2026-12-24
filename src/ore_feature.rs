@@ -1049,6 +1049,224 @@ pub fn blob_output(name: &str) -> Option<u8> {
         "deepslate_copper_ore" => DEEPSLATE_COPPER_ORE,
         "coal_ore" => COAL_ORE,
         "deepslate_coal_ore" => DEEPSLATE_COAL_ORE,
+        "gold_ore" => GOLD_ORE,
+        "deepslate_gold_ore" => DEEPSLATE_GOLD_ORE,
+        "redstone_ore" => REDSTONE_ORE,
+        "deepslate_redstone_ore" => DEEPSLATE_REDSTONE_ORE,
+        "diamond_ore" => DIAMOND_ORE,
+        "deepslate_diamond_ore" => DEEPSLATE_DIAMOND_ORE,
+        "lapis_ore" => LAPIS_ORE,
+        "deepslate_lapis_ore" => DEEPSLATE_LAPIS_ORE,
         _ => return None,
     })
+}
+pub const DEEP_NAMES: [&str; 10] = [
+    "ore_gold",
+    "ore_gold_lower",
+    "ore_redstone",
+    "ore_redstone_lower",
+    "ore_diamond",
+    "ore_diamond_medium",
+    "ore_diamond_large",
+    "ore_diamond_buried",
+    "ore_lapis",
+    "ore_lapis_buried",
+];
+pub const DEEP_FULL_NAMES: [&str; 26] = [
+    "ore_dirt",
+    "ore_gravel",
+    "ore_granite_upper",
+    "ore_granite_lower",
+    "ore_diorite_upper",
+    "ore_diorite_lower",
+    "ore_andesite_upper",
+    "ore_andesite_lower",
+    "ore_tuff",
+    "ore_coal_upper",
+    "ore_coal_lower",
+    "ore_iron_upper",
+    "ore_iron_middle",
+    "ore_iron_small",
+    "ore_gold",
+    "ore_gold_lower",
+    "ore_redstone",
+    "ore_redstone_lower",
+    "ore_diamond",
+    "ore_diamond_medium",
+    "ore_diamond_large",
+    "ore_diamond_buried",
+    "ore_lapis",
+    "ore_lapis_buried",
+    "ore_copper_large",
+    "ore_copper",
+];
+pub const DEEP_FULL_INDICES: [i32; 26] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46,
+];
+#[derive(Clone)]
+pub struct DeepSet {
+    ores: Vec<(Ore, PlacedOre, u32, Option<(u32, u32)>)>,
+    masks: BTreeMap<String, u32>,
+}
+impl DeepSet {
+    pub fn load(
+        r: &mut crate::assets::Reference,
+        biomes: impl IntoIterator<Item = String>,
+    ) -> Result<Self, String> {
+        use serde_json::{Value, json};
+        let names = [
+            ("gold_ore", "deepslate_gold_ore"),
+            ("gold_ore", "deepslate_gold_ore"),
+            ("redstone_ore", "deepslate_redstone_ore"),
+            ("redstone_ore", "deepslate_redstone_ore"),
+            ("diamond_ore", "deepslate_diamond_ore"),
+            ("diamond_ore", "deepslate_diamond_ore"),
+            ("diamond_ore", "deepslate_diamond_ore"),
+            ("diamond_ore", "deepslate_diamond_ore"),
+            ("lapis_ore", "deepslate_lapis_ore"),
+            ("lapis_ore", "deepslate_lapis_ore"),
+        ];
+        fn anchor(v: &Value) -> Result<Anchor, String> {
+            for (key, f) in [
+                ("absolute", Anchor::Absolute as fn(i32) -> Anchor),
+                ("above_bottom", Anchor::Bottom),
+                ("below_top", Anchor::Top),
+            ] {
+                if let Some(y) = v
+                    .get(key)
+                    .and_then(Value::as_i64)
+                    .and_then(|v| i32::try_from(v).ok())
+                {
+                    return Ok(f(y));
+                }
+            }
+            Err("Unknown deep ore anchor".into())
+        }
+        let mut ores = Vec::new();
+        for (i, name) in DEEP_NAMES.into_iter().enumerate() {
+            let p: Value = serde_json::from_slice(&r.read(&format!(
+                "data/minecraft/worldgen/placed_feature/{name}.json"
+            ))?)
+            .map_err(|e| e.to_string())?;
+            let cfg = p["feature"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("minecraft:"))
+                .ok_or("Deep ore feature id")?;
+            let ore: Value = serde_json::from_slice(
+                &r.read(&format!("data/minecraft/worldgen/feature/{cfg}.json"))?,
+            )
+            .map_err(|e| e.to_string())?;
+            let (stone, deep) = names[i];
+            let p = p["placement"]
+                .as_array()
+                .filter(|a| a.len() == 4)
+                .ok_or("Deep ore placement")?;
+            let height = &p[2]["height"];
+            let triangle = height["type"] == "minecraft:trapezoid";
+            if p[1]["type"] != "minecraft:in_square"
+                || p[2]["type"] != "minecraft:height_range"
+                || p[3]["type"] != "minecraft:biome"
+                || (!triangle && height["type"] != "minecraft:uniform")
+                || (triangle && height.get("plateau").and_then(Value::as_i64).unwrap_or(0) != 0)
+                || ore["type"] != "minecraft:ore"
+                || ore["targets"]
+                    != json!([
+                    {"state":format!("minecraft:{stone}"),"target":{"predicate_type":"minecraft:tag_match","tag":"minecraft:stone_ore_replaceables"}},
+                    {"state":format!("minecraft:{deep}"),"target":{"predicate_type":"minecraft:tag_match","tag":"minecraft:deepslate_ore_replaceables"}},
+                    {"state":format!("minecraft:{stone}"),"target":{"predicate_type":"minecraft:all_of","rules":[{"max_inclusive":2031,"min_inclusive":4,"predicate_type":"minecraft:height_match"},{"predicate_type":"minecraft:tag_match","tag":"minecraft:height_specific_ore_replaceables"}]}},
+                    {"state":format!("minecraft:{deep}"),"target":{"predicate_type":"minecraft:tag_match","tag":"minecraft:height_specific_ore_replaceables"}}])
+            {
+                return Err(format!("Unsupported 26.4.1 deep ore {name}"));
+            }
+            let small = |v: &Value| {
+                v.as_u64()
+                    .filter(|&n| n <= 100)
+                    .map(|n| n as u32)
+                    .ok_or("Deep ore count".to_string())
+            };
+            let (count, chance, range) = match p[0]["type"].as_str() {
+                Some("minecraft:count") => {
+                    let c = &p[0]["count"];
+                    if c["type"] == "minecraft:uniform" {
+                        let a = small(&c["min_inclusive"])?;
+                        let b = small(&c["max_inclusive"])?;
+                        if a > b {
+                            return Err("Deep ore count range".into());
+                        }
+                        (0, 1, Some((a, b)))
+                    } else {
+                        (small(c)?, 1, None)
+                    }
+                }
+                Some("minecraft:rarity_filter") => (1, small(&p[0]["chance"])?.max(1), None),
+                _ => return Err("Unknown deep ore count provider".into()),
+            };
+            let discard = ore["discard_chance_on_air_exposure"]
+                .as_f64()
+                .filter(|n| (0. ..=1.).contains(n))
+                .ok_or("Deep ore exposure")? as f32;
+            let size = ore["size"]
+                .as_u64()
+                .filter(|&n| n > 0 && n <= 64)
+                .ok_or("Deep ore size")? as usize;
+            ores.push((
+                Ore {
+                    name,
+                    size,
+                    discard,
+                    stone,
+                    deep,
+                },
+                PlacedOre {
+                    name,
+                    feature: i,
+                    count,
+                    min: anchor(&height["min_inclusive"])?,
+                    max: anchor(&height["max_inclusive"])?,
+                    triangle,
+                },
+                chance,
+                range,
+            ));
+        }
+        let mut masks = BTreeMap::new();
+        for full in biomes {
+            let biome = full.strip_prefix("minecraft:").unwrap_or(&full);
+            if masks.contains_key(biome) {
+                continue;
+            }
+            let data: Value = serde_json::from_slice(
+                &r.read(&format!("data/minecraft/worldgen/biome/{biome}.json"))?,
+            )
+            .map_err(|e| e.to_string())?;
+            let step = data["features"][6]
+                .as_array()
+                .ok_or("Source deep ore biome step")?;
+            let mask = DEEP_FULL_NAMES.iter().enumerate().fold(0u32, |m, (i, n)| {
+                if step
+                    .iter()
+                    .any(|v| v.as_str() == Some(&format!("minecraft:{n}")))
+                {
+                    m | (1 << i)
+                } else {
+                    m
+                }
+            });
+            masks.insert(biome.to_owned(), mask);
+        }
+        Ok(Self { ores, masks })
+    }
+    pub fn mask(&self, name: &str) -> Option<u32> {
+        self.masks
+            .get(name.strip_prefix("minecraft:").unwrap_or(name))
+            .copied()
+    }
+    pub fn spec(&self, base: &BlobSet, i: usize) -> (Ore, PlacedOre, u32, Option<(u32, u32)>) {
+        if (14..24).contains(&i) {
+            self.ores[i - 14]
+        } else {
+            let (o, p, c) = base.spec(if i >= 24 { i - 10 } else { i });
+            (o, p, c, None)
+        }
+    }
 }

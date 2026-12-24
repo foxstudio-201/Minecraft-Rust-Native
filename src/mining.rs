@@ -80,6 +80,11 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "deepslate_coal_ore" => Some((4.5, false)),
         "iron_ore" => Some((3., false)),
         "deepslate_iron_ore" => Some((4.5, false)),
+        "gold_ore" | "redstone_ore" | "diamond_ore" | "lapis_ore" => Some((3., false)),
+        "deepslate_gold_ore"
+        | "deepslate_redstone_ore"
+        | "deepslate_diamond_ore"
+        | "deepslate_lapis_ore" => Some((4.5, false)),
         "raw_iron_block" => Some((5., false)),
         "raw_copper_block" => Some((5.00000000f32, false)),
         "basalt" => Some((1.25000000f32, false)),
@@ -202,6 +207,14 @@ pub fn random_key(b: u8) -> Option<&'static str> {
         WHEAT_END => Some("minecraft:blocks/wheat"),
         GRAVEL => Some("minecraft:blocks/gravel"),
         DEEPSLATE_COPPER_ORE => Some("minecraft:blocks/deepslate_copper_ore"),
+        GOLD_ORE => Some("minecraft:blocks/gold_ore"),
+        DEEPSLATE_GOLD_ORE => Some("minecraft:blocks/deepslate_gold_ore"),
+        REDSTONE_ORE => Some("minecraft:blocks/redstone_ore"),
+        DEEPSLATE_REDSTONE_ORE => Some("minecraft:blocks/deepslate_redstone_ore"),
+        DIAMOND_ORE => Some("minecraft:blocks/diamond_ore"),
+        DEEPSLATE_DIAMOND_ORE => Some("minecraft:blocks/deepslate_diamond_ore"),
+        LAPIS_ORE => Some("minecraft:blocks/lapis_ore"),
+        DEEPSLATE_LAPIS_ORE => Some("minecraft:blocks/deepslate_lapis_ore"),
         GLOWSTONE => Some("minecraft:blocks/glowstone"),
         SHORT_GRASS => Some("minecraft:blocks/short_grass"),
         _ => None,
@@ -210,6 +223,16 @@ pub fn random_key(b: u8) -> Option<&'static str> {
 pub fn random_roll(b: u8, rng: &mut crate::worldgen::Xoroshiro) -> ItemStack {
     match b {
         DEEPSLATE_COPPER_ORE => ItemStack::new(RAW_COPPER, (rng.next_int(4) + 2) as u8),
+        GOLD_ORE | DEEPSLATE_GOLD_ORE => ItemStack::new(RAW_GOLD, 1),
+        REDSTONE_ORE | DEEPSLATE_REDSTONE_ORE => {
+            let count = 4 + rng.next_int(2);
+            rng.next_int(1);
+            ItemStack::new(REDSTONE_DUST, count as u8)
+        }
+        DIAMOND_ORE | DEEPSLATE_DIAMOND_ORE => ItemStack::new(DIAMOND, 1),
+        LAPIS_ORE | DEEPSLATE_LAPIS_ORE => {
+            ItemStack::new(LAPIS_LAZULI, (4 + rng.next_int(6)) as u8)
+        }
         GRAVEL => ItemStack::new(
             if rng.next_float() < 0.1 {
                 FLINT
@@ -316,6 +339,39 @@ fn random_schema(r: &mut Reference, b: u8) -> Option<bool> {
                         && x["children"][0]["condition"]["type"] == "minecraft:table_bonus"
                         && x["children"][0]["condition"]["chances"][0] == 0.1
                         && x["children"][1]["name"] == "minecraft:gravel"
+                }
+                b if deep_ore_name(b).is_some() => {
+                    let (item, count, formula) = match b {
+                        GOLD_ORE | DEEPSLATE_GOLD_ORE => ("raw_gold", None, "minecraft:ore_drops"),
+                        REDSTONE_ORE | DEEPSLATE_REDSTONE_ORE => {
+                            ("redstone", Some((4, 5)), "minecraft:uniform_bonus_count")
+                        }
+                        DIAMOND_ORE | DEEPSLATE_DIAMOND_ORE => {
+                            ("diamond", None, "minecraft:ore_drops")
+                        }
+                        LAPIS_ORE | DEEPSLATE_LAPIS_ORE => {
+                            ("lapis_lazuli", Some((4, 9)), "minecraft:ore_drops")
+                        }
+                        _ => unreachable!(),
+                    };
+                    let i = usize::from(count.is_some());
+                    a["children"][0]["condition"] == "minecraft:tool/can_silk_touch"
+                        && a["children"][0]["name"]
+                            == format!("minecraft:{}", deep_ore_name(b).unwrap())
+                        && x["name"] == format!("minecraft:{item}")
+                        && m.as_array()?.len() == i + 2
+                        && count.is_none_or(|(lo, hi)| {
+                            m[0]["type"] == "minecraft:set_count"
+                                && m[0]["count"]["type"] == "minecraft:uniform"
+                                && m[0]["count"]["min"] == lo
+                                && m[0]["count"]["max"] == hi
+                        })
+                        && m[i]["type"] == "minecraft:apply_bonus"
+                        && m[i]["enchantment"] == "minecraft:fortune"
+                        && m[i]["formula"] == formula
+                        && (formula != "minecraft:uniform_bonus_count"
+                            || m[i]["parameters"]["bonusMultiplier"] == 1)
+                        && m[i + 1]["type"] == "minecraft:explosion_decay"
                 }
                 DEEPSLATE_COPPER_ORE => {
                     a["children"][0]["condition"] == "minecraft:tool/can_silk_touch"
@@ -459,6 +515,7 @@ impl Loot {
         .unwrap_or(false);
         let random = [GRAVEL, GLOWSTONE, SHORT_GRASS, DEEPSLATE_COPPER_ORE]
             .into_iter()
+            .chain(GOLD_ORE..=DEEPSLATE_LAPIS_ORE)
             .filter(|&b| random_schema(r, b) == Some(true))
             .collect();
         Self {
@@ -515,7 +572,8 @@ impl Loot {
         if ![GRAVEL, GLOWSTONE, SHORT_GRASS, DEEPSLATE_COPPER_ORE]
             .into_iter()
             .all(|b| self.random.contains(&b))
-            || self.random.len() != 4
+            || self.random.len() != 12
+            || !(GOLD_ORE..=DEEPSLATE_LAPIS_ORE).all(|b| self.random.contains(&b))
         {
             return Err(format!(
                 "Unsupported random source schemas {:?}",
@@ -747,9 +805,18 @@ impl Controller {
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
         let leaf = loot.leaf && state == LEAVES;
         let wheat = loot.wheat && wheat(state);
+        let correct_deep = deep_ore_name(state).is_some()
+            && crate::tool::profile_for(selected.id, name).is_some_and(|p| p.1);
+        if correct_deep && !loot.random.contains(&state) {
+            self.abort();
+            return false;
+        }
         let random = loot.random.contains(&state)
-            && (state != DEEPSLATE_COPPER_ORE
-                || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE));
+            && (if deep_ore_name(state).is_some() {
+                correct_deep
+            } else {
+                state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
+            });
         let Some(items) = (if copper || random || leaf || wheat {
             Some(&[][..])
         } else if tool_item(selected.id) {
@@ -963,4 +1030,136 @@ impl Loot {
             "source_iron_ore_profiles={hard}\nsource_iron_ore_loot_cases={rows}\nsource_iron_ore_item_seeds={seeds}\nsource_iron_ore_mismatches=0\n"
         ))
     }
+}
+impl Loot {
+    pub fn verify_deep_ores(&self, dir: &Path) -> Result<String, String> {
+        let mut hard = 0;
+        let mut rows = 0;
+        let mut seeds = 0;
+        let mut rngs = std::collections::BTreeMap::new();
+        for l in std::fs::read_to_string(dir.join("source-deep-ore-mining.tsv"))
+            .map_err(|e| e.to_string())?
+            .lines()
+        {
+            let v = l.split_whitespace().collect::<Vec<_>>();
+            let id = v[1].parse::<u8>().map_err(|e| e.to_string())?;
+            let name = &crate::palette::game_state(id).name;
+            if !self.random.contains(&id) {
+                return Err(format!("Unsupported original ore loot {name}"));
+            }
+            match v[0] {
+                "H" => {
+                    let h = (v[2].parse::<f32>().unwrap(), v[3] == "false");
+                    if hardness(name) != Some(h)
+                        || crate::tool::profile(name)
+                            != Some((v[4].parse().unwrap(), v[5] == "true"))
+                        || crate::tool::profile_for(STONE_PICKAXE, name)
+                            != Some((v[6].parse().unwrap(), v[7] == "true"))
+                        || crate::tool::profile_for(IRON_PICKAXE, name)
+                            != Some((v[8].parse().unwrap(), v[9] == "true"))
+                        || v[10] != "0"
+                    {
+                        return Err(format!("Source ore mining profile {l}"));
+                    }
+                    hard += 1;
+                }
+                "L" => {
+                    let seed = v[2].parse::<i64>().unwrap() as u64;
+                    let rng = rngs.entry((id, seed)).or_insert_with(|| {
+                        crate::worldgen::Xoroshiro::keyed_sequence(seed, random_key(id).unwrap())
+                    });
+                    let got = random_roll(id, rng);
+                    let expect = ItemStack::new(
+                        crate::craft::item_id(&format!("minecraft:{}", v[4]))
+                            .ok_or("Unknown source deep ore item")?,
+                        v[5].parse().unwrap(),
+                    );
+                    if got != expect {
+                        return Err(format!(
+                            "Source ore loot {l}: got {got:?}, expected {expect:?}"
+                        ));
+                    }
+                    rows += 1;
+                }
+                "I" => {
+                    if crate::drops::cluster_seed_for_check(id) != Some(v[2].parse().unwrap()) {
+                        return Err(format!("Source ore seed {l}"));
+                    }
+                    seeds += 1;
+                }
+                _ => return Err("Unknown source deep ore row".into()),
+            }
+        }
+        if (hard, rows, seeds) != (8, 6144, 8) {
+            return Err(format!("Incomplete ore reference: {hard}/{rows}/{seeds}"));
+        }
+        Ok(format!(
+            "source_deep_ore_tool_profiles={hard}\nsource_deep_ore_loot_cases={rows}\nsource_deep_ore_item_seeds={seeds}\nsource_deep_ore_mining_mismatches=0\n"
+        ))
+    }
+}
+#[test]
+fn original_deep_ore_mining_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_DEEP_MINING_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut reference = Reference::open(&jar, None, &[]).unwrap();
+    let loot = Loot::load(&mut reference);
+    println!("{}", loot.verify_deep_ores(&dir).unwrap());
+    let flat = crate::flat::load(&mut reference).unwrap();
+    println!("{}", crate::flat::verify(&dir, &flat).unwrap());
+    // The actual mining path checks harvest tier before the independent random sequence.
+    let mut world = World::new_flat(
+        2641,
+        crate::world::FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    let mut p = world.spawn();
+    p.x = 0.5;
+    p.y = 1.;
+    p.z = 3.5;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    p.motion_position = None;
+    p.selected = 0;
+    for i in 0..37 {
+        p.set_inventory_stack(i, ItemStack::EMPTY);
+    }
+    for (block, tool, item, range) in [
+        (DIAMOND_ORE, STONE_PICKAXE, AIR, (0, 0)),
+        (DIAMOND_ORE, IRON_PICKAXE, DIAMOND, (1, 1)),
+        (DEEPSLATE_GOLD_ORE, IRON_PICKAXE, RAW_GOLD, (1, 1)),
+        (REDSTONE_ORE, STONE_PICKAXE, AIR, (0, 0)),
+        (REDSTONE_ORE, IRON_PICKAXE, REDSTONE_DUST, (4, 5)),
+        (DEEPSLATE_LAPIS_ORE, STONE_PICKAXE, LAPIS_LAZULI, (4, 9)),
+    ] {
+        assert!(world.set((0, 2, 0), block));
+        p.set_inventory_stack(27, ItemStack::new(tool, 1));
+        let n = world.drops.len();
+        let mut c = Controller::default();
+        for _ in 0..1000 {
+            if c.tick(&mut world, &mut p, true, &loot) {
+                break;
+            }
+        }
+        assert_eq!(world.get(0, 2, 0), AIR, "native ore mining state {block}");
+        assert_eq!(p.inventory_stack(27).damage, 1);
+        if item == AIR {
+            assert_eq!(world.drops.len(), n)
+        } else {
+            let stack = world.drops.last().unwrap().stack;
+            assert_eq!(stack.id, item);
+            assert!((range.0..=range.1).contains(&stack.count));
+        }
+    }
+    let path = std::env::temp_dir().join(format!("xyocraft-deep-ore-{}.xyo", std::process::id()));
+    world.save(&path, &p).unwrap();
+    let (restored, _) = World::restore(&path).unwrap();
+    assert_eq!(world.drops.len(), restored.drops.len());
+    std::fs::remove_file(path).unwrap();
 }

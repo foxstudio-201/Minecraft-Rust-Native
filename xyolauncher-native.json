@@ -1936,5 +1936,34 @@
       "gold/redstone/diamond/lapis and ice cave ore profiles, later features",
       "full original UI/graphics/gameplay parity"
     ]
+  },
+  "sourceDeepOres": {
+    "checkpoint": "11.8-dev",
+    "verifiedExeSha256": "2A315714DE2151F10FD439952311C4A6A89B287E9AE11136C65BAF036F6810D1",
+    "sourceProfiles": 26,
+    "newDeepProfiles": 10,
+    "sourceChangedStatesPerOrder": 9982,
+    "sourceRngPerOrder": 300,
+    "sourceOrders": 2,
+    "sourceMismatches": 0,
+    "nativeTests": 78,
+    "sourceToolProfiles": 8,
+    "sourceLootCases": 6144,
+    "sourceFlatItemModels": 4,
+    "sourceFlatEdges": 134,
+    "sourceFlatQuads": 142,
+    "sourceFlatOffsets": 16,
+    "normalNewWorldGenerator": "overworld_source_deep_ores_post_v11",
+    "actualNaturalDiamondExposure": true,
+    "actualNaturalDiamondMined": true,
+    "actualItemDrop": true,
+    "creativeScrollAllItems": true,
+    "saveReopen": true,
+    "legacyV1V10Preserved": true,
+    "notComplete": [
+      "redstone activation/light/particles, XP and ore smelting",
+      "ice cave and biome-specific extra ores, other worldgen features",
+      "complete Vanilla UI/graphics/gameplay"
+    ]
   }
 }

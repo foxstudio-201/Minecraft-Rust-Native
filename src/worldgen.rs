@@ -2857,6 +2857,7 @@ pub struct SourceTerrain {
     biomes: NativeBiomeResolver,
     chunks: std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<u8>>>,
     blobs: Option<crate::ore_feature::BlobSet>,
+    deep_ores: Option<crate::ore_feature::DeepSet>,
     source_biome_masks: std::collections::HashMap<(i32, i32), u16>,
     source_post: std::collections::HashMap<(i32, i32), Vec<[i32; 3]>>,
     order: std::collections::VecDeque<(i32, i32)>,
@@ -2905,6 +2906,7 @@ impl SourceTerrain {
             biomes,
             chunks: Default::default(),
             blobs: None,
+            deep_ores: None,
             source_biome_masks: Default::default(),
             source_post: Default::default(),
             order: Default::default(),
@@ -3089,7 +3091,28 @@ impl SourceTerrain {
         }
         Ok(self)
     }
+    pub fn enable_deep_ores(mut self, enabled: bool) -> Result<Self> {
+        if enabled {
+            if self.blobs.is_none() {
+                return Err("Deep ore requires source blob stage".into());
+            }
+            let names = self
+                .biomes
+                .entries
+                .iter()
+                .map(|b| b.name.clone())
+                .collect::<std::collections::BTreeSet<_>>();
+            self.deep_ores = Some(crate::ore_feature::DeepSet::load(
+                &mut self.reference,
+                names,
+            )?);
+        }
+        Ok(self)
+    }
     pub fn enable_latest(self) -> Result<Self> {
+        self.enable_v10()?.enable_deep_ores(true)
+    }
+    pub fn enable_v10(self) -> Result<Self> {
         self.enable_v9()?.enable_blobs(true)
     }
     pub fn enable_v9(self) -> Result<Self> {
@@ -3103,7 +3126,9 @@ impl SourceTerrain {
             .enable_postprocessing(true)
     }
     pub fn generator_marker(&self) -> &'static str {
-        if self.blobs.is_some() {
+        if self.deep_ores.is_some() {
+            "overworld_source_deep_ores_post_v11"
+        } else if self.blobs.is_some() {
             "overworld_source_blobs_ore_post_v10"
         } else if self.post_enabled && self.ordered_enabled {
             "overworld_source_all_carvers_ore_post_v9"
@@ -3512,14 +3537,16 @@ impl SourceTerrain {
             return Ok(v.clone());
         }
         let blobs = self.blobs.clone();
-        let mut mask = 0u16;
+        let deep = self.deep_ores.clone();
+        let mut mask = 0u32;
         if !self.ordered_enabled {
             for x in (k.0 - 1) * 4..(k.0 + 2) * 4 {
                 for z in (k.1 - 1) * 4..(k.1 + 2) * 4 {
                     for y in -16..80 {
                         let q = self.biomes.quart([x, y, z]);
                         mask |= biome_ore_mask(&self.biomes.entries[q].name)
-                            .ok_or("Unknown biome ore profile")?;
+                            .ok_or("Unknown biome ore profile")?
+                            as u32;
                     }
                 }
             }
@@ -3535,9 +3562,12 @@ impl SourceTerrain {
                         for z in cz * 4..cz * 4 + 4 {
                             for y in -16..80 {
                                 let q = self.biomes.quart([x, y, z]);
-                                mask |= b
-                                    .mask(&self.biomes.entries[q].name)
-                                    .ok_or("Unknown native blob biome")?;
+                                let name = &self.biomes.entries[q].name;
+                                mask |= if let Some(d) = &deep {
+                                    d.mask(name).ok_or("Unknown native deep ore biome")?
+                                } else {
+                                    b.mask(name).ok_or("Unknown native blob biome")? as u32
+                                };
                             }
                         }
                     }
@@ -3545,7 +3575,8 @@ impl SourceTerrain {
                     mask |= *self
                         .source_biome_masks
                         .get(&(cx, cz))
-                        .ok_or("Missing source full-block biome mask")?;
+                        .ok_or("Missing source full-block biome mask")?
+                        as u32;
                 }
                 for x in 0..16usize {
                     for z in 0..16usize {
@@ -3588,17 +3619,34 @@ impl SourceTerrain {
         };
         if let Some(blobs) = &blobs {
             let mut writes = std::collections::BTreeMap::<crate::ore_feature::Pos, u8>::new();
-            for i in 0..16 {
+            let indices: &[i32] = if deep.is_some() {
+                &DEEP_FULL_INDICES
+            } else {
+                &FULL_ORE_INDICES
+            };
+            for i in 0..indices.len() {
                 if mask & (1 << i) == 0 {
                     continue;
                 }
-                r.feature_seed(d, FULL_ORE_INDICES[i], 6);
-                let (ore, placement, chance) = blobs.spec(i);
+                r.feature_seed(d, indices[i], 6);
+                let (ore, mut placement, chance, range) = if let Some(deep) = &deep {
+                    deep.spec(blobs, i)
+                } else {
+                    let (o, p, c) = blobs.spec(i);
+                    (o, p, c, None)
+                };
+                if let Some((lo, hi)) = range {
+                    placement.count = lo + r.next_int(hi - lo + 1);
+                }
                 if chance == 1 || r.next_float() < 1. / chance as f32 {
                     placed_ore_attempts(placement, k.0 * 16, k.1 * 16, -64, 384, &mut r, |p, r| {
-                        if blobs
-                            .mask(self.biomes.get([p.0, p.1, p.2]))
-                            .is_none_or(|m| m & (1 << i) == 0)
+                        let biome = self.biomes.get([p.0, p.1, p.2]);
+                        if (if let Some(d) = &deep {
+                            d.mask(biome)
+                        } else {
+                            blobs.mask(biome).map(u32::from)
+                        })
+                        .is_none_or(|m| m & (1 << i) == 0)
                         {
                             return;
                         }
@@ -3887,6 +3935,7 @@ impl SourceTerrain {
                             | COAL_ORE
                             | DEEPSLATE_COAL_ORE
                     ) || self.blobs.is_some() && matches!(*b, DIRT | GRAVEL | 27 | 29 | 31 | 127)
+                        || self.deep_ores.is_some() && deep_ore_name(*b).is_some()
                 })
                 .ok_or("Source ore state")?;
             let k = (pos.0.div_euclid(16), pos.2.div_euclid(16));
@@ -4685,7 +4734,7 @@ fn source_blobs_ore_if_supplied() {
     for (label, order) in [("forward", [-1, 0, 1, 2]), ("reverse", [0, 1, 2, -1])] {
         let mut t = SourceTerrain::open(&jar, None, &table, 2641)
             .unwrap()
-            .enable_latest()
+            .enable_v10()
             .unwrap();
         let path = dir.join(format!("source-blob-ore-{label}.tsv"));
         let src = std::fs::read_to_string(path).unwrap();
@@ -4779,13 +4828,132 @@ fn source_blobs_ore_if_supplied() {
         let saved = t.encode_decoration();
         let mut r = SourceTerrain::open(&jar, None, &table, 2641)
             .unwrap()
-            .enable_latest()
+            .enable_v10()
             .unwrap();
         r.decode_decoration(&mut saved.lines()).unwrap();
         assert_eq!(saved, r.encode_decoration());
         assert_eq!(t.chunk((0, 0)).unwrap(), r.chunk((0, 0)).unwrap());
         println!(
             "Source blob {label}: {} cells, {} RNG traces, zero mismatches; reopened",
+            actual.len(),
+            traces.len()
+        );
+    }
+}
+
+#[test]
+fn source_deep_ore_if_supplied() {
+    let Ok(dir) = std::env::var("XYO_DEEP_ORE_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    use std::collections::BTreeMap;
+    for (label, order) in [("forward", [-1, 0, 1, 2]), ("reverse", [0, 1, 2, -1])] {
+        let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+            .unwrap()
+            .enable_latest()
+            .unwrap();
+        let path = dir.join(format!("source-deep-ore-{label}.tsv"));
+        let src = std::fs::read_to_string(path).unwrap();
+        let mut traces = BTreeMap::new();
+        let mut expected = BTreeMap::new();
+        for line in src.lines() {
+            let v = line.split_whitespace().collect::<Vec<_>>();
+            if v[0] == "F" {
+                traces.insert(
+                    (
+                        v[1].parse::<i32>().unwrap(),
+                        v[2].parse::<i32>().unwrap(),
+                        v[3].parse::<usize>().unwrap(),
+                    ),
+                    v[5].parse::<i64>().unwrap() as u64,
+                );
+            } else if v[0] == "B" {
+                expected.insert(
+                    (
+                        v[1].parse::<i32>().unwrap(),
+                        v[2].parse::<i32>().unwrap(),
+                        v[3].parse::<i32>().unwrap(),
+                    ),
+                    (v[4].to_owned(), v[5].to_owned()),
+                );
+            }
+        }
+        for cx in order {
+            for cz in -1..=1 {
+                t.iron_origin((cx, cz)).unwrap();
+            }
+        }
+        assert_eq!(traces.len(), 300);
+        assert_eq!(
+            t.iron_trace.len(),
+            traces.len(),
+            "Source selected feature count, actual extras {:?}, expected extras {:?}",
+            t.iron_trace
+                .keys()
+                .filter(|k| !traces.contains_key(*k))
+                .take(10)
+                .collect::<Vec<_>>(),
+            traces
+                .keys()
+                .filter(|k| !t.iron_trace.contains_key(*k))
+                .take(10)
+                .collect::<Vec<_>>()
+        );
+        for (k, v) in &traces {
+            assert_eq!(t.iron_trace.get(k), Some(v), "RNG at {k:?}")
+        }
+        let mut actual = BTreeMap::new();
+        for cx in 0..=1 {
+            let raw = t.raw_chunk((cx, 0)).unwrap();
+            let name = |b| {
+                crate::palette::game_state(b)
+                    .name
+                    .strip_prefix("minecraft:")
+                    .unwrap_or(&crate::palette::game_state(b).name)
+                    .to_owned()
+            };
+            if let Some(ch) = t.decoration_cells.get(&(cx, 0)) {
+                for (&p, &b) in ch {
+                    let old = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384 + p.1 + 64)
+                        as usize];
+                    let (a, b) = (name(old), name(b));
+                    if a != b {
+                        actual.insert(p, (a, b));
+                    }
+                }
+            }
+        }
+        assert_eq!(expected.len(), 9982);
+        if actual != expected {
+            panic!(
+                "Source deep ore {label}: actual {} expected {}; extra {:?}; missing {:?}",
+                actual.len(),
+                expected.len(),
+                actual
+                    .iter()
+                    .filter(|(p, v)| expected.get(*p) != Some(*v))
+                    .take(15)
+                    .collect::<Vec<_>>(),
+                expected
+                    .iter()
+                    .filter(|(p, v)| actual.get(*p) != Some(*v))
+                    .take(15)
+                    .collect::<Vec<_>>()
+            )
+        }
+        let saved = t.encode_decoration();
+        let mut r = SourceTerrain::open(&jar, None, &table, 2641)
+            .unwrap()
+            .enable_latest()
+            .unwrap();
+        r.decode_decoration(&mut saved.lines()).unwrap();
+        assert_eq!(saved, r.encode_decoration());
+        assert_eq!(t.chunk((0, 0)).unwrap(), r.chunk((0, 0)).unwrap());
+        println!(
+            "Source deep ore {label}: {} cells, {} RNG traces, zero mismatches; reopened",
             actual.len(),
             traces.len()
         );

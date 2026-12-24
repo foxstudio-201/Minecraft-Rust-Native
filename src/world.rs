@@ -95,7 +95,29 @@ pub const PACKED_ICE: u8 = 133;
 pub const RED_SAND: u8 = 135;
 pub const DEEPSLATE_COPPER_ORE: u8 = 145;
 pub const POWDER_SNOW: u8 = 146;
-pub const MAX_STATE: u8 = 146;
+pub const GOLD_ORE: u8 = 147;
+pub const DEEPSLATE_GOLD_ORE: u8 = 148;
+pub const REDSTONE_ORE: u8 = 149;
+pub const DEEPSLATE_REDSTONE_ORE: u8 = 150;
+pub const DIAMOND_ORE: u8 = 151;
+pub const DEEPSLATE_DIAMOND_ORE: u8 = 152;
+pub const LAPIS_ORE: u8 = 153;
+pub const DEEPSLATE_LAPIS_ORE: u8 = 154;
+pub const MAX_STATE: u8 = 154;
+pub fn deep_ore_name(b: u8) -> Option<&'static str> {
+    (GOLD_ORE..=DEEPSLATE_LAPIS_ORE).contains(&b).then(|| {
+        [
+            "gold_ore",
+            "deepslate_gold_ore",
+            "redstone_ore",
+            "deepslate_redstone_ore",
+            "diamond_ore",
+            "deepslate_diamond_ore",
+            "lapis_ore",
+            "deepslate_lapis_ore",
+        ][(b - GOLD_ORE) as usize]
+    })
+}
 pub const TERRAIN_MATERIALS: [&str; 18] = [
     "tuff",
     "calcite",
@@ -204,6 +226,7 @@ pub fn generic_cube_key(b: u8) -> Option<String> {
         RAW_IRON_BLOCK => Some("cube/raw_iron_block".into()),
         DEEPSLATE_COPPER_ORE => Some("cube/deepslate_copper_ore".into()),
         POWDER_SNOW => Some("cube/powder_snow".into()),
+        b if deep_ore_name(b).is_some() => Some(format!("cube/{}", deep_ore_name(b).unwrap())),
         b if furnace(b) => Some(format!(
             "furnace/{}/{}",
             FACING[((b - FURNACE_START) / 2) as usize],
@@ -237,6 +260,10 @@ pub const RAW_IRON: u8 = 219;
 pub const IRON_INGOT: u8 = 220;
 pub const IRON_PICKAXE: u8 = 221;
 pub const POWDER_SNOW_BUCKET: u8 = 222;
+pub const RAW_GOLD: u8 = 223;
+pub const REDSTONE_DUST: u8 = 224;
+pub const DIAMOND: u8 = 225;
+pub const LAPIS_LAZULI: u8 = 226;
 pub fn tool_item(id: u8) -> bool {
     matches!(
         id,
@@ -257,7 +284,7 @@ pub fn food_item(b: u8) -> bool {
 pub fn bucket_item(b: u8) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [u8; 98] = [
+pub const CATALOG: [u8; 110] = [
     GRASS,
     DIRT,
     STONE,
@@ -356,7 +383,22 @@ pub const CATALOG: [u8; 98] = [
     IRON_PICKAXE,
     FURNACE_START,
     POWDER_SNOW_BUCKET,
+    GOLD_ORE,
+    DEEPSLATE_GOLD_ORE,
+    REDSTONE_ORE,
+    DEEPSLATE_REDSTONE_ORE,
+    DIAMOND_ORE,
+    DEEPSLATE_DIAMOND_ORE,
+    LAPIS_ORE,
+    DEEPSLATE_LAPIS_ORE,
+    RAW_GOLD,
+    REDSTONE_DUST,
+    DIAMOND,
+    LAPIS_LAZULI,
 ];
+pub fn creative_max_row() -> usize {
+    CATALOG.len().div_ceil(9).saturating_sub(5)
+}
 pub fn sapling(b: u8) -> bool {
     matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
 }
@@ -2533,7 +2575,10 @@ impl World {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let has_extended = self.edits.values().any(|&id| id == POWDER_SNOW)
+        let has_extended = self
+            .edits
+            .values()
+            .any(|&id| id == POWDER_SNOW || deep_ore_name(id).is_some())
             || !self.furnaces.is_empty()
             || self.falling.active()
             || self.farm_random.is_some()
@@ -3055,6 +3100,7 @@ impl World {
                     | "overworld_source_all_carvers_ore_v8"
                     | "overworld_source_all_carvers_ore_post_v9"
                     | "overworld_source_blobs_ore_post_v10"
+                    | "overworld_source_deep_ores_post_v11"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -3069,6 +3115,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
+                                | "overworld_source_deep_ores_post_v11"
                         ))
                     })
                     .and_then(|t| {
@@ -3081,6 +3128,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
+                                | "overworld_source_deep_ores_post_v11"
                         ))
                     })
                     .and_then(|t| {
@@ -3092,6 +3140,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
+                                | "overworld_source_deep_ores_post_v11"
                         ))
                     })
                     .and_then(|t| {
@@ -3102,6 +3151,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
+                                | "overworld_source_deep_ores_post_v11"
                         ))
                     })
                     .and_then(|t| {
@@ -3111,6 +3161,7 @@ impl World {
                                 | "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
+                                | "overworld_source_deep_ores_post_v11"
                         ))
                     })
                     .and_then(|t| {
@@ -3119,6 +3170,7 @@ impl World {
                             "overworld_source_all_carvers_ore_v8"
                                 | "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
+                                | "overworld_source_deep_ores_post_v11"
                         ))
                     })
                     .and_then(|t| {
@@ -3126,9 +3178,17 @@ impl World {
                             g,
                             "overworld_source_all_carvers_ore_post_v9"
                                 | "overworld_source_blobs_ore_post_v10"
+                                | "overworld_source_deep_ores_post_v11"
                         ))
                     })
-                    .and_then(|t| t.enable_blobs(g == "overworld_source_blobs_ore_post_v10"))
+                    .and_then(|t| {
+                        t.enable_blobs(matches!(
+                            g,
+                            "overworld_source_blobs_ore_post_v10"
+                                | "overworld_source_deep_ores_post_v11"
+                        ))
+                    })
+                    .and_then(|t| t.enable_deep_ores(g == "overworld_source_deep_ores_post_v11"))
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)

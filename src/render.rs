@@ -1341,7 +1341,7 @@ impl Renderer {
             if b == AIR {
                 return;
             }
-            if (RAW_COPPER..=POWDER_SNOW_BUCKET).contains(&b) {
+            if (RAW_COPPER..=LAPIS_LAZULI).contains(&b) {
                 if let Some((tex, _, _)) = self.flat_models.get(&b) {
                     sprite(*tex, anchor[0] - 8., anchor[1] - 8., 16., 16.);
                 }
@@ -1806,7 +1806,8 @@ impl Renderer {
             sprite(
                 h.scroller,
                 left + 175.,
-                top + 18. + 37.5 * row.min(2) as f32,
+                top + 18.
+                    + 75. * row.min(creative_max_row()) as f32 / creative_max_row().max(1) as f32,
                 12.,
                 15.,
             );
@@ -1817,7 +1818,12 @@ impl Renderer {
                 24.,
                 24.,
             );
-            for (i, &b) in CATALOG.iter().skip(row.min(2) * 9).take(45).enumerate() {
+            for (i, &b) in CATALOG
+                .iter()
+                .skip(row.min(creative_max_row()) * 9)
+                .take(45)
+                .enumerate()
+            {
                 self.icon(
                     b,
                     [
@@ -1968,7 +1974,7 @@ pub fn inventory_click_page(
     }
     if (18..108).contains(&y) && (y - 18) % 18 < 16 {
         let row = (y - 18) / 18;
-        let id = (row * 9 + col) as usize + page.min(2) * 9;
+        let id = (row * 9 + col) as usize + page.min(creative_max_row()) * 9;
         if let Some(&b) = CATALOG.get(id) {
             if !right {
                 if item_valid(b) {

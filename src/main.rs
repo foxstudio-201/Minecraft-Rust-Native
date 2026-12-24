@@ -926,7 +926,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     if live_form_source {
                         assert!(restored.has_source_terrain());
                         let text = fs::read_to_string(&newpath).map_err(|e| e.to_string())?;
-                        assert!(text.contains("generator overworld_source_blobs_ore_post_v10"));
+                        assert!(text.contains("generator overworld_source_deep_ores_post_v11"));
                     }
                     if restored.seed != fresh.seed || startup::world_name(&newpath) != form.name {
                         return Err("Form created world did not restore".into());
@@ -2627,7 +2627,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     // Use the exact old v9 and new playable v10 worlds, not staged blocks.
                     let mut blob_before =
                         World::new_source(open_source_terrain(&cfg, 2641)?.enable_v9()?);
-                    let mut blob_after = new_normal_world(&cfg, 2641)?;
+                    let mut blob_after =
+                        World::new_source(open_source_terrain(&cfg, 2641)?.enable_v10()?);
                     let target = (21, -5, 11);
                     assert_ne!(blob_before.get(target.0, target.1, target.2), TERRAIN_START);
                     assert_eq!(blob_after.get(target.0, target.1, target.2), TERRAIN_START);
@@ -2669,6 +2670,132 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             .contains("generator overworld_source_blobs_ore_post_v10")
                     );
                     fs::write(dir.join("native-blob-proof.txt"),"actual_normal_v10_source_blobs=true\nsource_tuff_exposure=true\nsource_before_after_worlds=true\nsource_blob_save_reopen=true\nlegacy_v1_v9_preserved=true\n").map_err(|e|e.to_string())?;
+                    // Source natural diamond exposure, not a placed showcase.
+                    let mut ore_before =
+                        World::new_source(open_source_terrain(&cfg, 2641)?.enable_v10()?);
+                    let mut ore_after = new_normal_world(&cfg, 2641)?;
+                    let target = (29, -18, 4);
+                    assert_ne!(
+                        ore_before.get(target.0, target.1, target.2),
+                        DEEPSLATE_DIAMOND_ORE
+                    );
+                    assert_eq!(
+                        ore_after.get(target.0, target.1, target.2),
+                        DEEPSLATE_DIAMOND_ORE
+                    );
+                    assert_eq!(ore_after.get(27, -18, 4), AIR);
+                    let mut ore_camera = bad_camera.clone();
+                    ore_camera.x = 27.5;
+                    ore_camera.y = -19.12;
+                    ore_camera.z = 4.5;
+                    ore_camera.yaw = 90.;
+                    ore_camera.pitch = 0.;
+                    ore_camera.motion_position = None;
+                    renderer.sync(&mut ore_before, &ore_camera);
+                    if let Some(e) = ore_before.source_error() {
+                        return Err(e);
+                    }
+                    renderer.draw(&ore_before, &ore_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-deep-ore-before.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    renderer.sync(&mut ore_after, &ore_camera);
+                    if let Some(e) = ore_after.source_error() {
+                        return Err(e);
+                    }
+                    assert_eq!(
+                        ore_after.get(target.0, target.1, target.2),
+                        DEEPSLATE_DIAMOND_ORE
+                    );
+                    renderer.draw(&ore_after, &ore_camera, 1280, 720);
+                    Renderer::capture(&dir.join("native-deep-ore-after.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let ore_save = dir.join("native-deep-ore-overworld.xyo");
+                    ore_after
+                        .save(&ore_save, &ore_camera)
+                        .map_err(|e| e.to_string())?;
+                    let (ore_reopened, _) = World::restore_with_source(&ore_save, |seed| {
+                        open_source_terrain(&cfg, seed)
+                    })
+                    .map_err(|e| e.to_string())?;
+                    assert_eq!(
+                        ore_reopened.get(target.0, target.1, target.2),
+                        DEEPSLATE_DIAMOND_ORE
+                    );
+                    assert!(
+                        fs::read_to_string(&ore_save)
+                            .map_err(|e| e.to_string())?
+                            .contains("generator overworld_source_deep_ores_post_v11")
+                    );
+                    fs::write(dir.join("native-deep-ore-proof.txt"),"actual_normal_v11_deep_ores=true\nsource_natural_diamond_exposure=true\nsource_before_after_worlds=true\nsource_deep_ore_save_reopen=true\nlegacy_v1_v10_preserved=true\n").map_err(|e|e.to_string())?;
+                    let ore_mining_dir =
+                        path.with_file_name("milestone-119dev-deep-ore-mining-reference");
+                    let ore_mining_report = loot.verify_deep_ores(&ore_mining_dir)?;
+                    let mut natural_miner = ore_camera.clone();
+                    natural_miner.selected = 0;
+                    natural_miner.set_inventory_stack(27, ItemStack::new(IRON_PICKAXE, 1));
+                    let h = ore_after
+                        .hit(natural_miner.eye(), natural_miner.direction(), 4.5)
+                        .ok_or("Actual diamond not in source ray")?;
+                    assert_eq!(h.block, target);
+                    let mut mining = mining::Controller::default();
+                    for _ in 0..600 {
+                        if mining.tick(&mut ore_after, &mut natural_miner, true, loot) {
+                            break;
+                        }
+                    }
+                    assert_eq!(ore_after.get(target.0, target.1, target.2), AIR);
+                    assert_eq!(
+                        ore_after.drops.last().unwrap().stack,
+                        ItemStack::new(DIAMOND, 1)
+                    );
+                    assert_eq!(natural_miner.inventory_stack(27).damage, 1);
+                    for _ in 0..8 {
+                        ore_after.tick_drops(&mut natural_miner);
+                    }
+                    natural_miner.pitch = -10.;
+                    renderer.sync(&mut ore_after, &natural_miner);
+                    renderer.draw(&ore_after, &natural_miner, 1280, 720);
+                    Renderer::capture(&dir.join("native-natural-diamond-drop.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
+                    let mined = dir.join("native-diamond-mined.xyo");
+                    ore_after
+                        .save(&mined, &natural_miner)
+                        .map_err(|e| e.to_string())?;
+                    let (reopened_mined, _) =
+                        World::restore_with_source(&mined, |seed| open_source_terrain(&cfg, seed))
+                            .map_err(|e| e.to_string())?;
+                    assert_eq!(reopened_mined.get(target.0, target.1, target.2), AIR);
+                    assert!(reopened_mined.drops.iter().any(|d| d.stack.id == DIAMOND));
+                    fs::write(dir.join("native-deep-ore-mining-proof.txt"),ore_mining_report+"natural_diamond_mined=true\nnatural_dropped_item=true\nmined_save_reopen=true\n").map_err(|e|e.to_string())?;
+                    // Real catalog clicking through the bottom scroll page reaches all new items.
+                    let mut ore_catalog = natural_miner.clone();
+                    let (gw, gh) = render::gui_dimensions(1280, 720);
+                    let (left, top) = render::inventory_origin(gw, gh);
+                    let page = creative_max_row();
+                    for (slot, id) in [RAW_GOLD, REDSTONE_DUST, DIAMOND, LAPIS_LAZULI]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        ore_catalog.selected = slot;
+                        let local = CATALOG.iter().position(|&b| b == id).unwrap() - page * 9;
+                        assert!(local < 45);
+                        let x = (left + 17 + 18 * (local % 9) as i32) * 1280 / gw;
+                        let y = (top + 26 + 18 * (local / 9) as i32) * 720 / gh;
+                        assert!(render::inventory_click_page(
+                            &mut ore_catalog,
+                            1280,
+                            720,
+                            x,
+                            y,
+                            false,
+                            page
+                        ));
+                        assert_eq!(ore_catalog.hotbar[slot], id);
+                    }
+                    renderer.draw(&ore_after, &ore_catalog, 1280, 720);
+                    renderer.draw_inventory_page(&ore_catalog, 1280, 720, page);
+                    Renderer::capture(&dir.join("native-deep-ore-catalog.bmp"), 1280, 720)
+                        .map_err(|e| e.to_string())?;
                     let mut material_scene = World::new_flat(
                         cfg.seed,
                         world::FlatSpec {
@@ -7357,7 +7484,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 continue;
                             }
                             if y < 0. {
-                                inventory_page = (inventory_page + 1).min(2);
+                                inventory_page = (inventory_page + 1).min(creative_max_row());
                             } else if y > 0. {
                                 inventory_page = inventory_page.saturating_sub(1);
                             }
