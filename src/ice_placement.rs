@@ -11,6 +11,14 @@ struct Support {
 static PROFILE: OnceLock<Result<BTreeMap<String, Support>, String>> = OnceLock::new();
 fn paths() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     #[cfg(test)]
+    if let Ok(d) = std::env::var("XYO_WIDE_ICE_REFERENCE") {
+        let d = std::path::PathBuf::from(d);
+        return Ok((
+            d.join("source-placement-support.tsv"),
+            d.join("source-ice-decor-shapes.tsv"),
+        ));
+    }
+    #[cfg(test)]
     if let Ok(d) = std::env::var("XYO_ICE_MINING_REFERENCE") {
         let d = std::path::PathBuf::from(d);
         return Ok((
@@ -34,9 +42,9 @@ fn load() -> Result<BTreeMap<String, Support>, String> {
     let a = std::fs::read(a).map_err(|e| e.to_string())?;
     let b = std::fs::read(b).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&a))
-        != "f2e8f087c7494a233e9e3395baa311c370ca77054fba9099493a688ebf64da0f"
+        != "db09d82d36815631e0e4208e02044946026f56ccedc69e86c2227f12f18d845d"
         || format!("{:x}", Sha256::digest(&b))
-            != "fb37699a5aadad3a1688a4bf7c481f64663133fe8ca50c7170b7c1c48c2e9f81"
+            != "630714ec1fe253cf9495a2908dd3f946baab6bf0057aa01c4ba463c2e8b7c43b"
     {
         return Err("Ice placement profile hash mismatch".into());
     }
@@ -61,7 +69,7 @@ fn load() -> Result<BTreeMap<String, Support>, String> {
             return Err("Duplicate placement profile".into());
         }
     }
-    if out.len() != 321 {
+    if out.len() != 449 {
         return Err("Incomplete placement profile".into());
     }
     Ok(out)
@@ -86,7 +94,7 @@ fn add(a: Pos, b: Pos) -> Pos {
 fn sub(a: Pos, b: Pos) -> Pos {
     (a.0 - b.0, a.1 - b.1, a.2 - b.2)
 }
-fn replaceable(w: &World, p: Pos, held: NativeId, face: Pos, clicked: bool) -> bool {
+pub(crate) fn replaceable(w: &World, p: Pos, held: NativeId, face: Pos, clicked: bool) -> bool {
     let b = w.get(p.0, p.1, p.2);
     if let Some(n) = snow_layer(b) {
         if held == SNOW_START && n < 8 {
@@ -424,11 +432,10 @@ fn source_ice_actual_shovel_placement_when_supplied() {
     let (w2, p2) = World::restore(&path).unwrap();
     assert_eq!(w2.get(2, 1, 0), crystal_id(4, false));
     assert_eq!(p2.inventory_stack(27).damage, 1);
-    assert!(
-        w2.drops
-            .iter()
-            .any(|d| d.stack == ItemStack::new(SNOWBALL, 8))
-    );
+    assert!(w2
+        .drops
+        .iter()
+        .any(|d| d.stack == ItemStack::new(SNOWBALL, 8)));
     println!(
         "source_ice_native_actual_layers=8 native_crystal_placement=true shovel_durability=true saved_item_drops=true"
     );
@@ -568,11 +575,9 @@ fn source_ice_neighbor_cross_chunk_light_when_supplied() {
         }
     }
     for face in DIRS {
-        assert!(
-            placement(&w, (40, 20, 40), face, ICE_CRYSTAL_ITEM)
-                .block
-                .is_none()
-        );
+        assert!(placement(&w, (40, 20, 40), face, ICE_CRYSTAL_ITEM)
+            .block
+            .is_none());
     }
     // Actual source emission profile 4 and incremental propagation across chunk x=15/16.
     let support = (15, 2, 0);

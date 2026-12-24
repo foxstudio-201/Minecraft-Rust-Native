@@ -47,7 +47,13 @@ pub const NAMES: [&str; 37] = [
     "netherite_shovel",
 ];
 pub fn is_flat(id: NativeId) -> bool {
-    (200..=236).contains(&id) || matches!(id, crate::lichen::LICHEN_ITEM | crate::lichen::SHEARS)
+    (200..=236).contains(&id)
+        || matches!(
+            id,
+            crate::lichen::LICHEN_ITEM
+                | crate::lichen::SHEARS
+                | crate::lichen_interactions::BONE_MEAL
+        )
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -197,6 +203,7 @@ pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
         .chain([
             (crate::lichen::LICHEN_ITEM, "glow_lichen"),
             (crate::lichen::SHEARS, "shears"),
+            (crate::lichen_interactions::BONE_MEAL, "bone_meal"),
         ])
     {
         let initial: Value =
@@ -309,6 +316,7 @@ fn seed(id: NativeId) -> Option<u64> {
         236 => Some(1079),
         crate::lichen::LICHEN_ITEM => Some(501),
         crate::lichen::SHEARS => Some(1279),
+        crate::lichen_interactions::BONE_MEAL => Some(1239),
         _ => None,
     }
 }

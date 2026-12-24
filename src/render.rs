@@ -1772,7 +1772,7 @@ impl Renderer {
                             shapes[i] = slab_shape(b);
                             sample[i] = if let Some((k, l)) = contained_fluid(b) {
                                 Cell::Fluid(k, l)
-                            } else if b == AIR || plant(b) {
+                            } else if b == AIR || plant(b) || crate::lichen::is_lichen(b) {
                                 Cell::Air
                             } else {
                                 Cell::Solid

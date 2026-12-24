@@ -322,9 +322,10 @@ pub fn place(w: &mut World, p: &Player, clicked: Pos, face: Pos) -> bool {
         return false;
     };
     let clicked_id = w.get(clicked.0, clicked.1, clicked.2);
-    let replacing = profile(clicked_id).is_some_and(|l| l.mask != 63)
-        || clicked_id == AIR
-        || clicked_id == WATER_START;
+    let replacing = profile(clicked_id).map_or_else(
+        || crate::ice_placement::replaceable(w, clicked, LICHEN_ITEM, face, true),
+        |l| l.mask != 63,
+    );
     let q = if replacing {
         clicked
     } else {
@@ -332,7 +333,10 @@ pub fn place(w: &mut World, p: &Player, clicked: Pos, face: Pos) -> bool {
     };
     let old = w.get(q.0, q.1, q.2);
     let before = profile(old);
-    if old != AIR && old != WATER_START && before.is_none() {
+    if !replacing
+        && !before.is_some_and(|l| l.mask != 63)
+        && !crate::ice_placement::replaceable(w, q, LICHEN_ITEM, face, false)
+    {
         return false;
     }
     let mask = before.map_or(0, |p| p.mask);

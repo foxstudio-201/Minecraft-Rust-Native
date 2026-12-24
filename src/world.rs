@@ -385,7 +385,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 127] = [
+pub const CATALOG: [NativeId; 128] = [
     GRASS,
     DIRT,
     STONE,
@@ -513,6 +513,7 @@ pub const CATALOG: [NativeId; 127] = [
     NETHERITE_SHOVEL,
     crate::lichen::LICHEN_ITEM,
     crate::lichen::SHEARS,
+    crate::lichen_interactions::BONE_MEAL,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -2546,6 +2547,21 @@ impl World {
             p.set_inventory_stack(27 + p.selected, stack.with_count(stack.count - 1));
             return true;
         }
+        if item == crate::lichen_interactions::BONE_MEAL {
+            let stack = p.inventory_stack(27 + p.selected);
+            if stack.id == AIR || stack.count == 0 {
+                return false;
+            }
+            let Some(h) = self.hit(p.eye(), p.direction(), 4.5) else {
+                return false;
+            };
+            if !crate::lichen_interactions::fertilize(self, h.block, crate::snowball::unique_seed())
+            {
+                return false;
+            }
+            p.set_inventory_stack(27 + p.selected, stack.with_count(stack.count - 1));
+            return true;
+        }
         if !bucket_item(item) {
             if p.hotbar_counts[p.selected] == 0 {
                 return false;
@@ -2568,7 +2584,20 @@ impl World {
             let Some(destination) = p.filled_bucket_destination() else {
                 return false;
             };
-            if self.set(h.block, if wet_slab(b) { dry_slab(b) } else { AIR }) {
+            if self.set(
+                h.block,
+                if wet_slab(b) {
+                    dry_slab(b)
+                } else if let Some(l) = crate::lichen::profile(b) {
+                    crate::lichen_interactions::pickup_water(
+                        b,
+                        crate::lichen_interactions::support_all(self, h.block, l.mask),
+                    )
+                    .unwrap_or(b)
+                } else {
+                    AIR
+                },
+            ) {
                 p.exchange_bucket(filled, destination);
                 return true;
             }
@@ -2579,7 +2608,10 @@ impl World {
             h.block.1 + h.face.1,
             h.block.2 + h.face.2,
         );
-        if item == WATER_BUCKET && slab_shape(self.get(h.block.0, h.block.1, h.block.2)) != 0 {
+        if item == WATER_BUCKET
+            && (slab_shape(self.get(h.block.0, h.block.1, h.block.2)) != 0
+                || crate::lichen::is_lichen(self.get(h.block.0, h.block.1, h.block.2)))
+        {
             q = h.block;
         }
         let old = self.get(q.0, q.1, q.2);
@@ -2622,6 +2654,7 @@ impl World {
             || held == STICK
             || tool_item(held)
             || held == SNOWBALL
+            || held == crate::lichen_interactions::BONE_MEAL
         {
             return false;
         }

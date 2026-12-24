@@ -44,6 +44,10 @@ fn triangle(r: &mut impl OreRandom, n: i32) -> i32 {
 }
 fn profile_path() -> Result<std::path::PathBuf, String> {
     #[cfg(test)]
+    if let Ok(d) = std::env::var("XYO_WIDE_ICE_REFERENCE") {
+        return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"));
+    }
+    #[cfg(test)]
     if let Ok(p) = std::env::var("XYO_ICE_DECOR_REFERENCE") {
         return Ok(std::path::PathBuf::from(p).join("source-ice-decor-shapes.tsv"));
     }
@@ -167,7 +171,7 @@ impl IceDecor {
         }
         let data = std::fs::read(profile_path()?).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&data))
-            != "fb37699a5aadad3a1688a4bf7c481f64663133fe8ca50c7170b7c1c48c2e9f81"
+            != "630714ec1fe253cf9495a2908dd3f946baab6bf0057aa01c4ba463c2e8b7c43b"
         {
             return Err("Ice decor support source hash mismatch".into());
         }
@@ -189,13 +193,16 @@ impl IceDecor {
                 return Err("Duplicate ice decor profile".into());
             }
         }
-        if all.len() != 321 {
+        if all.len() != 449 {
             return Err("Missing source ice decor profiles".into());
         }
         let mut solid = BTreeMap::new();
         let mut snow_support = BTreeMap::new();
         let mut crystal_support = BTreeMap::new();
-        for b in 0..=MAX_STATE {
+        for b in (0..=MAX_STATE).chain(
+            (crate::source_catalog::BLOCK_BASE + crate::lichen::RAW_START)
+                ..=(crate::source_catalog::BLOCK_BASE + crate::lichen::RAW_END),
+        ) {
             let state = crate::palette::game_state(b);
             let key = crate::registry::key(&state.name, &state.properties);
             let row = all

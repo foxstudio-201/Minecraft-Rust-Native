@@ -1774,6 +1774,16 @@ pub fn bucket_pickup(block: NativeId) -> Option<NativeId> {
 }
 pub fn bucket_empty(item: NativeId, block: NativeId, water_evaporates: bool) -> Option<NativeId> {
     use crate::world::*;
+    if crate::lichen::is_lichen(block) {
+        if item != WATER_BUCKET {
+            return None;
+        }
+        return Some(if water_evaporates {
+            block
+        } else {
+            crate::lichen_interactions::place_water(block, true).unwrap_or(block)
+        });
+    }
     if slab_shape(block) != 0 {
         if item != WATER_BUCKET {
             return None;

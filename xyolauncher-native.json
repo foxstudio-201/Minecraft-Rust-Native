@@ -2381,5 +2381,23 @@
       "Other source stage9 features and complete biome/worldgen not yet implemented.",
       "Source water and bone meal interactions separate upcoming checkpoint."
     ]
+  },
+  "sourceLichenInteractions": {
+    "checkpoint": "13.8-dev",
+    "verifiedExeSha256": "65F4F850F6C3A5EE57923EAC68E0565E080E1631CC5FA1BC1BEE816172B05DEE",
+    "nativeTests": 140,
+    "sourceIceSupportStates": 449,
+    "sourceWaterlogCases": 384,
+    "sourcePickupCases": 128,
+    "sourceBonemealCases": 720,
+    "sourceBucketEmptyCases": 126,
+    "sourcePlacementContextCases": 36,
+    "actualRightClick": true,
+    "runtimeProof": "normal_source_world=true diagnostic_cave=true water_bucket_rightclick_wet=true empty_bucket_rightclick_dry=true bonemeal_rightclick_one_consumed=true one_new_source_face=true save_reopen_exact=true dynamic_flow_not_claimed=true\n",
+    "limitations": [
+      "General dynamic flowing-water interaction and particle/sound are not complete.",
+      "Bone meal available as supported item; crafting from bone and broader farming is separate.",
+      "No full source world parity."
+    ]
   }
 }
