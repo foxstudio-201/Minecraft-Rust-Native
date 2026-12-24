@@ -1182,6 +1182,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             fs::write(dir.join("ice-block-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_FREEZE_WORLDGEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            freeze_worldgen_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("freeze-worldgen-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         // Focused source cloud GPU proof uses the same real runtime helper as full regression.
         if let Some(dir) = cfg
             .proof
@@ -12220,6 +12233,89 @@ unsafe fn ice_block_world_proof(
         Renderer::capture(&dir.join("native-ice-mined-water.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-ice-block-proof.txt"),format!("normal_source_world=true diagnostic_platform=true source_texture_alpha=190/255 actual_ice_faces=8 classic_background_contribution={classic} oit_background_contribution={oit} unobscured_background_difference={bg} source_oit_active=true source_place_consumed=true save_reopen_exact=true no_silk_break_water=true natural_freeze_not_enabled=true random_melt_not_enabled=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+mod freeze_gen;
+
+#[inline(never)]
+unsafe fn freeze_worldgen_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_freeze_v20")
+        );
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        renderer.set_improved_transparency(true);
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let mut targets = Vec::new();
+        for (region, ox, oz) in [("plains", -191, -279), ("ocean", 317, -345)] {
+            for x in ox..=ox + 1 {
+                w.load_chunk((x, oz));
+            }
+            let mut points = Vec::new();
+            for x in ox * 16..(ox + 2) * 16 {
+                for z in oz * 16..(oz + 1) * 16 {
+                    for y in (-64..320).rev() {
+                        let b = w.get(x, y, z);
+                        if (region == "plains"
+                            && snowy::STATES.contains(&b)
+                            && w.get(x, y + 1, z) == SNOW_START)
+                            || (region == "ocean" && b == ice_block::BLOCK)
+                        {
+                            points.push(((x, y, z), b));
+                            break;
+                        }
+                    }
+                }
+            }
+            assert!(!points.is_empty(), "No natural freeze state {region}");
+            let (target, state) = points[points.len() / 2];
+            p.x = target.0 as f32 + 0.5;
+            p.y = target.1 as f32 + 5.;
+            p.z = target.2 as f32 + 7.5;
+            p.yaw = 0.;
+            p.pitch = -40.;
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            assert_eq!(w.get(target.0, target.1, target.2), state);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(&dir.join(format!("native-freeze-{region}.bmp")), 1280, 720)
+                .map_err(|e| e.to_string())?;
+            targets.push((region, target, state, points.len()));
+        }
+        let path = dir.join("freeze-v20-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_freeze_v20")
+        );
+        for (_, target, state, _) in &targets {
+            assert_eq!(w.get(target.0, target.1, target.2), *state)
+        }
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-freeze-ocean-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-freeze-worldgen-proof.txt"),format!("normal_source_world=true generator_v20=true natural_snowy_plains_and_frozen_ocean=true no_manual_formation_edits=true save_reopen_exact=true targets={targets:?} bounded_source_feature_scope=true\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

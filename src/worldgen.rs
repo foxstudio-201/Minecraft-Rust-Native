@@ -2870,6 +2870,9 @@ pub struct SourceTerrain {
     cluster_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
     pointed_gen: Option<crate::pointed_gen::PointedGen>,
     pointed_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
+    freeze_gen: Option<std::sync::Arc<crate::freeze_gen::FreezeGen>>,
+    freeze_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
+    source_freeze_chunks: std::collections::HashMap<(i32, i32), bool>,
     ice_decor_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
     spring_ticks: Vec<(crate::ore_feature::Pos, NativeId, u32)>,
     spring_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
@@ -2944,6 +2947,9 @@ impl SourceTerrain {
             decoration_post: Default::default(),
             source_biome_masks: Default::default(),
             source_full_feature_masks: Default::default(),
+            freeze_gen: None,
+            freeze_trace: Default::default(),
+            source_freeze_chunks: Default::default(),
             source_post: Default::default(),
             order: Default::default(),
             error: None,
@@ -3218,8 +3224,27 @@ impl SourceTerrain {
         )?);
         Ok(self)
     }
-    pub fn enable_latest(self) -> Result<Self> {
+    pub fn enable_v19(self) -> Result<Self> {
         self.enable_v18()?.enable_pointed()
+    }
+    pub fn enable_freeze(mut self) -> Result<Self> {
+        if self.pointed_gen.is_none() {
+            return Err("Freeze requires source v19".into());
+        }
+        let names = self
+            .biomes
+            .entries
+            .iter()
+            .map(|b| b.name.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        self.freeze_gen = Some(std::sync::Arc::new(crate::freeze_gen::FreezeGen::load(
+            &mut self.reference,
+            names,
+        )?));
+        Ok(self)
+    }
+    pub fn enable_latest(self) -> Result<Self> {
+        self.enable_v19()?.enable_freeze()
     }
     pub fn enable_v15(self) -> Result<Self> {
         self.enable_v14()?.enable_ice_decor(true)
@@ -3318,10 +3343,12 @@ impl SourceTerrain {
             .enable_canyon(true)?
             .enable_postprocessing(true)
     }
-    pub const LATEST_GENERATOR: &'static str = "overworld_source_pointed_dripstone_v19";
+    pub const LATEST_GENERATOR: &'static str = "overworld_source_freeze_v20";
     pub fn generator_marker(&self) -> &'static str {
-        if self.pointed_gen.is_some() {
+        if self.freeze_gen.is_some() {
             Self::LATEST_GENERATOR
+        } else if self.pointed_gen.is_some() {
+            "overworld_source_pointed_dripstone_v19"
         } else if self.cluster_gen.is_some() {
             "overworld_source_dripstone_cluster_v18"
         } else if self.large_gen.is_some() {
@@ -3448,6 +3475,7 @@ impl SourceTerrain {
         let mut projected = std::collections::HashMap::<String, NativeId>::new();
         let mut source_mask = 0u16;
         let mut full_feature_mask = 0u64;
+        let mut freeze_in_palette = false;
         let mut full_feature_biomes = std::collections::HashSet::<String>::new();
         for x in 0..16usize {
             for z in 0..16usize {
@@ -3487,6 +3515,9 @@ impl SourceTerrain {
                             }
                             if self.pointed_gen.as_ref().is_some_and(|g| g.biome(biome)) {
                                 full_feature_mask |= 1u64 << 63
+                            }
+                            if self.freeze_gen.as_ref().is_some_and(|g| g.biome(biome)) {
+                                freeze_in_palette = true
                             }
                             full_feature_biomes.insert(biome.to_owned());
                         }
@@ -3656,6 +3687,10 @@ impl SourceTerrain {
             if self.remaining.is_some() {
                 self.source_full_feature_masks
                     .insert((cx, cz), full_feature_mask);
+                if self.freeze_gen.is_some() {
+                    self.source_freeze_chunks
+                        .insert((cx, cz), freeze_in_palette);
+                }
             }
         }
         self.source_post
@@ -3683,6 +3718,7 @@ impl SourceTerrain {
                 self.chunks.remove(&c);
                 self.source_biome_masks.remove(&c);
                 self.source_full_feature_masks.remove(&c);
+                self.source_freeze_chunks.remove(&c);
                 self.source_post.remove(&c);
             }
         }
@@ -3802,6 +3838,8 @@ impl SourceTerrain {
         let large_gen = self.large_gen.clone();
         let cluster_gen = self.cluster_gen.clone();
         let pointed_gen = self.pointed_gen.clone();
+        let freeze_gen = self.freeze_gen.clone();
+        let mut freeze_mask = false;
         let mut mask = 0u64;
         if !self.ordered_enabled {
             for x in (k.0 - 1) * 4..(k.0 + 2) * 4 {
@@ -3823,6 +3861,12 @@ impl SourceTerrain {
                 if remaining.is_some() {
                     // In 26.4.1, CachedChunkBiomeResolver upscales to actual block
                     // biome palettes; raw quart-only selection misses border biomes.
+                    if freeze_gen.is_some() {
+                        freeze_mask |= *self
+                            .source_freeze_chunks
+                            .get(&(cx, cz))
+                            .ok_or("Missing source freeze biome palette")?;
+                    }
                     mask |= *self
                         .source_full_feature_masks
                         .get(&(cx, cz))
@@ -4192,6 +4236,22 @@ impl SourceTerrain {
                     self.lichen_trace.insert(k, (placed, r.next_long()));
                 }
             }
+            if let Some(g) = &freeze_gen {
+                if freeze_mask {
+                    r.feature_seed(d, 0, 10);
+                    let base = |p: crate::ore_feature::Pos| {
+                        self.decoration_cells
+                            .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                            .and_then(|c| c.get(&p))
+                            .copied()
+                            .unwrap_or_else(|| base_cell(p))
+                    };
+                    let biome =
+                        |p: crate::ore_feature::Pos| self.biomes.get([p.0, p.1, p.2]).to_owned();
+                    let placed = g.place(k, base, biome, &mut writes)?;
+                    self.freeze_trace.insert(k, (placed, r.next_long()));
+                }
+            }
             let v = std::sync::Arc::new(writes.into_iter().collect::<Vec<_>>());
             for &(p, b) in v.iter() {
                 self.decoration_cells
@@ -4474,8 +4534,16 @@ impl SourceTerrain {
                         || self.lichen_gen.is_some() && crate::lichen::is_lichen(*b)
                         || self.large_gen.is_some() && *b == crate::dripstone::BLOCK
                         || self.cluster_gen.is_some() && crate::pointed::profile(*b).is_some()
+                        || self.freeze_gen.is_some()
+                            && (*b == crate::ice_block::BLOCK || crate::snowy::STATES.contains(b))
                 })
-                .ok_or("Source ore state")?;
+                .ok_or_else(|| {
+                    format!(
+                        "Source generated state {} at {pos:?} is not valid for {}",
+                        v[4],
+                        self.generator_marker()
+                    )
+                })?;
             let k = (pos.0.div_euclid(16), pos.2.div_euclid(16));
             if !(k.0 - 1..=k.0 + 1)
                 .any(|x| (k.1 - 1..=k.1 + 1).any(|z| self.decorated_origins.contains(&(x, z))))
@@ -6966,7 +7034,7 @@ fn source_pointed_worldgen_combined_when_supplied() {
         for (label, order) in [("", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
             let mut t = SourceTerrain::open(&jar, None, &table, 2641)
                 .unwrap()
-                .enable_latest()
+                .enable_v19()
                 .unwrap();
             let txt = std::fs::read_to_string(dir.join(format!(
                 "source-pointed-worldgen-combined-{region}{label}.tsv"
@@ -7152,5 +7220,230 @@ fn source_pointed_worldgen_combined_when_supplied() {
     assert_eq!((count, large_count), (48, 311));
     println!(
         "pointed_native_stage7_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
+    );
+}
+
+#[test]
+fn source_freeze_worldgen_combined_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_FREEZE_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    use std::collections::BTreeMap;
+    let (mut count, mut all_count, mut large_count) = (0, 0, 0);
+    for (region, ox, oz) in [
+        ("cold-east", 317, -345),
+        ("cold-mid", -159, -27),
+        ("snowy-plains", -191, -279),
+    ] {
+        for (label, order) in [("-forward", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_latest()
+                .unwrap();
+            let txt = std::fs::read_to_string(
+                dir.join(format!("source-freeze-worldgen-{region}{label}.tsv")),
+            )
+            .unwrap();
+            let mut freeze_trace = BTreeMap::new();
+            let (
+                mut trace,
+                mut cluster_trace,
+                mut pointed_trace,
+                mut old_trace,
+                mut lichen_trace,
+                mut expected_all,
+            ) = (
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+            );
+            let mut posts = Vec::new();
+            let mut expected_large = 0;
+            for l in txt.lines() {
+                let p = l.split_whitespace().collect::<Vec<_>>();
+                match p[0] {
+                    "Z" => {
+                        freeze_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "T" => {
+                        pointed_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "C" => {
+                        cluster_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "G" | "L" => {
+                        let map = if p[0] == "G" {
+                            &mut trace
+                        } else {
+                            &mut lichen_trace
+                        };
+                        map.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<bool>().unwrap(),
+                                p[4].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "F" => {
+                        old_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                p[3].parse::<usize>().unwrap(),
+                            ),
+                            p[5].parse::<i64>().unwrap() as u64,
+                        );
+                    }
+                    "B" => {
+                        let q = (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        );
+                        expected_all.insert(q, (p[4].to_owned(), p[5].to_owned()));
+                        if p[5] == "ice"
+                            || p[5].contains("snowy=true")
+                            || p[5].contains("minecraft:snow}")
+                        {
+                            expected_large += 1;
+                        }
+                    }
+                    "P" => posts.push((
+                        p[1].parse::<i32>().unwrap(),
+                        p[2].parse::<i32>().unwrap(),
+                        p[3].parse::<i32>().unwrap(),
+                    )),
+                    _ => {}
+                }
+            }
+            for dx in order {
+                for dz in -1..=1 {
+                    t.iron_origin((ox + dx, oz + dz)).unwrap();
+                }
+            }
+            assert_eq!(
+                trace, t.large_trace,
+                "large stage2 actual source RNG {region} {label}"
+            );
+            assert_eq!(
+                cluster_trace, t.cluster_trace,
+                "cluster stage7 RNG {region} {label}"
+            );
+            assert_eq!(
+                pointed_trace, t.pointed_trace,
+                "pointed stage7 RNG {region} {label}"
+            );
+            assert_eq!(old_trace, t.iron_trace, "later ore RNG {region} {label}");
+            assert_eq!(
+                freeze_trace, t.freeze_trace,
+                "freeze stage10 RNG {region} {label}"
+            );
+            assert_eq!(
+                lichen_trace, t.lichen_trace,
+                "later lichen RNG {region} {label}"
+            );
+            let name = |b| {
+                let st = crate::palette::game_state(b);
+                if crate::world::ice_decor_state(b)
+                    || crate::lichen::is_lichen(b)
+                    || crate::pointed::profile(b).is_some()
+                    || crate::snowy::STATES.contains(&b)
+                {
+                    format!(
+                        "Block{{{}}}[{}]",
+                        st.name,
+                        st.properties
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                } else {
+                    st.name.trim_start_matches("minecraft:").to_owned()
+                }
+            };
+            let mut all = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                let raw = t.raw_chunk((cx, oz)).unwrap();
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        let a = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                            + p.1
+                            + 64) as usize];
+                        let (a, b) = (name(a), name(b));
+                        if a != b {
+                            all.insert(p, (a, b));
+                        }
+                    }
+                }
+            }
+            let diff = all
+                .iter()
+                .filter(|(k, v)| expected_all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            let missing = expected_all
+                .iter()
+                .filter(|(k, v)| all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            assert!(
+                all == expected_all,
+                "combined stage2 {region} {label} actual {} expected {} diff {diff:?} missing {missing:?}",
+                all.len(),
+                expected_all.len()
+            );
+            let mut got = t
+                .decoration_post
+                .iter()
+                .filter(|p| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .copied()
+                .collect::<Vec<_>>();
+            got.sort_by_key(|p| (p.0.div_euclid(16), p.1.div_euclid(16)));
+            assert_eq!(got, posts, "Post order {region} {label}");
+            count += freeze_trace.len();
+            all_count += all.len();
+            large_count += expected_large;
+            println!(
+                "source_pointed_combined={region}{label} stage10_traces={} freeze_states={expected_large} all_cells={} post_marks={}",
+                freeze_trace.len(),
+                all.len(),
+                posts.len()
+            );
+        }
+    }
+    assert_eq!(count, 72);
+    assert!(large_count >= 2750);
+    println!(
+        "freeze_native_stage10_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
     );
 }

@@ -2529,5 +2529,24 @@
       "Natural freeze stage10 not enabled yet.",
       "Existing transparency pipeline reused; no shader pack work."
     ]
+  },
+  "sourceFreezeGeneration": {
+    "checkpoint": "14.6-dev",
+    "verifiedExeSha256": "7C4AF3C81B13E35C22CD7FEFFA7CB16DBA5648D3E1594BB4C00FFAC6C8015493",
+    "nativeTests": 165,
+    "generator": "overworld_source_freeze_v20",
+    "sourceStage": 10,
+    "sourceFeatureIndex": 0,
+    "sourceOriginTraces": 72,
+    "sourceCombinedCells": 65989,
+    "sourceGeneratedIce": 880,
+    "sourceGeneratedSnow": 964,
+    "sourceSnowyStates": 906,
+    "legacyV19BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true generator_v20=true natural_snowy_plains_and_frozen_ocean=true no_manual_formation_edits=true save_reopen_exact=true targets=[(\"plains\", (-3039, 63, -4451), 65544, 453), (\"ocean\", (5091, 62, -5519), 74133, 409)] bounded_source_feature_scope=true\n",
+    "limitations": [
+      "Source freeze verified on six combined fixtures; vegetation/structures and full vanilla world parity remain ongoing.",
+      "Ice random tick melting is next checkpoint."
+    ]
   }
 }
