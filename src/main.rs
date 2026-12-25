@@ -1284,6 +1284,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_BIRCH_WORLDGEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            birch_worldgen_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("birch-worldgen-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_FALLEN_BIRCH_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -14152,7 +14165,7 @@ unsafe fn plains_tree_world_proof(
     moon: &stars::MoonTimeline,
 ) -> Result<(), String> {
     unsafe {
-        let mut w = new_normal_world(cfg, 2641)?;
+        let mut w = World::new_source(open_source_terrain(cfg, 2641)?.enable_v24()?);
         assert_eq!(
             w.source_generator_marker(),
             Some("overworld_source_plains_trees_v24")
@@ -14892,6 +14905,93 @@ unsafe fn fallen_birch_world_proof(
     }
 }
 
+unsafe fn birch_worldgen_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::birch_tree as b;
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_birch_trees_v25")
+        );
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let mut all = std::collections::BTreeMap::new();
+        let mut stats = Vec::new(); let mut cameras=Vec::new();
+        for (label, x, y, z) in [
+            ("birch-forest", 17772, 67, 837),
+            ("old-growth-birch", -5097, 92, -6172),
+        ] {
+            p.x = x as f32 - 5.;
+            p.z = z as f32 + 9.;
+            p.y = y as f32 + 2.;
+            p.yaw = 28.;
+            p.pitch = -5.;
+            w.stream(p.x, p.z, 1);
+            let (mut logs, mut leaves) = (0, 0);let mut local=std::collections::BTreeMap::new();
+            for px in x - 8..=x + 8 {
+                for pz in z - 8..=z + 8 {
+                    for py in y - 5..=y + 16 {
+                        let id = w.get(px, py, pz);
+                        if b::log(id) {
+                            logs += 1;
+                            all.insert((px, py, pz), id);local.insert((px,py,pz),id);
+                        } else if b::leaf_profile(id).is_some() {
+                            leaves += 1;
+                            all.insert((px, py, pz), id);local.insert((px,py,pz),id);
+                        }
+                    }
+                }
+            }
+            assert!(
+                logs >= 5 && leaves >= 25,
+                "Expected natural original birch at {label}, got logs {logs} leaves {leaves}"
+            );
+            stats.push(format!(
+                "{label}_log_states={logs} {label}_leaf_states={leaves}"
+            ));
+            let (camera,proof)=source_birch_natural_camera(&w,(x,y,z),&local,label=="old-growth-birch")?;
+            [p.x,p.y,p.z,p.yaw,p.pitch]=camera;w.stream(p.x,p.z,2);cameras.push((label,camera));stats.push(proof);
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(&dir.join(format!("native-{label}-natural.bmp")), 1280, 720)
+                .map_err(|e| e.to_string())?;
+        }
+        w.flush_source_tree_runtime();
+        let queued = w.leaf_queue.clone();
+        let save = dir.join("birch-natural-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 1);
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_birch_trees_v25")
+        );
+        assert_eq!(w.leaf_queue, queued);
+        for (&(x, y, z), &id) in &all {
+            assert_eq!(w.get(x, y, z), id, "Natural source birch cell preserved");
+        }
+        for(label,camera) in cameras{[p.x,p.y,p.z,p.yaw,p.pitch]=camera;w.stream(p.x,p.z,2);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-{label}-reopened.bmp")),1280,720).map_err(|e|e.to_string())?;}
+        fs::write(dir.join("native-birch-worldgen-proof.txt"),format!("normal_source_world=true diagnostic_platform=false natural_source_stage9_indices=26,27 seed=2641 {} exact_sampled_cells={} leaf_queue_saved=true save_reopen_exact=true\n",stats.join(" "),all.len())).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
 unsafe fn source_light_visual_world_proof(
     cfg: &Launch,
     renderer: &mut Renderer,
@@ -15497,4 +15597,24 @@ fn source_plains_camera_candidates(
             a.2, a.3, a.4, a.5, b.2, b.3, b.4, b.5
         ),
     ))
+}
+
+fn source_birch_natural_camera(w:&World,anchor:Pos,cells:&std::collections::BTreeMap<Pos,NativeId>,tall:bool)->Result<([f32;5],String),String>{
+ use crate::birch_tree as b;
+ let mut trunks=std::collections::BTreeMap::<(i32,i32),Vec<i32>>::new();for(&(x,y,z),&id)in cells{if id==b::LOG_Y{trunks.entry((x,z)).or_default().push(y);}}
+ let mut trees=trunks.into_iter().filter_map(|((x,z),mut ys)|{ys.sort();let lo=*ys.first()?;let hi=*ys.last()?;if hi-lo+1!=ys.len()as i32||ys.len()<(if tall{10}else{6}){return None}Some((x,lo,z,hi))}).collect::<Vec<_>>();trees.sort_by_key(|&(x,_,z,_)|(x-anchor.0).abs()+(z-anchor.2).abs());
+ let mut best:Option<(usize,[f32;5],String)>=None;
+ for (x,lo,z,hi) in trees{let height=hi-lo+1;let center=[x as f32+0.5,(lo+hi)as f32*0.5+1.3,z as f32+0.5];
+ let crown=cells.iter().filter(|entry|{let (&q,&id)=*entry;b::leaf_profile(id).is_some()&&(q.0-x).abs()<=4&&(q.2-z).abs()<=4&&q.1>=hi-3&&q.1<=hi+3}).map(|(&q,_)|q).collect::<Vec<_>>();
+ for sector in 0..32{let a=sector as f32*std::f32::consts::TAU/32.; for radius in [13.,16.,19.,22.,25.]{for dy in [1.8,3.,5.,7.,10.,13.]{let e=[center[0]+radius*a.sin(),lo as f32+dy,center[2]+radius*a.cos()];let(ex,ey,ez)=(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32);let k=World::key(ex,ez);let t=World::key(x,z);if (k.0-t.0).abs()>2||(k.1-t.1).abs()>2{continue}
+ if (-1..=1).any(|dx|(-1..=1).any(|dz|(-1..=1).any(|dy|w.get(ex+dx,ey+dy,ez+dz)!=AIR))){continue}
+ let vis=|q:Pos|{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=std::array::from_fn::<_,3,_>(|i|t[i]-e[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();w.hit(e,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==q)};
+ let logs=(lo..=hi).filter(|&y|vis((x,y,z))).count();let lower=(lo..=lo+2).filter(|&y|vis((x,y,z))).count();if lower<2||logs<(height as usize/2){continue}let leaves=crown.iter().filter(|&&q|vis(q)).count();if leaves<12{continue}
+ let d=[center[0]-e[0],center[1]-e[1],center[2]-e[2]];let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();let f=d.map(|v|v/len);let right=[-f[2],0.,f[0]];let rlen=(right[0]*right[0]+right[2]*right[2]).sqrt();let right=right.map(|v|v/rlen);let up=[right[1]*f[2]-right[2]*f[1],right[2]*f[0]-right[0]*f[2],right[0]*f[1]-right[1]*f[0]];
+ let in_frame=|q:[f32;3]|{let v=std::array::from_fn::<_,3,_>(|i|q[i]-e[i]);let dot=|a:[f32;3]|(0..3).map(|i|a[i]*v[i]).sum::<f32>();let z=dot(f);z>0.&&dot(up).abs()/z<0.55&&dot(right).abs()/z<0.93};
+ if !in_frame([x as f32+0.5,lo as f32-0.5,z as f32+0.5])||!in_frame([x as f32+0.5,hi as f32+2.5,z as f32+0.5]){continue}
+ let score=lower*2200+logs*1100+leaves*20+(26-radius as usize)*10;let cam=[e[0],e[1]-1.62,e[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()];
+ if best.as_ref().is_none_or(|(old,_,_)|score>*old){best=Some((score,cam,format!("unmodified_camera tree=({x},{lo},{z}) height={height} visible_trunk={logs} lower_logs={lower} visible_crown={leaves} eye={e:?} full_tree_in_frame=true")))}
+ }}}
+ }let (_,cam,proof)=best.ok_or("No safe natural birch camera with trunk, canopy and ground framing")?;Ok((cam,proof))
 }

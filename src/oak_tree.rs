@@ -85,3 +85,10 @@ pub fn source_leaf_edge_requests(cells:&BTreeMap<Pos,NativeId>,base:&impl Fn(Pos
  let mut requests=Vec::new();if !cells.values().any(|b|crate::oak_leaves::is_leaf(*b)){return requests}
  for(a,b)in source_tree_edge_pairs(cells){for(p,q)in [(a,b),(b,a)]{if let Some(s)=crate::oak_leaves::profile(state(p)){if crate::oak_leaves::needs_tick(s,crate::oak_leaves::neighbor_distance(state(q))){requests.push(p)}}}}requests
 }
+// Source TreeFeature.updateShapeAtEdge invokes each adjacent state's updateShape.
+// Leaves schedule 1 tick; FallingBlock always schedules its own 2-tick request.
+// Versioned v25 uses this complete event stream; v24 retains its original leaf-only generator.
+pub fn source_tree_edge_tick_requests(cells:&BTreeMap<Pos,NativeId>,base:&impl Fn(Pos)->NativeId)->Vec<(Pos,NativeId)>{
+ let state=|p|cells.get(&p).copied().unwrap_or_else(||base(p));let mut requests=Vec::new();if !cells.values().any(|b|crate::oak_leaves::is_leaf(*b)){return requests}
+ for(a,b)in source_tree_edge_pairs(cells){for(p,q)in[(a,b),(b,a)]{let id=state(p);if let Some(s)=crate::oak_leaves::profile(id){if crate::oak_leaves::needs_tick(s,crate::oak_leaves::neighbor_distance(state(q))){requests.push((p,crate::oak_leaves::species(id).expect("Source leaf species")))}}else if crate::falling::gravity_block(id){requests.push((p,id))}}}requests
+}

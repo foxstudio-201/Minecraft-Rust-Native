@@ -3052,6 +3052,9 @@ pub struct SourceTerrain {
     freeze_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
     source_freeze_chunks: std::collections::HashMap<(i32, i32), bool>,
     plains_tree: Option<std::sync::Arc<crate::oak_tree::OakSpec>>,
+    birch_tree: Option<std::sync::Arc<crate::birch_tree::BirchSpec>>,
+    birch_tree_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
+    plain_leaf_species: Vec<NativeId>,
     plain_tree_trace: std::collections::BTreeMap<(i32, i32), (bool, u64)>,
     plain_hives: std::collections::BTreeMap<crate::ore_feature::Pos, crate::oak_tree::HivePlan>,
     plain_leaf_requests: Vec<((i32, i32), crate::ore_feature::Pos)>,
@@ -3139,6 +3142,9 @@ impl SourceTerrain {
             freeze_trace: Default::default(),
             source_freeze_chunks: Default::default(),
             plains_tree: None,
+            birch_tree: None,
+            birch_tree_trace: Default::default(),
+            plain_leaf_species: Default::default(),
             plain_tree_trace: Default::default(),
             plain_hives: Default::default(),
             plain_leaf_requests: Default::default(),
@@ -3591,13 +3597,30 @@ impl SourceTerrain {
     pub fn enable_v24(self) -> Result<Self> {
         self.enable_v23()?.enable_plains_trees()
     }
-    pub fn enable_latest(self) -> Result<Self> {
-        self.enable_v24()
+    pub fn enable_birch_trees(mut self) -> Result<Self> {
+        if self.plains_tree.is_none() {
+            return Err("Birch trees require v24".into());
+        }
+        crate::birch_tree::BirchSpec::verify_fallen(&mut self.reference)?;
+        crate::birch_tree::BirchSpec::verify_birch_selectors(&mut self.reference)?;
+        crate::birch_tree::BirchSpec::verify_birch_placed(&mut self.reference)?;
+        self.birch_tree = Some(std::sync::Arc::new(crate::birch_tree::BirchSpec::load(
+            &mut self.reference,
+        )?));
+        Ok(self)
     }
-    pub const LATEST_GENERATOR: &'static str = "overworld_source_plains_trees_v24";
+    pub fn enable_v25(self) -> Result<Self> {
+        self.enable_v24()?.enable_birch_trees()
+    }
+    pub fn enable_latest(self) -> Result<Self> {
+        self.enable_v25()
+    }
+    pub const LATEST_GENERATOR: &'static str = "overworld_source_birch_trees_v25";
     pub fn generator_marker(&self) -> &'static str {
-        if self.plains_tree.is_some() {
+        if self.birch_tree.is_some() {
             Self::LATEST_GENERATOR
+        } else if self.plains_tree.is_some() {
+            "overworld_source_plains_trees_v24"
         } else if self.fern_gen_enabled {
             "overworld_source_fern_v23"
         } else if self.tall_grass_enabled {
@@ -3786,7 +3809,9 @@ impl SourceTerrain {
                             }
                             if let Some(g) = &self.grass_gen {
                                 grass_in_palette |= g.mask(biome)
-                                    & if self.plains_tree.is_some() {
+                                    & if self.birch_tree.is_some() {
+                                        32767
+                                    } else if self.plains_tree.is_some() {
                                         8191
                                     } else if self.fern_gen_enabled {
                                         4095
@@ -3893,9 +3918,10 @@ impl SourceTerrain {
                             "minecraft:air" => Some(crate::world::AIR),
                             "minecraft:water" => Some(crate::world::WATER_START),
                             "minecraft:lava" => Some(crate::world::LAVA_START),
+                            "minecraft:ice" => Some(crate::ice_block::BLOCK),
                             _ => crate::craft::item_id(name),
                         };
-                        let b=b.filter(|&b|b<=crate::world::MAX_STATE).ok_or_else(||format!("Source terrain material not registered: {name} at {p:?}; stopped without substituting a block"))?;
+                        let b=b.filter(|&b|crate::world::block_valid(b)).ok_or_else(||format!("Source terrain material not registered: {name} at {p:?}; stopped without substituting a block"))?;
                         projected.insert(name.into(), b);
                         b
                     };
@@ -4126,6 +4152,7 @@ impl SourceTerrain {
         let mut freeze_mask = false;
         let grass_gen = self.grass_gen.clone();
         let plains_tree = self.plains_tree.clone();
+        let birch_tree = self.birch_tree.clone();
         let mut grass_mask = 0u16;
         let mut mask = 0u64;
         if !self.ordered_enabled {
@@ -4545,6 +4572,61 @@ impl SourceTerrain {
                 } else {
                     crate::grass_gen::ORDER.as_slice()
                 } {
+                    if i == 7 {
+                        if let Some(birch) = &birch_tree {
+                            for (i, index, tall) in [(13usize, 26, true), (14usize, 27, false)] {
+                                if grass_mask & (1u16 << i) == 0 {
+                                    continue;
+                                }
+                                r.feature_seed(d, index, 9);
+                                let base = |p: crate::ore_feature::Pos| {
+                                    writes
+                                        .get(&p)
+                                        .copied()
+                                        .or_else(|| {
+                                            self.decoration_cells
+                                                .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
+                                                .and_then(|c| c.get(&p))
+                                                .copied()
+                                        })
+                                        .unwrap_or_else(|| base_cell(p))
+                                };
+                                let (placed, cells, hives, requests) = birch
+                                    .place_birch_placed_trace(
+                                        tall,
+                                        (k.0 * 16, k.1 * 16),
+                                        &mut r,
+                                        &base,
+                                        &|b| {
+                                            crate::ice_placement::source_sturdy_face(b, 4)
+                                                .expect("Missing full UP tree support")
+                                        },
+                                        &crate::grass_gen::supports_short_grass,
+                                        &|b| springs.as_ref().unwrap().ocean_floor(b),
+                                        |p| g.biome(i, self.biomes.get([p.0, p.1, p.2])),
+                                        -64,
+                                        320,
+                                    );
+                                self.birch_tree_trace
+                                    .insert((k.0, k.1, i), (placed, r.next_long()));
+                                for (p, b) in requests {
+                                    self.plain_leaf_requests.push((k, p));
+                                    self.plain_leaf_species.push(b);
+                                }
+                                self.plain_leaf_states.extend(
+                                    cells
+                                        .iter()
+                                        .filter(|(_, b)| {
+                                            self.birch_tree.is_some()
+                                                || crate::oak_leaves::is_leaf(**b)
+                                        })
+                                        .map(|(&p, &b)| (p, b)),
+                                );
+                                self.plain_hives.extend(hives);
+                                writes.extend(cells);
+                            }
+                        }
+                    }
                     if i == 1 && grass_mask & (1u16 << 12) != 0 {
                         if let Some(tree) = &plains_tree {
                             r.feature_seed(d, 55, 9);
@@ -4599,14 +4681,28 @@ impl SourceTerrain {
                             self.plain_tree_trace
                                 .insert(k, (placed.is_some(), r.next_long()));
                             if let Some((cells, hive)) = placed {
-                                let requested =
-                                    crate::oak_tree::source_leaf_edge_requests(&cells, &base);
-                                self.plain_leaf_requests
-                                    .extend(requested.into_iter().map(|p| (k, p)));
+                                if self.birch_tree.is_some() {
+                                    for (p, b) in crate::oak_tree::source_tree_edge_tick_requests(
+                                        &cells, &base,
+                                    ) {
+                                        self.plain_leaf_requests.push((k, p));
+                                        self.plain_leaf_species.push(b);
+                                    }
+                                } else {
+                                    for p in
+                                        crate::oak_tree::source_leaf_edge_requests(&cells, &base)
+                                    {
+                                        self.plain_leaf_requests.push((k, p));
+                                        self.plain_leaf_species.push(crate::world::LEAVES);
+                                    }
+                                }
                                 self.plain_leaf_states.extend(
                                     cells
                                         .iter()
-                                        .filter(|(_, b)| crate::oak_leaves::is_leaf(**b))
+                                        .filter(|(_, b)| {
+                                            self.birch_tree.is_some()
+                                                || crate::oak_leaves::is_leaf(**b)
+                                        })
                                         .map(|(&p, &b)| (p, b)),
                                 );
                                 if let Some(h) = hive {
@@ -4664,10 +4760,18 @@ impl SourceTerrain {
             }
             let v = std::sync::Arc::new(writes.into_iter().collect::<Vec<_>>());
             for &(p, b) in v.iter() {
-                self.decoration_cells
+                let previous = self
+                    .decoration_cells
                     .entry((p.0.div_euclid(16), p.2.div_euclid(16)))
                     .or_default()
                     .insert(p, b);
+                if self.birch_tree.is_some()
+                    && (self.plain_leaf_states.contains_key(&p)
+                        || previous.is_some_and(crate::oak_leaves::is_leaf)
+                        || crate::oak_leaves::is_leaf(b))
+                {
+                    self.plain_leaf_states.insert(p, b);
+                }
             }
             self.decorated_origins.insert(k);
             return Ok(v);
@@ -4825,14 +4929,15 @@ impl SourceTerrain {
     pub fn drain_tree_runtime(
         &mut self,
     ) -> (
-        Vec<crate::ore_feature::Pos>,
+        Vec<(crate::ore_feature::Pos, NativeId)>,
         std::collections::BTreeMap<crate::ore_feature::Pos, NativeId>,
         std::collections::BTreeMap<crate::ore_feature::Pos, crate::oak_tree::HivePlan>,
     ) {
         (
             std::mem::take(&mut self.plain_leaf_requests)
                 .into_iter()
-                .map(|(_, p)| p)
+                .zip(std::mem::take(&mut self.plain_leaf_species))
+                .map(|((_, p), b)| (p, b))
                 .collect(),
             std::mem::take(&mut self.plain_leaf_states),
             std::mem::take(&mut self.plain_hives),
@@ -4876,8 +4981,20 @@ impl SourceTerrain {
                 "source_tree_leaf_requests {}\n",
                 self.plain_leaf_requests.len()
             );
-            for &((cx, cz), (x, y, z)) in &self.plain_leaf_requests {
-                s += &format!("source_tree_leaf_request {cx} {cz} {x} {y} {z}\n");
+            assert_eq!(
+                self.plain_leaf_requests.len(),
+                self.plain_leaf_species.len()
+            );
+            for (&((cx, cz), (x, y, z)), &b) in self
+                .plain_leaf_requests
+                .iter()
+                .zip(&self.plain_leaf_species)
+            {
+                if b == crate::world::LEAVES {
+                    s += &format!("source_tree_leaf_request {cx} {cz} {x} {y} {z}\n");
+                } else {
+                    s += &format!("source_tree_leaf_request {cx} {cz} {x} {y} {z} {b}\n");
+                }
             }
             s += &format!("source_tree_leaf_states {}\n", self.plain_leaf_states.len());
             for (&(x, y, z), &b) in &self.plain_leaf_states {
@@ -4985,9 +5102,12 @@ impl SourceTerrain {
                         || self.fern_gen_enabled && crate::fern::is_fern(*b)
                         || self.plains_tree.is_some()
                             && (matches!(*b, LOG | LOG_X | LOG_Z)
-                                || crate::oak_leaves::is_leaf(*b)
+                                || crate::oak_leaves::species(*b) == Some(LEAVES)
                                 || crate::decorators::is_decorator(*b)
                                 || crate::hive::profile(*b).is_some())
+                        || self.birch_tree.is_some()
+                            && (crate::birch_tree::log(*b)
+                                || crate::birch_tree::leaf_profile(*b).is_some())
                 })
                 .ok_or_else(|| {
                     format!(
@@ -5100,7 +5220,9 @@ impl SourceTerrain {
                     .ok_or("Missing leaf request")?
                     .split_whitespace()
                     .collect::<Vec<_>>();
-                if v.len() != 6 || v[0] != "source_tree_leaf_request" {
+                if !(v.len() == 6 || self.birch_tree.is_some() && v.len() == 7)
+                    || v[0] != "source_tree_leaf_request"
+                {
                     return Err("Invalid source tree leaf request".into());
                 }
                 let k = (
@@ -5122,6 +5244,17 @@ impl SourceTerrain {
                     return Err("Unowned leaf request".into());
                 }
                 self.plain_leaf_requests.push((k, p));
+                let b = if v.len() == 7 {
+                    v[6].parse::<NativeId>()
+                        .ok()
+                        .filter(|b| {
+                            *b == crate::birch_tree::LEAF_END || crate::falling::gravity_block(*b)
+                        })
+                        .ok_or("Invalid source tree block tick type")?
+                } else {
+                    crate::world::LEAVES
+                };
+                self.plain_leaf_species.push(b);
             }
             for _ in 0..parse_count(it.next(), "source_tree_leaf_states ", 5_000_000)? {
                 let v = it
@@ -5143,8 +5276,11 @@ impl SourceTerrain {
                 let b = v[4]
                     .parse::<NativeId>()
                     .ok()
-                    .filter(|b| crate::oak_leaves::is_leaf(*b))
-                    .ok_or("Invalid generated leaf ID")?;
+                    .filter(|b| {
+                        crate::oak_leaves::is_leaf(*b)
+                            || self.birch_tree.is_some() && crate::world::block_valid(*b)
+                    })
+                    .ok_or("Invalid generated tree state ID")?;
                 if self
                     .decoration_cells
                     .get(&(p.0.div_euclid(16), p.2.div_euclid(16)))
@@ -8995,5 +9131,426 @@ fn source_plains_tree_worldgen_combined_when_supplied() {
     assert_eq!(large_count, 118);
     println!(
         "plains_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
+    );
+}
+
+#[test]
+fn source_birch_worldgen_combined_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_BIRCH_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    use std::collections::BTreeMap;
+    let mut queue_exact = true;
+    let (mut count, mut all_count, mut large_count) = (0, 0, 0);
+    for (region, ox, oz) in [("birch", 1110, 52), ("tall-birch", -319, -386)] {
+        for (label, order) in [("-forward", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_v25()
+                .unwrap();
+            let txt =
+                std::fs::read_to_string(dir.join(format!("source-{region}{label}.tsv"))).unwrap();
+            let mut freeze_trace = BTreeMap::new();
+            let mut grass_trace = BTreeMap::new();
+            let mut tree_trace = BTreeMap::new();
+            let mut birch_trace = BTreeMap::new();
+            let mut source_requests = Vec::new();
+            let (
+                mut trace,
+                mut cluster_trace,
+                mut pointed_trace,
+                mut old_trace,
+                mut lichen_trace,
+                mut expected_all,
+            ) = (
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+            );
+            let mut posts = Vec::new();
+            let mut expected_large = 0;
+            for l in txt.lines() {
+                let p = l.split_whitespace().collect::<Vec<_>>();
+                match p[0] {
+                    "Q" => {
+                        source_requests.push((
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<i32>().unwrap(),
+                                p[4].parse::<i32>().unwrap(),
+                                p[5].parse::<i32>().unwrap(),
+                            ),
+                            match (p[6], p[7]) {
+                                ("birch_leaves", "1") => crate::birch_tree::LEAF_END,
+                                ("oak_leaves", "1") => crate::world::LEAVES,
+                                ("gravel", "2") => crate::world::GRAVEL,
+                                ("sand", "2") => crate::world::SAND,
+                                ("red_sand", "2") => crate::world::RED_SAND,
+                                _ => panic!("Unsupported source tree tick row {l}"),
+                            },
+                        ));
+                    }
+                    "V" => {
+                        let i = p[3].parse::<usize>().unwrap();
+                        if i == 13 || i == 14 {
+                            assert_eq!(p[4].parse::<i32>().unwrap(), if i == 13 { 26 } else { 27 });
+                            birch_trace.insert(
+                                (
+                                    p[1].parse::<i32>().unwrap(),
+                                    p[2].parse::<i32>().unwrap(),
+                                    i,
+                                ),
+                                (
+                                    p[5].parse::<bool>().unwrap(),
+                                    p[6].parse::<i64>().unwrap() as u64,
+                                ),
+                            );
+                            continue;
+                        }
+                        if i == 12 {
+                            assert_eq!(p[4], "55");
+                            tree_trace.insert(
+                                (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                                (
+                                    p[5].parse::<bool>().unwrap(),
+                                    p[6].parse::<i64>().unwrap() as u64,
+                                ),
+                            );
+                            continue;
+                        }
+                        assert_eq!(crate::grass_gen::INDICES[i], p[4].parse::<i32>().unwrap());
+                        grass_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                i,
+                            ),
+                            (
+                                p[5].parse::<bool>().unwrap(),
+                                p[6].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "Z" => {
+                        freeze_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "T" => {
+                        pointed_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "C" => {
+                        cluster_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "G" | "L" => {
+                        let map = if p[0] == "G" {
+                            &mut trace
+                        } else {
+                            &mut lichen_trace
+                        };
+                        map.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<bool>().unwrap(),
+                                p[4].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "F" => {
+                        old_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                p[3].parse::<usize>().unwrap(),
+                            ),
+                            p[5].parse::<i64>().unwrap() as u64,
+                        );
+                    }
+                    "B" => {
+                        let q = (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        );
+                        expected_all.insert(q, (p[4].to_owned(), p[5].to_owned()));
+                        if p[5].starts_with("Block{minecraft:birch_log}")
+                            || p[5].starts_with("Block{minecraft:birch_leaves}")
+                        {
+                            expected_large += 1;
+                        }
+                    }
+                    "P" => posts.push((
+                        p[1].parse::<i32>().unwrap(),
+                        p[2].parse::<i32>().unwrap(),
+                        p[3].parse::<i32>().unwrap(),
+                    )),
+                    _ => {}
+                }
+            }
+            for dx in order {
+                for dz in -1..=1 {
+                    t.iron_origin((ox + dx, oz + dz)).unwrap();
+                }
+            }
+            assert_eq!(
+                trace, t.large_trace,
+                "large stage2 actual source RNG {region} {label}"
+            );
+            assert_eq!(
+                cluster_trace, t.cluster_trace,
+                "cluster stage7 RNG {region} {label}"
+            );
+            assert_eq!(
+                pointed_trace, t.pointed_trace,
+                "pointed stage7 RNG {region} {label}"
+            );
+            assert_eq!(old_trace, t.iron_trace, "later ore RNG {region} {label}");
+            assert_eq!(
+                tree_trace, t.plain_tree_trace,
+                "Original tree stage9 index 55 trace"
+            );
+            assert_eq!(
+                birch_trace, t.birch_tree_trace,
+                "Original birch stage9 RNG/order {region} {label}"
+            );
+            let req = t
+                .plain_leaf_requests
+                .iter()
+                .copied()
+                .zip(t.plain_leaf_species.iter().copied())
+                .map(|((k, p), b)| (k, p, b))
+                .collect::<Vec<_>>();
+            if req != source_requests {
+                queue_exact = false;
+                let mut delta = BTreeMap::new();
+                for &v in &req {
+                    *delta.entry(v).or_insert(0i32) += 1;
+                }
+                for &v in &source_requests {
+                    *delta.entry(v).or_insert(0i32) -= 1;
+                }
+                eprintln!(
+                    "Q mismatch {region} {label} native={} source={} diff={:?}",
+                    req.len(),
+                    source_requests.len(),
+                    delta
+                        .iter()
+                        .filter(|(_, n)| **n != 0)
+                        .take(20)
+                        .collect::<Vec<_>>()
+                );
+                if let Some((i, (a, b))) = req
+                    .iter()
+                    .zip(&source_requests)
+                    .enumerate()
+                    .find(|(_, (a, b))| a != b)
+                {
+                    eprintln!("Q first mismatch {i}: native {a:?} source {b:?}")
+                }
+                let fmt = |v: &Vec<((i32, i32), (i32, i32, i32), NativeId)>| {
+                    v.iter()
+                        .map(|((cx, cz), (x, y, z), b)| format!("{cx}\t{cz}\t{x}\t{y}\t{z}\t{b}\n"))
+                        .collect::<String>()
+                };
+                std::fs::write(
+                    dir.join(format!("native-{region}{label}-requests.tsv")),
+                    fmt(&req),
+                )
+                .unwrap();
+            }
+            assert_eq!(
+                grass_trace, t.grass_trace,
+                "stage9 grass RNG {region} {label}"
+            );
+            assert_eq!(
+                freeze_trace, t.freeze_trace,
+                "freeze stage10 RNG {region} {label}"
+            );
+            assert_eq!(
+                lichen_trace, t.lichen_trace,
+                "later lichen RNG {region} {label}"
+            );
+            let name = |b| {
+                let st = crate::palette::game_state(b);
+                if crate::world::ice_decor_state(b)
+                    || crate::lichen::is_lichen(b)
+                    || crate::pointed::profile(b).is_some()
+                    || crate::snowy::STATES.contains(&b)
+                    || crate::tall_grass::is_tall(b)
+                    || crate::fern::is_large(b)
+                    || matches!(
+                        b,
+                        crate::world::LOG | crate::world::LOG_X | crate::world::LOG_Z
+                    )
+                    || crate::birch_tree::log(b)
+                    || crate::oak_leaves::is_leaf(b)
+                    || crate::hive::profile(b).is_some()
+                    || crate::decorators::is_decorator(b)
+                {
+                    format!(
+                        "Block{{{}}}[{}]",
+                        st.name,
+                        st.properties
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                } else {
+                    st.name.trim_start_matches("minecraft:").to_owned()
+                }
+            };
+            let mut all = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                let raw = t.raw_chunk((cx, oz)).unwrap();
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        let a = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                            + p.1
+                            + 64) as usize];
+                        let (a, b) = (name(a), name(b));
+                        if a != b {
+                            all.insert(p, (a, b));
+                        }
+                    }
+                }
+            }
+            let diff = all
+                .iter()
+                .filter(|(k, v)| expected_all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            let missing = expected_all
+                .iter()
+                .filter(|(k, v)| all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            assert!(
+                all == expected_all,
+                "combined stage2 {region} {label} actual {} expected {} diff {diff:?} missing {missing:?}",
+                all.len(),
+                expected_all.len()
+            );
+            let mut got = t
+                .decoration_post
+                .iter()
+                .filter(|p| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .copied()
+                .collect::<Vec<_>>();
+            got.sort_by_key(|p| (p.0.div_euclid(16), p.1.div_euclid(16)));
+            assert_eq!(got, posts, "Post order {region} {label}");
+            count += grass_trace.len();
+            all_count += all.len();
+            large_count += expected_large;
+            println!(
+                "source_birch_combined={region}{label} stage9_grass_traces={} birch_states={expected_large} all_cells={} post_marks={} source_tree_tick_requests={} gravity_requests={}",
+                grass_trace.len(),
+                all.len(),
+                posts.len(),
+                source_requests.len(),
+                source_requests
+                    .iter()
+                    .filter(|(_, _, id)| crate::falling::gravity_block(*id))
+                    .count()
+            );
+        }
+    }
+    assert_eq!(large_count, 3201);
+    assert_eq!(all_count, 52452);
+    assert!(queue_exact, "Source leaf queue requires exact match");
+    println!(
+        "birch_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} large_cells={large_count}"
+    );
+}
+
+#[test]
+fn source_birch_tree_edge_gravity_pending_save_reopen_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_BIRCH_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| SourceTerrain::open(&jar, None, &table, seed);
+    let mut t = open(2641).unwrap().enable_v25().unwrap();
+    for dx in [-1, 0, 1, 2] {
+        for dz in -1..=1 {
+            t.iron_origin((1110 + dx, 52 + dz)).unwrap();
+        }
+    }
+    let exact = [(17751, 63, 821), (17752, 63, 822)];
+    let got = t
+        .plain_leaf_requests
+        .iter()
+        .copied()
+        .zip(t.plain_leaf_species.iter().copied())
+        .filter(|(_, id)| crate::falling::gravity_block(*id))
+        .map(|((k, p), id)| (k, p, id))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        got,
+        exact
+            .into_iter()
+            .map(|p| ((1109, 51), p, crate::world::GRAVEL))
+            .collect::<Vec<_>>()
+    );
+    let mut w = crate::world::World::new_source(t);
+    let p = crate::world::World::new(2641).spawn();
+    let path = std::env::temp_dir().join(format!(
+        "source-birch-edge-falling-{}.xyo",
+        std::process::id()
+    ));
+    w.save(&path, &p).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    for (x, y, z) in exact {
+        assert!(text.contains(&format!(
+            "source_tree_leaf_request 1109 51 {x} {y} {z} {}",
+            crate::world::GRAVEL
+        )));
+    }
+    let (mut r, p) = crate::world::World::restore_with_source(&path, open).unwrap();
+    w.flush_source_tree_runtime();
+    r.flush_source_tree_runtime();
+    assert_eq!(w.leaf_queue, r.leaf_queue);
+    assert_eq!(w.falling, r.falling);
+    assert_eq!(w.falling.pending.len(), 2);
+    for (i, p) in exact.into_iter().enumerate() {
+        assert_eq!(
+            w.falling.pending.get(&(2, (i + 1) as u64)),
+            Some(&(p, crate::world::GRAVEL))
+        );
+    }
+    r.save(&path, &p).unwrap();
+    let (r, _) = crate::world::World::restore_with_source(&path, open).unwrap();
+    assert_eq!(w.falling, r.falling);
+    assert_eq!(w.leaf_queue, r.leaf_queue);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_birch_tree_edge_gravity_requests=2 source_delay_ticks=2 both_original_positions=true source_pending_and_runtime_queue_reopen_exact=true"
     );
 }

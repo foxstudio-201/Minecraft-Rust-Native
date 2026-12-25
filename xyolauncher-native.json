@@ -2937,5 +2937,19 @@
       "Original regular and tall birch placed features verified; natural forest generator activation is next checkpoint.",
       "Other tree species and bee entity AI remain incomplete. No Java world/launcher changes."
     ]
+  },
+  "sourceBirchNaturalWorldgen": {
+    "checkpoint": "16.5-dev",
+    "verifiedExeSha256": "4DF9FBE0961849E5E52B21265248A9147DF1ABF38FEC83C8DAC2ED5DDA15664E",
+    "nativeTests": 238,
+    "sourceNaturalStage9Indices": [
+      26,
+      27
+    ],
+    "runtimeProof": "normal_source_world=true diagnostic_platform=false natural_source_stage9_indices=26,27 seed=2641 birch-forest_log_states=41 birch-forest_leaf_states=420 unmodified_camera tree=(17770,64,842) height=7 visible_trunk=4 lower_logs=3 visible_crown=36 eye=[17770.5, 69.0, 855.5] full_tree_in_frame=true old-growth-birch_log_states=64 old-growth-birch_leaf_states=452 unmodified_camera tree=(-5097,92,-6172) height=11 visible_trunk=8 lower_logs=3 visible_crown=17 eye=[-5083.5, 102.0, -6171.5] full_tree_in_frame=true exact_sampled_cells=977 leaf_queue_saved=true save_reopen_exact=true\n",
+    "sourceSampledNaturalCells": 977,
+    "limitations": [
+      "Original natural birch and old-growth birch tested sampled seeds and regions; other biome families, bee AI and all original game content are incomplete."
+    ]
   }
 }
