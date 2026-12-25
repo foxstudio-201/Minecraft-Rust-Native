@@ -3238,5 +3238,19 @@
     "limitations": [
       "Only actual new Survival inventory initialization; existing saves, demo spawn and terrain untouched. Native extra equipment slots/modes, bonus chest and complete GUI parity deferred; existing inventory player 3D preview not implemented. Reopen inventory state exact, full RGB not equal in animated water region; no source fluid phase parity claim."
     ]
+  },
+  "sourceMossBoneMealRuntime": {
+    "checkpoint": "18.0-dev",
+    "verifiedExeSha256": "2924B6E276D2E24ECF655BB56284643DC6D65AC5D35060A7C41954DB6CB694ED",
+    "nativeTests": 291,
+    "sourceFeatureRuns": 1536,
+    "orderedWrites": 74934,
+    "actualSourceCases": 80,
+    "validConsumptions": 48,
+    "nativeSourceChangedCells": 1557,
+    "runtimeProof": "normal_source_world=true diagnostic_fixture_at_exact_source_coordinates=true seed0_scene0=true original_feature_output_exact=true natural_moss_deferred=true\nmoss_block_exact_original_cells=62 source_rng_next=-8599056919517061757 actual_survival_right_click=true stack2_to1=true saved_state_exact=true blocked_direct_use_rejected=true\npale_moss_block_exact_original_cells=65 source_rng_next=-8599056919517061757 actual_survival_right_click=true stack2_to1=true saved_state_exact=true blocked_direct_use_rejected=true",
+    "limitations": [
+      "Direct moss and pale moss bone meal original feature placement only, isolated Normal diagnostic source fixture. No claim natural lush-cave or pale moss worldgen, pale carpet bone meal, all plants, complete Java or full GUI parity."
+    ]
   }
 }

@@ -3074,6 +3074,10 @@ impl World {
                 if !self.fertilize_oak_sapling(h.block) {
                     return false;
                 }
+            } else if crate::moss::is_moss(target) {
+                if !crate::moss_feature::fertilize(self, h.block) {
+                    return false;
+                }
             } else if !crate::lichen_interactions::fertilize(
                 self,
                 h.block,

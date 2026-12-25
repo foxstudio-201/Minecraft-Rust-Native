@@ -1312,6 +1312,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_MOSS_BONEMEAL_ONLY_QA").is_some()) {
+            moss_bonemeal_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
+            fs::write(dir.join("moss-bonemeal-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
         if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_FRESH_SURVIVAL_ONLY_QA").is_some()) {
             fresh_survival_inventory_runtime_proof(&cfg,&mut renderer,dir,startup_ui.as_ref().ok_or("Missing source GUI")?,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
             fs::write(dir.join("fresh-survival-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
@@ -16171,7 +16175,9 @@ unsafe fn natural_flower_forest_world_proof(
     }
 }
 mod forest_flower;
+mod java_moss_set;
 mod moss;
+mod moss_feature;
 mod moss_veg;
 mod pale_carpet;
 
@@ -18406,6 +18412,19 @@ unsafe fn pale_carpet_runtime_proof(cfg:&Launch, renderer:&mut Renderer, dir:&st
         fs::write(dir.join("native-pale-carpet-proof.txt"),format!("normal_source_world=true diagnostic_platform=true original_java_placement_cases_mask_0_1_9_seed0_y111=true original_base_top_and_rng_exact=true actual_survival_click_three_inventory_2_to_1=true collision_bottom_1_over_16_top_none=true save_reopen_exact=true support_mining_ticks={ticks} double_height_cleanup_single_item_drop=true mask9_north_west_lower_upper_inward_rays_exact=true supplementary_same_camera_reopen=true natural_and_bonemeal_deferred=true states={expected:?}")).map_err(|e|e.to_string())?;Ok(())
     }
 }
+
+unsafe fn moss_bonemeal_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{use crate::ore_feature::OreRandom;unsafe{
+ let fixture=std::path::PathBuf::from(std::env::var_os("XYO_MOSS_BONEMEAL_REFERENCE").ok_or("Missing original moss QA fixture")?).join("source-moss-bonemeal-actual.tsv");let original=fs::read_to_string(&fixture).map_err(|e|e.to_string())?;let mut summary=Vec::new();for (i,name) in ["moss_block","pale_moss_block"].into_iter().enumerate(){let mut expected=std::collections::BTreeMap::new();let mut active=false;let mut source_rng=0i64;let mut expected_count=0usize;for row in original.lines(){let v=row.split('\t').collect::<Vec<_>>();if v[0]=="F"{if active{break}active=v[1]==name&&v[2]=="0"&&v[3]=="0";if active{assert_eq!((v[4],v[5]),("true","1"));source_rng=v[6].parse().unwrap();expected_count=v[7].parse().unwrap();}}else if active{let p=v[1].split(',').map(|n|n.parse::<i32>().unwrap()).collect::<Vec<_>>();let src=v[2].strip_prefix("Block{").unwrap().replace('}',"");let b=palette::gameplay(&lightblocks::parse_state(&src).unwrap()).unwrap();expected.insert((p[0],p[1],p[2]),b);}}assert_eq!(expected_count,[62,65][i]);assert_eq!(expected.len(),expected_count);
+ let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();p.motion_position=None;p.motion_velocity=None;p.grounded=false;p.x=8.5;p.y=113.;p.z=8.5;w.stream(p.x,p.z,2);w.clock.total=6000;
+ for x in -2..=18{for z in -2..=18{for y in 104..=124 {w.set((x,y,z),AIR);}}} for x in 3..=13{for z in 3..=13{for y in 104..=119 {let b=if y<110{STONE}else if y==110{if x==8&&z==8{moss::BLOCKS[i]}else{GRASS}}else{AIR};w.set((x,y,z),b);}}}
+ let mut old=std::collections::BTreeMap::new();for x in 3..=13{for y in 104..=119{for z in 3..=13{old.insert((x,y,z),w.get(x,y,z));}}}w.farm_random=Some(farm::FarmRandom::new(0));p.selected=0;p.set_inventory_stack(27,ItemStack::new(lichen_interactions::BONE_MEAL,2));let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);p.x=8.5;p.z=16.5;p.y=113.;p.yaw=0.;p.pitch=-24.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-{name}-meal-before.bmp")),1280,720).map_err(|e|e.to_string())?;
+ p.x=8.5;p.z=8.5;p.y=113.;p.pitch=-89.;assert_eq!(w.hit(p.eye(),p.direction(),4.5).map(|h|h.block),Some((8,110,8)));assert!(w.interact_item(&mut p,true));assert_eq!(p.inventory_stack(27).count,1);let mut rng=w.farm_random.unwrap();assert_eq!(rng.next_long()as i64,source_rng);let mut actual=std::collections::BTreeMap::new();for (pos,b) in old {let now=w.get(pos.0,pos.1,pos.2);if now!=b{actual.insert(pos,now);}}assert_eq!(actual,expected,"Actual Normal source faithful {name}");
+ p.x=8.5;p.z=16.5;p.y=113.;p.yaw=0.;p.pitch=-24.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-{name}-meal-after.bmp")),1280,720).map_err(|e|e.to_string())?;let save=dir.join(format!("{name}-meal-isolated.xyo"));let state=w.farm_random;w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.farm_random,state);assert_eq!(p.inventory_stack(27).count,1);for((x,y,z),b)in actual{assert_eq!(w.get(x,y,z),b);}live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-{name}-meal-reopened.bmp")),1280,720).map_err(|e|e.to_string())?;
+ // Negative: original source requires AIR above, retain the inventory count and RNG when blocked (interaction may target blocker, direct source use must reject).
+ w.set((8,111,8),STONE);let before=w.farm_random;assert!(!moss_feature::fertilize(&mut w,(8,110,8)));assert_eq!(w.farm_random,before);assert_eq!(p.inventory_stack(27).count,1);summary.push(format!("{name}_exact_original_cells={expected_count} source_rng_next={source_rng} actual_survival_right_click=true stack2_to1=true saved_state_exact=true blocked_direct_use_rejected=true")); }
+ fs::write(dir.join("native-moss-bonemeal-proof.txt"),format!("normal_source_world=true diagnostic_fixture_at_exact_source_coordinates=true seed0_scene0=true original_feature_output_exact=true natural_moss_deferred=true\n{}",summary.join("\n"))).map_err(|e|e.to_string())?;Ok(())
+}}
+
 
 unsafe fn fresh_survival_inventory_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,ui:&startup::StartupUi,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
  let mut w=new_normal_world(cfg,2641)?;let p=w.spawn_survival();assert_eq!((p.hotbar,p.hotbar_counts,p.hotbar_damage),([AIR;9],[0;9],[0;9]));assert!(p.backpack.iter().all(|s|*s==ItemStack::EMPTY));assert_eq!(p.offhand,ItemStack::EMPTY);assert_eq!(p.selected,0);w.stream(p.x,p.z,2);w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fresh-survival-hotbar.bmp"),1280,720).map_err(|e|e.to_string())?;renderer.draw_survival_inventory(&p,1280,720,(0,0),ItemStack::EMPTY);ui.draw_survival_text(&p,1280,720,(0,0),ItemStack::EMPTY);Renderer::capture(&dir.join("native-fresh-survival-inventory.bmp"),1280,720).map_err(|e|e.to_string())?;

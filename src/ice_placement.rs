@@ -34,6 +34,7 @@ pub fn sturdy_face(w:&World,p:Pos,f:usize)->bool{support(w,p).is_some_and(|v|v.f
 pub const DIRS:[Pos;6]=[(0,0,-1),(1,0,0),(0,0,1),(-1,0,0),(0,1,0),(0,-1,0)];
 fn add(a:Pos,b:Pos)->Pos{(a.0+b.0,a.1+b.1,a.2+b.2)}
 fn sub(a:Pos,b:Pos)->Pos{(a.0-b.0,a.1-b.1,a.2-b.2)}
+pub fn source_replaceable_id(b:NativeId)->Option<bool>{let s=crate::palette::game_state(b);let key=registry::key(&s.name,&s.properties);PROFILE.get_or_init(load).as_ref().ok()?.get(&key).map(|v|v.replace)}
 pub fn source_replaceable(w:&World,p:Pos)->Option<bool>{support(w,p).map(|v|v.replace)}
 pub(crate) fn replaceable(w:&World,p:Pos,held:NativeId,face:Pos,clicked:bool)->bool{
  let b=w.get(p.0,p.1,p.2);
@@ -213,6 +214,7 @@ fn source_ice_neighbor_cross_chunk_light_when_supplied(){
  assert_eq!(w2.get(crystal.0,crystal.1,crystal.2),AIR);assert!(w2.drops.is_empty());
  println!("source_ice_support_faces=12 rejected=6 cross_chunk=true source_emission_4_native_light_reset=true no_drop_duplicate=true save_reopen=true");
 }
+
 
 
 
