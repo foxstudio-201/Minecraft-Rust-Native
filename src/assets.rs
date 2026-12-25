@@ -1668,6 +1668,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain([crate::birch_tree::LEAF_END])
         .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
         .chain([crate::spruce_tree::LEAF_END])
+        .chain(crate::moss::BLOCKS)
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(
@@ -2237,15 +2238,160 @@ fn source_atlas_padding_when_supplied() {
 
 /// Source FaceBakery.calculateFacing chooses first strictly maximal positive directional dot.
 /// Native quad vertex winding is clockwise; reverse the cross product to match the source outward normal.
-pub(crate) fn decal_face(pos:[[f32;3];4])->usize{let a=std::array::from_fn::<_,3,_>(|i|pos[1][i]-pos[0][i]);let b=std::array::from_fn::<_,3,_>(|i|pos[2][i]-pos[0][i]);let n=[b[1]*a[2]-b[2]*a[1],b[2]*a[0]-b[0]*a[2],b[0]*a[1]-b[1]*a[0]];let mut best=0.;let mut face=2;for f in [3,2,5,4,1,0]{let d=DIRS[f];let dot=n[0]*d[0]+n[1]*d[1]+n[2]*d[2];if dot>best{best=dot;face=f;}}face}
+pub(crate) fn decal_face(pos: [[f32; 3]; 4]) -> usize {
+    let a = std::array::from_fn::<_, 3, _>(|i| pos[1][i] - pos[0][i]);
+    let b = std::array::from_fn::<_, 3, _>(|i| pos[2][i] - pos[0][i]);
+    let n = [
+        b[1] * a[2] - b[2] * a[1],
+        b[2] * a[0] - b[0] * a[2],
+        b[0] * a[1] - b[1] * a[0],
+    ];
+    let mut best = 0.;
+    let mut face = 2;
+    for f in [3, 2, 5, 4, 1, 0] {
+        let d = DIRS[f];
+        let dot = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
+        if dot > best {
+            best = dot;
+            face = f;
+        }
+    }
+    face
+}
 
-#[test]fn source_noncube_crack_geometry_when_supplied(){
- let Ok(dir)=std::env::var("XYO_SOURCE_CRACK_GEOMETRY_REFERENCE")else{return};let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut rf=Reference::open(&jar,None,&[]).unwrap();let mut keys=Vec::new();let mut report=String::new();let mut models=build_model_examples(&mut rf,&mut keys,[255;3],[255;3],&mut report).unwrap();let slabs=rf.base_json("assets/minecraft/blockstates/stone_slab.json").unwrap();for kind in ["bottom","top","double"]{let value=&slabs["variants"][format!("type={kind}")];assert!(!value.is_null());let baked=bake_variant(&mut rf,select_model(value).unwrap(),&mut keys,[255;3]).unwrap();models.insert(format!("stone_slab/{kind}"),baked);}
- let file=std::path::Path::new(&dir).join("source-crack-geometry.tsv");let text=std::fs::read_to_string(file).unwrap();let rows=text.lines().map(|l|l.split('\t').collect::<Vec<_>>()).collect::<Vec<_>>();let mut i=0;let mut states=0;let mut quads=0;let mut vertices=0;let mut max_pos=0f32;let mut max_uv=0f32;
- while i<rows.len(){let s=&rows[i];assert_eq!(s[0],"S");let kind=s[1];let props=s[3].split(',').filter_map(|p|p.split_once('=')).collect::<BTreeMap<_,_>>();let key=match kind{"pointed_dripstone"=>format!("pointed_dripstone/{}/{}",props["vertical_direction"],props["thickness"]),"oak_slab"=>format!("oak_slab/{}",props["type"]),"stone_slab"=>format!("stone_slab/{}",props["type"]),"oak_stairs"=>format!("oak_stairs/{}/{}/{}",props["facing"],props["half"],props["shape"]),"short_grass"=>"short_grass".into(),"tall_grass"|"large_fern"=>format!("{kind}/{}",props["half"]),_=>panic!("source {kind}")};let mesh=models.get(&key).expect("Source model loaded");let mut used=vec![false;mesh.len()];i+=1;states+=1;while i<rows.len()&&rows[i][0]=="Q"{let q=&rows[i];let normal=FACES.iter().position(|&f|f==q[4]).unwrap();let cull=if q[5]=="null"{None}else{assert_eq!(q[3],q[5],"Source authored cull matches authored face in these axis-aligned models");Some(normal)};i+=1;let v=&rows[i..i+4];assert!(v.iter().all(|r|r[0]=="V"&&r[1]==q[1]&&r[2]==q[2]));let pos=v.iter().map(|r|std::array::from_fn::<_,3,_>(|k|r[4+k].parse::<f32>().unwrap())).collect::<Vec<_>>();let match_pos=|a:[f32;3],b:[f32;3]|(0..3).all(|k|(a[k]-b[k]).abs()<3e-6);
- let candidate=mesh.iter().enumerate().find(|(j,m)|!used[*j]&&m.cull_face==cull&&decal_face(m.pos)==normal&&pos.iter().all(|&a|m.pos.iter().any(|&b|match_pos(a,b))));let Some((j,m))=candidate else{let same=mesh.iter().enumerate().filter(|(j,m)|!used[*j]&&m.cull_face==cull&&pos.iter().all(|&a|m.pos.iter().any(|&b|match_pos(a,b)))).map(|(j,m)|(j,decal_face(m.pos))).collect::<Vec<_>>();panic!("Original baked direction/geometry mismatch state={s:?} quad={q:?} same-position candidates={same:?}")};used[j]=true;
- for (idx,&a) in pos.iter().enumerate(){let b=*m.pos.iter().find(|&&p|match_pos(a,p)).unwrap();for k in 0..3{max_pos=max_pos.max((a[k]-b[k]).abs());}let n=DIRS[normal].map(|x|x as i32);let uv=crate::mining::crack_uv(n,b);for k in 0..2{let want=v[idx][13+k].parse::<f32>().unwrap();max_uv=max_uv.max((uv[k]-want).abs());assert!((uv[k]-want).abs()<4e-6,"source UV {key} {q:?} {:?}",v[idx]);}vertices+=1;}
- quads+=1;i+=4;}assert!(used.into_iter().all(|b|b),"Missing original model faces {key}");
- }
- assert_eq!((states,quads,vertices),(222,2288,9152));println!("source_crack_geometry_states222_quads2288_vertices9152_original_face_uv_exact=true max_pos={max_pos} max_uv={max_uv}");
+#[test]
+fn source_noncube_crack_geometry_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_SOURCE_CRACK_GEOMETRY_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut rf = Reference::open(&jar, None, &[]).unwrap();
+    let mut keys = Vec::new();
+    let mut report = String::new();
+    let mut models =
+        build_model_examples(&mut rf, &mut keys, [255; 3], [255; 3], &mut report).unwrap();
+    let slabs = rf
+        .base_json("assets/minecraft/blockstates/stone_slab.json")
+        .unwrap();
+    for kind in ["bottom", "top", "double"] {
+        let value = &slabs["variants"][format!("type={kind}")];
+        assert!(!value.is_null());
+        let baked =
+            bake_variant(&mut rf, select_model(value).unwrap(), &mut keys, [255; 3]).unwrap();
+        models.insert(format!("stone_slab/{kind}"), baked);
+    }
+    let file = std::path::Path::new(&dir).join("source-crack-geometry.tsv");
+    let text = std::fs::read_to_string(file).unwrap();
+    let rows = text
+        .lines()
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    let mut i = 0;
+    let mut states = 0;
+    let mut quads = 0;
+    let mut vertices = 0;
+    let mut max_pos = 0f32;
+    let mut max_uv = 0f32;
+    while i < rows.len() {
+        let s = &rows[i];
+        assert_eq!(s[0], "S");
+        let kind = s[1];
+        let props = s[3]
+            .split(',')
+            .filter_map(|p| p.split_once('='))
+            .collect::<BTreeMap<_, _>>();
+        let key = match kind {
+            "pointed_dripstone" => format!(
+                "pointed_dripstone/{}/{}",
+                props["vertical_direction"], props["thickness"]
+            ),
+            "oak_slab" => format!("oak_slab/{}", props["type"]),
+            "stone_slab" => format!("stone_slab/{}", props["type"]),
+            "oak_stairs" => format!(
+                "oak_stairs/{}/{}/{}",
+                props["facing"], props["half"], props["shape"]
+            ),
+            "short_grass" => "short_grass".into(),
+            "tall_grass" | "large_fern" => format!("{kind}/{}", props["half"]),
+            _ => panic!("source {kind}"),
+        };
+        let mesh = models.get(&key).expect("Source model loaded");
+        let mut used = vec![false; mesh.len()];
+        i += 1;
+        states += 1;
+        while i < rows.len() && rows[i][0] == "Q" {
+            let q = &rows[i];
+            let normal = FACES.iter().position(|&f| f == q[4]).unwrap();
+            let cull = if q[5] == "null" {
+                None
+            } else {
+                assert_eq!(
+                    q[3], q[5],
+                    "Source authored cull matches authored face in these axis-aligned models"
+                );
+                Some(normal)
+            };
+            i += 1;
+            let v = &rows[i..i + 4];
+            assert!(
+                v.iter()
+                    .all(|r| r[0] == "V" && r[1] == q[1] && r[2] == q[2])
+            );
+            let pos = v
+                .iter()
+                .map(|r| std::array::from_fn::<_, 3, _>(|k| r[4 + k].parse::<f32>().unwrap()))
+                .collect::<Vec<_>>();
+            let match_pos = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 3e-6);
+            let candidate = mesh.iter().enumerate().find(|(j, m)| {
+                !used[*j]
+                    && m.cull_face == cull
+                    && decal_face(m.pos) == normal
+                    && pos.iter().all(|&a| m.pos.iter().any(|&b| match_pos(a, b)))
+            });
+            let Some((j, m)) = candidate else {
+                let same = mesh
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, m)| {
+                        !used[*j]
+                            && m.cull_face == cull
+                            && pos.iter().all(|&a| m.pos.iter().any(|&b| match_pos(a, b)))
+                    })
+                    .map(|(j, m)| (j, decal_face(m.pos)))
+                    .collect::<Vec<_>>();
+                panic!(
+                    "Original baked direction/geometry mismatch state={s:?} quad={q:?} same-position candidates={same:?}"
+                )
+            };
+            used[j] = true;
+            for (idx, &a) in pos.iter().enumerate() {
+                let b = *m.pos.iter().find(|&&p| match_pos(a, p)).unwrap();
+                for k in 0..3 {
+                    max_pos = max_pos.max((a[k] - b[k]).abs());
+                }
+                let n = DIRS[normal].map(|x| x as i32);
+                let uv = crate::mining::crack_uv(n, b);
+                for k in 0..2 {
+                    let want = v[idx][13 + k].parse::<f32>().unwrap();
+                    max_uv = max_uv.max((uv[k] - want).abs());
+                    assert!(
+                        (uv[k] - want).abs() < 4e-6,
+                        "source UV {key} {q:?} {:?}",
+                        v[idx]
+                    );
+                }
+                vertices += 1;
+            }
+            quads += 1;
+            i += 4;
+        }
+        assert!(
+            used.into_iter().all(|b| b),
+            "Missing original model faces {key}"
+        );
+    }
+    assert_eq!((states, quads, vertices), (222, 2288, 9152));
+    println!(
+        "source_crack_geometry_states222_quads2288_vertices9152_original_face_uv_exact=true max_pos={max_pos} max_uv={max_uv}"
+    );
 }

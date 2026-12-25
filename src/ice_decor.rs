@@ -43,7 +43,7 @@ fn triangle(r: &mut impl OreRandom, n: i32) -> i32 {
     r.next_int((n + 1) as u32) as i32 - r.next_int((n + 1) as u32) as i32
 }
 fn profile_path() -> Result<std::path::PathBuf, String> {
-    #[cfg(test)] if let Ok(d)=std::env::var("XYO_SINGLE_FLOWER_REFERENCE").or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
+    #[cfg(test)] if let Ok(d)=std::env::var("XYO_MOSS_BLOCK_REFERENCE").or_else(|_|std::env::var("XYO_SINGLE_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
     #[cfg(test)] if let Ok(d)=std::env::var("XYO_FREEZE_SURFACE_REFERENCE"){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
     #[cfg(test)]if let Ok(d)=std::env::var("XYO_POINTED_REFERENCE"){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
     #[cfg(test)]
@@ -170,7 +170,7 @@ impl IceDecor {
         }
         let data = std::fs::read(profile_path()?).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&data))
-            != "e4d8a41e71b004103cf4c1f36c8f16cb8626350796ce745374fd39ac77a29a06"
+            != "18b725b3c0609a5fad240b7aed06122877d52c5c917f6851364ab8b4a0b56b3a"
         {
             return Err("Ice decor support source hash mismatch".into());
         }
@@ -192,7 +192,7 @@ impl IceDecor {
                 return Err("Duplicate ice decor profile".into());
             }
         }
-        if all.len() != 640 {
+        if all.len() != 642 {
             return Err("Missing source ice decor profiles".into());
         }
         let mut solid = BTreeMap::new();
@@ -469,6 +469,7 @@ fn source_ice_decor_existing_tools_when_supplied() {
 }
 
 use crate::world::NativeId;
+
 
 
 

@@ -3170,5 +3170,22 @@
     "limitations": [
       "Natural single flowers source stage9 index23. Actual four sampled species 123 states; direct Java overlap43/43, others native reopen only. No claim all eight naturally visible or full graphics/worldgen parity. Inherited player gate, shears, ordinary noncube crack and flowers lifecycle."
     ]
+  },
+  "sourceMossBlockRuntime": {
+    "checkpoint": "17.7-dev",
+    "verifiedExeSha256": "0F1AD365333B3BF50EBD38DDDE15A3850C6D9E0C0B8353FE57F449851E94D30F",
+    "nativeTests": 280,
+    "sourceMossBlocks": 2,
+    "sourceSturdyFaces": 12,
+    "sourceSupportedToolLootRows": 10,
+    "deferredHigherTierHoeRows": 4,
+    "sourceSingleFlowerPlacement": 640,
+    "sourceSingleFlowerMossSupport": 64,
+    "sourceIceProfiles": 650,
+    "sourceRuntimeLightProfiles": 642,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true original_moss_and_pale_moss=true actual_survival_right_click_both=true stack_2_to_1_each=true actual_flower_moss_support=true saved_reopen_exact=true actual_survival_mining_both=true each_moss_drop_once=true flower_support_loss_drop_once=true grounded_raycast_verified=true hand_airborne_progress_control=true mining_ticks=[4, 4] bonemeal_and_natural_moss_deferred=true",
+    "limitations": [
+      "Normal source world diagnostic platform, actual moss and pale moss placement, mining and save/reopen. Original flower support; higher tier hoe rows, moss bone meal, natural generation and full vanilla parity deferred."
+    ]
   }
 }

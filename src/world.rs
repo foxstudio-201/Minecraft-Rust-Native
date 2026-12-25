@@ -132,6 +132,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::birch_tree::is_playable(b)
         || crate::spruce_tree::is_playable(b)
         || crate::forest_flower::is_flower(b)
+        || crate::moss::is_moss(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -162,6 +163,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain(crate::spruce_tree::LEAF_START..=crate::spruce_tree::LEAF_END)
         .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1])
         .chain(crate::forest_flower::STATES)
+        .chain(crate::moss::BLOCKS)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -338,6 +340,9 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
     FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
+    if let Some(n) = crate::moss::name(b) {
+        return Some(format!("cube/{n}"));
+    }
     if crate::spruce_tree::leaf_profile(b).is_some() {
         return Some("cube/spruce_leaves".into());
     }
@@ -455,7 +460,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 156] = [
+pub const CATALOG: [NativeId; 158] = [
     GRASS,
     DIRT,
     STONE,
@@ -612,6 +617,8 @@ pub const CATALOG: [NativeId; 156] = [
     crate::forest_flower::PINK_TULIP_ITEM,
     crate::forest_flower::OXEYE_DAISY_ITEM,
     crate::forest_flower::CORNFLOWER_ITEM,
+    crate::moss::BLOCKS[0],
+    crate::moss::BLOCKS[1],
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -2911,6 +2918,7 @@ impl World {
                     // placement passes through to normal right-click placement.
                     if item == AIR
                         || item >= 200
+                            && !crate::moss::is_moss(item)
                             && !crate::forest_flower::item(item)
                             && !matches!(
                                 item,
@@ -11623,3 +11631,4 @@ fn source_v29_border_preserved_v30_noise_flowers_when_supplied() {
         "source_v30_noise_flower_new_cells={delta} v29_border_preserved_cells={cells} natural_oxeye_support_drop_once=true source_queue_nest_payload_save_reopen=true wrong_v29_marker_rejected=true"
     );
 }
+

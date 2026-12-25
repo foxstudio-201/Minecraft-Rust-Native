@@ -6,7 +6,7 @@ use sha2::{Digest,Sha256};
 struct Support{replace:bool,face:[bool;6],snow:bool}
 static PROFILE:OnceLock<Result<BTreeMap<String,Support>,String>>=OnceLock::new();
 fn paths()->Result<(std::path::PathBuf,std::path::PathBuf),String>{
- #[cfg(test)]if let Ok(d)=std::env::var("XYO_SINGLE_FLOWER_REFERENCE").or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")).or_else(|_|std::env::var("XYO_FREEZE_SURFACE_REFERENCE")){let d=std::path::PathBuf::from(d);return Ok((d.join("source-placement-support.tsv"),d.join("source-ice-decor-shapes.tsv")))}
+ #[cfg(test)]if let Ok(d)=std::env::var("XYO_MOSS_BLOCK_REFERENCE").or_else(|_|std::env::var("XYO_SINGLE_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")).or_else(|_|std::env::var("XYO_FREEZE_SURFACE_REFERENCE")){let d=std::path::PathBuf::from(d);return Ok((d.join("source-placement-support.tsv"),d.join("source-ice-decor-shapes.tsv")))}
  #[cfg(test)]if let Ok(d)=std::env::var("XYO_POINTED_REFERENCE"){let d=std::path::PathBuf::from(d);return Ok((d.join("source-placement-support.tsv"),d.join("source-ice-decor-shapes.tsv")))}
  #[cfg(test)]if let Ok(d)=std::env::var("XYO_ICE_MINING_REFERENCE"){
   let d=std::path::PathBuf::from(d);
@@ -16,12 +16,12 @@ fn paths()->Result<(std::path::PathBuf,std::path::PathBuf),String>{
 }
 fn load()->Result<BTreeMap<String,Support>,String>{
  let(a,b)=paths()?;let a=std::fs::read(a).map_err(|e|e.to_string())?;let b=std::fs::read(b).map_err(|e|e.to_string())?;
- if format!("{:x}",Sha256::digest(&a))!="d3a2f05f7145aa8b7a325949712a24b17b00779204733e05742809d36410c6d1"||format!("{:x}",Sha256::digest(&b))!="e4d8a41e71b004103cf4c1f36c8f16cb8626350796ce745374fd39ac77a29a06"{return Err("Ice placement profile hash mismatch".into())}
+ if format!("{:x}",Sha256::digest(&a))!="8a8a29446770b71eae375362caac82290ac25951fd05e6624189e243d46742c5"||format!("{:x}",Sha256::digest(&b))!="18b725b3c0609a5fad240b7aed06122877d52c5c917f6851364ab8b4a0b56b3a"{return Err("Ice placement profile hash mismatch".into())}
  let mut snow=BTreeMap::new();
  for l in std::str::from_utf8(&b).map_err(|e|e.to_string())?.lines(){let f=l.split('\t').collect::<Vec<_>>();snow.insert(f[0],f[2]=="true");}
  let mut out=BTreeMap::new();
  for l in std::str::from_utf8(&a).map_err(|e|e.to_string())?.lines(){let f=l.split('\t').collect::<Vec<_>>();if f.len()!=8{return Err("Source placement profile row".into())}let face=std::array::from_fn(|i|f[2+i]=="true");let support=Support{replace:f[1]=="true",face,snow:*snow.get(f[0]).ok_or("Missing source snow support")?};if out.insert(f[0].to_string(),support).is_some(){return Err("Duplicate placement profile".into())}}
- if out.len()!=640{return Err("Incomplete placement profile".into())}
+ if out.len()!=642{return Err("Incomplete placement profile".into())}
  Ok(out)
 }
 fn support(w:&World,p:Pos)->Option<Support>{
@@ -212,6 +212,7 @@ fn source_ice_neighbor_cross_chunk_light_when_supplied(){
  assert_eq!(w2.get(crystal.0,crystal.1,crystal.2),AIR);assert!(w2.drops.is_empty());
  println!("source_ice_support_faces=12 rejected=6 cross_chunk=true source_emission_4_native_light_reset=true no_drop_duplicate=true save_reopen=true");
 }
+
 
 
 

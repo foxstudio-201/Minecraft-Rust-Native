@@ -711,11 +711,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 fs::write(dir.join("native-source-wide-registry-proof.txt"),format!("source_block_states={} source_items={} native_id_bits={} legacy_ids_preserved=true source_registry_loaded=true\n",catalog.block_states().count(),catalog.item_names().count(),std::mem::size_of::<NativeId>()*8)).map_err(|e|e.to_string())?;
             }
         }
-        let runtime_profiles = if !is_proof && !cfg.prototype {
-            Some(lightblocks::installed_profiles()?)
-        } else {
-            None
-        };
+        let installed_profiles = if !cfg.prototype{Some(lightblocks::preflight_installed_runtime_profiles()?)}else{None};
+        let runtime_profiles = if !is_proof{installed_profiles}else{None};
         let class = wide("XyoRust2641Native");
         let hinstance = GetModuleHandleW(null());
         let wc = WNDCLASSW {
@@ -903,9 +900,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         }
         if let Some(items) = flat_items.as_ref() {
             renderer.load_flat(items);
-            let catalog=renderer.verify_catalog_icons()?;
-            if let Some(dir)=cfg.proof.as_ref() {
-                fs::write(dir.join("source-catalog-icon-routes.tsv"), catalog).map_err(|e|e.to_string())?;
+            let catalog = renderer.verify_catalog_icons()?;
+            if let Some(dir) = cfg.proof.as_ref() {
+                fs::write(dir.join("source-catalog-icon-routes.tsv"), catalog)
+                    .map_err(|e| e.to_string())?;
             }
         }
         if let Some(images) = crack_images.as_ref() {
@@ -1270,6 +1268,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+
         if let Some(dir) = cfg
             .proof
             .as_ref()
@@ -1282,6 +1281,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             fs::write(dir.join("fern-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
+
         if let Some(dir) = cfg
             .proof
             .as_ref()
@@ -1308,39 +1308,63 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
-        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_SINGLE_FLOWER_ONLY_QA").is_some()){
-            let env=env_source.as_ref().ok_or("Source environment missing")?;
-            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
-            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
-            single_flower_runtime_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
-            fs::write(dir.join("single-flower-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;
+        if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_MOSS_BLOCK_ONLY_QA").is_some()) {
+            moss_block_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Source environment missing")?,sky_source.as_ref().ok_or("Source sky missing")?,moon_source.as_ref().ok_or("Source moon missing")?,loot.as_ref().ok_or("Source mining loot missing")?)?;
+            fs::write(dir.join("moss-block-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_SINGLE_FLOWER_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            single_flower_runtime_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("single-flower-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
             return Ok(());
         }
-        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_NONCUBE_CRACK_ONLY_QA").is_some()){
-            let env=env_source.as_ref().ok_or("Source environment missing")?;
-            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
-            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
-            let loot=loot.as_ref().ok_or("Original loot missing")?;
-            noncube_crack_runtime_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
-            fs::write(dir.join("noncube-crack-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_NONCUBE_CRACK_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            let loot = loot.as_ref().ok_or("Original loot missing")?;
+            noncube_crack_runtime_proof(&cfg, &mut renderer, dir, env, sky, moon, loot)?;
+            fs::write(dir.join("noncube-crack-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
             return Ok(());
         }
-        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_SHEARS_CANONICAL_ONLY_QA").is_some()){
-            let env=env_source.as_ref().ok_or("Source environment missing")?;
-            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
-            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
-            let loot=loot.as_ref().ok_or("Original loot missing")?;
-            shears_runtime_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
-            fs::write(dir.join("shears-canonical-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_SHEARS_CANONICAL_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            let loot = loot.as_ref().ok_or("Original loot missing")?;
+            shears_runtime_proof(&cfg, &mut renderer, dir, env, sky, moon, loot)?;
+            fs::write(dir.join("shears-canonical-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
             return Ok(());
         }
-        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_PLAYER_GATE_ONLY_QA").is_some()){
-            let env=env_source.as_ref().ok_or("Source environment missing")?;
-            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
-            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
-            let loot=loot.as_ref().ok_or("Original loot missing")?;
-            player_gate_runtime_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
-            fs::write(dir.join("player-gate-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_PLAYER_GATE_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            let loot = loot.as_ref().ok_or("Original loot missing")?;
+            player_gate_runtime_proof(&cfg, &mut renderer, dir, env, sky, moon, loot)?;
+            fs::write(dir.join("player-gate-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
             return Ok(());
         }
         if let Some(dir) = cfg
@@ -1434,8 +1458,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
-if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FARMLAND_NEIGHBOR_ONLY_QA").is_some()){
-let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;farmland_neighbor_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("farmland-neighbor-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());}
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_FARMLAND_NEIGHBOR_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            farmland_neighbor_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("farmland-neighbor-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         if let Some(dir) = cfg
             .proof
             .as_ref()
@@ -1482,7 +1517,15 @@ let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_sou
             let env = env_source.as_ref().ok_or("Source environment missing")?;
             let sky = sky_source.as_ref().ok_or("Source sky missing")?;
             let moon = moon_source.as_ref().ok_or("Source moon missing")?;
-            sapling_world_proof(&cfg, &mut renderer, startup_ui.as_ref().ok_or("Missing source UI")?, dir, env, sky, moon)?;
+            sapling_world_proof(
+                &cfg,
+                &mut renderer,
+                startup_ui.as_ref().ok_or("Missing source UI")?,
+                dir,
+                env,
+                sky,
+                moon,
+            )?;
             fs::write(dir.join("sapling-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
             return Ok(());
         }
@@ -3669,16 +3712,27 @@ let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_sou
                     let (gw, gh) = render::gui_dimensions(1280, 720);
                     let (left, top) = render::inventory_origin(gw, gh);
                     let ore_ids = [RAW_GOLD, REDSTONE_DUST, DIAMOND, LAPIS_LAZULI];
-                    let ore_indexes = ore_ids.map(|id| CATALOG.iter().position(|&b| b == id).expect("Source ore in creative catalog"));
+                    let ore_indexes = ore_ids.map(|id| {
+                        CATALOG
+                            .iter()
+                            .position(|&b| b == id)
+                            .expect("Source ore in creative catalog")
+                    });
                     let first = *ore_indexes.iter().min().unwrap();
                     let page = (first / 9).min(creative_max_row());
-                    assert!(ore_indexes.iter().all(|&i| i.checked_sub(page * 9).is_some_and(|local| local < 45)));
+                    assert!(
+                        ore_indexes
+                            .iter()
+                            .all(|&i| i.checked_sub(page * 9).is_some_and(|local| local < 45))
+                    );
                     for (slot, id) in [RAW_GOLD, REDSTONE_DUST, DIAMOND, LAPIS_LAZULI]
                         .into_iter()
                         .enumerate()
                     {
                         ore_catalog.selected = slot;
-                        let local = ore_indexes[slot].checked_sub(page * 9).expect("Actual visible ore slot");
+                        let local = ore_indexes[slot]
+                            .checked_sub(page * 9)
+                            .expect("Actual visible ore slot");
                         assert!(local < 45);
                         let x = (left + 17 + 18 * (local % 9) as i32) * 1280 / gw;
                         let y = (top + 26 + 18 * (local / 9) as i32) * 720 / gh;
@@ -6705,14 +6759,23 @@ let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_sou
                     actor.hotbar[2] = LAVA_BUCKET;
                     let (gw, gh) = render::gui_dimensions(1280, 720);
                     let (left, top) = render::inventory_origin(gw, gh);
-                    let bucket_index=CATALOG.iter().position(|&id|id==BUCKET).expect("Bucket in creative catalog");
-                    let bucket_page=(bucket_index / 9).min(creative_max_row());
-                    let bucket_slot=bucket_index.checked_sub(bucket_page*9).expect("Visible bucket slot");assert!(bucket_slot<45);
+                    let bucket_index = CATALOG
+                        .iter()
+                        .position(|&id| id == BUCKET)
+                        .expect("Bucket in creative catalog");
+                    let bucket_page = (bucket_index / 9).min(creative_max_row());
+                    let bucket_slot = bucket_index
+                        .checked_sub(bucket_page * 9)
+                        .expect("Visible bucket slot");
+                    assert!(bucket_slot < 45);
                     assert!(render::inventory_click_page(
-                        &mut actor,1280,720,
+                        &mut actor,
+                        1280,
+                        720,
                         ((left + 17 + 18 * (bucket_slot % 9) as i32) * 1280 + gw - 1) / gw,
                         ((top + 26 + 18 * (bucket_slot / 9) as i32) * 720 + gh - 1) / gh,
-                        false,bucket_page
+                        false,
+                        bucket_page
                     ));
                     assert_eq!(actor.hotbar[0], BUCKET);
                     actor.hotbar_counts[0] = 1;
@@ -14440,24 +14503,39 @@ unsafe fn sapling_world_proof(
         renderer.draw(&w, &p, 1280, 720);
         Renderer::capture(&dir.join("native-sapling-before-bonemeal.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
-        renderer.draw_survival_inventory(&p,1280,720,(0,0),ItemStack::EMPTY);
-        ui.draw_survival_text(&p,1280,720,(0,0),ItemStack::EMPTY);
-        Renderer::capture(&dir.join("native-sapling-inventory-before.bmp"),1280,720).map_err(|e|e.to_string())?;
-        let mut baseline=p;
-        baseline.set_inventory_stack(27,ItemStack::new(crate::lichen_interactions::BONE_MEAL,1));
-        renderer.draw(&w,&baseline,1280,720);
-        Renderer::capture(&dir.join("native-sapling-hud-before-baseline-one.bmp"),1280,720).map_err(|e|e.to_string())?;
-        renderer.draw_survival_inventory(&baseline,1280,720,(0,0),ItemStack::EMPTY);
-        ui.draw_survival_text(&baseline,1280,720,(0,0),ItemStack::EMPTY);
-        Renderer::capture(&dir.join("native-sapling-inventory-before-baseline-one.bmp"),1280,720).map_err(|e|e.to_string())?;
+        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
+        ui.draw_survival_text(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
+        Renderer::capture(&dir.join("native-sapling-inventory-before.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let mut baseline = p;
+        baseline.set_inventory_stack(27, ItemStack::new(crate::lichen_interactions::BONE_MEAL, 1));
+        renderer.draw(&w, &baseline, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-sapling-hud-before-baseline-one.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        renderer.draw_survival_inventory(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY);
+        ui.draw_survival_text(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY);
+        Renderer::capture(
+            &dir.join("native-sapling-inventory-before-baseline-one.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
         // Diagnostic actual creative catalogue pages cover every current item,
         // including the high native IDs. Do not mutate the source survival fixture.
-        for row in [0usize,5,10,creative_max_row()] {
-            renderer.draw(&w,&p,1280,720);
-            renderer.draw_inventory_page(&p,1280,720,row);
-            Renderer::capture(&dir.join(format!("native-source-catalog-row-{row}.bmp")),1280,720).map_err(|e|e.to_string())?;
+        for row in [0usize, 5, 10, creative_max_row()] {
+            renderer.draw(&w, &p, 1280, 720);
+            renderer.draw_inventory_page(&p, 1280, 720, row);
+            Renderer::capture(
+                &dir.join(format!("native-source-catalog-row-{row}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
         }
-
 
         p.x = x as f32 + 0.5;
         p.y = 109.6;
@@ -14495,16 +14573,27 @@ unsafe fn sapling_world_proof(
         renderer.draw(&w, &p, 1280, 720);
         Renderer::capture(&dir.join("native-sapling-after-bonemeal.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
-        renderer.draw_survival_inventory(&p,1280,720,(0,0),ItemStack::EMPTY);
-        ui.draw_survival_text(&p,1280,720,(0,0),ItemStack::EMPTY);
-        Renderer::capture(&dir.join("native-sapling-inventory-after.bmp"),1280,720).map_err(|e|e.to_string())?;
-        let mut baseline=p;
-        baseline.set_inventory_stack(27,ItemStack::new(crate::lichen_interactions::BONE_MEAL,1));
-        renderer.draw(&w,&baseline,1280,720);
-        Renderer::capture(&dir.join("native-sapling-hud-after-baseline-one.bmp"),1280,720).map_err(|e|e.to_string())?;
-        renderer.draw_survival_inventory(&baseline,1280,720,(0,0),ItemStack::EMPTY);
-        ui.draw_survival_text(&baseline,1280,720,(0,0),ItemStack::EMPTY);
-        Renderer::capture(&dir.join("native-sapling-inventory-after-baseline-one.bmp"),1280,720).map_err(|e|e.to_string())?;
+        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
+        ui.draw_survival_text(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
+        Renderer::capture(&dir.join("native-sapling-inventory-after.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let mut baseline = p;
+        baseline.set_inventory_stack(27, ItemStack::new(crate::lichen_interactions::BONE_MEAL, 1));
+        renderer.draw(&w, &baseline, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-sapling-hud-after-baseline-one.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        renderer.draw_survival_inventory(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY);
+        ui.draw_survival_text(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY);
+        Renderer::capture(
+            &dir.join("native-sapling-inventory-after-baseline-one.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
 
         w.flush_source_tree_runtime();
         let queue = w.leaf_queue.clone();
@@ -15473,24 +15562,140 @@ unsafe fn natural_spruce_world_proof(
         Ok(())
     }
 }
-fn source_spruce_natural_camera(w:&World,anchor:Pos,cells:&std::collections::BTreeMap<Pos,NativeId>,_tall:bool)->Result<([f32;5],String),String>{
- use crate::spruce_tree as b;
- let mut trunks=std::collections::BTreeMap::<(i32,i32),Vec<i32>>::new();for(&(x,y,z),&id)in cells{if id==b::LOG_Y{trunks.entry((x,z)).or_default().push(y);}}
- let mut trees=trunks.into_iter().filter_map(|((x,z),mut ys)|{ys.sort();let lo=*ys.first()?;let hi=*ys.last()?;if (x-anchor.0).abs()>8||(z-anchor.2).abs()>8||hi-lo+1!=ys.len()as i32||ys.len()<4{return None}Some((x,lo,z,hi))}).collect::<Vec<_>>();trees.sort_by_key(|&(x,_,z,_)|(x-anchor.0).abs()+(z-anchor.2).abs());
- let mut best:Option<(usize,[f32;5],String)>=None;
- for (x,lo,z,hi) in trees{let height=hi-lo+1;let center=[x as f32+0.5,(lo+hi)as f32*0.5+1.3,z as f32+0.5];
- let crown=cells.iter().filter(|entry|{let (&q,&id)=*entry;b::leaf_profile(id).is_some()&&(q.0-x).abs()<=4&&(q.2-z).abs()<=4&&q.1>=lo&&q.1<=hi+3}).map(|(&q,_)|q).collect::<Vec<_>>();
- for sector in 0..32{let a=sector as f32*std::f32::consts::TAU/32.; for radius in [13.,16.,19.,22.,25.]{for dy in [1.8,3.,5.,7.,10.,13.]{let e=[center[0]+radius*a.sin(),lo as f32+dy,center[2]+radius*a.cos()];let(ex,ey,ez)=(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32);let k=World::key(ex,ez);let t=World::key(x,z);if (k.0-t.0).abs()>2||(k.1-t.1).abs()>2{continue}
- if (-1..=1).any(|dx|(-1..=1).any(|dz|(-1..=1).any(|dy|w.get(ex+dx,ey+dy,ez+dz)!=AIR))){continue}
- let vis=|q:Pos|{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=std::array::from_fn::<_,3,_>(|i|t[i]-e[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();w.hit(e,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==q)};
- let logs=(lo..=hi).filter(|&y|vis((x,y,z))).count();let lower=(lo..=lo+2).filter(|&y|vis((x,y,z))).count();if lower<1||logs<2{continue}let leaves=crown.iter().filter(|&&q|vis(q)).count();if leaves<10{continue}
- let d=[center[0]-e[0],center[1]-e[1],center[2]-e[2]];let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();let f=d.map(|v|v/len);let right=[-f[2],0.,f[0]];let rlen=(right[0]*right[0]+right[2]*right[2]).sqrt();let right=right.map(|v|v/rlen);let up=[right[1]*f[2]-right[2]*f[1],right[2]*f[0]-right[0]*f[2],right[0]*f[1]-right[1]*f[0]];
- let in_frame=|q:[f32;3]|{let v=std::array::from_fn::<_,3,_>(|i|q[i]-e[i]);let dot=|a:[f32;3]|(0..3).map(|i|a[i]*v[i]).sum::<f32>();let z=dot(f);z>0.&&dot(up).abs()/z<0.55&&dot(right).abs()/z<0.93};
- if !in_frame([x as f32+0.5,lo as f32-0.5,z as f32+0.5])||!in_frame([x as f32+0.5,hi as f32+2.5,z as f32+0.5]){continue}
- let score=lower*2200+logs*1100+leaves*20+(26-radius as usize)*10;let cam=[e[0],e[1]-1.62,e[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()];
- if best.as_ref().is_none_or(|(old,_,_)|score>*old){best=Some((score,cam,format!("unmodified_camera tree=({x},{lo},{z}) height={height} visible_trunk={logs} lower_logs={lower} visible_crown={leaves} eye={e:?} full_tree_in_frame=true")))}
- }}}
- }let (_,cam,proof)=best.ok_or("No safe natural spruce camera with trunk, canopy and ground framing")?;Ok((cam,proof))
+fn source_spruce_natural_camera(
+    w: &World,
+    anchor: Pos,
+    cells: &std::collections::BTreeMap<Pos, NativeId>,
+    _tall: bool,
+) -> Result<([f32; 5], String), String> {
+    use crate::spruce_tree as b;
+    let mut trunks = std::collections::BTreeMap::<(i32, i32), Vec<i32>>::new();
+    for (&(x, y, z), &id) in cells {
+        if id == b::LOG_Y {
+            trunks.entry((x, z)).or_default().push(y);
+        }
+    }
+    let mut trees = trunks
+        .into_iter()
+        .filter_map(|((x, z), mut ys)| {
+            ys.sort();
+            let lo = *ys.first()?;
+            let hi = *ys.last()?;
+            if (x - anchor.0).abs() > 8
+                || (z - anchor.2).abs() > 8
+                || hi - lo + 1 != ys.len() as i32
+                || ys.len() < 4
+            {
+                return None;
+            }
+            Some((x, lo, z, hi))
+        })
+        .collect::<Vec<_>>();
+    trees.sort_by_key(|&(x, _, z, _)| (x - anchor.0).abs() + (z - anchor.2).abs());
+    let mut best: Option<(usize, [f32; 5], String)> = None;
+    for (x, lo, z, hi) in trees {
+        let height = hi - lo + 1;
+        let center = [x as f32 + 0.5, (lo + hi) as f32 * 0.5 + 1.3, z as f32 + 0.5];
+        let crown = cells
+            .iter()
+            .filter(|entry| {
+                let (&q, &id) = *entry;
+                b::leaf_profile(id).is_some()
+                    && (q.0 - x).abs() <= 4
+                    && (q.2 - z).abs() <= 4
+                    && q.1 >= lo
+                    && q.1 <= hi + 3
+            })
+            .map(|(&q, _)| q)
+            .collect::<Vec<_>>();
+        for sector in 0..32 {
+            let a = sector as f32 * std::f32::consts::TAU / 32.;
+            for radius in [13., 16., 19., 22., 25.] {
+                for dy in [1.8, 3., 5., 7., 10., 13.] {
+                    let e = [
+                        center[0] + radius * a.sin(),
+                        lo as f32 + dy,
+                        center[2] + radius * a.cos(),
+                    ];
+                    let (ex, ey, ez) = (
+                        e[0].floor() as i32,
+                        e[1].floor() as i32,
+                        e[2].floor() as i32,
+                    );
+                    let k = World::key(ex, ez);
+                    let t = World::key(x, z);
+                    if (k.0 - t.0).abs() > 2 || (k.1 - t.1).abs() > 2 {
+                        continue;
+                    }
+                    if (-1..=1).any(|dx| {
+                        (-1..=1)
+                            .any(|dz| (-1..=1).any(|dy| w.get(ex + dx, ey + dy, ez + dz) != AIR))
+                    }) {
+                        continue;
+                    }
+                    let vis = |q: Pos| {
+                        let t = [q.0 as f32 + 0.5, q.1 as f32 + 0.5, q.2 as f32 + 0.5];
+                        let d = std::array::from_fn::<_, 3, _>(|i| t[i] - e[i]);
+                        let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                        w.hit(e, d.map(|v| v / len), len + 0.15)
+                            .is_some_and(|h| h.block == q)
+                    };
+                    let logs = (lo..=hi).filter(|&y| vis((x, y, z))).count();
+                    let lower = (lo..=lo + 2).filter(|&y| vis((x, y, z))).count();
+                    if lower < 1 || logs < 2 {
+                        continue;
+                    }
+                    let leaves = crown.iter().filter(|&&q| vis(q)).count();
+                    if leaves < 10 {
+                        continue;
+                    }
+                    let d = [center[0] - e[0], center[1] - e[1], center[2] - e[2]];
+                    let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                    let f = d.map(|v| v / len);
+                    let right = [-f[2], 0., f[0]];
+                    let rlen = (right[0] * right[0] + right[2] * right[2]).sqrt();
+                    let right = right.map(|v| v / rlen);
+                    let up = [
+                        right[1] * f[2] - right[2] * f[1],
+                        right[2] * f[0] - right[0] * f[2],
+                        right[0] * f[1] - right[1] * f[0],
+                    ];
+                    let in_frame = |q: [f32; 3]| {
+                        let v = std::array::from_fn::<_, 3, _>(|i| q[i] - e[i]);
+                        let dot = |a: [f32; 3]| (0..3).map(|i| a[i] * v[i]).sum::<f32>();
+                        let z = dot(f);
+                        z > 0. && dot(up).abs() / z < 0.55 && dot(right).abs() / z < 0.93
+                    };
+                    if !in_frame([x as f32 + 0.5, lo as f32 - 0.5, z as f32 + 0.5])
+                        || !in_frame([x as f32 + 0.5, hi as f32 + 2.5, z as f32 + 0.5])
+                    {
+                        continue;
+                    }
+                    let score =
+                        lower * 2200 + logs * 1100 + leaves * 20 + (26 - radius as usize) * 10;
+                    let cam = [
+                        e[0],
+                        e[1] - 1.62,
+                        e[2],
+                        d[0].atan2(-d[2]).to_degrees(),
+                        d[1].atan2((d[0] * d[0] + d[2] * d[2]).sqrt()).to_degrees(),
+                    ];
+                    if best.as_ref().is_none_or(|(old, _, _)| score > *old) {
+                        best = Some((
+                            score,
+                            cam,
+                            format!(
+                                "unmodified_camera tree=({x},{lo},{z}) height={height} visible_trunk={logs} lower_logs={lower} visible_crown={leaves} eye={e:?} full_tree_in_frame=true"
+                            ),
+                        ))
+                    }
+                }
+            }
+        }
+    }
+    let (_, cam, proof) =
+        best.ok_or("No safe natural spruce camera with trunk, canopy and ground framing")?;
+    Ok((cam, proof))
 }
 
 unsafe fn natural_windswept_world_proof(
@@ -15555,8 +15760,8 @@ unsafe fn natural_windswept_world_proof(
                 ));
             }
             stats.push(format!("{label}_logs={logs} {label}_leaves={leaves}"));
-            let (cam,proof)=source_spruce_natural_camera(&w,(x,y,z),&sample,false)?;
-            (p.x,p.y,p.z,p.yaw,p.pitch)=(cam[0],cam[1],cam[2],cam[3],cam[4]);
+            let (cam, proof) = source_spruce_natural_camera(&w, (x, y, z), &sample, false)?;
+            (p.x, p.y, p.z, p.yaw, p.pitch) = (cam[0], cam[1], cam[2], cam[3], cam[4]);
             stats.push(format!("{label}_camera={proof}"));
             w.stream(p.x, p.z, 2);
             live.refresh(renderer, &mut w, &p, env, sky, moon)?;
@@ -15596,24 +15801,139 @@ unsafe fn natural_windswept_world_proof(
     }
 }
 
-fn source_flower_tree_camera(w:&World,anchor:Pos,cells:&std::collections::BTreeMap<Pos,NativeId>,_tall:bool)->Result<([f32;5],String),String>{
- 
- let mut trunks=std::collections::BTreeMap::<(i32,i32),Vec<i32>>::new();for(&(x,y,z),&id)in cells{if (id==world::LOG||id==birch_tree::LOG_Y){trunks.entry((x,z)).or_default().push(y);}}
- let mut trees=trunks.into_iter().filter_map(|((x,z),mut ys)|{ys.sort();let lo=*ys.first()?;let hi=*ys.last()?;if (x-anchor.0).abs()>8||(z-anchor.2).abs()>8||hi-lo+1!=ys.len()as i32||ys.len()<4{return None}Some((x,lo,z,hi))}).collect::<Vec<_>>();trees.sort_by_key(|&(x,_,z,_)|(x-anchor.0).abs()+(z-anchor.2).abs());
- let mut best:Option<(usize,[f32;5],String)>=None;
- for (x,lo,z,hi) in trees{let height=hi-lo+1;let center=[x as f32+0.5,(lo+hi)as f32*0.5+1.3,z as f32+0.5];
- let crown=cells.iter().filter(|entry|{let (&q,&id)=*entry;oak_leaves::is_leaf(id)&&(q.0-x).abs()<=4&&(q.2-z).abs()<=4&&q.1>=lo&&q.1<=hi+3}).map(|(&q,_)|q).collect::<Vec<_>>();
- for sector in 0..32{let a=sector as f32*std::f32::consts::TAU/32.; for radius in [13.,16.,19.,22.,25.]{for dy in [1.8,3.,5.,7.,10.,13.]{let e=[center[0]+radius*a.sin(),lo as f32+dy,center[2]+radius*a.cos()];let(ex,ey,ez)=(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32);let k=World::key(ex,ez);let t=World::key(x,z);if (k.0-t.0).abs()>2||(k.1-t.1).abs()>2{continue}
- if (-1..=1).any(|dx|(-1..=1).any(|dz|(-1..=1).any(|dy|w.get(ex+dx,ey+dy,ez+dz)!=AIR))){continue}
- let vis=|q:Pos|{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=std::array::from_fn::<_,3,_>(|i|t[i]-e[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();w.hit(e,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==q)};
- let logs=(lo..=hi).filter(|&y|vis((x,y,z))).count();let lower=(lo..=lo+2).filter(|&y|vis((x,y,z))).count();if lower<1||logs<2{continue}let leaves=crown.iter().filter(|&&q|vis(q)).count();if leaves<10{continue}
- let d=[center[0]-e[0],center[1]-e[1],center[2]-e[2]];let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();let f=d.map(|v|v/len);let right=[-f[2],0.,f[0]];let rlen=(right[0]*right[0]+right[2]*right[2]).sqrt();let right=right.map(|v|v/rlen);let up=[right[1]*f[2]-right[2]*f[1],right[2]*f[0]-right[0]*f[2],right[0]*f[1]-right[1]*f[0]];
- let in_frame=|q:[f32;3]|{let v=std::array::from_fn::<_,3,_>(|i|q[i]-e[i]);let dot=|a:[f32;3]|(0..3).map(|i|a[i]*v[i]).sum::<f32>();let z=dot(f);z>0.&&dot(up).abs()/z<0.55&&dot(right).abs()/z<0.93};
- if !in_frame([x as f32+0.5,lo as f32-0.5,z as f32+0.5])||!in_frame([x as f32+0.5,hi as f32+2.5,z as f32+0.5]){continue}
- let score=lower*2200+logs*1100+leaves*20+(26-radius as usize)*10;let cam=[e[0],e[1]-1.62,e[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()];
- if best.as_ref().is_none_or(|(old,_,_)|score>*old){best=Some((score,cam,format!("unmodified_camera tree=({x},{lo},{z}) height={height} visible_trunk={logs} lower_logs={lower} visible_crown={leaves} eye={e:?} full_tree_in_frame=true")))}
- }}}
- }let (_,cam,proof)=best.ok_or("No safe natural flower forest camera with trunk, canopy and ground framing")?;Ok((cam,proof))
+fn source_flower_tree_camera(
+    w: &World,
+    anchor: Pos,
+    cells: &std::collections::BTreeMap<Pos, NativeId>,
+    _tall: bool,
+) -> Result<([f32; 5], String), String> {
+    let mut trunks = std::collections::BTreeMap::<(i32, i32), Vec<i32>>::new();
+    for (&(x, y, z), &id) in cells {
+        if (id == world::LOG || id == birch_tree::LOG_Y) {
+            trunks.entry((x, z)).or_default().push(y);
+        }
+    }
+    let mut trees = trunks
+        .into_iter()
+        .filter_map(|((x, z), mut ys)| {
+            ys.sort();
+            let lo = *ys.first()?;
+            let hi = *ys.last()?;
+            if (x - anchor.0).abs() > 8
+                || (z - anchor.2).abs() > 8
+                || hi - lo + 1 != ys.len() as i32
+                || ys.len() < 4
+            {
+                return None;
+            }
+            Some((x, lo, z, hi))
+        })
+        .collect::<Vec<_>>();
+    trees.sort_by_key(|&(x, _, z, _)| (x - anchor.0).abs() + (z - anchor.2).abs());
+    let mut best: Option<(usize, [f32; 5], String)> = None;
+    for (x, lo, z, hi) in trees {
+        let height = hi - lo + 1;
+        let center = [x as f32 + 0.5, (lo + hi) as f32 * 0.5 + 1.3, z as f32 + 0.5];
+        let crown = cells
+            .iter()
+            .filter(|entry| {
+                let (&q, &id) = *entry;
+                oak_leaves::is_leaf(id)
+                    && (q.0 - x).abs() <= 4
+                    && (q.2 - z).abs() <= 4
+                    && q.1 >= lo
+                    && q.1 <= hi + 3
+            })
+            .map(|(&q, _)| q)
+            .collect::<Vec<_>>();
+        for sector in 0..32 {
+            let a = sector as f32 * std::f32::consts::TAU / 32.;
+            for radius in [13., 16., 19., 22., 25.] {
+                for dy in [1.8, 3., 5., 7., 10., 13.] {
+                    let e = [
+                        center[0] + radius * a.sin(),
+                        lo as f32 + dy,
+                        center[2] + radius * a.cos(),
+                    ];
+                    let (ex, ey, ez) = (
+                        e[0].floor() as i32,
+                        e[1].floor() as i32,
+                        e[2].floor() as i32,
+                    );
+                    let k = World::key(ex, ez);
+                    let t = World::key(x, z);
+                    if (k.0 - t.0).abs() > 2 || (k.1 - t.1).abs() > 2 {
+                        continue;
+                    }
+                    if (-1..=1).any(|dx| {
+                        (-1..=1)
+                            .any(|dz| (-1..=1).any(|dy| w.get(ex + dx, ey + dy, ez + dz) != AIR))
+                    }) {
+                        continue;
+                    }
+                    let vis = |q: Pos| {
+                        let t = [q.0 as f32 + 0.5, q.1 as f32 + 0.5, q.2 as f32 + 0.5];
+                        let d = std::array::from_fn::<_, 3, _>(|i| t[i] - e[i]);
+                        let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                        w.hit(e, d.map(|v| v / len), len + 0.15)
+                            .is_some_and(|h| h.block == q)
+                    };
+                    let logs = (lo..=hi).filter(|&y| vis((x, y, z))).count();
+                    let lower = (lo..=lo + 2).filter(|&y| vis((x, y, z))).count();
+                    if lower < 1 || logs < 2 {
+                        continue;
+                    }
+                    let leaves = crown.iter().filter(|&&q| vis(q)).count();
+                    if leaves < 10 {
+                        continue;
+                    }
+                    let d = [center[0] - e[0], center[1] - e[1], center[2] - e[2]];
+                    let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                    let f = d.map(|v| v / len);
+                    let right = [-f[2], 0., f[0]];
+                    let rlen = (right[0] * right[0] + right[2] * right[2]).sqrt();
+                    let right = right.map(|v| v / rlen);
+                    let up = [
+                        right[1] * f[2] - right[2] * f[1],
+                        right[2] * f[0] - right[0] * f[2],
+                        right[0] * f[1] - right[1] * f[0],
+                    ];
+                    let in_frame = |q: [f32; 3]| {
+                        let v = std::array::from_fn::<_, 3, _>(|i| q[i] - e[i]);
+                        let dot = |a: [f32; 3]| (0..3).map(|i| a[i] * v[i]).sum::<f32>();
+                        let z = dot(f);
+                        z > 0. && dot(up).abs() / z < 0.55 && dot(right).abs() / z < 0.93
+                    };
+                    if !in_frame([x as f32 + 0.5, lo as f32 - 0.5, z as f32 + 0.5])
+                        || !in_frame([x as f32 + 0.5, hi as f32 + 2.5, z as f32 + 0.5])
+                    {
+                        continue;
+                    }
+                    let score =
+                        lower * 2200 + logs * 1100 + leaves * 20 + (26 - radius as usize) * 10;
+                    let cam = [
+                        e[0],
+                        e[1] - 1.62,
+                        e[2],
+                        d[0].atan2(-d[2]).to_degrees(),
+                        d[1].atan2((d[0] * d[0] + d[2] * d[2]).sqrt()).to_degrees(),
+                    ];
+                    if best.as_ref().is_none_or(|(old, _, _)| score > *old) {
+                        best = Some((
+                            score,
+                            cam,
+                            format!(
+                                "unmodified_camera tree=({x},{lo},{z}) height={height} visible_trunk={logs} lower_logs={lower} visible_crown={leaves} eye={e:?} full_tree_in_frame=true"
+                            ),
+                        ))
+                    }
+                }
+            }
+        }
+    }
+    let (_, cam, proof) =
+        best.ok_or("No safe natural flower forest camera with trunk, canopy and ground framing")?;
+    Ok((cam, proof))
 }
 unsafe fn natural_flower_forest_world_proof(
     cfg: &Launch,
@@ -15685,19 +16005,70 @@ unsafe fn natural_flower_forest_world_proof(
         }
         sample.insert(nest, hive::NEST_SOUTH_EMPTY);
         assert!(oak >= 4 && leaf >= 15);
-        let cam_nest={
-            let center=[nest.0 as f32+0.5,nest.1 as f32+0.5,nest.2 as f32+0.5];
-            let mut found=None;
-            for dz in [3.5f32,4.5,5.5,6.5,7.5] {for dx in [0.,-0.4,0.4,-0.8,0.8] {for dy in [0.,0.6,-0.6,1.2] {
-                let e=[center[0]+dx,center[1]+dy,center[2]+dz];if w.get(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32)!=AIR{continue}
-                let d=std::array::from_fn::<_,3,_>(|i|center[i]-e[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();
-                if w.hit(e,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==nest){found=Some([e[0],e[1]-1.62,e[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()]);break}
-            }if found.is_some(){break}}if found.is_some(){break}}
+        let cam_nest = {
+            let center = [
+                nest.0 as f32 + 0.5,
+                nest.1 as f32 + 0.5,
+                nest.2 as f32 + 0.5,
+            ];
+            let mut found = None;
+            for dz in [3.5f32, 4.5, 5.5, 6.5, 7.5] {
+                for dx in [0., -0.4, 0.4, -0.8, 0.8] {
+                    for dy in [0., 0.6, -0.6, 1.2] {
+                        let e = [center[0] + dx, center[1] + dy, center[2] + dz];
+                        if w.get(
+                            e[0].floor() as i32,
+                            e[1].floor() as i32,
+                            e[2].floor() as i32,
+                        ) != AIR
+                        {
+                            continue;
+                        }
+                        let d = std::array::from_fn::<_, 3, _>(|i| center[i] - e[i]);
+                        let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                        if w.hit(e, d.map(|v| v / len), len + 0.15)
+                            .is_some_and(|h| h.block == nest)
+                        {
+                            found = Some([
+                                e[0],
+                                e[1] - 1.62,
+                                e[2],
+                                d[0].atan2(-d[2]).to_degrees(),
+                                d[1].atan2((d[0] * d[0] + d[2] * d[2]).sqrt()).to_degrees(),
+                            ]);
+                            break;
+                        }
+                    }
+                    if found.is_some() {
+                        break;
+                    }
+                }
+                if found.is_some() {
+                    break;
+                }
+            }
             found.ok_or("No source nest front camera without obstruction")?
         };
-        let (canopy_cam,canopy_proof)=source_flower_tree_camera(&w,log,&sample,false)?;
-        for (label,x,y,z,yaw,pitch) in [("nest",cam_nest[0],cam_nest[1],cam_nest[2],cam_nest[3],cam_nest[4]),("canopy",canopy_cam[0],canopy_cam[1],canopy_cam[2],canopy_cam[3],canopy_cam[4])] {
-           p.x = x;
+        let (canopy_cam, canopy_proof) = source_flower_tree_camera(&w, log, &sample, false)?;
+        for (label, x, y, z, yaw, pitch) in [
+            (
+                "nest",
+                cam_nest[0],
+                cam_nest[1],
+                cam_nest[2],
+                cam_nest[3],
+                cam_nest[4],
+            ),
+            (
+                "canopy",
+                canopy_cam[0],
+                canopy_cam[1],
+                canopy_cam[2],
+                canopy_cam[3],
+                canopy_cam[4],
+            ),
+        ] {
+            p.x = x;
             p.y = y;
             p.z = z;
             p.yaw = yaw;
@@ -15734,7 +16105,13 @@ unsafe fn natural_flower_forest_world_proof(
                 "Original native natural Flower Forest tree reopened"
             )
         }
-        (p.x,p.y,p.z,p.yaw,p.pitch)=(cam_nest[0],cam_nest[1],cam_nest[2],cam_nest[3],cam_nest[4]);
+        (p.x, p.y, p.z, p.yaw, p.pitch) = (
+            cam_nest[0],
+            cam_nest[1],
+            cam_nest[2],
+            cam_nest[3],
+            cam_nest[4],
+        );
         w.stream(p.x, p.z, 2);
         live.refresh(renderer, &mut w, &p, env, sky, moon)?;
         renderer.sync(&mut w, &p);
@@ -15750,6 +16127,7 @@ unsafe fn natural_flower_forest_world_proof(
     }
 }
 mod forest_flower;
+mod moss;
 
 unsafe fn forest_flower_runtime_proof(
     cfg: &Launch,
@@ -15940,14 +16318,61 @@ unsafe fn natural_noise_flowers_proof(
             }
         }
         assert!(sample.len() > 2);
-        let mut chosen=None;
-        let center=[pair.0 as f32+0.5,pair.1 as f32+0.5,pair.2 as f32+0.5];
-        for s in 0..16 {let angle=s as f32*std::f32::consts::TAU/16.;for r in [3.5,4.5,5.5,6.5]{for dy in [0.2,0.6,1.0,1.5]{let eye=[center[0]+r*angle.sin(),center[1]+dy,center[2]+r*angle.cos()];if w.get(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32)!=AIR{continue}let visible=|q:Pos|{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=std::array::from_fn::<_,3,_>(|i|t[i]-eye[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();w.hit(eye,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==q)};
-        if visible(pair){let d=std::array::from_fn::<_,3,_>(|i|center[i]-eye[i]);chosen=Some([eye[0],eye[1]-1.62,eye[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()]);break}}
-        if chosen.is_some(){break}}if chosen.is_some(){break}}
-        let cam=chosen.ok_or("No unobstructed natural oxeye daisy camera")?;
-        for (label,x,y,z,yaw,pitch) in [("pair",cam[0],cam[1],cam[2],cam[3],cam[4]),("forest",17776.5,70.,9541.5,0.,-23.)] {
-
+        let mut chosen = None;
+        let center = [
+            pair.0 as f32 + 0.5,
+            pair.1 as f32 + 0.5,
+            pair.2 as f32 + 0.5,
+        ];
+        for s in 0..16 {
+            let angle = s as f32 * std::f32::consts::TAU / 16.;
+            for r in [3.5, 4.5, 5.5, 6.5] {
+                for dy in [0.2, 0.6, 1.0, 1.5] {
+                    let eye = [
+                        center[0] + r * angle.sin(),
+                        center[1] + dy,
+                        center[2] + r * angle.cos(),
+                    ];
+                    if w.get(
+                        eye[0].floor() as i32,
+                        eye[1].floor() as i32,
+                        eye[2].floor() as i32,
+                    ) != AIR
+                    {
+                        continue;
+                    }
+                    let visible = |q: Pos| {
+                        let t = [q.0 as f32 + 0.5, q.1 as f32 + 0.5, q.2 as f32 + 0.5];
+                        let d = std::array::from_fn::<_, 3, _>(|i| t[i] - eye[i]);
+                        let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                        w.hit(eye, d.map(|v| v / len), len + 0.15)
+                            .is_some_and(|h| h.block == q)
+                    };
+                    if visible(pair) {
+                        let d = std::array::from_fn::<_, 3, _>(|i| center[i] - eye[i]);
+                        chosen = Some([
+                            eye[0],
+                            eye[1] - 1.62,
+                            eye[2],
+                            d[0].atan2(-d[2]).to_degrees(),
+                            d[1].atan2((d[0] * d[0] + d[2] * d[2]).sqrt()).to_degrees(),
+                        ]);
+                        break;
+                    }
+                }
+                if chosen.is_some() {
+                    break;
+                }
+            }
+            if chosen.is_some() {
+                break;
+            }
+        }
+        let cam = chosen.ok_or("No unobstructed natural oxeye daisy camera")?;
+        for (label, x, y, z, yaw, pitch) in [
+            ("pair", cam[0], cam[1], cam[2], cam[3], cam[4]),
+            ("forest", 17776.5, 70., 9541.5, 0., -23.),
+        ] {
             p.x = x;
             p.y = y;
             p.z = z;
@@ -15985,7 +16410,7 @@ unsafe fn natural_noise_flowers_proof(
                 "Original native natural Forest flower reopened"
             )
         }
-        (p.x,p.y,p.z,p.yaw,p.pitch)=(cam[0],cam[1],cam[2],cam[3],cam[4]);
+        (p.x, p.y, p.z, p.yaw, p.pitch) = (cam[0], cam[1], cam[2], cam[3], cam[4]);
         w.stream(p.x, p.z, 2);
         live.refresh(renderer, &mut w, &p, env, sky, moon)?;
         renderer.sync(&mut w, &p);
@@ -16608,129 +17033,982 @@ fn source_plains_camera_candidates(
     ))
 }
 
-unsafe fn fallen_spruce_world_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
-use crate::spruce_tree as s;use crate::ore_feature::OreRandom;
-let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Missing source spruce reference")?;
-let mut r=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;
-let spec=s::SpruceSpec::load(&mut r)?;
-let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();p.x=11.5;p.y=113.;p.z=17.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;w.stream(p.x,p.z,2);
-for x in 0..=24{for z in 0..=24{for y in 111..=125{w.set((x,y,z),AIR);}w.set((x,110,z),GRASS);}}
-let mut rng=crate::ore_feature::DecorationRandom::new((-31i64)as u64);let anchor=(8,111,8);
-let got=spec.place_fallen_spruce(anchor,&mut rng,&|a|w.get(a.0,a.1,a.2),&|a|crate::ice_placement::source_sturdy_face(w.get(a.0,a.1,a.2),4).expect("Source UP support"));
-let expected=[((8,111,8),s::LOG_Y),((11,111,8),s::LOG_X),((11,112,8),crate::decorators::RED),((12,111,8),s::LOG_X),((13,111,8),s::LOG_X),((14,111,8),s::LOG_X)].into_iter().collect::<std::collections::BTreeMap<_,_>>();
-assert_eq!(got,expected);assert_eq!(rng.next_long()as i64,8710986362378717746);for(&a,&id)in &got{w.set(a,id);}
-let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
-p.yaw=0.;p.pitch=-12.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fallen-spruce-direct.bmp"),1280,720).map_err(|e|e.to_string())?;
-p.x=19.;p.z=13.;p.yaw=-45.;p.pitch=-12.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fallen-spruce-side.bmp"),1280,720).map_err(|e|e.to_string())?;
-let save=dir.join("native-fallen-spruce-save.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);for(&a,&id)in &got{assert_eq!(w.get(a.0,a.1,a.2),id);}
-live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fallen-spruce-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
-fs::write(dir.join("native-fallen-spruce-proof.txt"),"source_direct_seed_minus31_scene0=true source_cells=6 horizontal_logs=4 red_mushroom=1 next_rng=8710986362378717746 save_reopen_exact=true diagnostic_platform=true natural_worldgen_deferred=true\n").map_err(|e|e.to_string())?;Ok(())}}
-unsafe fn farmland_neighbor_world_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
-let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();p.x=9.5;p.z=14.5;p.y=111.1;p.pitch=-12.;p.yaw=0.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;w.stream(p.x,p.z,2);
-for x in 4..=15{for z in 4..=17{for y in 111..=120{w.set((x,y,z),AIR);}w.set((x,110,z),GRASS);}}
-let a=(8,111,8);let b=(10,111,8);let soil=FARMLAND_START+7;
-assert!(w.set(a,soil));assert!(w.set(b,soil));assert!(w.set((8,112,8),STONE));assert!(w.set((10,112,8),STONE));assert_eq!(w.get(a.0,a.1,a.2),soil);assert_eq!(w.get(b.0,b.1,b.2),soil);assert!(w.leaf_queue.has_farmland_pending());
-let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
-live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-pending.bmp"),1280,720).map_err(|e|e.to_string())?;
-let save=dir.join("farmland-neighbor-pending.xyo");let queue=w.leaf_queue.encode();w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.leaf_queue.encode(),queue);
-assert!(w.set((10,112,8),AIR));w.advance_leaf_tick();assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);assert!(!w.leaf_queue.has_farmland_pending());
-live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-after.bmp"),1280,720).map_err(|e|e.to_string())?;
-let save=dir.join("farmland-neighbor-resolved.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
-fs::write(dir.join("native-farmland-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true two_pending_up_neighbor_ticks=true source_delay_one=true pending_save_reopen_exact=true solid_top_converts_dirt=true removed_top_cancels_preserves_moisture7=true after_reopen_exact=true\n").map_err(|e|e.to_string())?;Ok(())}}
-unsafe fn single_flower_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{
-unsafe{use crate::forest_flower as f;let mut w=new_normal_world(cfg,2641)?;let(cx,cz)=(-6072,-1480);let mut p=w.spawn();p.x=cx as f32+0.5;p.y=113.;p.z=cz as f32+0.5;p.motion_position=None;p.motion_velocity=None;p.grounded=false;
-w.stream(p.x,p.z,2);for dx in -9..=9{for dz in -5..=9{for y in 111..=116{w.set((cx+dx,y,cz+dz),AIR);}w.set((cx+dx,110,cz+dz),GRASS);}}
-let mut positions=vec![];for(i,item)in f::ITEMS[4..].iter().copied().enumerate(){let at=(cx-4+i as i32,111,cz);let b=f::lower_for(item).unwrap();p.x=at.0 as f32+0.5;p.y=113.;p.z=at.2 as f32+0.5;p.yaw=0.;p.pitch=-89.;p.selected=i;p.set_inventory_stack(27+i,ItemStack::new(item,2));assert!(w.interact_item(&mut p,true));assert_eq!(p.inventory_stack(27+i).count,1);assert_eq!(w.get(at.0,at.1,at.2),b);positions.push((at,b,item));}
-let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);for(label,x,z,pitch)in[("all",cx as f32,cz as f32+6.5,-10.),("left",cx as f32-2.,cz as f32+3.6,-17.),("right",cx as f32+2.,cz as f32+3.6,-17.)]{p.x=x;p.y=111.2;p.z=z;p.yaw=0.;p.pitch=pitch;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-single-flower-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;}
-p.x=cx as f32;p.y=111.2;p.z=cz as f32+6.5;p.yaw=0.;p.pitch=-10.;let path=dir.join("single-flowers-isolated.xyo");w.save(&path,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&path,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);for(i,(at,b,_))in positions.iter().enumerate(){assert_eq!(w.get(at.0,at.1,at.2),*b);assert_eq!(p.inventory_stack(27+i).count,1);}
-live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-single-flower-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
-w.drops.clear();for(at,_,item)in &positions{assert!(w.set((at.0,at.1-1,at.2),AIR));assert_eq!(w.get(at.0,at.1,at.2),AIR);assert_eq!(w.drops.iter().filter(|d|d.stack.id==*item).map(|d|d.stack.count as usize).sum::<usize>(),1);}
-live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-single-flower-support-removed.bmp"),1280,720).map_err(|e|e.to_string())?;
-fs::write(dir.join("native-single-flower-proof.txt"),"normal_source_world=true diagnostic_platform=true exact_original_single_flowers=8 actual_right_click=true stack_count_2_to_1_each=true saved_reopen_exact=true source_support_loss_and_one_drop_each=true original_model_and_item_assets=true moss_substrate_deferred=true\n").map_err(|e|e.to_string())?;Ok(())}}
+unsafe fn fallen_spruce_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::ore_feature::OreRandom;
+        use crate::spruce_tree as s;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Missing source spruce reference")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let spec = s::SpruceSpec::load(&mut r)?;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let mut p = w.spawn();
+        p.x = 11.5;
+        p.y = 113.;
+        p.z = 17.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 2);
+        for x in 0..=24 {
+            for z in 0..=24 {
+                for y in 111..=125 {
+                    w.set((x, y, z), AIR);
+                }
+                w.set((x, 110, z), GRASS);
+            }
+        }
+        let mut rng = crate::ore_feature::DecorationRandom::new((-31i64) as u64);
+        let anchor = (8, 111, 8);
+        let got = spec.place_fallen_spruce(anchor, &mut rng, &|a| w.get(a.0, a.1, a.2), &|a| {
+            crate::ice_placement::source_sturdy_face(w.get(a.0, a.1, a.2), 4)
+                .expect("Source UP support")
+        });
+        let expected = [
+            ((8, 111, 8), s::LOG_Y),
+            ((11, 111, 8), s::LOG_X),
+            ((11, 112, 8), crate::decorators::RED),
+            ((12, 111, 8), s::LOG_X),
+            ((13, 111, 8), s::LOG_X),
+            ((14, 111, 8), s::LOG_X),
+        ]
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(got, expected);
+        assert_eq!(rng.next_long() as i64, 8710986362378717746);
+        for (&a, &id) in &got {
+            w.set(a, id);
+        }
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        p.yaw = 0.;
+        p.pitch = -12.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fallen-spruce-direct.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.x = 19.;
+        p.z = 13.;
+        p.yaw = -45.;
+        p.pitch = -12.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fallen-spruce-side.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let save = dir.join("native-fallen-spruce-save.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 2);
+        for (&a, &id) in &got {
+            assert_eq!(w.get(a.0, a.1, a.2), id);
+        }
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fallen-spruce-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-fallen-spruce-proof.txt"),"source_direct_seed_minus31_scene0=true source_cells=6 horizontal_logs=4 red_mushroom=1 next_rng=8710986362378717746 save_reopen_exact=true diagnostic_platform=true natural_worldgen_deferred=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+unsafe fn farmland_neighbor_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        let mut p = w.spawn();
+        p.x = 9.5;
+        p.z = 14.5;
+        p.y = 111.1;
+        p.pitch = -12.;
+        p.yaw = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 2);
+        for x in 4..=15 {
+            for z in 4..=17 {
+                for y in 111..=120 {
+                    w.set((x, y, z), AIR);
+                }
+                w.set((x, 110, z), GRASS);
+            }
+        }
+        let a = (8, 111, 8);
+        let b = (10, 111, 8);
+        let soil = FARMLAND_START + 7;
+        assert!(w.set(a, soil));
+        assert!(w.set(b, soil));
+        assert!(w.set((8, 112, 8), STONE));
+        assert!(w.set((10, 112, 8), STONE));
+        assert_eq!(w.get(a.0, a.1, a.2), soil);
+        assert_eq!(w.get(b.0, b.1, b.2), soil);
+        assert!(w.leaf_queue.has_farmland_pending());
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-farmland-neighbor-pending.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let save = dir.join("farmland-neighbor-pending.xyo");
+        let queue = w.leaf_queue.encode();
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 2);
+        assert_eq!(w.leaf_queue.encode(), queue);
+        assert!(w.set((10, 112, 8), AIR));
+        w.advance_leaf_tick();
+        assert_eq!(w.get(a.0, a.1, a.2), DIRT);
+        assert_eq!(w.get(b.0, b.1, b.2), soil);
+        assert!(!w.leaf_queue.has_farmland_pending());
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-farmland-neighbor-after.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let save = dir.join("farmland-neighbor-resolved.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 2);
+        assert_eq!(w.get(a.0, a.1, a.2), DIRT);
+        assert_eq!(w.get(b.0, b.1, b.2), soil);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-farmland-neighbor-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-farmland-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true two_pending_up_neighbor_ticks=true source_delay_one=true pending_save_reopen_exact=true solid_top_converts_dirt=true removed_top_cancels_preserves_moisture7=true after_reopen_exact=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+unsafe fn single_flower_runtime_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::forest_flower as f;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (cx, cz) = (-6072, -1480);
+        let mut p = w.spawn();
+        p.x = cx as f32 + 0.5;
+        p.y = 113.;
+        p.z = cz as f32 + 0.5;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 2);
+        for dx in -9..=9 {
+            for dz in -5..=9 {
+                for y in 111..=116 {
+                    w.set((cx + dx, y, cz + dz), AIR);
+                }
+                w.set((cx + dx, 110, cz + dz), GRASS);
+            }
+        }
+        let mut positions = vec![];
+        for (i, item) in f::ITEMS[4..].iter().copied().enumerate() {
+            let at = (cx - 4 + i as i32, 111, cz);
+            let b = f::lower_for(item).unwrap();
+            p.x = at.0 as f32 + 0.5;
+            p.y = 113.;
+            p.z = at.2 as f32 + 0.5;
+            p.yaw = 0.;
+            p.pitch = -89.;
+            p.selected = i;
+            p.set_inventory_stack(27 + i, ItemStack::new(item, 2));
+            assert!(w.interact_item(&mut p, true));
+            assert_eq!(p.inventory_stack(27 + i).count, 1);
+            assert_eq!(w.get(at.0, at.1, at.2), b);
+            positions.push((at, b, item));
+        }
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        for (label, x, z, pitch) in [
+            ("all", cx as f32, cz as f32 + 6.5, -10.),
+            ("left", cx as f32 - 2., cz as f32 + 3.6, -17.),
+            ("right", cx as f32 + 2., cz as f32 + 3.6, -17.),
+        ] {
+            p.x = x;
+            p.y = 111.2;
+            p.z = z;
+            p.yaw = 0.;
+            p.pitch = pitch;
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-single-flower-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        p.x = cx as f32;
+        p.y = 111.2;
+        p.z = cz as f32 + 6.5;
+        p.yaw = 0.;
+        p.pitch = -10.;
+        let path = dir.join("single-flowers-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 2);
+        for (i, (at, b, _)) in positions.iter().enumerate() {
+            assert_eq!(w.get(at.0, at.1, at.2), *b);
+            assert_eq!(p.inventory_stack(27 + i).count, 1);
+        }
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-single-flower-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.drops.clear();
+        for (at, _, item) in &positions {
+            assert!(w.set((at.0, at.1 - 1, at.2), AIR));
+            assert_eq!(w.get(at.0, at.1, at.2), AIR);
+            assert_eq!(
+                w.drops
+                    .iter()
+                    .filter(|d| d.stack.id == *item)
+                    .map(|d| d.stack.count as usize)
+                    .sum::<usize>(),
+                1
+            );
+        }
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-single-flower-support-removed.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-single-flower-proof.txt"),"normal_source_world=true diagnostic_platform=true exact_original_single_flowers=8 actual_right_click=true stack_count_2_to_1_each=true saved_reopen_exact=true source_support_loss_and_one_drop_each=true original_model_and_item_assets=true moss_substrate_supported=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
 
 #[test]
-fn source_creative_catalog_all_pages_click_regression(){
- let world=World::new_flat(2641,world::FlatSpec{min:-64,height:384,layers:vec![STONE;65]});let mut p=world.spawn();p.selected=0;
- let(w,h)=(1280,720);let(gw,gh)=render::gui_dimensions(w,h);let(left,top)=render::inventory_origin(gw,gh);
- for (index,&id) in CATALOG.iter().enumerate(){let page=(index/9).min(creative_max_row());let local=index.checked_sub(page*9).expect("Visible index not underflowed");assert!(local<45);let x=((left+17+18*(local%9)as i32)*w+gw-1)/gw;let y=((top+26+18*(local/9)as i32)*h+gh-1)/gh;assert!(render::inventory_click_page(&mut p,w,h,x,y,false,page),"catalog index {index}, page {page}, local {local}");assert_eq!(p.hotbar[0],id,"exact selected source ID for {index}");}
- let last_page=creative_max_row();let first=last_page*9;assert!(first<CATALOG.len());let filled=CATALOG.len()-first;assert!((1..=45).contains(&filled));if filled<45{let x=((left+17+18*(filled%9)as i32)*w+gw-1)/gw;let y=((top+26+18*(filled/9)as i32)*h+gh-1)/gh;let before=p.hotbar[0];assert!(!render::inventory_click_page(&mut p,w,h,x,y,false,last_page));assert_eq!(p.hotbar[0],before);}
- let ore=[RAW_GOLD,REDSTONE_DUST,DIAMOND,LAPIS_LAZULI].map(|id|CATALOG.iter().position(|&b|b==id).unwrap());let page=(ore.iter().copied().min().unwrap()/9).min(creative_max_row());assert!(ore.into_iter().all(|i|i.checked_sub(page*9).is_some_and(|l|l<45)));println!("source_creative_actual_click_all_catalog_ids={} boundary_empty_slot_rejected=true all_four_ores_same_visible_page={page}",CATALOG.len());
+fn source_creative_catalog_all_pages_click_regression() {
+    let world = World::new_flat(
+        2641,
+        world::FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    let mut p = world.spawn();
+    p.selected = 0;
+    let (w, h) = (1280, 720);
+    let (gw, gh) = render::gui_dimensions(w, h);
+    let (left, top) = render::inventory_origin(gw, gh);
+    for (index, &id) in CATALOG.iter().enumerate() {
+        let page = (index / 9).min(creative_max_row());
+        let local = index
+            .checked_sub(page * 9)
+            .expect("Visible index not underflowed");
+        assert!(local < 45);
+        let x = ((left + 17 + 18 * (local % 9) as i32) * w + gw - 1) / gw;
+        let y = ((top + 26 + 18 * (local / 9) as i32) * h + gh - 1) / gh;
+        assert!(
+            render::inventory_click_page(&mut p, w, h, x, y, false, page),
+            "catalog index {index}, page {page}, local {local}"
+        );
+        assert_eq!(p.hotbar[0], id, "exact selected source ID for {index}");
+    }
+    let last_page = creative_max_row();
+    let first = last_page * 9;
+    assert!(first < CATALOG.len());
+    let filled = CATALOG.len() - first;
+    assert!((1..=45).contains(&filled));
+    if filled < 45 {
+        let x = ((left + 17 + 18 * (filled % 9) as i32) * w + gw - 1) / gw;
+        let y = ((top + 26 + 18 * (filled / 9) as i32) * h + gh - 1) / gh;
+        let before = p.hotbar[0];
+        assert!(!render::inventory_click_page(
+            &mut p, w, h, x, y, false, last_page
+        ));
+        assert_eq!(p.hotbar[0], before);
+    }
+    let ore = [RAW_GOLD, REDSTONE_DUST, DIAMOND, LAPIS_LAZULI]
+        .map(|id| CATALOG.iter().position(|&b| b == id).unwrap());
+    let page = (ore.iter().copied().min().unwrap() / 9).min(creative_max_row());
+    assert!(
+        ore.into_iter()
+            .all(|i| i.checked_sub(page * 9).is_some_and(|l| l < 45))
+    );
+    println!(
+        "source_creative_actual_click_all_catalog_ids={} boundary_empty_slot_rejected=true all_four_ores_same_visible_page={page}",
+        CATALOG.len()
+    );
 }
 #[inline(never)]
-unsafe fn player_gate_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline,loot:&mining::Loot)->Result<(),String>{
- unsafe {
- let mut world=new_normal_world(cfg,2641)?;let base=(-512,-10,-1914);let at=|x,y,z|(base.0+x,base.1+y,base.2+z);
- for x in -33..=-30{for z in -121..=-119{world.load_chunk((x,z));}}
- for x in -2..=9{for z in -2..=6{world.set(at(x,-1,z),STONE);for y in 0..=5{world.set(at(x,y,z),AIR);}}}
- for x in [0,2,4,6]{world.set(at(x,-1,0),DIRT);world.set(at(x,4,2),GLOWSTONE);}
- let rows=[("pointed",at(0,0,0),pointed::id(pointed::Point{up:true,thickness:1,wet:false}),None,WOODEN_SHOVEL,46,pointed::ITEM,1),("tall",at(2,0,0),tall_grass::LOWER,Some(tall_grass::UPPER),lichen::SHEARS,1,SHORT_GRASS,2),("fern",at(4,0,0),fern::FERN,None,lichen::SHEARS,1,fern::FERN_ITEM,1),("large-fern",at(6,0,0),fern::LOWER,Some(fern::UPPER),lichen::SHEARS,1,fern::FERN_ITEM,2)];
- for &(_,q,b,upper,_,_,_,_) in &rows {assert!(world.set(q,b));if let Some(u)=upper{let p=(q.0,q.1+1,q.2);if world.get(p.0,p.1,p.2)!=u{assert!(world.set(p,u));}}}
- world.drops.clear();let mut player=world.spawn();player.motion_position=None;player.motion_velocity=None;player.grounded=true;player.selected=0;for i in 0..37{player.set_inventory_stack(i,ItemStack::EMPTY);}
- let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
- let mut report=String::from("actual_source_normal_diagnostic_fixture=true source_seed=2641 camera_live_light=true original_textures=true noncube_crack_not_in_scope=true\n");
- for &(label,q,b,upper,tool,expected_calls,item,count) in &rows {
- let (lo,hi)=world.boxes(q).into_iter().flatten().next().ok_or("Source selection shape missing")?;let cx=q.0 as f32+(lo[0]+hi[0])*0.5;let cy=q.1 as f32+(lo[1]+hi[1])*0.5;let cz=q.2 as f32+(lo[2]+hi[2])*0.5;
- player.x=cx;player.y=q.1 as f32;player.z=cz+3.;player.yaw=0.;player.pitch=((cy-(player.y+1.62))/3.).atan().to_degrees();player.motion_position=None;player.motion_velocity=None;player.set_inventory_stack(27,ItemStack::new(tool,1));player.grounded=true;
- assert_eq!(world.hit(player.eye(),player.direction(),4.5).ok_or("Original target ray")?.block,q);assert_eq!(world.get(q.0,q.1,q.2),b);
- live.refresh(renderer,&mut world,&player,env,sky,moon)?;renderer.sync(&mut world,&player);renderer.draw(&world,&player,1280,720);Renderer::capture(&dir.join(format!("native-player-gate-{label}-before.bmp")),1280,720).map_err(|e|e.to_string())?;
- let mut c=mining::Controller::default();let mut calls=0;while world.get(q.0,q.1,q.2)!=AIR && calls<1000{c.tick(&mut world,&mut player,true,loot);calls+=1;}assert_eq!(calls,expected_calls);assert_eq!(world.get(q.0,q.1,q.2),AIR);assert_eq!(player.inventory_stack(27).damage,1);if upper.is_some(){assert_eq!(world.get(q.0,q.1+1,q.2),AIR);}
- let actual=world.drops.iter().filter(|d|d.stack.id==item).map(|d|d.stack.count as u32).sum::<u32>();assert_eq!(actual,count);
- live.refresh(renderer,&mut world,&player,env,sky,moon)?;renderer.sync(&mut world,&player);renderer.draw(&world,&player,1280,720);Renderer::capture(&dir.join(format!("native-player-gate-{label}-after.bmp")),1280,720).map_err(|e|e.to_string())?;
- report+=&format!("kind={label} actual_client_calls={calls} wear=1 original_drop_id={item} count={actual} paired_removed={}\n",upper.is_some());
- if label!="large-fern"{world.drops.clear();}
- }
- let path=dir.join("player-gate-isolated.xyo");world.save(&path,&player).map_err(|e|e.to_string())?;let(mut world,mut player)=World::restore_with_source(&path,|s|open_source_terrain(cfg,s)).map_err(|e|e.to_string())?;world.load_chunk(World::key(rows[3].1.0,rows[3].1.2));for (_,q,_,u,_,_,_,_) in rows{assert_eq!(world.get(q.0,q.1,q.2),AIR);if u.is_some(){assert_eq!(world.get(q.0,q.1+1,q.2),AIR);}}assert_eq!(player.inventory_stack(27).damage,1);assert_eq!(world.drops.iter().filter(|d|d.stack.id==fern::FERN_ITEM).map(|d|d.stack.count as u32).sum::<u32>(),2);
- player.motion_position=None;live.refresh(renderer,&mut world,&player,env,sky,moon)?;renderer.sync(&mut world,&player);renderer.draw(&world,&player,1280,720);Renderer::capture(&dir.join("native-player-gate-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;report+="source_save_reopen=true actual_removed_states_and_tool_wear_and_drop_preserved=true\n";fs::write(dir.join("native-player-gate-proof.txt"),report).map_err(|e|e.to_string())?;Ok(())
- }
-}#[inline(never)]
-unsafe fn shears_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline,loot:&mining::Loot)->Result<(),String>{
- unsafe{
- let mut w=new_normal_world(cfg,2641)?;let base=(-512,-10,-1914);let at=|x,y,z|(base.0+x,base.1+y,base.2+z);for x in -33..=-30{for z in -121..=-119{w.load_chunk((x,z));}}for x in -2..=12{for z in -2..=6{w.set(at(x,-1,z),STONE);for y in 0..=5{w.set(at(x,y,z),AIR);}}}
- for x in [0,2,4,6,8]{w.set(at(x,-1,0),DIRT);w.set(at(x,4,2),GLOWSTONE);}
- let cases=[("iron-wrong-tool",at(0,0,0),IRON_ORE,lichen::SHEARS,302,None),("diamond-wrong-tool",at(2,0,0),DIAMOND_ORE,lichen::SHEARS,302,None),("deepslate-diamond-wrong-tool",at(4,0,0),DEEPSLATE_DIAMOND_ORE,lichen::SHEARS,451,None),("grass",at(6,0,0),SHORT_GRASS,lichen::SHEARS,1,Some(SHORT_GRASS)),("diamond-correct-control",at(8,0,0),DIAMOND_ORE,IRON_PICKAXE,16,Some(DIAMOND))];for &(_,q,b,_,_,_)in &cases{assert!(w.set(q,b));}
- w.drops.clear();let mut p=w.spawn();p.selected=0;p.grounded=true;p.motion_position=None;p.motion_velocity=None;for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY);}let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
- let mut proof=String::from("normal_source_world=true isolated_diagnostic_cavity=true source_seed=2641 actual_client_calls=true no_full_plant_offset_parity_claim=true\n");
- for &(label,q,b,item,expected,drop) in &cases{let(lo,hi)=w.boxes(q).into_iter().flatten().next().ok_or("source selection")?;let cx=q.0 as f32+(lo[0]+hi[0])*0.5;let cy=q.1 as f32+(lo[1]+hi[1])*0.5;let cz=q.2 as f32+(lo[2]+hi[2])*0.5;p.x=cx;p.y=q.1 as f32;p.z=cz+3.;p.yaw=0.;p.pitch=((cy-(p.y+1.62))/3.).atan().to_degrees();p.motion_position=None;p.motion_velocity=None;p.grounded=true;p.set_inventory_stack(27,ItemStack::new(item,1));assert_eq!(w.hit(p.eye(),p.direction(),4.5).expect("Actual source block target").block,q);
- live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-shears-{label}-before.bmp")),1280,720).map_err(|e|e.to_string())?;
- let mut c=mining::Controller::default();let mut calls=0;let mut crack=false;while w.get(q.0,q.1,q.2)!=AIR&&calls<1000{c.tick(&mut w,&mut p,true,loot);calls+=1;if !crack&&b!=SHORT_GRASS&&c.stage().is_some_and(|s|s.1>=5){renderer.set_crack_stage(c.stage());renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-shears-{label}-crack.bmp")),1280,720).map_err(|e|e.to_string())?;crack=true;}}renderer.set_crack_stage(None);assert_eq!(calls,expected);assert_eq!(w.get(q.0,q.1,q.2),AIR);assert_eq!(p.inventory_stack(27).damage,1);if let Some(id)=drop{assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,ItemStack::new(id,1));}else{assert!(w.drops.is_empty());}
- live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-shears-{label}-after.bmp")),1280,720).map_err(|e|e.to_string())?;proof+=&format!("kind={label} calls={calls} wear=1 drop={drop:?}\n");if label!="diamond-correct-control"{w.drops.clear();}
- }
- let path=dir.join("shears-isolated.xyo");w.save(&path,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&path,|s|open_source_terrain(cfg,s)).map_err(|e|e.to_string())?;w.load_chunk(World::key(cases[4].1.0,cases[4].1.2));for(_,q,_,_,_,_)in cases{assert_eq!(w.get(q.0,q.1,q.2),AIR);}assert_eq!(p.inventory_stack(27).damage,1);assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,ItemStack::new(DIAMOND,1));p.motion_position=None;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-shears-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;proof+="source_save_reopen=true\n";fs::write(dir.join("native-shears-proof.txt"),proof).map_err(|e|e.to_string())?;Ok(())
- }
+unsafe fn player_gate_runtime_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+    loot: &mining::Loot,
+) -> Result<(), String> {
+    unsafe {
+        let mut world = new_normal_world(cfg, 2641)?;
+        let base = (-512, -10, -1914);
+        let at = |x, y, z| (base.0 + x, base.1 + y, base.2 + z);
+        for x in -33..=-30 {
+            for z in -121..=-119 {
+                world.load_chunk((x, z));
+            }
+        }
+        for x in -2..=9 {
+            for z in -2..=6 {
+                world.set(at(x, -1, z), STONE);
+                for y in 0..=5 {
+                    world.set(at(x, y, z), AIR);
+                }
+            }
+        }
+        for x in [0, 2, 4, 6] {
+            world.set(at(x, -1, 0), DIRT);
+            world.set(at(x, 4, 2), GLOWSTONE);
+        }
+        let rows = [
+            (
+                "pointed",
+                at(0, 0, 0),
+                pointed::id(pointed::Point {
+                    up: true,
+                    thickness: 1,
+                    wet: false,
+                }),
+                None,
+                WOODEN_SHOVEL,
+                46,
+                pointed::ITEM,
+                1,
+            ),
+            (
+                "tall",
+                at(2, 0, 0),
+                tall_grass::LOWER,
+                Some(tall_grass::UPPER),
+                lichen::SHEARS,
+                1,
+                SHORT_GRASS,
+                2,
+            ),
+            (
+                "fern",
+                at(4, 0, 0),
+                fern::FERN,
+                None,
+                lichen::SHEARS,
+                1,
+                fern::FERN_ITEM,
+                1,
+            ),
+            (
+                "large-fern",
+                at(6, 0, 0),
+                fern::LOWER,
+                Some(fern::UPPER),
+                lichen::SHEARS,
+                1,
+                fern::FERN_ITEM,
+                2,
+            ),
+        ];
+        for &(_, q, b, upper, _, _, _, _) in &rows {
+            assert!(world.set(q, b));
+            if let Some(u) = upper {
+                let p = (q.0, q.1 + 1, q.2);
+                if world.get(p.0, p.1, p.2) != u {
+                    assert!(world.set(p, u));
+                }
+            }
+        }
+        world.drops.clear();
+        let mut player = world.spawn();
+        player.motion_position = None;
+        player.motion_velocity = None;
+        player.grounded = true;
+        player.selected = 0;
+        for i in 0..37 {
+            player.set_inventory_stack(i, ItemStack::EMPTY);
+        }
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let mut report = String::from(
+            "actual_source_normal_diagnostic_fixture=true source_seed=2641 camera_live_light=true original_textures=true noncube_crack_not_in_scope=true\n",
+        );
+        for &(label, q, b, upper, tool, expected_calls, item, count) in &rows {
+            let (lo, hi) = world
+                .boxes(q)
+                .into_iter()
+                .flatten()
+                .next()
+                .ok_or("Source selection shape missing")?;
+            let cx = q.0 as f32 + (lo[0] + hi[0]) * 0.5;
+            let cy = q.1 as f32 + (lo[1] + hi[1]) * 0.5;
+            let cz = q.2 as f32 + (lo[2] + hi[2]) * 0.5;
+            player.x = cx;
+            player.y = q.1 as f32;
+            player.z = cz + 3.;
+            player.yaw = 0.;
+            player.pitch = ((cy - (player.y + 1.62)) / 3.).atan().to_degrees();
+            player.motion_position = None;
+            player.motion_velocity = None;
+            player.set_inventory_stack(27, ItemStack::new(tool, 1));
+            player.grounded = true;
+            assert_eq!(
+                world
+                    .hit(player.eye(), player.direction(), 4.5)
+                    .ok_or("Original target ray")?
+                    .block,
+                q
+            );
+            assert_eq!(world.get(q.0, q.1, q.2), b);
+            live.refresh(renderer, &mut world, &player, env, sky, moon)?;
+            renderer.sync(&mut world, &player);
+            renderer.draw(&world, &player, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-player-gate-{label}-before.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            let mut c = mining::Controller::default();
+            let mut calls = 0;
+            while world.get(q.0, q.1, q.2) != AIR && calls < 1000 {
+                c.tick(&mut world, &mut player, true, loot);
+                calls += 1;
+            }
+            assert_eq!(calls, expected_calls);
+            assert_eq!(world.get(q.0, q.1, q.2), AIR);
+            assert_eq!(player.inventory_stack(27).damage, 1);
+            if upper.is_some() {
+                assert_eq!(world.get(q.0, q.1 + 1, q.2), AIR);
+            }
+            let actual = world
+                .drops
+                .iter()
+                .filter(|d| d.stack.id == item)
+                .map(|d| d.stack.count as u32)
+                .sum::<u32>();
+            assert_eq!(actual, count);
+            live.refresh(renderer, &mut world, &player, env, sky, moon)?;
+            renderer.sync(&mut world, &player);
+            renderer.draw(&world, &player, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-player-gate-{label}-after.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            report += &format!(
+                "kind={label} actual_client_calls={calls} wear=1 original_drop_id={item} count={actual} paired_removed={}\n",
+                upper.is_some()
+            );
+            if label != "large-fern" {
+                world.drops.clear();
+            }
+        }
+        let path = dir.join("player-gate-isolated.xyo");
+        world.save(&path, &player).map_err(|e| e.to_string())?;
+        let (mut world, mut player) =
+            World::restore_with_source(&path, |s| open_source_terrain(cfg, s))
+                .map_err(|e| e.to_string())?;
+        world.load_chunk(World::key(rows[3].1.0, rows[3].1.2));
+        for (_, q, _, u, _, _, _, _) in rows {
+            assert_eq!(world.get(q.0, q.1, q.2), AIR);
+            if u.is_some() {
+                assert_eq!(world.get(q.0, q.1 + 1, q.2), AIR);
+            }
+        }
+        assert_eq!(player.inventory_stack(27).damage, 1);
+        assert_eq!(
+            world
+                .drops
+                .iter()
+                .filter(|d| d.stack.id == fern::FERN_ITEM)
+                .map(|d| d.stack.count as u32)
+                .sum::<u32>(),
+            2
+        );
+        player.motion_position = None;
+        live.refresh(renderer, &mut world, &player, env, sky, moon)?;
+        renderer.sync(&mut world, &player);
+        renderer.draw(&world, &player, 1280, 720);
+        Renderer::capture(&dir.join("native-player-gate-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        report +=
+            "source_save_reopen=true actual_removed_states_and_tool_wear_and_drop_preserved=true\n";
+        fs::write(dir.join("native-player-gate-proof.txt"), report).map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
-unsafe fn noncube_crack_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline,loot:&mining::Loot)->Result<(),String>{
- unsafe{
- let mut w=new_normal_world(cfg,2641)?;let base=(-512,-10,-1914);let at=|x,y,z|(base.0+x,base.1+y,base.2+z);
- for x in -33..=-30{for z in -121..=-119{w.load_chunk((x,z));}}for x in -2..=18{for z in -2..=6{w.set(at(x,-1,z),STONE);for y in 0..=5{w.set(at(x,y,z),AIR);}}}
- for x in [0,3,6,9,12,15,17]{w.set(at(x,-1,0),if x>=9{GRASS}else{STONE});w.set(at(x,4,2),GLOWSTONE);}
- let pointed_id=pointed::id(pointed::Point{up:true,thickness:1,wet:false});
- let targets=[("pointed",at(0,0,0),pointed_id),("slab",at(3,0,0),SLAB_BOTTOM),("stair",at(6,0,0),stair_id(0,false)),("grass",at(9,0,0),SHORT_GRASS),("fern",at(12,0,0),fern::FERN),("tall",at(15,0,0),tall_grass::LOWER),("large-fern",at(17,0,0),fern::UPPER)];
- for &(_,q,b) in &targets{if b==tall_grass::LOWER{assert!(tall_grass::place(&mut w,q,(0,1,0)));}else if b==fern::UPPER{assert!(fern::place(&mut w,q,(0,1,0)));}else{assert!(w.set(q,b));}}
- // Large fern actual lower at y=0, upper y=1. Target upper to verify
- // source equal XZ offset of both model halves, fixed selection unchanged.
- let mut targets=targets;targets[6].1.1+=1;
- w.drops.clear();let mut p=w.spawn();p.selected=0;p.grounded=true;p.motion_position=None;p.motion_velocity=None;for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY);}
- p.set_inventory_stack(27,ItemStack::new(WOODEN_SHOVEL,1));let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);renderer.set_improved_transparency(false);
- let aim=|w:&World,p:&mut Player,q:Pos|{let(lo,hi)=w.boxes(q).into_iter().flatten().next().expect("Source outline");let cx=q.0 as f32+(lo[0]+hi[0])*0.5;let cy=q.1 as f32+(lo[1]+hi[1])*0.5;let cz=q.2 as f32+(lo[2]+hi[2])*0.5;p.x=cx;p.y=q.1 as f32;p.z=cz+3.;p.yaw=0.;p.pitch=((cy-(p.y+1.62))/3.).atan().to_degrees();p.motion_position=None;p.motion_velocity=None;p.grounded=true;assert_eq!(w.hit(p.eye(),p.direction(),4.5).expect("Actual source selection").block,q);};
- let mut report=String::from("normal_source_world=true isolated_diagnostic_cavity=true ordinary_crumbling=true improved_transparency=false forced_stage_is_renderer_isolation_not_gameplay=true fixed_selection=true
+#[inline(never)]
+unsafe fn shears_runtime_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+    loot: &mining::Loot,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        let base = (-512, -10, -1914);
+        let at = |x, y, z| (base.0 + x, base.1 + y, base.2 + z);
+        for x in -33..=-30 {
+            for z in -121..=-119 {
+                w.load_chunk((x, z));
+            }
+        }
+        for x in -2..=12 {
+            for z in -2..=6 {
+                w.set(at(x, -1, z), STONE);
+                for y in 0..=5 {
+                    w.set(at(x, y, z), AIR);
+                }
+            }
+        }
+        for x in [0, 2, 4, 6, 8] {
+            w.set(at(x, -1, 0), DIRT);
+            w.set(at(x, 4, 2), GLOWSTONE);
+        }
+        let cases = [
+            (
+                "iron-wrong-tool",
+                at(0, 0, 0),
+                IRON_ORE,
+                lichen::SHEARS,
+                302,
+                None,
+            ),
+            (
+                "diamond-wrong-tool",
+                at(2, 0, 0),
+                DIAMOND_ORE,
+                lichen::SHEARS,
+                302,
+                None,
+            ),
+            (
+                "deepslate-diamond-wrong-tool",
+                at(4, 0, 0),
+                DEEPSLATE_DIAMOND_ORE,
+                lichen::SHEARS,
+                451,
+                None,
+            ),
+            (
+                "grass",
+                at(6, 0, 0),
+                SHORT_GRASS,
+                lichen::SHEARS,
+                1,
+                Some(SHORT_GRASS),
+            ),
+            (
+                "diamond-correct-control",
+                at(8, 0, 0),
+                DIAMOND_ORE,
+                IRON_PICKAXE,
+                16,
+                Some(DIAMOND),
+            ),
+        ];
+        for &(_, q, b, _, _, _) in &cases {
+            assert!(w.set(q, b));
+        }
+        w.drops.clear();
+        let mut p = w.spawn();
+        p.selected = 0;
+        p.grounded = true;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        for i in 0..37 {
+            p.set_inventory_stack(i, ItemStack::EMPTY);
+        }
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let mut proof = String::from(
+            "normal_source_world=true isolated_diagnostic_cavity=true source_seed=2641 actual_client_calls=true no_full_plant_offset_parity_claim=true\n",
+        );
+        for &(label, q, b, item, expected, drop) in &cases {
+            let (lo, hi) = w
+                .boxes(q)
+                .into_iter()
+                .flatten()
+                .next()
+                .ok_or("source selection")?;
+            let cx = q.0 as f32 + (lo[0] + hi[0]) * 0.5;
+            let cy = q.1 as f32 + (lo[1] + hi[1]) * 0.5;
+            let cz = q.2 as f32 + (lo[2] + hi[2]) * 0.5;
+            p.x = cx;
+            p.y = q.1 as f32;
+            p.z = cz + 3.;
+            p.yaw = 0.;
+            p.pitch = ((cy - (p.y + 1.62)) / 3.).atan().to_degrees();
+            p.motion_position = None;
+            p.motion_velocity = None;
+            p.grounded = true;
+            p.set_inventory_stack(27, ItemStack::new(item, 1));
+            assert_eq!(
+                w.hit(p.eye(), p.direction(), 4.5)
+                    .expect("Actual source block target")
+                    .block,
+                q
+            );
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-shears-{label}-before.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            let mut c = mining::Controller::default();
+            let mut calls = 0;
+            let mut crack = false;
+            while w.get(q.0, q.1, q.2) != AIR && calls < 1000 {
+                c.tick(&mut w, &mut p, true, loot);
+                calls += 1;
+                if !crack && b != SHORT_GRASS && c.stage().is_some_and(|s| s.1 >= 5) {
+                    renderer.set_crack_stage(c.stage());
+                    renderer.draw(&w, &p, 1280, 720);
+                    Renderer::capture(
+                        &dir.join(format!("native-shears-{label}-crack.bmp")),
+                        1280,
+                        720,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    crack = true;
+                }
+            }
+            renderer.set_crack_stage(None);
+            assert_eq!(calls, expected);
+            assert_eq!(w.get(q.0, q.1, q.2), AIR);
+            assert_eq!(p.inventory_stack(27).damage, 1);
+            if let Some(id) = drop {
+                assert_eq!(w.drops.len(), 1);
+                assert_eq!(w.drops[0].stack, ItemStack::new(id, 1));
+            } else {
+                assert!(w.drops.is_empty());
+            }
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-shears-{label}-after.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+            proof += &format!("kind={label} calls={calls} wear=1 drop={drop:?}\n");
+            if label != "diamond-correct-control" {
+                w.drops.clear();
+            }
+        }
+        let path = dir.join("shears-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) = World::restore_with_source(&path, |s| open_source_terrain(cfg, s))
+            .map_err(|e| e.to_string())?;
+        w.load_chunk(World::key(cases[4].1.0, cases[4].1.2));
+        for (_, q, _, _, _, _) in cases {
+            assert_eq!(w.get(q.0, q.1, q.2), AIR);
+        }
+        assert_eq!(p.inventory_stack(27).damage, 1);
+        assert_eq!(w.drops.len(), 1);
+        assert_eq!(w.drops[0].stack, ItemStack::new(DIAMOND, 1));
+        p.motion_position = None;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-shears-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        proof += "source_save_reopen=true\n";
+        fs::write(dir.join("native-shears-proof.txt"), proof).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+unsafe fn noncube_crack_runtime_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+    loot: &mining::Loot,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        let base = (-512, -10, -1914);
+        let at = |x, y, z| (base.0 + x, base.1 + y, base.2 + z);
+        for x in -33..=-30 {
+            for z in -121..=-119 {
+                w.load_chunk((x, z));
+            }
+        }
+        for x in -2..=18 {
+            for z in -2..=6 {
+                w.set(at(x, -1, z), STONE);
+                for y in 0..=5 {
+                    w.set(at(x, y, z), AIR);
+                }
+            }
+        }
+        for x in [0, 3, 6, 9, 12, 15, 17] {
+            w.set(at(x, -1, 0), if x >= 9 { GRASS } else { STONE });
+            w.set(at(x, 4, 2), GLOWSTONE);
+        }
+        let pointed_id = pointed::id(pointed::Point {
+            up: true,
+            thickness: 1,
+            wet: false,
+        });
+        let targets = [
+            ("pointed", at(0, 0, 0), pointed_id),
+            ("slab", at(3, 0, 0), SLAB_BOTTOM),
+            ("stair", at(6, 0, 0), stair_id(0, false)),
+            ("grass", at(9, 0, 0), SHORT_GRASS),
+            ("fern", at(12, 0, 0), fern::FERN),
+            ("tall", at(15, 0, 0), tall_grass::LOWER),
+            ("large-fern", at(17, 0, 0), fern::UPPER),
+        ];
+        for &(_, q, b) in &targets {
+            if b == tall_grass::LOWER {
+                assert!(tall_grass::place(&mut w, q, (0, 1, 0)));
+            } else if b == fern::UPPER {
+                assert!(fern::place(&mut w, q, (0, 1, 0)));
+            } else {
+                assert!(w.set(q, b));
+            }
+        }
+        // Large fern actual lower at y=0, upper y=1. Target upper to verify
+        // source equal XZ offset of both model halves, fixed selection unchanged.
+        let mut targets = targets;
+        targets[6].1.1 += 1;
+        w.drops.clear();
+        let mut p = w.spawn();
+        p.selected = 0;
+        p.grounded = true;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        for i in 0..37 {
+            p.set_inventory_stack(i, ItemStack::EMPTY);
+        }
+        p.set_inventory_stack(27, ItemStack::new(WOODEN_SHOVEL, 1));
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        renderer.set_improved_transparency(false);
+        let aim = |w: &World, p: &mut Player, q: Pos| {
+            let (lo, hi) = w
+                .boxes(q)
+                .into_iter()
+                .flatten()
+                .next()
+                .expect("Source outline");
+            let cx = q.0 as f32 + (lo[0] + hi[0]) * 0.5;
+            let cy = q.1 as f32 + (lo[1] + hi[1]) * 0.5;
+            let cz = q.2 as f32 + (lo[2] + hi[2]) * 0.5;
+            p.x = cx;
+            p.y = q.1 as f32;
+            p.z = cz + 3.;
+            p.yaw = 0.;
+            p.pitch = ((cy - (p.y + 1.62)) / 3.).atan().to_degrees();
+            p.motion_position = None;
+            p.motion_velocity = None;
+            p.grounded = true;
+            assert_eq!(
+                w.hit(p.eye(), p.direction(), 4.5)
+                    .expect("Actual source selection")
+                    .block,
+                q
+            );
+        };
+        let mut report=String::from("normal_source_world=true isolated_diagnostic_cavity=true ordinary_crumbling=true improved_transparency=false forced_stage_is_renderer_isolation_not_gameplay=true fixed_selection=true
 ");
- for &(name,q,b) in &targets{
-  assert_eq!(w.get(q.0,q.1,q.2),b);aim(&w,&mut p,q);let offset=render::source_model_offset(b,q);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);
-  for(stage,label)in[(None,"before"),(Some((q,5)),"forced-stage5"),(None,"cleared")]{renderer.set_crack_stage(stage);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-crack-{name}-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;}
-  report+=&format!("model={name} pos={q:?} offset={offset:?} eye={:?} yaw={} pitch={} stage5_isolated=true
+        for &(name, q, b) in &targets {
+            assert_eq!(w.get(q.0, q.1, q.2), b);
+            aim(&w, &mut p, q);
+            let offset = render::source_model_offset(b, q);
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            for (stage, label) in [
+                (None, "before"),
+                (Some((q, 5)), "forced-stage5"),
+                (None, "cleared"),
+            ] {
+                renderer.set_crack_stage(stage);
+                renderer.draw(&w, &p, 1280, 720);
+                Renderer::capture(
+                    &dir.join(format!("native-crack-{name}-{label}.bmp")),
+                    1280,
+                    720,
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            report+=&format!("model={name} pos={q:?} offset={offset:?} eye={:?} yaw={} pitch={} stage5_isolated=true
 ",p.eye(),p.yaw,p.pitch);
- }
- let q=targets[0].1;aim(&w,&mut p,q);
- for y in 0..=1{w.set((q.0,q.1+y,q.2+1),STONE);}live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);
- for(stage,label)in[(None,"before"),(Some((q,5)),"forced-stage5")]{renderer.set_crack_stage(stage);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-crack-occluded-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;}
- renderer.set_crack_stage(None);for y in 0..=1{w.set((q.0,q.1+y,q.2+1),AIR);}aim(&w,&mut p,q);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);
- let mut c=mining::Controller::default();let mut calls=0;while !c.stage().is_some_and(|v|v.1>=5)&&calls<46{assert!(!c.tick(&mut w,&mut p,true,loot));calls+=1;}
- let actual=c.stage().expect("Actual pointed mining crack");assert_eq!(actual.0,q);assert!(actual.1>=5);renderer.set_crack_stage(Some(actual));renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-crack-pointed-actual-stage.bmp"),1280,720).map_err(|e|e.to_string())?;
- assert!(!c.tick(&mut w,&mut p,false,loot));assert!(c.stage().is_none());renderer.set_crack_stage(None);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-crack-pointed-actual-release.bmp"),1280,720).map_err(|e|e.to_string())?;
- for _ in 0..6{c.tick(&mut w,&mut p,true,loot);}assert!(c.stage().is_some_and(|v|v.0==q));aim(&w,&mut p,targets[1].1);c.tick(&mut w,&mut p,true,loot);assert!(!c.stage().is_some_and(|v|v.0==q));renderer.set_crack_stage(c.stage());renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-crack-actual-switch-target.bmp"),1280,720).map_err(|e|e.to_string())?;
- aim(&w,&mut p,q);let mut c=mining::Controller::default();let mut finish=0;while w.get(q.0,q.1,q.2)!=AIR&&finish<100{c.tick(&mut w,&mut p,true,loot);finish+=1;}assert_eq!(finish,46);assert_eq!(w.get(q.0,q.1,q.2),AIR);assert_eq!(p.inventory_stack(27).damage,1);assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,ItemStack::new(pointed::ITEM,1));assert!(c.stage().is_none());renderer.set_crack_stage(None);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-crack-pointed-actual-broken.bmp"),1280,720).map_err(|e|e.to_string())?;
- report+=&format!("actual_pointed_stage={:?} calls_to_stage={calls} actual_break_calls={finish} wear=1 drop_source=true release_clears=true switch_target_clears=true occluder_pair_captured=true
+        }
+        let q = targets[0].1;
+        aim(&w, &mut p, q);
+        for y in 0..=1 {
+            w.set((q.0, q.1 + y, q.2 + 1), STONE);
+        }
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        for (stage, label) in [(None, "before"), (Some((q, 5)), "forced-stage5")] {
+            renderer.set_crack_stage(stage);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-crack-occluded-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        renderer.set_crack_stage(None);
+        for y in 0..=1 {
+            w.set((q.0, q.1 + y, q.2 + 1), AIR);
+        }
+        aim(&w, &mut p, q);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        let mut c = mining::Controller::default();
+        let mut calls = 0;
+        while !c.stage().is_some_and(|v| v.1 >= 5) && calls < 46 {
+            assert!(!c.tick(&mut w, &mut p, true, loot));
+            calls += 1;
+        }
+        let actual = c.stage().expect("Actual pointed mining crack");
+        assert_eq!(actual.0, q);
+        assert!(actual.1 >= 5);
+        renderer.set_crack_stage(Some(actual));
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-crack-pointed-actual-stage.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        assert!(!c.tick(&mut w, &mut p, false, loot));
+        assert!(c.stage().is_none());
+        renderer.set_crack_stage(None);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-crack-pointed-actual-release.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        for _ in 0..6 {
+            c.tick(&mut w, &mut p, true, loot);
+        }
+        assert!(c.stage().is_some_and(|v| v.0 == q));
+        aim(&w, &mut p, targets[1].1);
+        c.tick(&mut w, &mut p, true, loot);
+        assert!(!c.stage().is_some_and(|v| v.0 == q));
+        renderer.set_crack_stage(c.stage());
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-crack-actual-switch-target.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        aim(&w, &mut p, q);
+        let mut c = mining::Controller::default();
+        let mut finish = 0;
+        while w.get(q.0, q.1, q.2) != AIR && finish < 100 {
+            c.tick(&mut w, &mut p, true, loot);
+            finish += 1;
+        }
+        assert_eq!(finish, 46);
+        assert_eq!(w.get(q.0, q.1, q.2), AIR);
+        assert_eq!(p.inventory_stack(27).damage, 1);
+        assert_eq!(w.drops.len(), 1);
+        assert_eq!(w.drops[0].stack, ItemStack::new(pointed::ITEM, 1));
+        assert!(c.stage().is_none());
+        renderer.set_crack_stage(None);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-crack-pointed-actual-broken.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        report+=&format!("actual_pointed_stage={:?} calls_to_stage={calls} actual_break_calls={finish} wear=1 drop_source=true release_clears=true switch_target_clears=true occluder_pair_captured=true
 ",actual);
- fs::write(dir.join("native-noncube-crack-proof.txt"),report).map_err(|e|e.to_string())?;Ok(())
- }
+        fs::write(dir.join("native-noncube-crack-proof.txt"), report).map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
+
+
+unsafe fn moss_block_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline,loot:&mining::Loot)->Result<(),String>{unsafe{
+    let mut w=new_normal_world(cfg,2641)?;let(cx,cz)=(-6072,-1480);let mut p=w.spawn();p.motion_position=None;p.motion_velocity=None;p.grounded=false;p.x=cx as f32+0.5;p.z=cz as f32+0.5;p.y=113.;w.stream(p.x,p.z,2);
+    for dx in -6..=6{for dz in -4..=8{for y in 111..=117{w.set((cx+dx,y,cz+dz),AIR);}w.set((cx+dx,110,cz+dz),STONE);}}
+    let pos=[(cx-2,111,cz),(cx+2,111,cz)];for i in 0..2{p.x=pos[i].0 as f32+0.5;p.z=cz as f32+0.5;p.y=113.;p.yaw=0.;p.pitch=-89.;p.selected=i;p.set_inventory_stack(27+i,ItemStack::new(moss::BLOCKS[i],2));assert!(w.interact_item(&mut p,true));assert_eq!(w.get(pos[i].0,111,cz),moss::BLOCKS[i]);assert_eq!(p.inventory_stack(27+i),ItemStack::new(moss::BLOCKS[i],1));}
+    let flower=forest_flower::ITEMS[4];p.x=pos[0].0 as f32+0.5;p.z=cz as f32+0.5;p.y=114.;p.pitch=-89.;p.selected=2;p.set_inventory_stack(29,ItemStack::new(flower,2));assert!(w.interact_item(&mut p,true));assert_eq!(w.get(pos[0].0,112,cz),forest_flower::lower_for(flower).unwrap());assert_eq!(p.inventory_stack(29).count,1);
+    let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);p.x=cx as f32+0.5;p.z=cz as f32+6.;p.y=112.;p.yaw=0.;p.pitch=-18.;p.selected=0;
+    live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-moss-blocks-before.bmp"),1280,720).map_err(|e|e.to_string())?;
+    let save=dir.join("moss-blocks-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);for i in 0..2{assert_eq!(w.get(pos[i].0,111,cz),moss::BLOCKS[i]);assert_eq!(p.inventory_stack(27+i).count,1);}assert_eq!(w.get(pos[0].0,112,cz),forest_flower::lower_for(flower).unwrap());assert_eq!(p.inventory_stack(29).count,1);
+    live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-moss-blocks-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+    w.drops.clear();let mut trace=Vec::new();for i in 0..2{p.x=pos[i].0 as f32+0.5;p.z=cz as f32+3.;p.y=111.;p.yaw=0.;p.pitch=-26.;p.grounded=true;p.eye_water=false;p.selected=3;p.set_inventory_stack(30,ItemStack::EMPTY);assert_eq!(w.get(p.x.floor() as i32,110,p.z.floor() as i32),STONE);assert_eq!(w.get(p.x.floor() as i32,111,p.z.floor() as i32),AIR);assert_eq!(w.get(p.x.floor() as i32,112,p.z.floor() as i32),AIR);assert_eq!(w.hit(p.eye(),p.direction(),4.5).map(|h|h.block),Some(pos[i]));let source_progress=1.0f32/0.1f32/30.0f32;assert_eq!(mining::progress(&palette::game_state(moss::BLOCKS[i]).name,true,false),Some(source_progress));assert_eq!(mining::progress(&palette::game_state(moss::BLOCKS[i]).name,false,false),Some((1.0f32/5.0)/0.1f32/30.0f32));let mut control=mining::Controller::default();let mut ticks=0;for _ in 0..10{ticks+=1;if control.tick(&mut w,&mut p,true,loot){break;}}assert_eq!(ticks,4,"Grounded source hand initial click plus three progress ticks");assert_eq!(w.get(pos[i].0,111,cz),AIR);assert_eq!(w.drops.iter().filter(|d|d.stack.id==moss::BLOCKS[i]).map(|d|d.stack.count as u32).sum::<u32>(),1);trace.push(ticks);}
+    assert_eq!(w.get(pos[0].0,112,cz),AIR);assert_eq!(w.drops.iter().filter(|d|d.stack.id==flower).map(|d|d.stack.count as u32).sum::<u32>(),1);
+    p.x=cx as f32+0.5;p.z=cz as f32+6.;p.y=112.;p.yaw=0.;p.pitch=-18.;p.selected=0;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-moss-blocks-mined.bmp"),1280,720).map_err(|e|e.to_string())?;
+    fs::write(dir.join("native-moss-blocks-proof.txt"),format!("normal_source_world=true diagnostic_platform=true original_moss_and_pale_moss=true actual_survival_right_click_both=true stack_2_to_1_each=true actual_flower_moss_support=true saved_reopen_exact=true actual_survival_mining_both=true each_moss_drop_once=true flower_support_loss_drop_once=true grounded_raycast_verified=true hand_airborne_progress_control=true mining_ticks={trace:?} bonemeal_and_natural_moss_deferred=true")).map_err(|e|e.to_string())?;Ok(())
+}}
+

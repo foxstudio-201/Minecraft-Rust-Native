@@ -23,7 +23,7 @@ pub(crate) fn item_id(name: &str) -> Option<NativeId> {
         "glowstone_dust" => Some(GLOWSTONE_DUST),
         "wheat_seeds" => Some(WHEAT_SEEDS),
         "spruce_log"=>Some(crate::spruce_tree::LOG_Y),"spruce_leaves"=>Some(crate::spruce_tree::LEAF_END),"spruce_sapling"=>Some(crate::spruce_tree::SAPLING_ITEM),"birch_log"=>Some(crate::birch_tree::LOG_Y),"birch_leaves"=>Some(crate::birch_tree::LEAF_END),"birch_sapling"=>Some(crate::birch_tree::SAPLING_ITEM),"oak_sapling" => Some(OAK_SAPLING_ITEM),"poppy"=>Some(crate::oak_sapling::POPPY_ITEM),"lilac"=>Some(crate::forest_flower::LILAC_ITEM),"rose_bush"=>Some(crate::forest_flower::ROSE_ITEM),"peony"=>Some(crate::forest_flower::PEONY_ITEM),"lily_of_the_valley"=>Some(crate::forest_flower::LILY_ITEM),"allium"=>Some(crate::forest_flower::ALLIUM_ITEM),"azure_bluet"=>Some(crate::forest_flower::AZURE_BLUET_ITEM),"red_tulip"=>Some(crate::forest_flower::RED_TULIP_ITEM),"orange_tulip"=>Some(crate::forest_flower::ORANGE_TULIP_ITEM),"white_tulip"=>Some(crate::forest_flower::WHITE_TULIP_ITEM),"pink_tulip"=>Some(crate::forest_flower::PINK_TULIP_ITEM),"oxeye_daisy"=>Some(crate::forest_flower::OXEYE_DAISY_ITEM),"cornflower"=>Some(crate::forest_flower::CORNFLOWER_ITEM),
-        "wooden_hoe" => Some(WOODEN_HOE),
+        "moss_block"=>Some(crate::moss::BLOCKS[0]),"pale_moss_block"=>Some(crate::moss::BLOCKS[1]),"wooden_hoe" => Some(WOODEN_HOE),
         "wheat" => Some(WHEAT_ITEM),
         "copper_ingot" => Some(COPPER_INGOT),
         "coal" => Some(COAL),
