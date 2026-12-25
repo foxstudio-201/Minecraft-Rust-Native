@@ -3187,5 +3187,24 @@
     "limitations": [
       "Normal source world diagnostic platform, actual moss and pale moss placement, mining and save/reopen. Original flower support; higher tier hoe rows, moss bone meal, natural generation and full vanilla parity deferred."
     ]
+  },
+  "sourceMossVegetationRuntime": {
+    "checkpoint": "17.8-dev",
+    "verifiedExeSha256": "8F1C24FE1735533E33220BCB2DD3DB84E5E5C00D333BC76EC3B7ED0B34C90F87",
+    "nativeTests": 283,
+    "sourceMossVegetationSourceLoot": 15,
+    "deferredHigherTierHoeRows": 6,
+    "sourceMossVegetationBlocks": 3,
+    "sourceAabbComponents": 11,
+    "sourceSupportCases": 45,
+    "sourceSturdyFaces": 18,
+    "sourcePlacementCases": 180,
+    "sourceSupportLossRows": 3,
+    "sourceIceProfiles": 653,
+    "sourceRuntimeLightProfiles": 645,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true original_three_moss_vegetation_types=true actual_survival_right_click_three=true inventory_2_to_1=true azalea_stone_rejected=true carpet_height_1_over_16=true azalea_five_collision_boxes_each=true save_reopen_exact=true actual_grounded_support_mining=true each_support_loss_drop_once=true support_mining_ticks=[24, 4, 4] bonemeal_and_natural_deferred=true",
+    "limitations": [
+      "Normal source world diagnostic platform, original moss carpet, azalea and flowering azalea placement, support, collision, mining and save/reopen. Natural generation, bone meal, higher tier hoes and full vanilla parity deferred."
+    ]
   }
 }

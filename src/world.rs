@@ -133,6 +133,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::spruce_tree::is_playable(b)
         || crate::forest_flower::is_flower(b)
         || crate::moss::is_moss(b)
+        || crate::moss_veg::is_vegetation(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -164,6 +165,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1])
         .chain(crate::forest_flower::STATES)
         .chain(crate::moss::BLOCKS)
+        .chain(crate::moss_veg::BLOCKS)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -340,6 +342,9 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
     FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
+    if let Some(n) = crate::moss_veg::name(b) {
+        return Some(format!("cube/{n}"));
+    }
     if let Some(n) = crate::moss::name(b) {
         return Some(format!("cube/{n}"));
     }
@@ -460,7 +465,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 158] = [
+pub const CATALOG: [NativeId; 161] = [
     GRASS,
     DIRT,
     STONE,
@@ -619,6 +624,9 @@ pub const CATALOG: [NativeId; 158] = [
     crate::forest_flower::CORNFLOWER_ITEM,
     crate::moss::BLOCKS[0],
     crate::moss::BLOCKS[1],
+    crate::moss_veg::CARPET,
+    crate::moss_veg::AZALEA,
+    crate::moss_veg::FLOWERING,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -786,6 +794,7 @@ pub fn slab_model(b: NativeId) -> Option<&'static str> {
 }
 pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
     match b {
+        crate::moss_veg::CARPET => Some(([0.; 3], [1., 0.0625, 1.])),
         AIR => None,
         b if fluid_state(b).is_some() => None,
         b if farmland(b) => Some(([0.; 3], [1., 0.9375, 1.])),
@@ -803,6 +812,16 @@ pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
     }
 }
 pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
+    if matches!(b, crate::moss_veg::AZALEA | crate::moss_veg::FLOWERING) {
+        return false;
+    }
+    if b == crate::moss_veg::CARPET {
+        return match face {
+            2 => false,
+            3 => true,
+            _ => range.1 <= 0.0625,
+        };
+    }
     if b == AIR
         || fluid_state(b).is_some()
         || crate::oak_leaves::is_leaf(b)
@@ -1886,6 +1905,9 @@ impl World {
                 }
             }
 
+            if crate::moss_veg::lost_support(self, v, id, p) && self.set(v, AIR) {
+                self.spawn_drop(v, ItemStack::new(id, 1));
+            }
             if let Some(drop) = crate::forest_flower::neighbor(self, v, id, p) {
                 let stack = if drop {
                     crate::forest_flower::loot(id)
@@ -2392,6 +2414,9 @@ impl World {
     }
     pub fn boxes(&self, p: Pos) -> [Option<Box3>; 8] {
         let b = self.get(p.0, p.1, p.2);
+        if let Some(shape) = crate::moss_veg::boxes(b) {
+            return shape;
+        }
         if let Some(shape) = crate::decorators::boxes(b) {
             return shape;
         }
@@ -2918,6 +2943,7 @@ impl World {
                     // placement passes through to normal right-click placement.
                     if item == AIR
                         || item >= 200
+                            && !crate::moss_veg::is_vegetation(item)
                             && !crate::moss::is_moss(item)
                             && !crate::forest_flower::item(item)
                             && !matches!(
@@ -3133,6 +3159,9 @@ impl World {
             || held == crate::lichen_interactions::BONE_MEAL
         {
             return false;
+        }
+        if crate::moss_veg::is_vegetation(held) {
+            return crate::moss_veg::place(self, p, h.block, h.face, held);
         }
         if crate::forest_flower::item(held) {
             return crate::forest_flower::place(self, h.block, h.face, held);
@@ -11631,4 +11660,3 @@ fn source_v29_border_preserved_v30_noise_flowers_when_supplied() {
         "source_v30_noise_flower_new_cells={delta} v29_border_preserved_cells={cells} natural_oxeye_support_drop_once=true source_queue_nest_payload_save_reopen=true wrong_v29_marker_rejected=true"
     );
 }
-

@@ -1479,6 +1479,18 @@ fn source_cube(
             {
                 return Err("Unexpected powder snow source shell".into());
             }
+        } else if name == "moss_carpet" {
+            if mesh.len() != 6
+                || mesh
+                    .iter()
+                    .any(|q| q.pos.iter().any(|p| p[1] < 0. || p[1] > 0.0625))
+            {
+                return Err("Original moss carpet model geometry".into());
+            }
+        } else if matches!(name, "azalea" | "flowering_azalea") {
+            if mesh.len() != 14 || mesh.iter().filter(|q| q.cull_face.is_some()).count() != 5 {
+                return Err("Original azalea 14-quad model geometry".into());
+            }
         } else {
             validated_cube(&mesh).map_err(|e| format!("{name}: {e}"))?;
         }
@@ -1669,6 +1681,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
         .chain([crate::spruce_tree::LEAF_END])
         .chain(crate::moss::BLOCKS)
+        .chain(crate::moss_veg::BLOCKS)
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(
@@ -2178,6 +2191,35 @@ fn source_ice_block_model_alpha_when_supplied() {
     assert_eq!((image.width, image.height), (16, 16));
     assert!(image.rgba.chunks_exact(4).all(|p| p[3] == 190));
     println!("source_ice_cube_faces=6 original_alpha=190/255 all_256_texels=true");
+}
+
+#[test]
+fn source_moss_vegetation_models_when_supplied() {
+    let Ok(_) = std::env::var("XYO_MOSS_VEGETATION_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = Reference::open(&jar, None, &[]).unwrap();
+    for b in crate::moss_veg::BLOCKS {
+        let name = crate::moss_veg::name(b).unwrap();
+        let item = r
+            .base_json(&format!("assets/minecraft/items/{name}.json"))
+            .unwrap();
+        assert_eq!(item["model"]["type"], "minecraft:model");
+        assert_eq!(item["model"]["model"], format!("minecraft:block/{name}"));
+        let mut tiles = Vec::new();
+        let m = source_cube(&mut r, b, &mut tiles, [255; 3]).unwrap();
+        assert_eq!(m.len(), 1);
+        let expected = if b == crate::moss_veg::CARPET { 6 } else { 14 };
+        assert_eq!(m[0].1.len(), expected);
+        for layer in tiles.iter().flatten() {
+            assert_eq!(layer.tint, [255; 3]);
+            assert!(layer.path.starts_with("assets/minecraft/textures/block/"));
+        }
+        println!(
+            "source_moss_vegetation_model={name} actual_quads={expected} original_item_model=true"
+        );
+    }
 }
 
 #[test]

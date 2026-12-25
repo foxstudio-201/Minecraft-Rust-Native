@@ -1530,11 +1530,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "eb9f3036384d9d0a608bad8cc2843547963d3786da126bd634a817d519395eb8",
+            "ed81dd8abb40999eba5b4b823a2ddaf99f627ca25bf7db1a993a54f9621f5862",
         ),
         (
             "ao-states.tsv",
-            "45a4b4671e87f2cee3de0d319a1ca75924f0a4a46797d0c83202d710de3dd72d",
+            "2bf0ea77a281c6f907fc9e3f74274040494d71abc9df82e6e50fb9de7c798a22",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
@@ -1559,7 +1559,7 @@ impl LocalBlockLight {
         use sha2::{Digest, Sha256};
         let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "eb9f3036384d9d0a608bad8cc2843547963d3786da126bd634a817d519395eb8"
+            != "ed81dd8abb40999eba5b4b823a2ddaf99f627ca25bf7db1a993a54f9621f5862"
         {
             return Err("Source local block-light profile hash".into());
         }
@@ -1889,13 +1889,48 @@ fn source_local_sky_light_when_supplied() {
     );
 }
 /// Shared production startup and CPU preflight: require all newly expanded installed data.
-const SOURCE_RUNTIME_LIGHT_ROWS: usize = 642;
-pub fn preflight_installed_runtime_profiles()->Result<std::path::PathBuf>{
-    let path=installed_profiles()?;let states=parse_table(&std::fs::read_to_string(path.join("states.tsv")).map_err(|e|e.to_string())?)?;if states.len()!=SOURCE_RUNTIME_LIGHT_ROWS{return Err("Exact source runtime light profile count mismatch".into());}
-    let local=LocalBlockLight::load(&path)?;if local.profiles.len()!=states.len(){return Err("Local block-light profile count mismatch".into());}
-    crate::lichen::valid_source()?;crate::weather::WeatherAssets::source_file()?;
-    for id in [crate::world::STONE,crate::moss::BLOCKS[0],crate::moss::BLOCKS[1]]{for i in 0..6{if !crate::decorators::source_sturdy_face_checked(id,i)?||crate::ice_placement::source_sturdy_face(id,i)!=Some(true){return Err(format!("Original installed support profile missing {id} face{i}"));}}}
+const SOURCE_RUNTIME_LIGHT_ROWS: usize = 645;
+pub fn preflight_installed_runtime_profiles() -> Result<std::path::PathBuf> {
+    let path = installed_profiles()?;
+    let states =
+        parse_table(&std::fs::read_to_string(path.join("states.tsv")).map_err(|e| e.to_string())?)?;
+    if states.len() != SOURCE_RUNTIME_LIGHT_ROWS {
+        return Err("Exact source runtime light profile count mismatch".into());
+    }
+    let local = LocalBlockLight::load(&path)?;
+    if local.profiles.len() != states.len() {
+        return Err("Local block-light profile count mismatch".into());
+    }
+    crate::lichen::valid_source()?;
+    crate::weather::WeatherAssets::source_file()?;
+    for id in [
+        crate::world::STONE,
+        crate::moss::BLOCKS[0],
+        crate::moss::BLOCKS[1],
+    ] {
+        for i in 0..6 {
+            if !crate::decorators::source_sturdy_face_checked(id, i)?
+                || crate::ice_placement::source_sturdy_face(id, i) != Some(true)
+            {
+                return Err(format!(
+                    "Original installed support profile missing {id} face{i}"
+                ));
+            }
+        }
+    }
     Ok(path)
 }
-#[test]fn source_installed_runtime_all_profiles_when_supplied(){if std::env::var_os("XYO_INSTALLED_RUNTIME_PROFILE_PREFLIGHT").is_none(){return;}let path=preflight_installed_runtime_profiles().unwrap();let n=parse_table(&std::fs::read_to_string(path.join("states.tsv")).unwrap()).unwrap().len();assert_eq!(n,SOURCE_RUNTIME_LIGHT_ROWS);println!("actual_production_installed_runtime_light_local_decorator_lichen_ice_weather_profiles_exact=true states={n}");}
-
+#[test]
+fn source_installed_runtime_all_profiles_when_supplied() {
+    if std::env::var_os("XYO_INSTALLED_RUNTIME_PROFILE_PREFLIGHT").is_none() {
+        return;
+    }
+    let path = preflight_installed_runtime_profiles().unwrap();
+    let n = parse_table(&std::fs::read_to_string(path.join("states.tsv")).unwrap())
+        .unwrap()
+        .len();
+    assert_eq!(n, SOURCE_RUNTIME_LIGHT_ROWS);
+    println!(
+        "actual_production_installed_runtime_light_local_decorator_lichen_ice_weather_profiles_exact=true states={n}"
+    );
+}

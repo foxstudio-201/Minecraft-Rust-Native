@@ -300,7 +300,10 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         return Some((1., false));
     }
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
-    if matches!(local, "moss_block" | "pale_moss_block") {
+    if matches!(local, "azalea" | "flowering_azalea") {
+        return Some((1., false));
+    }
+    if matches!(local, "moss_block" | "pale_moss_block" | "moss_carpet") {
         return Some(if id == WOODEN_HOE {
             (2., true)
         } else {
