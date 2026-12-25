@@ -26,6 +26,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "cave_vines" | "cave_vines_plant" => Some((0., true)),
         "moss_block" | "pale_moss_block" | "moss_carpet" | "pale_moss_carpet" => Some((0.1, true)),
         "azalea" | "flowering_azalea" => Some((0., true)),
         "ice" => Some((0.5, true)),
@@ -143,6 +144,7 @@ pub struct Loot {
     large_fern: bool,
     decorator: bool,
     forest_flower: bool,
+    cave_vines: bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
     by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
@@ -623,6 +625,7 @@ impl Loot {
             large_fern: crate::fern::source_loot(r),
             decorator: crate::decorators::source_loot(r),
             forest_flower: crate::forest_flower::source_loot(r),
+            cave_vines: crate::cave_vines::verify_loot(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
@@ -934,6 +937,11 @@ impl Controller {
             self.abort();
             return false;
         };
+        let vine = crate::cave_vines::decode(state).is_some();
+        if vine && !loot.cave_vines {
+            self.abort();
+            return false;
+        }
         let flower = crate::forest_flower::is_flower(state);
         if flower && !loot.forest_flower {
             self.abort();
@@ -981,7 +989,8 @@ impl Controller {
             } else {
                 state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
             });
-        let Some(items) = (if flower
+        let Some(items) = (if vine
+            || flower
             || tall
             || large_fern
             || fern
@@ -1063,6 +1072,12 @@ impl Controller {
         if done {
             if short_sheared {
                 w.spawn_drop(pos, ItemStack::new(SHORT_GRASS, 1));
+            }
+            if vine {
+                let drop = crate::cave_vines::loot(state);
+                if drop.id != AIR {
+                    w.spawn_drop(pos, drop);
+                }
             }
             if tall_items.id != AIR {
                 w.spawn_drop(pos, tall_items);

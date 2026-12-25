@@ -234,7 +234,7 @@ fn mesh(
                         models.get(&key)
                     }
                 }) {
-                    let shift = source_model_offset(b,(x,y,z)).map(|v|v as f32);
+                    let shift = source_model_offset(b, (x, y, z)).map(|v| v as f32);
                     let whole_cube = assets::validated_cube(model).is_ok();
                     for q in model {
                         if let Some(f) = q.cull_face {
@@ -1458,22 +1458,26 @@ impl Renderer {
             glEnable(GL_DEPTH_TEST);
         }
     }
-    pub fn set_stack_font(&mut self, font: Option<crate::startup::Font>) { self.stack_font = font; }
+    pub fn set_stack_font(&mut self, font: Option<crate::startup::Font>) {
+        self.stack_font = font;
+    }
     /// Validate every currently implemented catalogue icon at runtime.
     /// Unknown or absent wide model IDs must not silently appear as oak planks.
-    pub fn verify_catalog_icons(&self) -> Result<String,String> {
-        let mut out=String::new();
+    pub fn verify_catalog_icons(&self) -> Result<String, String> {
+        let mut out = String::new();
         for &b in &CATALOG {
-            let route=if self.flat_models.contains_key(&b) {
+            let route = if self.flat_models.contains_key(&b) {
                 "source_generated".to_owned()
             } else if crate::flat::is_flat(b) {
                 return Err(format!("missing generated source icon {b}"));
-            } else if b==DANDELION && self.hud.is_some() {
+            } else if b == DANDELION && self.hud.is_some() {
                 "source_dandelion_sprite".to_owned()
-            } else if let Some(k)=Self::catalog_model_key(b) {
-                if !self.models.contains_key(&k) { return Err(format!("missing source icon model {b} {k}")); }
+            } else if let Some(k) = Self::catalog_model_key(b) {
+                if !self.models.contains_key(&k) {
+                    return Err(format!("missing source icon model {b} {k}"));
+                }
                 format!("source_geometry:{k}")
-            } else if (GRASS..=BEDROCK).contains(&b) || b==SLAB_BOTTOM {
+            } else if (GRASS..=BEDROCK).contains(&b) || b == SLAB_BOTTOM {
                 "legacy_source_block_geometry".to_owned()
             } else {
                 return Err(format!("unresolved source catalog icon {b}"));
@@ -1483,10 +1487,15 @@ impl Renderer {
         Ok(out)
     }
     fn catalog_model_key(b: NativeId) -> Option<String> {
-        if b==FENCE { Some("item/fence".into()) }
-        else if b==SNOW_START { Some("snow/1".into()) }
-        else if b==STAIR_START { Some("oak_stairs/north/bottom/straight".into()) }
-        else { generic_cube_key(b) }
+        if b == FENCE {
+            Some("item/fence".into())
+        } else if b == SNOW_START {
+            Some("snow/1".into())
+        } else if b == STAIR_START {
+            Some("oak_stairs/north/bottom/straight".into())
+        } else {
+            generic_cube_key(b)
+        }
     }
 
     pub unsafe fn load_ground_catalog(&mut self,assets:BTreeMap<NativeId,assets::GroundItemAsset>)->Result<(),String>{unsafe{
@@ -1815,9 +1824,26 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             glFrontFace(GL_CCW);
             if let (Some(tex), Some((at, stage))) = (&self.cracks, self.crack_stage) {
                 let b = w.client_render_get(at.0, at.1, at.2);
-                let noncube=crate::pointed::profile(b).is_some()||slab_model(b).is_some()||stair_state(b).is_some()||b==SHORT_GRASS||b==crate::fern::FERN||crate::tall_grass::is_tall(b)||crate::fern::is_large(b);
-                let model=if noncube{w.client_model_key(at,b).and_then(|key|if let Some(weights)=self.weights.get(&key){self.models.get(&format!("{key}/weighted/{}",weighted_variant(at,weights)))}else{self.models.get(&key)})}else{None};
-                let cube=b<=BEDROCK&&b!=AIR||generic_cube_key(b).is_some();
+                let noncube = crate::pointed::profile(b).is_some()
+                    || slab_model(b).is_some()
+                    || stair_state(b).is_some()
+                    || b == SHORT_GRASS
+                    || b == crate::fern::FERN
+                    || crate::tall_grass::is_tall(b)
+                    || crate::fern::is_large(b);
+                let model = if noncube {
+                    w.client_model_key(at, b).and_then(|key| {
+                        if let Some(weights) = self.weights.get(&key) {
+                            self.models
+                                .get(&format!("{key}/weighted/{}", weighted_variant(at, weights)))
+                        } else {
+                            self.models.get(&key)
+                        }
+                    })
+                } else {
+                    None
+                };
+                let cube = b <= BEDROCK && b != AIR || generic_cube_key(b).is_some();
                 if stage < 10 && (model.is_some() || cube && !noncube) {
                     // Original ordinary crumbling pipeline: cull back faces,
                     // reverse-depth GEQUAL/write off translated to our LEQUAL,
@@ -1825,9 +1851,11 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                     // OIT crumbling variants remain independent future scope.
                     glEnable(GL_TEXTURE_2D);
                     glEnable(GL_BLEND);
-                    let blend=wglGetProcAddress(c"glBlendFuncSeparate".as_ptr().cast()).expect("OpenGL separate blend required for source crumbling pipeline");
-                    let blend:unsafe extern "system" fn(u32,u32,u32,u32)=std::mem::transmute(blend);
-                    blend(GL_DST_COLOR,GL_SRC_COLOR,GL_ONE,GL_ZERO);
+                    let blend = wglGetProcAddress(c"glBlendFuncSeparate".as_ptr().cast())
+                        .expect("OpenGL separate blend required for source crumbling pipeline");
+                    let blend: unsafe extern "system" fn(u32, u32, u32, u32) =
+                        std::mem::transmute(blend);
+                    blend(GL_DST_COLOR, GL_SRC_COLOR, GL_ONE, GL_ZERO);
                     glDepthFunc(GL_LEQUAL);
                     glDepthMask(0);
                     glEnable(GL_CULL_FACE);
@@ -1839,16 +1867,31 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                     glAlphaFunc(GL_GEQUAL, 0.1);
                     glColor4f(1., 1., 1., 1.);
                     glBindTexture(GL_TEXTURE_2D, tex[stage as usize]);
-                    let shift=source_model_offset(b,at).map(|v|v as f32);
+                    let shift = source_model_offset(b, at).map(|v| v as f32);
                     // Actual baked model, no neighbor-face suppression. Decal UV
                     // uses baked source cardinal and local position, NOT offset.
-                    let draw=|pos:[[f32;3];4],n:[i32;3]|{
+                    let draw = |pos: [[f32; 3]; 4], n: [i32; 3]| {
                         glBegin(GL_QUADS);
-                        for v in pos{let [u,t]=crate::mining::crack_uv(n,v);glTexCoord2f(u,t);glVertex3f(at.0 as f32+v[0]+shift[0],at.1 as f32+v[1]+shift[1],at.2 as f32+v[2]+shift[2]);}
+                        for v in pos {
+                            let [u, t] = crate::mining::crack_uv(n, v);
+                            glTexCoord2f(u, t);
+                            glVertex3f(
+                                at.0 as f32 + v[0] + shift[0],
+                                at.1 as f32 + v[1] + shift[1],
+                                at.2 as f32 + v[2] + shift[2],
+                            );
+                        }
                         glEnd();
                     };
-                    if let Some(model)=model{for q in model{draw(q.pos,NORMALS[assets::decal_face(q.pos)]);}}
-                    else{for f in 0..6{draw(FACES[f],NORMALS[f]);}}
+                    if let Some(model) = model {
+                        for q in model {
+                            draw(q.pos, NORMALS[assets::decal_face(q.pos)]);
+                        }
+                    } else {
+                        for f in 0..6 {
+                            draw(FACES[f], NORMALS[f]);
+                        }
+                    }
                     glDisable(GL_POLYGON_OFFSET_FILL);
                     glDepthMask(1);
                     glDisable(GL_CULL_FACE);
@@ -1858,7 +1901,8 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                     glAlphaFunc(GL_GREATER, 0.5);
                     glBindTexture(GL_TEXTURE_2D, self.tex);
                 }
-            }            for b in &w.falling.bodies {
+            }
+            for b in &w.falling.bodies {
                 glPushMatrix();
                 glTranslatef(b.x as f32, b.y as f32, b.z as f32);
                 glBindTexture(GL_TEXTURE_2D, self.tex);
@@ -2452,7 +2496,9 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
     }
     unsafe fn stack_icon(&self, stack: ItemStack, anchor: [f32; 2]) {
         unsafe {
-            if stack.id == AIR || stack.count == 0 { return; }
+            if stack.id == AIR || stack.count == 0 {
+                return;
+            }
             self.icon(stack.id, anchor);
             if tool_item(stack.id) {
                 let (visible, wide, color) = crate::tool::bar_for(stack.id, stack.damage);
@@ -2483,11 +2529,17 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             // GuiGraphicsExtractor.itemCount: itemX+17-font.width, itemY+9, white shadow.
             if stack.count > 1 {
                 if let Some(font) = &self.stack_font {
-                    let count=stack.count.to_string();
-                    font.draw(&count, anchor[0]+9.-font.width(&count) as f32, anchor[1]+1., [1.;4], true);
+                    let count = stack.count.to_string();
+                    font.draw(
+                        &count,
+                        anchor[0] + 9. - font.width(&count) as f32,
+                        anchor[1] + 1.,
+                        [1.; 4],
+                        true,
+                    );
                 }
             }
-            glColor4f(1.,1.,1.,1.);
+            glColor4f(1., 1., 1., 1.);
         }
     }
     unsafe fn icon(&self, b: NativeId, anchor: [f32; 2]) {
@@ -2599,7 +2651,10 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                     return;
                 }
             }
-            if b > BEDROCK && b != SLAB_BOTTOM { eprintln!("unresolved source item icon: {b}"); return; }
+            if b > BEDROCK && b != SLAB_BOTTOM {
+                eprintln!("unresolved source item icon: {b}");
+                return;
+            }
             for (f, shade) in [(4, 0.82), (0, 0.65), (2, 1.0)] {
                 glColor3f(shade, shade, shade);
                 glBegin(GL_QUADS);
@@ -2905,10 +2960,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             }
             for i in 0..4 {
                 let (x, y) = inventory_slot_pos(i + 1).unwrap();
-                self.stack_icon(
-                    p.crafting[i],
-                    [(left + x + 8) as f32, (top + y + 8) as f32],
-                );
+                self.stack_icon(p.crafting[i], [(left + x + 8) as f32, (top + y + 8) as f32]);
             }
             self.stack_icon(result, [(left + 154 + 8) as f32, (top + 28 + 8) as f32]);
             if p.carried.id != AIR {
@@ -3577,28 +3629,120 @@ impl Renderer {
 
 /// Actual source BlockBehaviour.Properties.OffsetFunction. Selection shapes
 /// for these six plants remain fixed local AABBs; never offset collision/ray.
-pub fn source_model_offset(b:NativeId,p:Pos)->[f64;3]{
- if crate::pointed::profile(b).is_some(){return crate::pointed::offset(p)}
- if b==SHORT_GRASS||b==crate::fern::FERN{
-  let mut d=crate::oak_sapling::flower_offset(p);let seed=block_render_seed((p.0,0,p.2));
-  d[1]=(((seed>>4&15)as f32/15.)as f64-1.)*0.2f32 as f64;return d
- }
- if b==DANDELION||b==crate::oak_sapling::POPPY||(crate::forest_flower::is_flower(b)&&!crate::forest_flower::is_tall(b))||crate::tall_grass::is_tall(b)||crate::fern::is_large(b){return crate::oak_sapling::flower_offset(p)}
- [0.;3]
+pub fn source_model_offset(b: NativeId, p: Pos) -> [f64; 3] {
+    if crate::pointed::profile(b).is_some() {
+        return crate::pointed::offset(p);
+    }
+    if b == SHORT_GRASS || b == crate::fern::FERN {
+        let mut d = crate::oak_sapling::flower_offset(p);
+        let seed = block_render_seed((p.0, 0, p.2));
+        d[1] = (((seed >> 4 & 15) as f32 / 15.) as f64 - 1.) * 0.2f32 as f64;
+        return d;
+    }
+    if b == DANDELION
+        || b == crate::oak_sapling::POPPY
+        || (crate::forest_flower::is_flower(b) && !crate::forest_flower::is_tall(b))
+        || crate::tall_grass::is_tall(b)
+        || crate::fern::is_large(b)
+    {
+        return crate::oak_sapling::flower_offset(p);
+    }
+    [0.; 3]
 }
-#[test]fn source_grass_fern_model_offsets_fixed_selection_when_supplied(){
- let Ok(dir)=std::env::var("XYO_PLANT_OFFSET_REFERENCE")else{return};
- let mut n=0;let mut checked=0;let mut w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});
- for line in std::fs::read_to_string(std::path::Path::new(&dir).join("source-plant-offset-shape.tsv")).unwrap().lines(){
-  let v=line.split('\t').collect::<Vec<_>>();assert_eq!(v[0],"S");let b=match v[1]{"short_grass"=>SHORT_GRASS,"fern"=>crate::fern::FERN,"tall_grass"=>if v[3].contains("half=upper"){crate::tall_grass::UPPER}else{crate::tall_grass::LOWER},"large_fern"=>if v[3].contains("half=upper"){crate::fern::UPPER}else{crate::fern::LOWER},_=>panic!("{line}")};
-  let at=(v[4].parse::<i32>().unwrap(),v[5].parse::<i32>().unwrap(),v[6].parse::<i32>().unwrap());
-  assert_eq!(block_render_seed((at.0,0,at.2)),v[7].parse::<i64>().unwrap(),"{line}");let got=source_model_offset(b,at);
-  for i in 0..3{assert!((got[i]-v[8+i].parse::<f64>().unwrap()).abs()<1e-14,"{line} {got:?}")}
-  // Place one of each source state away from the build ceiling to verify
-  // actual Native selection/collision path; offsets differ per coordinate.
-  let q=(at.0,111,at.2);w.load_chunk(World::key(q.0,q.2));for y in 109..=113{w.set((q.0,y,q.2),AIR);}w.drops.clear();let lower=(q.0,q.1-if matches!(b,crate::tall_grass::UPPER|crate::fern::UPPER){1}else{0},q.2);w.set((lower.0,lower.1-1,lower.2),GRASS);if crate::tall_grass::is_tall(b){assert!(crate::tall_grass::place(&mut w,lower,(0,1,0)));}else if crate::fern::is_large(b){assert!(crate::fern::place(&mut w,lower,(0,1,0)));}else{assert!(w.set(q,b));}assert_eq!(w.get(q.0,q.1,q.2),b,"{line} fixture native state");let(a,z)=w.boxes(q)[0].expect("Source plant outline");
-  for (i,g) in a.into_iter().chain(z).enumerate(){assert_eq!(g,v[11+i].parse::<f32>().unwrap(),"{line} selection");}
-  assert_eq!(w.collision_boxes(q),[None;8]);w.set(q,AIR);w.drops.clear();n+=1;checked+=1;
- }
- assert_eq!((n,checked),(1200,1200));println!("source_grass_fern_model_offsets1200_fixed_selection_empty_collision_exact=true");
+#[test]
+fn source_grass_fern_model_offsets_fixed_selection_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_PLANT_OFFSET_REFERENCE") else {
+        return;
+    };
+    let mut n = 0;
+    let mut checked = 0;
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    for line in
+        std::fs::read_to_string(std::path::Path::new(&dir).join("source-plant-offset-shape.tsv"))
+            .unwrap()
+            .lines()
+    {
+        let v = line.split('\t').collect::<Vec<_>>();
+        assert_eq!(v[0], "S");
+        let b = match v[1] {
+            "short_grass" => SHORT_GRASS,
+            "fern" => crate::fern::FERN,
+            "tall_grass" => {
+                if v[3].contains("half=upper") {
+                    crate::tall_grass::UPPER
+                } else {
+                    crate::tall_grass::LOWER
+                }
+            }
+            "large_fern" => {
+                if v[3].contains("half=upper") {
+                    crate::fern::UPPER
+                } else {
+                    crate::fern::LOWER
+                }
+            }
+            _ => panic!("{line}"),
+        };
+        let at = (
+            v[4].parse::<i32>().unwrap(),
+            v[5].parse::<i32>().unwrap(),
+            v[6].parse::<i32>().unwrap(),
+        );
+        assert_eq!(
+            block_render_seed((at.0, 0, at.2)),
+            v[7].parse::<i64>().unwrap(),
+            "{line}"
+        );
+        let got = source_model_offset(b, at);
+        for i in 0..3 {
+            assert!(
+                (got[i] - v[8 + i].parse::<f64>().unwrap()).abs() < 1e-14,
+                "{line} {got:?}"
+            )
+        }
+        // Place one of each source state away from the build ceiling to verify
+        // actual Native selection/collision path; offsets differ per coordinate.
+        let q = (at.0, 111, at.2);
+        w.load_chunk(World::key(q.0, q.2));
+        for y in 109..=113 {
+            w.set((q.0, y, q.2), AIR);
+        }
+        w.drops.clear();
+        let lower = (
+            q.0,
+            q.1 - if matches!(b, crate::tall_grass::UPPER | crate::fern::UPPER) {
+                1
+            } else {
+                0
+            },
+            q.2,
+        );
+        w.set((lower.0, lower.1 - 1, lower.2), GRASS);
+        if crate::tall_grass::is_tall(b) {
+            assert!(crate::tall_grass::place(&mut w, lower, (0, 1, 0)));
+        } else if crate::fern::is_large(b) {
+            assert!(crate::fern::place(&mut w, lower, (0, 1, 0)));
+        } else {
+            assert!(w.set(q, b));
+        }
+        assert_eq!(w.get(q.0, q.1, q.2), b, "{line} fixture native state");
+        let (a, z) = w.boxes(q)[0].expect("Source plant outline");
+        for (i, g) in a.into_iter().chain(z).enumerate() {
+            assert_eq!(g, v[11 + i].parse::<f32>().unwrap(), "{line} selection");
+        }
+        assert_eq!(w.collision_boxes(q), [None; 8]);
+        w.set(q, AIR);
+        w.drops.clear();
+        n += 1;
+        checked += 1;
+    }
+    assert_eq!((n, checked), (1200, 1200));
+    println!("source_grass_fern_model_offsets1200_fixed_selection_empty_collision_exact=true");
 }

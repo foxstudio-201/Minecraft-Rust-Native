@@ -20,9 +20,9 @@ fn profile_path()->Result<PathBuf,String>{
 }
 fn load()->Result<Data,String>{
  let path=profile_path()?;let shapes=std::fs::read(path.join("source-lichen-shapes.tsv")).map_err(|e|e.to_string())?;
- let support_path=path.clone();#[cfg(test)]let support_path=std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE").or_else(|_|std::env::var("XYO_MOSS_VEGETATION_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_BLOCK_REFERENCE")).or_else(|_|std::env::var("XYO_SINGLE_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")).or_else(|_|std::env::var("XYO_FREEZE_SURFACE_REFERENCE")).or_else(|_|std::env::var("XYO_POINTED_REFERENCE")).map(PathBuf::from).unwrap_or(support_path);
+ let support_path=path.clone();#[cfg(test)]let support_path=std::env::var("XYO_CAVE_VINES_REFERENCE").or_else(|_|std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_VEGETATION_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_BLOCK_REFERENCE")).or_else(|_|std::env::var("XYO_SINGLE_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")).or_else(|_|std::env::var("XYO_FREEZE_SURFACE_REFERENCE")).or_else(|_|std::env::var("XYO_POINTED_REFERENCE")).map(PathBuf::from).unwrap_or(support_path);
  let support=std::fs::read(support_path.join("source-lichen-tools.tsv")).map_err(|e|e.to_string())?;
- if format!("{:x}",Sha256::digest(&shapes))!="361a87efc72f7e2bf8c7365dbee1be10a16393f3b9c4c67ce5ed48a3fcdc79b1"||format!("{:x}",Sha256::digest(&support))!="94def7ed42733929fad0a2bde1c6e6b3ea6b39c288a0e824fabfb1c54455118d"{return Err("Lichen source fixture hash mismatch".into())}
+ if format!("{:x}",Sha256::digest(&shapes))!="361a87efc72f7e2bf8c7365dbee1be10a16393f3b9c4c67ce5ed48a3fcdc79b1"||format!("{:x}",Sha256::digest(&support))!="832f98641d75d8577c8b09de71d0ed451b1868dea17bc87ca836f0c0ce837ae8"{return Err("Lichen source fixture hash mismatch".into())}
  let cat=source_catalog::installed()?;
  let mut d=Data{by_mask:[None;128],by_id:[None;128],support:BTreeMap::new()};
  for l in std::str::from_utf8(&shapes).map_err(|e|e.to_string())?.lines(){
@@ -41,7 +41,7 @@ fn load()->Result<Data,String>{
  }
  for l in std::str::from_utf8(&support).map_err(|e|e.to_string())?.lines(){let f=l.split('\t').collect::<Vec<_>>();if f[0]!="P"{continue}if f.len()!=11{return Err("Source support profile invalid".into())}
   if d.support.insert(f[1].to_owned(),std::array::from_fn(|i|f[5+i]=="true")).is_some(){return Err("Duplicate source support profile".into())}}
- if d.by_mask.iter().any(Option::is_none)||d.by_id.iter().any(Option::is_none)||d.support.len()!=807{return Err("Incomplete lichen source data".into())}Ok(d)
+ if d.by_mask.iter().any(Option::is_none)||d.by_id.iter().any(Option::is_none)||d.support.len()!=861{return Err("Incomplete lichen source data".into())}Ok(d)
 }
 static DATA:OnceLock<Result<Data,String>>=OnceLock::new();
 fn data()->Result<&'static Data,String>{DATA.get_or_init(load).as_ref().map_err(Clone::clone)}
@@ -163,6 +163,8 @@ fn source_lichen_model_and_actual_placement_when_supplied(){
  println!("source_lichen_model_masks=64 source_baked_quads={quads} all_6_plane_offsets_exact=true actual_right_click_two_faces=true shears_two_drops=true");
 }
 pub fn support_id(id:NativeId,face:usize)->Option<bool>{if !block_valid(id){return None}let s=crate::palette::game_state(id);let k=registry::key(&s.name,&s.properties);data().ok()?.support.get(&k).map(|a|a[face])}
+
+
 
 
 

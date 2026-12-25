@@ -1397,7 +1397,7 @@ pub fn food_info(id: NativeId) -> Option<(u8, f32, u8, u8)> {
     match id {
         crate::world::APPLE => Some((4, 2.4, 64, 32)),
         crate::world::BREAD => Some((5, 6., 64, 32)),
-        crate::world::COOKED_BEEF => Some((8, 12.8, 64, 32)),
+        crate::world::COOKED_BEEF => Some((8, 12.8, 64, 32)), crate::cave_vines::BERRY_ITEM=>Some((2,0.4,64,32)),
         _ => None,
     }
 }
@@ -1490,3 +1490,4 @@ pub fn verify_food_stack(path: &Path) -> Result<String, String> {
 }
 
 use crate::world::NativeId;
+

@@ -1510,6 +1510,24 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_CAVE_VINES_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            cave_vines_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            cave_vine_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            fs::write(dir.join("cave-vines-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_CAVE_VINE_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            cave_vine_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("cave-vine-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         if let Some(dir) = cfg
             .proof
             .as_ref()
@@ -8713,6 +8731,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut msg = MSG::default();
                 let mut wheel_state = startup::WheelState::default();
                 let mut food_use = travel::FoodUse::default();
+                let mut berry_block_interaction = false;
                 let mut mining_control = mining::Controller::default();
                 let mut death_flow = startup::DeathFlow::default();
                 let mut dead_last = false;
@@ -9149,10 +9168,20 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                         ShowCursor(1);
                                         captured = false;
                                     } else {
-                                        w.interact_item(&mut p, true);
+                                        let berry =
+                                            p.hotbar[p.selected] == crate::cave_vines::BERRY_ITEM;
+                                        let used = w.interact_item(&mut p, true);
+                                        if berry && used {
+                                            berry_block_interaction = true;
+                                        }
                                     }
                                 } else {
-                                    w.interact_item(&mut p, true);
+                                    let berry =
+                                        p.hotbar[p.selected] == crate::cave_vines::BERRY_ITEM;
+                                    let used = w.interact_item(&mut p, true);
+                                    if berry && used {
+                                        berry_block_interaction = true;
+                                    }
                                 }
                             }
                         }
@@ -9187,7 +9216,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             );
                             camera_eye_old = camera_eye;
                             camera_eye += (p.pose.eye() - camera_eye) * 0.5;
-                            food_use.tick(&mut p, active && r);
+                            if !r {
+                                berry_block_interaction = false;
+                            }
+                            food_use.tick(&mut p, active && r && !berry_block_interaction);
                             w.tick_drops(&mut p);
                             w.tick_snowballs();
                             if let Some(loot) = loot.as_ref() {
@@ -16445,6 +16477,8 @@ unsafe fn forest_flower_runtime_proof(
 }
 mod flower_gen;
 
+mod cave_vines;
+
 unsafe fn natural_noise_flowers_proof(
     cfg: &Launch,
     renderer: &mut Renderer,
@@ -19308,7 +19342,182 @@ unsafe fn natural_moss_world_proof(
     }
 }
 
-// Private draft for next q474→canonical integration; not built. Source oracle dry supports only.
+unsafe fn cave_vine_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::cave_vines::{BERRY_ITEM, Vine, decode, encode};
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 15, -93 * 16 + 8);
+        let head = (x, 111, z);
+        let body = (x, 112, z);
+        let support = (x, 113, z);
+        let mut p = w.spawn();
+        p.x = x as f32 + 0.5;
+        p.z = z as f32 + 0.5;
+        p.y = 109.;
+        p.yaw = 0.;
+        p.pitch = 89.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        p.selected = 0;
+        w.stream(p.x, p.z, 1);
+        // An explicitly labelled enclosed diagnostic room in a disposable normal world.
+        for dx in -5i32..=5 {
+            for dz in -5i32..=8 {
+                for y in 108..=115 {
+                    let wall = dx.abs() == 5 || dz == -5 || dz == 8 || y == 108 || y == 115;
+                    w.set((x + dx, y, z + dz), if wall { STONE } else { AIR });
+                }
+            }
+        }
+        w.set(support, STONE);
+        p.set_inventory_stack(27, ItemStack::new(BERRY_ITEM, 3));
+        w.farm_random = Some(crate::farm::FarmRandom::new(0));
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.inventory_stack(27).count, 2);
+        assert_eq!(
+            decode(w.get(body.0, body.1, body.2)),
+            Some(Vine {
+                age: Some(10),
+                berries: false
+            })
+        );
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.inventory_stack(27).count, 1);
+        assert!(decode(w.get(body.0, body.1, body.2)).is_some_and(|s| s.age.is_none()));
+        assert!(decode(w.get(head.0, head.1, head.2)).is_some_and(|s| s.age.is_some()));
+        p.set_inventory_stack(27, ItemStack::new(crate::lichen_interactions::BONE_MEAL, 2));
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.inventory_stack(27).count, 1);
+        assert!(decode(w.get(head.0, head.1, head.2)).unwrap().berries);
+        // Independently labelled original ripe body and unripe head for source texture comparison.
+        let secondary = (x + 3, 112, z);
+        w.set((x + 3, 113, z), STONE);
+        w.set(
+            secondary,
+            encode(Vine {
+                age: None,
+                berries: true,
+            }),
+        );
+        w.set(
+            (x + 3, 111, z),
+            encode(Vine {
+                age: Some(23),
+                berries: false,
+            }),
+        );
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        p.x = x as f32 + 1.7;
+        p.y = 110.5;
+        p.z = z as f32 + 6.8;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.set_inventory_stack(27, ItemStack::new(BERRY_ITEM, 2));
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        assert_eq!(
+            renderer
+                .proof_levels(head)
+                .ok_or("Missing ripe vine light")?
+                .0,
+            14
+        );
+        assert_eq!(
+            renderer
+                .proof_levels(secondary)
+                .ok_or("Missing ripe body light")?
+                .0,
+            14
+        );
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-cave-vine-ripe-room.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
+        Renderer::capture(&dir.join("native-cave-vine-berry-inventory.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.x = x as f32 + 0.5;
+        p.z = z as f32 + 0.5;
+        p.y = 109.;
+        p.yaw = 0.;
+        p.pitch = 89.;
+        p.set_inventory_stack(27, ItemStack::EMPTY);
+        assert!(w.interact_item(&mut p, true));
+        assert!(!decode(w.get(head.0, head.1, head.2)).unwrap().berries);
+        assert_eq!(
+            w.drops
+                .iter()
+                .filter(|e| e.stack.id == BERRY_ITEM)
+                .map(|e| e.stack.count as u32)
+                .sum::<u32>(),
+            1
+        );
+        // Move the camera, not the source geometry. Preserve legitimate dropped berry.
+        p.x = x as f32 + 1.7;
+        p.y = 110.5;
+        p.z = z as f32 + 6.8;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        let light_after = renderer
+            .proof_levels(head)
+            .ok_or("Missing harvest light")?
+            .0;
+        assert!(light_after < 14);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-cave-vine-harvest-room.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let save = dir.join("cave-vine-isolated.xyo");
+        let expected = w.get(head.0, head.1, head.2);
+        let queue = w.leaf_queue.clone();
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut reopened, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        reopened.stream(p.x, p.z, 1);
+        assert_eq!(reopened.get(head.0, head.1, head.2), expected);
+        assert_eq!(reopened.leaf_queue, queue);
+        live.refresh(renderer, &mut reopened, &p, env, sky, moon)?;
+        renderer.sync(&mut reopened, &p);
+        renderer.draw(&reopened, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-cave-vine-reopened-room.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        assert!(reopened.set(support, AIR));
+        assert!(decode(reopened.get(body.0, body.1, body.2)).is_some());
+        reopened.advance_leaf_tick();
+        assert_eq!(reopened.get(body.0, body.1, body.2), AIR);
+        reopened.advance_leaf_tick();
+        assert_eq!(reopened.get(head.0, head.1, head.2), AIR);
+        fs::write(dir.join("native-cave-vine-proof.txt"),format!("normal_source_world=true diagnostic_enclosed_room=true actual_right_click_plant_two=true vertical_section_seam_111_112=true actual_right_click_bonemeal_once=true original_ripe_emission=14 after_harvest_block_light={light_after} harvested_exact_berry_drop=1 save_reopen_vine_state_and_tick_queue=true delayed_support_removal=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+unsafe fn cave_vines_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use crate::cave_vines::{self as v,Vine};let mut w=World::new_source(open_source_terrain(cfg,2641)?.enable_v31()?);let mut p=w.spawn();p.motion_position=None;p.motion_velocity=None;p.grounded=false;p.x=8.5;p.z=8.5;p.y=109.;p.yaw=0.;p.pitch=89.;w.stream(p.x,p.z,2);
+ for x in 3..=16{for z in 3..=16{for y in 108..=113{let shell=x==3||x==16||z==3||z==16||y==108||y==113;w.set((x,y,z),if shell{STONE}else{AIR});}}}
+ p.set_inventory_stack(27,ItemStack::new(v::BERRY_ITEM,5));p.set_inventory_stack(28,ItemStack::new(lichen_interactions::BONE_MEAL,3));p.selected=0;
+ for x in [8,11]{p.x=x as f32+0.5;p.z=8.5;p.y=109.;p.yaw=0.;p.pitch=89.;w.farm_random=Some(crate::farm::FarmRandom::new(0));assert!(w.interact_item(&mut p,true));assert_eq!(v::decode(w.get(x,112,8)),Some(Vine{age:Some(10),berries:false}));assert!(w.interact_item(&mut p,true));assert_eq!(v::decode(w.get(x,112,8)),Some(Vine{age:None,berries:false}));assert!(v::decode(w.get(x,111,8)).is_some_and(|s|s.age.is_some()&&!s.berries));}assert_eq!(p.inventory_stack(27).count,1);
+ p.selected=1;p.x=11.5;p.z=8.5;p.y=109.;p.yaw=0.;p.pitch=89.;assert!(w.interact_item(&mut p,true));assert!(v::decode(w.get(11,111,8)).unwrap().berries);p.y=110.88;p.z=12.5;p.pitch=0.;assert!(w.interact_item(&mut p,true));assert!(v::decode(w.get(11,112,8)).unwrap().berries);assert_eq!(p.inventory_stack(28).count,1);
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);p.x=10.;p.y=110.1;p.z=14.5;p.yaw=0.;p.pitch=0.;p.selected=0;live.refresh(renderer,&mut w,&p,env,sky,moon)?;let lit=renderer.proof_levels((11,112,8)).ok_or("Missing actual cave vine light")?;let dry=renderer.proof_levels((8,112,8)).ok_or("Missing actual cave vine dry lighting")?;assert_eq!(lit,(14,0));assert!(dry.0<14);renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-cave-vines-four-models.bmp"),1280,720).map_err(|e|e.to_string())?;
+ let save=dir.join("cave-vines-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(v::decode(w.get(8,112,8)),Some(Vine{age:None,berries:false}));assert!(v::decode(w.get(8,111,8)).is_some_and(|s|s.age.is_some()&&!s.berries));assert_eq!(v::decode(w.get(11,112,8)),Some(Vine{age:None,berries:true}));assert!(v::decode(w.get(11,111,8)).is_some_and(|s|s.age.is_some()&&s.berries));assert_eq!(p.inventory_stack(27).count,1);assert_eq!(p.inventory_stack(28).count,1);
+ live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-cave-vines-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;p.selected=2;p.x=11.5;p.z=8.5;p.y=109.;p.pitch=89.;p.yaw=0.;assert!(w.interact_item(&mut p,true));assert!(!v::decode(w.get(11,111,8)).unwrap().berries);assert_eq!(w.drops.iter().filter(|d|d.stack.id==v::BERRY_ITEM).map(|d|d.stack.count as u32).sum::<u32>(),1);p.x=10.;p.y=110.1;p.z=14.5;p.yaw=0.;p.pitch=0.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-cave-vines-harvest.bmp"),1280,720).map_err(|e|e.to_string())?;
+ fs::write(dir.join("native-cave-vines-proof.txt"),"normal_source_world=true enclosed_diagnostic_room=true four_source_models=true original_right_click_placement_four=true berries5_to1=true bonemeal3_to1=true harvest_drop1=true save_reopen_exact=true actual_lit_light14_sky0=true dry_neighbor_light_below14=true
+").map_err(|e|e.to_string())?;Ok(())
+}}
+
+
 unsafe fn source_drop_fall_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{use sha2::{Sha256,Digest};unsafe{
  let fixture=std::path::PathBuf::from(std::env::var("XYO_ITEM_FALL_SERVER_REFERENCE").map_err(|e|e.to_string())?);let source=fs::read(fixture).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&source)),"5B45DAA3B2574A45F17FD4A8230B463DAE9097A013893714D6EA86FA189E8013");let mut exact=std::collections::BTreeMap::new();for row in std::str::from_utf8(&source).map_err(|e|e.to_string())?.lines(){let v=row.split('\t').collect::<Vec<_>>();if v[0]!="T"||v[2]!="116.0000"||v[9]!="0"{continue}let index=match v[1]{"Block{minecraft:mud}"=>0,"Block{minecraft:powder_snow}"=>1,"Block{minecraft:stone}"=>2,_=>continue};assert!(exact.insert((index,v[3].parse::<u32>().unwrap()),(v[4].parse::<f64>().unwrap(),v[5].parse::<f64>().unwrap(),v[7].parse::<f64>().unwrap(),v[6]=="true")).is_none());}assert_eq!(exact.len(),183);
  let mut w=new_normal_world(cfg,2641)?;let mut camera=w.spawn_survival();camera.motion_position=None;camera.motion_velocity=None;camera.x=-6072.5;camera.y=114.;camera.z=-1468.5;camera.yaw=0.;camera.pitch=-20.;w.stream(camera.x,camera.z,2);for x in -6083..=-6063{for z in -1485..=-1467{w.set((x,110,z),STONE);for y in 111..=118{w.set((x,y,z),AIR);}}}let z=-1480;let xs=[-6079,-6073,-6067];let support=[MUD,POWDER_SNOW,STONE];for (i,&x) in xs.iter().enumerate(){for xx in x-1..=x+1{for zz in z-1..=z+1{w.set((xx,110,zz),STONE);w.set((xx,111,zz),support[i]);for yy in 112..=118{w.set((xx,yy,zz),AIR);}}}let mut drop=crate::drops::spawn_block((x,111,z),ItemStack::new(DIRT,1),0,2641);drop.body.pos=[x as f64+0.5,116.,z as f64+0.5];drop.body.velocity=[0.;3];drop.body.delay=0;drop.body.phase=0;w.drops.push(drop);}
@@ -19320,7 +19529,7 @@ unsafe fn source_drop_fall_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:
 unsafe fn ground_catalog_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
  renderer.set_improved_transparency(false);
  let (cx,cz)=(-6072,-1480);let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.health=20.;p.motion_position=None;p.motion_velocity=None;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;w.stream(p.x,p.z,2);for dx in -20..=20{for dz in -20..=20{for y in 111..=118{w.set((cx+dx,y,cz+dz),AIR);}w.set((cx+dx,110,cz+dz),STONE);}}w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);assert_eq!(renderer.source_ground_model_count(),CATALOG.len());let mut rows=Vec::new();let mut recovered=0;let mut first=true;
- let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
+ let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let berry_scope=std::env::var_os("XYO_GROUND_GLOW_BERRY_ONLY_QA").is_some();assert!(!(pack_scope&&berry_scope));let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else if berry_scope{vec![crate::cave_vines::BERRY_ITEM]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
  renderer.set_ground_shadows(false);
  let mut camera=p;camera.motion_position=None;camera.camera_eye_override=Some(0.85);camera.x=body.pos[0]as f32+0.7;camera.y=body.pos[1]as f32;camera.z=body.pos[2]as f32+1.65;let eye=camera.eye();let target=[body.pos[0]as f32,body.pos[1]as f32+0.24,body.pos[2]as f32];let d=[target[0]-eye[0],target[1]-eye[1],target[2]-eye[2]];camera.yaw=d[0].atan2(-d[2]).to_degrees();camera.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();assert_eq!(w.get(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32),AIR);live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);let((block_light,sky_light),rgb)=renderer.source_ground_probe(&w.drops[0]).ok_or("Missing actual ground lighting")?;
  // Actual gameplay throw/settled entity, not an icon pasted into scene. Diagnostic fixed animation sample uses original source age/bob, separately recorded from actual throw age.

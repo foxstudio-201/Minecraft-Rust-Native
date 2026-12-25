@@ -1530,11 +1530,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "15baee513c77634401b8379963da076a6b4a1f738b861986404aad1e4313de86",
+            "c4cf102b91cd6246f2a0785699e39038464e953d675ed4c655d92e00a2c1a557",
         ),
         (
             "ao-states.tsv",
-            "83163379f6f3a79467d687fe1a90785b9684daec86f04d1afbd2871f4bdc1d27",
+            "914c55f8856d208d56ca352e0266cbb0b6d468b6c16e5b15abe71348ea2449d1",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
@@ -1559,7 +1559,7 @@ impl LocalBlockLight {
         use sha2::{Digest, Sha256};
         let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "15baee513c77634401b8379963da076a6b4a1f738b861986404aad1e4313de86"
+            != "c4cf102b91cd6246f2a0785699e39038464e953d675ed4c655d92e00a2c1a557"
         {
             return Err("Source local block-light profile hash".into());
         }
@@ -1889,7 +1889,7 @@ fn source_local_sky_light_when_supplied() {
     );
 }
 /// Shared production startup and CPU preflight: require all newly expanded installed data.
-const SOURCE_RUNTIME_LIGHT_ROWS: usize = 807;
+const SOURCE_RUNTIME_LIGHT_ROWS: usize = 861;
 pub fn preflight_installed_runtime_profiles() -> Result<std::path::PathBuf> {
     let path = installed_profiles()?;
     let states =
@@ -1926,14 +1926,30 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         return;
     }
     let path = preflight_installed_runtime_profiles().unwrap();
-    assert!(std::env::var_os("XYO_PLACED_MOSS_PATCH_REFERENCE").is_none(), "Installed preflight cannot resolve a test-only moss profile override");
-    let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").expect("Original local JAR required for installed moss loader"));
-    let mut reference=crate::assets::Reference::open(&jar,None,&[]).unwrap();
-    let moss=crate::moss_feature::MossGen::load(&mut reference).unwrap();
-    let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),807);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=807 original_catalog_models={} exact=true",ground.len());
-    let original=std::env::current_exe().unwrap().parent().unwrap().join("source-data/moss-gen-2641/source-placed-moss-profiles.tsv");
-    let source_rows=std::fs::read_to_string(original).unwrap().lines().count();assert_eq!(source_rows,37840);assert!(moss.mapped_source_profiles()>0);
-    println!("actual_production_installed_moss_profile_rows={source_rows} native_mapped_profiles={} original_placed_config_and_profile_hash_exact=true",moss.mapped_source_profiles());
+    assert!(
+        std::env::var_os("XYO_PLACED_MOSS_PATCH_REFERENCE").is_none(),
+        "Installed preflight cannot resolve a test-only moss profile override"
+    );
+    let jar = std::path::PathBuf::from(
+        std::env::var("XYO_REFERENCE_JAR")
+            .expect("Original local JAR required for installed moss loader"),
+    );
+    let mut reference = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let p=crate::precipitation_tick::Runtime::installed(&mut reference).unwrap();assert_eq!(p.loaded_profile_counts(),(SOURCE_RUNTIME_LIGHT_ROWS,SOURCE_RUNTIME_LIGHT_ROWS));println!("actual_production_precipitation_motion_and_support_profiles=861,861 original_subsets_807_retained=true");
+    let moss = crate::moss_feature::MossGen::load(&mut reference).unwrap();
+    let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),861);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=861 original_catalog_models={} exact=true",ground.len());
+    let original = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("source-data/moss-gen-2641/source-placed-moss-profiles.tsv");
+    let source_rows = std::fs::read_to_string(original).unwrap().lines().count();
+    assert_eq!(source_rows, 37840);
+    assert!(moss.mapped_source_profiles() > 0);
+    println!(
+        "actual_production_installed_moss_profile_rows={source_rows} native_mapped_profiles={} original_placed_config_and_profile_hash_exact=true",
+        moss.mapped_source_profiles()
+    );
     let n = parse_table(&std::fs::read_to_string(path.join("states.tsv")).unwrap())
         .unwrap()
         .len();

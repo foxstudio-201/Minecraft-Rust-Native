@@ -1190,6 +1190,24 @@ fn build_model_examples(
             s.properties.clone(),
         ));
     }
+    for b in [
+        crate::cave_vines::START,
+        crate::cave_vines::START + 1,
+        crate::cave_vines::END - 1,
+        crate::cave_vines::END,
+    ] {
+        let s = crate::palette::game_state(b);
+        let name = if crate::cave_vines::decode(b).unwrap().age.is_some() {
+            "cave_vines"
+        } else {
+            "cave_vines_plant"
+        };
+        cases.push((
+            crate::cave_vines::model_key(b).unwrap(),
+            name,
+            s.properties.clone(),
+        ));
+    }
     let mut models = BTreeMap::new();
     let hive_source = std::env::var("XYO_SOURCE_HIVE_MODELS")
         .ok()
@@ -2273,6 +2291,51 @@ fn source_pale_carpet_models_when_supplied() {
     println!(
         "source_pale_carpet_models=162 actual_source_quads={n} source_textures=3 original_item_model=true"
     );
+}
+
+#[test]
+fn source_cave_vines_models_when_supplied() {
+    let Ok(_) = std::env::var("XYO_CAVE_VINES_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = Reference::open(&jar, None, &[]).unwrap();
+    let mut tiles = Vec::new();
+    let mut models = 0;
+    for b in [
+        crate::cave_vines::START,
+        crate::cave_vines::START + 1,
+        crate::cave_vines::END - 1,
+        crate::cave_vines::END,
+    ] {
+        let s = crate::cave_vines::decode(b).unwrap();
+        let name = if s.age.is_some() {
+            "cave_vines"
+        } else {
+            "cave_vines_plant"
+        };
+        let data = r
+            .base_json(&format!("assets/minecraft/blockstates/{name}.json"))
+            .unwrap();
+        let state = crate::palette::game_state(b);
+        let mut mesh = Vec::new();
+        for v in variants(&data, &state.properties).unwrap() {
+            mesh.extend(bake_variant(&mut r, v, &mut tiles, [255; 3]).unwrap())
+        }
+        assert_eq!(mesh.len(), 4);
+        let expected = format!(
+            "assets/minecraft/textures/block/{name}{}.png",
+            if s.berries { "_lit" } else { "" }
+        );
+        assert!(tiles.iter().flatten().any(|l| l.path == expected));
+        models += 1;
+    }
+    assert_eq!(models, 4);
+    let item = r
+        .base_json("assets/minecraft/items/glow_berries.json")
+        .unwrap();
+    assert_eq!(item["model"]["model"], "minecraft:item/glow_berries");
+    println!("source_cave_vines_models=4 cross_faces=16 glow_berries_original_model=true");
 }
 
 #[test]

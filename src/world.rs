@@ -135,6 +135,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::moss::is_moss(b)
         || crate::moss_veg::is_vegetation(b)
         || crate::pale_carpet::decode(b).is_some()
+        || crate::cave_vines::decode(b).is_some()
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -168,6 +169,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain(crate::moss::BLOCKS)
         .chain(crate::moss_veg::BLOCKS)
         .chain(crate::pale_carpet::START..=crate::pale_carpet::END)
+        .chain(crate::cave_vines::START..=crate::cave_vines::END)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -465,12 +467,15 @@ pub fn max_damage(id: NativeId) -> u16 {
     }
 }
 pub fn food_item(b: NativeId) -> bool {
-    matches!(b, APPLE | BREAD | COOKED_BEEF)
+    matches!(
+        b,
+        APPLE | BREAD | COOKED_BEEF | crate::cave_vines::BERRY_ITEM
+    )
 }
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 162] = [
+pub const CATALOG: [NativeId; 163] = [
     GRASS,
     DIRT,
     STONE,
@@ -633,6 +638,7 @@ pub const CATALOG: [NativeId; 162] = [
     crate::moss_veg::AZALEA,
     crate::moss_veg::FLOWERING,
     crate::pale_carpet::START,
+    crate::cave_vines::BERRY_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -818,6 +824,9 @@ pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
     }
 }
 pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
+    if crate::cave_vines::decode(b).is_some() {
+        return false;
+    }
     if crate::pale_carpet::decode(b).is_some() {
         return false;
     }
@@ -1891,7 +1900,9 @@ impl World {
         ] {
             let v = (x + dx, y + dy, z + dz);
             let id = self.get(v.0, v.1, v.2);
-            if dy == -1
+            if crate::cave_vines::kind(id).is_some() && (dy == -1 || dy == 1) {
+                self.update_cave_vine_neighbor(v, id, if dy == -1 { "up" } else { "down" });
+            } else if dy == -1
                 && farmland(id)
                 && crate::farmland_neighbor::schedule_for_neighbor(id, self.get(x, y, z), true)
                     .expect("Original farmland neighbor profile")
@@ -2376,6 +2387,7 @@ impl World {
                     && fluid_state(b).is_none()
                     && !crate::oak_leaves::is_leaf(b)
                     && !plant(b)
+                    && crate::cave_vines::decode(b).is_none()
                     && !crate::lichen::is_lichen(b)
                     && crate::pointed::profile(b).is_none()
                     && slab_shape(b) == 0
@@ -2393,6 +2405,9 @@ impl World {
     pub fn model_key(&self,p:Pos,b:NativeId)->Option<String>{self.model_key_query(p,b,false)}
     pub fn client_model_key(&self,p:Pos,b:NativeId)->Option<String>{self.model_key_query(p,b,true)}
     fn model_key_query(&self, p: Pos, b: NativeId,client:bool) -> Option<String> {
+        if let Some(k) = crate::cave_vines::model_key(b) {
+            return Some(k);
+        }
         if let Some(k) = crate::pale_carpet::model_key(b) {
             return Some(k);
         }
@@ -2475,6 +2490,11 @@ impl World {
     }
     pub fn boxes(&self, p: Pos) -> [Option<Box3>; 8] {
         let b = self.get(p.0, p.1, p.2);
+        if crate::cave_vines::decode(b).is_some() {
+            let mut out = [None; 8];
+            out[0] = Some(crate::cave_vines::selection());
+            return out;
+        }
         if let Some(s) = crate::pale_carpet::decode(b) {
             return crate::pale_carpet::selection(s);
         }
@@ -2544,6 +2564,9 @@ impl World {
     }
     pub fn collision_boxes(&self, p: Pos) -> [Option<Box3>; 8] {
         let b = self.get(p.0, p.1, p.2);
+        if crate::cave_vines::decode(b).is_some() {
+            return [None; 8];
+        }
         // Original no-entity collision context: mud is 14/16 high, powder snow empty.
         // Entity-specific powder snow collision remains in collision::groups_snow.
         if b == POWDER_SNOW { return [None; 8]; }
@@ -3008,6 +3031,32 @@ impl World {
         let mut lit_changed = false;
         if p.pose != PlayerPose::Crouching || item == AIR {
             if let Some(h) = self.hit(p.eye(), p.direction(), 4.5) {
+                let b = self.get(h.block.0, h.block.1, h.block.2);
+                if let Some(next) =
+                    crate::cave_vines::decode(b).and_then(crate::cave_vines::harvest)
+                {
+                    if self.set(h.block, crate::cave_vines::encode(next)) {
+                        self.spawn_drop(h.block, ItemStack::new(crate::cave_vines::BERRY_ITEM, 1));
+                        return true;
+                    }
+                }
+            }
+        }
+        if item == crate::cave_vines::BERRY_ITEM {
+            let stack = p.inventory_stack(27 + p.selected);
+            if stack.count == 0 {
+                return false;
+            }
+            if let Some(h) = self.hit(p.eye(), p.direction(), 4.5) {
+                if self.place_cave_vine(h.block, h.face) {
+                    p.set_inventory_stack(27 + p.selected, stack.with_count(stack.count - 1));
+                    return true;
+                }
+            }
+            return false;
+        }
+        if p.pose != PlayerPose::Crouching || item == AIR {
+            if let Some(h) = self.hit(p.eye(), p.direction(), 4.5) {
                 if redstone_state(self.get(h.block.0, h.block.1, h.block.2)) {
                     lit_changed = self.activate_redstone(h.block);
                     // Source useItemOn returns SUCCESS for non-BlockItem; valid block
@@ -3113,6 +3162,15 @@ impl World {
                 }
             } else if crate::moss::is_moss(target) {
                 if !crate::moss_feature::fertilize(self, h.block) {
+                    return false;
+                }
+            } else if crate::cave_vines::decode(target).is_some() {
+                let Some(next) =
+                    crate::cave_vines::decode(target).and_then(crate::cave_vines::bonemeal)
+                else {
+                    return false;
+                };
+                if !self.set(h.block, crate::cave_vines::encode(next)) {
                     return false;
                 }
             } else if crate::pale_carpet::decode(target).is_some() {
@@ -3230,6 +3288,9 @@ impl World {
             );
         }
         let held = p.hotbar[p.selected];
+        if held == crate::cave_vines::BERRY_ITEM {
+            return self.place_cave_vine(h.block, h.face);
+        }
         if held == AIR
             || bucket_item(held)
             || food_item(held)
@@ -3569,6 +3630,17 @@ impl World {
             .begin_tick_species(|p| self.chunks.contains_key(&Self::key(p.0, p.2)));
         for (p, kind) in ready {
             let b = self.get(p.0, p.1, p.2);
+            if crate::cave_vines::kind(b) == Some(kind) {
+                if !crate::cave_vines::support(self.get(p.0, p.1 + 1, p.2))
+                    .expect("Original vine support")
+                {
+                    let drop = crate::cave_vines::loot(b);
+                    if self.set(p, AIR) && drop.id != AIR {
+                        self.spawn_drop(p, drop);
+                    }
+                }
+                continue;
+            }
             if kind == crate::farmland_neighbor::KIND {
                 let next = crate::farmland_neighbor::tick(b, self.get(p.0, p.1 + 1, p.2))
                     .expect("Original farmland neighbor profile");
@@ -3755,9 +3827,10 @@ impl World {
     /// Original per-chunk ordering: precipitation trials before supported randomly-ticking sections.
     /// Current native subset does not claim full server RNG equivalence (other callbacks not yet ported).
     pub fn has_sapling_random_sections(&self) -> bool {
-        self.edits
-            .iter()
-            .any(|(&(x, _, z), &b)| sapling(b) && self.chunks.contains_key(&Self::key(x, z)))
+        self.edits.iter().any(|(&(x, _, z), &b)| {
+            (sapling(b) || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking))
+                && self.chunks.contains_key(&Self::key(x, z))
+        })
     }
     fn advance_sapling_with_light(
         &mut self,
@@ -3825,7 +3898,12 @@ impl World {
         let (mut freeze, mut snow, mut melt, mut deferred) = (0, 0, 0, 0);
         let mut edited = std::collections::BTreeMap::<Key, std::collections::BTreeSet<i32>>::new();
         for (&(x, y, z), &b) in &self.edits {
-            if farmland(b) || wheat(b) || redstone_lit(b) || sapling(b) {
+            if farmland(b)
+                || wheat(b)
+                || redstone_lit(b)
+                || sapling(b)
+                || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)
+            {
                 edited
                     .entry(Self::key(x, z))
                     .or_default()
@@ -3880,6 +3958,10 @@ impl World {
                     if self.leaf_queue.tracked.contains(&p) && self.decay_leaf_at(p) {
                         continue;
                     }
+                    if crate::cave_vines::decode(state).is_some() {
+                        self.tick_cave_vine_at(p, &mut rng);
+                        continue;
+                    }
                     if sapling(state) {
                         match self.advance_sapling_with_light(p, &mut rng, light)? {
                             Some(_) => {}
@@ -3931,7 +4013,11 @@ impl World {
             .edits
             .iter()
             .filter(|&(&(x, _, z), &b)| {
-                (farmland(b) || wheat(b) || redstone_lit(b) || sapling(b))
+                (farmland(b)
+                    || wheat(b)
+                    || redstone_lit(b)
+                    || sapling(b)
+                    || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking))
                     && self.chunks.contains_key(&Self::key(x, z))
             })
             .map(|(&(x, y, z), _)| {
@@ -3979,6 +4065,10 @@ impl World {
                 let state = self.get(p.0, p.1, p.2);
                 if self.leaf_queue.tracked.contains(&p) && self.decay_leaf_at(p) {
                     changes += 1;
+                    continue;
+                }
+                if crate::cave_vines::decode(state).is_some() {
+                    changes += usize::from(self.tick_cave_vine_at(p, &mut rng));
                     continue;
                 }
                 if sapling(state) {
@@ -11996,6 +12086,98 @@ fn source_moss_v31_migration_when_supplied() {
     );
 }
 
+impl World {
+    pub fn place_cave_vine(&mut self, clicked: Pos, face: Pos) -> bool {
+        let old = self.get(clicked.0, clicked.1, clicked.2);
+        let target = if crate::cave_vines::decode(old).is_none()
+            && crate::ice_placement::replaceable(
+                self,
+                clicked,
+                crate::cave_vines::START,
+                face,
+                true,
+            ) {
+            clicked
+        } else {
+            (clicked.0 + face.0, clicked.1 + face.1, clicked.2 + face.2)
+        };
+        if target.1 < self.min_y() || target.1 >= self.max_y() {
+            return false;
+        }
+        let old = self.get(target.0, target.1, target.2);
+        if crate::cave_vines::decode(old).is_some()
+            || !crate::ice_placement::replaceable(
+                self,
+                target,
+                crate::cave_vines::START,
+                face,
+                false,
+            )
+        {
+            return false;
+        }
+        let mut rng = self
+            .farm_random
+            .unwrap_or_else(|| crate::farm::FarmRandom::new(self.seed));
+        let below = self.get(target.0, target.1 - 1, target.2);
+        let vine = if crate::cave_vines::decode(below).is_some() {
+            crate::cave_vines::Vine {
+                age: None,
+                berries: false,
+            }
+        } else {
+            crate::cave_vines::placement(&mut rng)
+        };
+        self.farm_random = Some(rng);
+        if !crate::cave_vines::support(self.get(target.0, target.1 + 1, target.2))
+            .expect("Original vine support profile")
+        {
+            return false;
+        }
+        self.set(target, crate::cave_vines::encode(vine))
+    }
+    fn update_cave_vine_neighbor(&mut self, p: Pos, b: NativeId, dir: &str) {
+        let Some(v) = crate::cave_vines::decode(b) else {
+            return;
+        };
+        let mut rng = self
+            .farm_random
+            .unwrap_or_else(|| crate::farm::FarmRandom::new(self.seed));
+        let (next, tick) = crate::cave_vines::update(
+            v,
+            dir,
+            self.get(p.0, p.1 + 1, p.2),
+            self.get(p.0, p.1 - 1, p.2),
+            &mut rng,
+        )
+        .expect("Original vine neighbor profile");
+        self.farm_random = Some(rng);
+        if tick == 1 {
+            self.leaf_queue.schedule_for(p, b)
+        }
+        let id = crate::cave_vines::encode(next);
+        if id != b {
+            self.set(p, id);
+        }
+    }
+    pub fn tick_cave_vine_at(&mut self, p: Pos, r: &mut crate::farm::FarmRandom) -> bool {
+        let Some(s) = crate::cave_vines::decode(self.get(p.0, p.1, p.2)) else {
+            return false;
+        };
+        let Some((body, head)) = crate::cave_vines::random_growth(
+            s,
+            p.1 > self.min_y() && self.get(p.0, p.1 - 1, p.2) == AIR,
+            r,
+        ) else {
+            return false;
+        };
+        if self.set((p.0, p.1 - 1, p.2), crate::cave_vines::encode(head)) {
+            assert_eq!(self.get(p.0, p.1, p.2), crate::cave_vines::encode(body));
+            return true;
+        }
+        false
+    }
+}
 
 #[test]
 fn source_client_render_region_no_generation_when_supplied(){

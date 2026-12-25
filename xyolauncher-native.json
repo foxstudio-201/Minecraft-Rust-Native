@@ -3314,5 +3314,22 @@
     "limitations": [
       "Original ordinary item ground models and source-defined shadows; actual fixed age/bob pose diagnostic, no full client/OIT/render parity. Exact scoped escape from overlapping blocks with original seeded RNG; global entity ID/RNG allocator deferred. Future inventory death rule not enabled."
     ]
+  },
+  "sourceCaveVinesRuntime": {
+    "checkpoint": "18.3-dev",
+    "verifiedExeSha256": "EEAF6761D2A0ED90CB680532ED23B85C6D6B44D943E83EE0551B289B61324DD2",
+    "nativeTests": 316,
+    "sourceBlockProfiles": 861,
+    "sourceGroundModels": 163,
+    "actualNewGlowBerryModel": true,
+    "sourceCleanFallTicks": 3904,
+    "sourceSeededFallTicks": 7808,
+    "sourceSeededRng": 128,
+    "actualCaveLightEmission": 14,
+    "runtimeProof": "normal_source_world=true enclosed_diagnostic_room=true four_source_models=true original_right_click_placement_four=true berries5_to1=true bonemeal3_to1=true harvest_drop1=true save_reopen_exact=true actual_lit_light14_sky0=true dry_neighbor_light_below14=true\nnormal_source_world=true diagnostic_enclosed_room=true actual_right_click_plant_two=true vertical_section_seam_111_112=true actual_right_click_bonemeal_once=true original_ripe_emission=14 after_harvest_block_light=10 harvested_exact_berry_drop=1 save_reopen_vine_state_and_tick_queue=true delayed_support_removal=true\n",
+    "berryRuntimeProof": "normal_source_world=true diagnostic_platform=true all_original_ground_models=1 actual_Q_drop_and_pickup_exact=1 fixed_source_age10_bob0_3_render_diagnostic=true original_ground_baselines=1 no_item_icon_fallback=true pack_subset_diagnostic=false source_catalog_models_loaded=163",
+    "limitations": [
+      "Direct cave vine head/body ripe/unripe placement, harvest and scheduled support with original light/profile and item; original seeded fall fixture exact. Actual ordinary new glow berries ground model; all163 source item continuity CPU. No natural cave vine worldgen or full renderer/OIT/global ID/RNG/death parity."
+    ]
   }
 }

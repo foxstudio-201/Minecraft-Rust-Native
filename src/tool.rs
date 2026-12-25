@@ -300,6 +300,9 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         return Some((1., false));
     }
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
+    if matches!(local, "cave_vines" | "cave_vines_plant") {
+        return Some((1., true));
+    }
     if matches!(local, "azalea" | "flowering_azalea") {
         return Some((1., false));
     }
