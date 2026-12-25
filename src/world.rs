@@ -3078,6 +3078,8 @@ impl World {
                 if !crate::moss_feature::fertilize(self, h.block) {
                     return false;
                 }
+            } else if crate::pale_carpet::decode(target).is_some() {
+                if !crate::pale_carpet::fertilize(self, h.block) { return false; }
             } else if !crate::lichen_interactions::fertilize(
                 self,
                 h.block,

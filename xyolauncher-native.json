@@ -3252,5 +3252,16 @@
     "limitations": [
       "Direct moss and pale moss bone meal original feature placement only, isolated Normal diagnostic source fixture. No claim natural lush-cave or pale moss worldgen, pale carpet bone meal, all plants, complete Java or full GUI parity."
     ]
+  },
+  "sourcePaleCarpetBoneMealRuntime": {
+    "checkpoint": "18.1-dev",
+    "verifiedExeSha256": "DAABA363FEA98A132C5ABCFD4B0FF43F781EC530337ACF071F74A17A6B94E6EF",
+    "nativeTests": 292,
+    "sourceBoneMealCases": 2048,
+    "sourceValidConsumptions": 323,
+    "runtimeProof": "original_source_fixture_lower_37680_to_37689_upper_37761=true actual_right_click_item2_to1=true repeat_rejected_rng_unchanged=true save_reopen_exact_source_states_count_and_rng=true actual_Normal_diagnostic_platform_not_natural_feature=true",
+    "limitations": [
+      "Only direct source pale moss carpet bone meal growth, rejection and persistence. Isolated Normal diagnostic fixture. Natural moss generation, all flora, full vanilla graphics and GUI parity remain separate."
+    ]
   }
 }

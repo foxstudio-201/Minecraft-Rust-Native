@@ -1312,6 +1312,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_PALE_CARPET_BONEMEAL_ONLY_QA").is_some()){
+            pale_carpet_bonemeal_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing source environment")?,sky_source.as_ref().ok_or("Missing source sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
+            fs::write(dir.join("pale-carpet-bonemeal-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
         if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_MOSS_BONEMEAL_ONLY_QA").is_some()) {
             moss_bonemeal_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
             fs::write(dir.join("moss-bonemeal-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
@@ -18433,3 +18437,14 @@ unsafe fn fresh_survival_inventory_runtime_proof(cfg:&Launch,renderer:&mut Rende
 }}
 
 
+
+unsafe fn pale_carpet_bonemeal_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{use crate::ore_feature::OreRandom;unsafe{
+ let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn_survival();p.motion_position=None;p.motion_velocity=None;p.grounded=false;p.x=8.5;p.z=8.5;p.y=114.;p.yaw=0.;p.pitch=-89.;w.stream(p.x,p.z,2);w.clock.total=6000;
+ for x in 3..=13{for z in 3..=13{w.set((x,110,z),STONE);for y in 111..=116{w.set((x,y,z),AIR);}}}w.set((8,111,7),STONE);w.set((8,112,7),STONE);
+ let raw=|n|crate::source_catalog::BLOCK_BASE+n;w.set((8,111,8),raw(37680));assert_eq!(w.get(8,111,8),raw(37680));assert_eq!(w.get(8,112,8),AIR);p.set_inventory_stack(27,ItemStack::new(crate::lichen_interactions::BONE_MEAL,2));p.set_inventory_stack(28,ItemStack::new(crate::pale_carpet::START,1));p.selected=0;w.farm_random=Some(crate::farm::FarmRandom::new(123456821));let before_rng=w.farm_random;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+ let camera=|p:&mut Player|{p.x=9.6;p.z=12.1;p.y=111.15;p.yaw=-17.;p.pitch=-13.;};camera(&mut p);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-pale-carpet-bonemeal-before.bmp"),1280,720).map_err(|e|e.to_string())?;
+ p.x=8.5;p.z=8.5;p.y=113.;p.yaw=0.;p.pitch=-89.;assert_eq!(w.hit(p.eye(),p.direction(),4.5).map(|h|h.block),Some((8,111,8)));assert!(w.interact_item(&mut p,true));assert_eq!(p.inventory_stack(27).count,1);assert_eq!(w.get(8,111,8),raw(37689));assert_eq!(w.get(8,112,8),raw(37761));assert_eq!(w.farm_random,before_rng);assert_eq!(w.farm_random.unwrap().next_long()as i64,-6250282638015059712);assert!(!w.interact_item(&mut p,true));assert_eq!(p.inventory_stack(27).count,1);assert_eq!(w.farm_random,before_rng);
+ camera(&mut p);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-pale-carpet-bonemeal-grown.bmp"),1280,720).map_err(|e|e.to_string())?;let save=dir.join("pale-carpet-bonemeal-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.get(8,111,8),raw(37689));assert_eq!(w.get(8,112,8),raw(37761));assert_eq!(p.inventory_stack(27).count,1);assert_eq!(w.farm_random,before_rng);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-pale-carpet-bonemeal-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+ p.x=9.6;p.z=11.3;p.y=113.;p.pitch=-40.;p.yaw=-22.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-pale-carpet-bonemeal-elevated.bmp"),1280,720).map_err(|e|e.to_string())?;
+ fs::write(dir.join("native-pale-carpet-bonemeal-proof.txt"),"original_source_fixture_lower_37680_to_37689_upper_37761=true actual_right_click_item2_to1=true repeat_rejected_rng_unchanged=true save_reopen_exact_source_states_count_and_rng=true actual_Normal_diagnostic_platform_not_natural_feature=true").map_err(|e|e.to_string())?;Ok(())
+}}
