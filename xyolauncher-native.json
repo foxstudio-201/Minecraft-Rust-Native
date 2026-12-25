@@ -3046,5 +3046,23 @@
       "Original Windswept selector index48, sampled natural spruce and v26 save boundary; complete terrain and game content remain incomplete.",
       "Apparent suspended terrain is original Java noise/surface/carver geometry in sampled low view (48,510 cells comparison, zero structural air mismatch); 32 pre-feature air differences are short grass decoration. Six camera rays matched. Fixed native radius2 may cut terrain outside z=-256. No original view-distance parity claim."
     ]
+  },
+  "sourceFlowerForestNaturalWorldgen": {
+    "checkpoint": "17.2-dev",
+    "verifiedExeSha256": "B0705F040FFE0DAE9A86529B438914472AE250C91BB7A8A8F2ABDFDF1BBEE85F",
+    "nativeTests": 263,
+    "originalStage9Indices": [
+      22
+    ],
+    "sourceCombinedChangedCells": 102518,
+    "sourceCombinedTreeStates": 5351,
+    "sourceStage9GrassTraces": 132,
+    "actualSampledCells": 310,
+    "preservedV27BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=false natural_stage9_index=22 source_seed=2641 source_nest=(17799,65,9535) original_nest_occupants=128,600;1,600 oak_logs=23 birch_logs=7 leaves=279 exact_sampled_cells=310 queue_and_payload_save_reopen_exact=true old_v27_generator_separate=true flower_placement_and_bee_ai_deferred=true canopy_camera=unmodified_camera tree=(17801,63,9528) height=7 visible_trunk=3 lower_logs=3 visible_crown=16 eye=[17788.75, 73.0, 9531.036] full_tree_in_frame=true\n",
+    "limitations": [
+      "Original Flower Forest natural oak and birch selector and generated bee nest occupant data; flower generation and live bee AI are not part of this checkpoint.",
+      "Fixed radius-2 native mesh view limits distant visibility; no full original client render-distance parity claim."
+    ]
   }
 }

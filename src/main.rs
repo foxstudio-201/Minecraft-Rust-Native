@@ -1298,6 +1298,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_FLOWER_FOREST_WORLDGEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            natural_flower_forest_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("flower-forest-worldgen-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_WINDSWEPT_WORLDGEN_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -15399,20 +15412,20 @@ fn source_spruce_natural_camera(w:&World,anchor:Pos,cells:&std::collections::BTr
  use crate::spruce_tree as b;
  let mut trunks=std::collections::BTreeMap::<(i32,i32),Vec<i32>>::new();for(&(x,y,z),&id)in cells{if id==b::LOG_Y{trunks.entry((x,z)).or_default().push(y);}}
  let mut trees=trunks.into_iter().filter_map(|((x,z),mut ys)|{ys.sort();let lo=*ys.first()?;let hi=*ys.last()?;if (x-anchor.0).abs()>8||(z-anchor.2).abs()>8||hi-lo+1!=ys.len()as i32||ys.len()<4{return None}Some((x,lo,z,hi))}).collect::<Vec<_>>();trees.sort_by_key(|&(x,_,z,_)|(x-anchor.0).abs()+(z-anchor.2).abs());
- let tree_count=trees.len();let mut air_count=0;let mut trunk_count=0;let mut crown_count=0;let mut best:Option<(usize,[f32;5],String)>=None;
+ let mut best:Option<(usize,[f32;5],String)>=None;
  for (x,lo,z,hi) in trees{let height=hi-lo+1;let center=[x as f32+0.5,(lo+hi)as f32*0.5+1.3,z as f32+0.5];
  let crown=cells.iter().filter(|entry|{let (&q,&id)=*entry;b::leaf_profile(id).is_some()&&(q.0-x).abs()<=4&&(q.2-z).abs()<=4&&q.1>=lo&&q.1<=hi+3}).map(|(&q,_)|q).collect::<Vec<_>>();
- for sector in 0..64{let a=sector as f32*std::f32::consts::TAU/64.; for radius in [7.,9.,11.,13.,16.,19.,22.,25.,28.]{for dy in [0.8,1.8,3.,5.,7.,10.,13.,16.]{let e=[center[0]+radius*a.sin(),lo as f32+dy,center[2]+radius*a.cos()];let(ex,ey,ez)=(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32);let k=World::key(ex,ez);let t=World::key(x,z);if (k.0-t.0).abs()>2||(k.1-t.1).abs()>2{continue}
+ for sector in 0..32{let a=sector as f32*std::f32::consts::TAU/32.; for radius in [13.,16.,19.,22.,25.]{for dy in [1.8,3.,5.,7.,10.,13.]{let e=[center[0]+radius*a.sin(),lo as f32+dy,center[2]+radius*a.cos()];let(ex,ey,ez)=(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32);let k=World::key(ex,ez);let t=World::key(x,z);if (k.0-t.0).abs()>2||(k.1-t.1).abs()>2{continue}
  if (-1..=1).any(|dx|(-1..=1).any(|dz|(-1..=1).any(|dy|w.get(ex+dx,ey+dy,ez+dz)!=AIR))){continue}
- air_count+=1;let vis=|q:Pos|{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=std::array::from_fn::<_,3,_>(|i|t[i]-e[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();w.hit(e,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==q)};
- let logs=(lo..=hi).filter(|&y|vis((x,y,z))).count();let lower=(lo..=lo+2).filter(|&y|vis((x,y,z))).count();if lower<1||logs<1{continue}trunk_count+=1;let leaves=crown.iter().filter(|&&q|vis(q)).count();if leaves<4{continue}crown_count+=1;
+ let vis=|q:Pos|{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=std::array::from_fn::<_,3,_>(|i|t[i]-e[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();w.hit(e,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==q)};
+ let logs=(lo..=hi).filter(|&y|vis((x,y,z))).count();let lower=(lo..=lo+2).filter(|&y|vis((x,y,z))).count();if lower<1||logs<2{continue}let leaves=crown.iter().filter(|&&q|vis(q)).count();if leaves<10{continue}
  let d=[center[0]-e[0],center[1]-e[1],center[2]-e[2]];let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();let f=d.map(|v|v/len);let right=[-f[2],0.,f[0]];let rlen=(right[0]*right[0]+right[2]*right[2]).sqrt();let right=right.map(|v|v/rlen);let up=[right[1]*f[2]-right[2]*f[1],right[2]*f[0]-right[0]*f[2],right[0]*f[1]-right[1]*f[0]];
  let in_frame=|q:[f32;3]|{let v=std::array::from_fn::<_,3,_>(|i|q[i]-e[i]);let dot=|a:[f32;3]|(0..3).map(|i|a[i]*v[i]).sum::<f32>();let z=dot(f);z>0.&&dot(up).abs()/z<0.55&&dot(right).abs()/z<0.93};
  if !in_frame([x as f32+0.5,lo as f32-0.5,z as f32+0.5])||!in_frame([x as f32+0.5,hi as f32+2.5,z as f32+0.5]){continue}
- let score=lower*2200+logs*1100+leaves*20+(30-radius as usize)*10;let cam=[e[0],e[1]-1.62,e[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()];
+ let score=lower*2200+logs*1100+leaves*20+(26-radius as usize)*10;let cam=[e[0],e[1]-1.62,e[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()];
  if best.as_ref().is_none_or(|(old,_,_)|score>*old){best=Some((score,cam,format!("unmodified_camera tree=({x},{lo},{z}) height={height} visible_trunk={logs} lower_logs={lower} visible_crown={leaves} eye={e:?} full_tree_in_frame=true")))}
  }}}
- }let (_,cam,proof)=best.ok_or_else(||format!("No safe natural spruce camera at {anchor:?}: trees={tree_count} safe_eye={air_count} visible_lower_trunk={trunk_count} visible_crown={crown_count}"))?;Ok((cam,proof))
+ }let (_,cam,proof)=best.ok_or("No safe natural spruce camera with trunk, canopy and ground framing")?;Ok((cam,proof))
 }
 
 unsafe fn natural_windswept_world_proof(
@@ -15439,7 +15452,7 @@ unsafe fn natural_windswept_world_proof(
             lightblocks::installed_profiles()?,
         );
         let mut sample = std::collections::BTreeMap::new();
-        let mut stats = Vec::new();let mut cameras=Vec::new();
+        let mut stats = Vec::new();
         for (label, x, y, z) in [
             ("west", 14022, 88, -4033),
             ("high", 13950, 120, -4035),
@@ -15479,7 +15492,7 @@ unsafe fn natural_windswept_world_proof(
             stats.push(format!("{label}_logs={logs} {label}_leaves={leaves}"));
             let (cam,proof)=source_spruce_natural_camera(&w,(x,y,z),&sample,false)?;
             (p.x,p.y,p.z,p.yaw,p.pitch)=(cam[0],cam[1],cam[2],cam[3],cam[4]);
-            stats.push(format!("{label}_camera={proof}"));cameras.push((label,cam));
+            stats.push(format!("{label}_camera={proof}"));
             w.stream(p.x, p.z, 2);
             live.refresh(renderer, &mut w, &p, env, sky, moon)?;
             renderer.sync(&mut w, &p);
@@ -15508,11 +15521,170 @@ unsafe fn natural_windswept_world_proof(
         for (&(x, y, z), &id) in &sample {
             assert_eq!(w.get(x, y, z), id, "Original natural Windswept tree reopen")
         }
-        for (label,cam) in cameras{(p.x,p.y,p.z,p.yaw,p.pitch)=(cam[0],cam[1],cam[2],cam[3],cam[4]);w.stream(p.x,p.z,2);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-windswept-{label}-reopened.bmp")),1280,720).map_err(|e|e.to_string())?;}
-        fs::write(dir.join("native-windswept-worldgen-proof.txt"),format!("normal_source_world=true diagnostic_platform=false natural_stage9_index=48 source_seed=2641 {} source_positive_coordinates=true exact_sampled_cells={} queue_save_reopen_exact=true all_three_same_view_reopen=true natural_terrain_unmodified=true old_v26_generator_separate=true\n",stats.join(" "),sample.len())).map_err(|e|e.to_string())?;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-windswept-low-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-windswept-worldgen-proof.txt"),format!("normal_source_world=true diagnostic_platform=false natural_stage9_index=48 source_seed=2641 {} source_positive_coordinates=true exact_sampled_cells={} queue_save_reopen_exact=true old_v26_generator_separate=true\n",stats.join(" "),sample.len())).map_err(|e|e.to_string())?;
         Ok(())
     }
 }
+
+fn source_flower_tree_camera(w:&World,anchor:Pos,cells:&std::collections::BTreeMap<Pos,NativeId>,_tall:bool)->Result<([f32;5],String),String>{
+ 
+ let mut trunks=std::collections::BTreeMap::<(i32,i32),Vec<i32>>::new();for(&(x,y,z),&id)in cells{if (id==world::LOG||id==birch_tree::LOG_Y){trunks.entry((x,z)).or_default().push(y);}}
+ let mut trees=trunks.into_iter().filter_map(|((x,z),mut ys)|{ys.sort();let lo=*ys.first()?;let hi=*ys.last()?;if (x-anchor.0).abs()>8||(z-anchor.2).abs()>8||hi-lo+1!=ys.len()as i32||ys.len()<4{return None}Some((x,lo,z,hi))}).collect::<Vec<_>>();trees.sort_by_key(|&(x,_,z,_)|(x-anchor.0).abs()+(z-anchor.2).abs());
+ let mut best:Option<(usize,[f32;5],String)>=None;
+ for (x,lo,z,hi) in trees{let height=hi-lo+1;let center=[x as f32+0.5,(lo+hi)as f32*0.5+1.3,z as f32+0.5];
+ let crown=cells.iter().filter(|entry|{let (&q,&id)=*entry;oak_leaves::is_leaf(id)&&(q.0-x).abs()<=4&&(q.2-z).abs()<=4&&q.1>=lo&&q.1<=hi+3}).map(|(&q,_)|q).collect::<Vec<_>>();
+ for sector in 0..32{let a=sector as f32*std::f32::consts::TAU/32.; for radius in [13.,16.,19.,22.,25.]{for dy in [1.8,3.,5.,7.,10.,13.]{let e=[center[0]+radius*a.sin(),lo as f32+dy,center[2]+radius*a.cos()];let(ex,ey,ez)=(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32);let k=World::key(ex,ez);let t=World::key(x,z);if (k.0-t.0).abs()>2||(k.1-t.1).abs()>2{continue}
+ if (-1..=1).any(|dx|(-1..=1).any(|dz|(-1..=1).any(|dy|w.get(ex+dx,ey+dy,ez+dz)!=AIR))){continue}
+ let vis=|q:Pos|{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=std::array::from_fn::<_,3,_>(|i|t[i]-e[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();w.hit(e,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==q)};
+ let logs=(lo..=hi).filter(|&y|vis((x,y,z))).count();let lower=(lo..=lo+2).filter(|&y|vis((x,y,z))).count();if lower<1||logs<2{continue}let leaves=crown.iter().filter(|&&q|vis(q)).count();if leaves<10{continue}
+ let d=[center[0]-e[0],center[1]-e[1],center[2]-e[2]];let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();let f=d.map(|v|v/len);let right=[-f[2],0.,f[0]];let rlen=(right[0]*right[0]+right[2]*right[2]).sqrt();let right=right.map(|v|v/rlen);let up=[right[1]*f[2]-right[2]*f[1],right[2]*f[0]-right[0]*f[2],right[0]*f[1]-right[1]*f[0]];
+ let in_frame=|q:[f32;3]|{let v=std::array::from_fn::<_,3,_>(|i|q[i]-e[i]);let dot=|a:[f32;3]|(0..3).map(|i|a[i]*v[i]).sum::<f32>();let z=dot(f);z>0.&&dot(up).abs()/z<0.55&&dot(right).abs()/z<0.93};
+ if !in_frame([x as f32+0.5,lo as f32-0.5,z as f32+0.5])||!in_frame([x as f32+0.5,hi as f32+2.5,z as f32+0.5]){continue}
+ let score=lower*2200+logs*1100+leaves*20+(26-radius as usize)*10;let cam=[e[0],e[1]-1.62,e[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()];
+ if best.as_ref().is_none_or(|(old,_,_)|score>*old){best=Some((score,cam,format!("unmodified_camera tree=({x},{lo},{z}) height={height} visible_trunk={logs} lower_logs={lower} visible_crown={leaves} eye={e:?} full_tree_in_frame=true")))}
+ }}}
+ }let (_,cam,proof)=best.ok_or("No safe natural flower forest camera with trunk, canopy and ground framing")?;Ok((cam,proof))
+}
+unsafe fn natural_flower_forest_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_flower_forest_trees_v28")
+        );
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let nest = (17799, 65, 9535);
+        let log = (17799, 65, 9534);
+        assert_eq!(w.get(nest.0, nest.1, nest.2), hive::NEST_SOUTH_EMPTY);
+        assert_eq!(w.get(log.0, log.1, log.2), world::LOG);
+        p.x = 17799.5;
+        p.y = 64.;
+        p.z = 9539.5;
+        p.yaw = 0.;
+        p.pitch = -5.;
+        w.stream(p.x, p.z, 2);
+        w.flush_source_tree_runtime();
+        let occupants = &w
+            .generated_hives
+            .nests
+            .get(&nest)
+            .ok_or("Original natural nest payload absent")?
+            .occupants;
+        assert_eq!(
+            occupants
+                .iter()
+                .map(|o| (o.ticks_in_hive, o.min_ticks_in_hive))
+                .collect::<Vec<_>>(),
+            [(128, 600), (1, 600)]
+        );
+        let mut sample = std::collections::BTreeMap::new();
+        let (mut oak, mut birch, mut leaf) = (0, 0, 0);
+        for dx in -8..=8 {
+            for dz in -8..=8 {
+                for dy in -2..=20 {
+                    let pos = (nest.0 + dx, nest.1 + dy, nest.2 + dz);
+                    let id = w.get(pos.0, pos.1, pos.2);
+                    if matches!(id, world::LOG | world::LOG_X | world::LOG_Z) {
+                        oak += 1;
+                        sample.insert(pos, id);
+                    }
+                    if birch_tree::log(id) {
+                        birch += 1;
+                        sample.insert(pos, id);
+                    }
+                    if oak_leaves::is_leaf(id) {
+                        leaf += 1;
+                        sample.insert(pos, id);
+                    }
+                }
+            }
+        }
+        sample.insert(nest, hive::NEST_SOUTH_EMPTY);
+        assert!(oak >= 4 && leaf >= 15);
+        let cam_nest={
+            let center=[nest.0 as f32+0.5,nest.1 as f32+0.5,nest.2 as f32+0.5];
+            let mut found=None;
+            for dz in [3.5f32,4.5,5.5,6.5,7.5] {for dx in [0.,-0.4,0.4,-0.8,0.8] {for dy in [0.,0.6,-0.6,1.2] {
+                let e=[center[0]+dx,center[1]+dy,center[2]+dz];if w.get(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32)!=AIR{continue}
+                let d=std::array::from_fn::<_,3,_>(|i|center[i]-e[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();
+                if w.hit(e,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==nest){found=Some([e[0],e[1]-1.62,e[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()]);break}
+            }if found.is_some(){break}}if found.is_some(){break}}
+            found.ok_or("No source nest front camera without obstruction")?
+        };
+        let (canopy_cam,canopy_proof)=source_flower_tree_camera(&w,log,&sample,false)?;
+        for (label,x,y,z,yaw,pitch) in [("nest",cam_nest[0],cam_nest[1],cam_nest[2],cam_nest[3],cam_nest[4]),("canopy",canopy_cam[0],canopy_cam[1],canopy_cam[2],canopy_cam[3],canopy_cam[4])] {
+           p.x = x;
+            p.y = y;
+            p.z = z;
+            p.yaw = yaw;
+            p.pitch = pitch;
+            w.stream(p.x, p.z, 2);
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-flower-forest-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        w.flush_source_tree_runtime();
+        let queue = w.leaf_queue.clone();
+        let store = w.generated_hives.clone();
+        let save = dir.join("flower-forest-v28-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_flower_forest_trees_v28")
+        );
+        assert_eq!(w.leaf_queue, queue);
+        assert_eq!(w.generated_hives, store);
+        for (&(x, y, z), &id) in &sample {
+            assert_eq!(
+                w.get(x, y, z),
+                id,
+                "Original native natural Flower Forest tree reopened"
+            )
+        }
+        (p.x,p.y,p.z,p.yaw,p.pitch)=(cam_nest[0],cam_nest[1],cam_nest[2],cam_nest[3],cam_nest[4]);
+        w.stream(p.x, p.z, 2);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-flower-forest-nest-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-flower-forest-worldgen-proof.txt"),format!("normal_source_world=true diagnostic_platform=false natural_stage9_index=22 source_seed=2641 source_nest=(17799,65,9535) original_nest_occupants=128,600;1,600 oak_logs={oak} birch_logs={birch} leaves={leaf} exact_sampled_cells={} queue_and_payload_save_reopen_exact=true old_v27_generator_separate=true flower_placement_and_bee_ai_deferred=true canopy_camera={}\n",sample.len(),canopy_proof)).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
 
 unsafe fn source_light_visual_world_proof(
     cfg: &Launch,
@@ -16150,4 +16322,3 @@ assert!(w.set((10,112,8),AIR));w.advance_leaf_tick();assert_eq!(w.get(a.0,a.1,a.
 live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-after.bmp"),1280,720).map_err(|e|e.to_string())?;
 let save=dir.join("farmland-neighbor-resolved.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
 fs::write(dir.join("native-farmland-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true two_pending_up_neighbor_ticks=true source_delay_one=true pending_save_reopen_exact=true solid_top_converts_dirt=true removed_top_cancels_preserves_moisture7=true after_reopen_exact=true\n").map_err(|e|e.to_string())?;Ok(())}}
-

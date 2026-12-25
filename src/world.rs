@@ -3925,6 +3925,7 @@ impl World {
                         | "overworld_source_birch_trees_v25"
                         | "overworld_source_spruce_trees_v26"
                         | "overworld_source_windswept_trees_v27"
+                        | "overworld_source_flower_forest_trees_v28"
                 )
             })
             || self
@@ -4547,6 +4548,7 @@ impl World {
                     | "overworld_source_birch_trees_v25"
                     | "overworld_source_spruce_trees_v26"
                     | "overworld_source_windswept_trees_v27"
+                    | "overworld_source_flower_forest_trees_v28"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -4578,6 +4580,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4607,6 +4610,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4635,6 +4639,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4662,6 +4667,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4688,6 +4694,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4713,6 +4720,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4737,6 +4745,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4760,6 +4769,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4782,6 +4792,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4803,6 +4814,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4823,6 +4835,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4842,6 +4855,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4860,6 +4874,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ))
                     })
                     .and_then(|t| {
@@ -4877,6 +4892,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_lichen()
                         } else {
@@ -4897,6 +4913,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_large()
                         } else {
@@ -4916,6 +4933,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_cluster()
                         } else {
@@ -4934,6 +4952,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_pointed()
                         } else {
@@ -4951,6 +4970,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_freeze()
                         } else {
@@ -4967,6 +4987,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_grass()
                         } else {
@@ -4982,6 +5003,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_tall_grass()
                         } else {
@@ -4996,6 +5018,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_fern_gen()
                         } else {
@@ -5009,6 +5032,7 @@ impl World {
                                 | "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_plains_trees()
                         } else {
@@ -5021,6 +5045,7 @@ impl World {
                             "overworld_source_birch_trees_v25"
                                 | "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_birch_trees()
                         } else {
@@ -5032,6 +5057,7 @@ impl World {
                             g,
                             "overworld_source_spruce_trees_v26"
                                 | "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
                         ) {
                             t.enable_spruce_trees()
                         } else {
@@ -5039,8 +5065,19 @@ impl World {
                         }
                     })
                     .and_then(|t| {
-                        if g == "overworld_source_windswept_trees_v27" {
+                        if matches!(
+                            g,
+                            "overworld_source_windswept_trees_v27"
+                                | "overworld_source_flower_forest_trees_v28"
+                        ) {
                             t.enable_windswept_trees()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if g == "overworld_source_flower_forest_trees_v28" {
+                            t.enable_flower_forest_trees()
                         } else {
                             Ok(t)
                         }
@@ -6103,8 +6140,14 @@ impl World {
             }
             w.edits.insert((x, y, z), b);
         }
+        // Validate only recorded generated hive state. Calling get here may generate unseen neighboring origins, mutate pending leaf requests, and advance the restored queue before any exploration.
         for &p in w.generated_hives.nests.keys() {
-            if crate::hive::profile(w.get(p.0, p.1, p.2)).is_none() {
+            let recorded = w.edits.get(&p).copied().or_else(|| {
+                w.source
+                    .as_ref()
+                    .and_then(|s| s.borrow().recorded_decoration_cell(p))
+            });
+            if recorded.and_then(crate::hive::profile).is_none() {
                 return Err(invalid());
             }
         }
@@ -11103,5 +11146,132 @@ fn source_v26_border_preserved_v27_windswept_when_supplied() {
     println!(
         "source_v27_windswept_changed_states={delta} v26_border_preserved_cells={cells} pending_leaf_reopen_exact=true queue_dedup={} old_marker_preserved=true",
         queue.seq
+    );
+}
+
+#[test]
+fn source_v27_border_preserved_v28_flower_nest_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_FLOWER_FOREST_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (1111, 595);
+    let b = (1112, 595);
+    let nest = (17799, 65, 9535);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v28().unwrap());
+    assert!(
+        crate::hive::profile(fresh.get(nest.0, nest.1, nest.2)).is_some(),
+        "Actual Java flower forest nest"
+    );
+    let p = fresh.spawn();
+    let path = std::env::temp_dir().join(format!("v28-flower-nest-{}.xyo", std::process::id()));
+    fresh.save(&path, &p).unwrap();
+    let pending = std::fs::read_to_string(&path).unwrap();
+    assert!(pending.contains("overworld_source_flower_forest_trees_v28"));
+    let (mut reopened, p) = World::restore_with_source(&path, open).unwrap();
+    fresh.load_chunk(a);
+    fresh.load_chunk(b);
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(fresh.leaf_queue, reopened.leaf_queue);
+    assert_eq!(fresh.generated_hives, reopened.generated_hives);
+    let occupants = &fresh
+        .generated_hives
+        .nests
+        .get(&nest)
+        .expect("expected exact generated nest payload")
+        .occupants;
+    assert_eq!(
+        occupants
+            .iter()
+            .map(|o| (o.ticks_in_hive, o.min_ticks_in_hive))
+            .collect::<Vec<_>>(),
+        [(128, 600), (1, 600)]
+    );
+    let mut cells = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(
+                        fresh.get(x, y, z),
+                        reopened.get(x, y, z),
+                        "v28 pending reopen {x} {y} {z}"
+                    );
+                    cells += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cells, 196608);
+    reopened.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        fresh.leaf_queue.seq, reopened.leaf_queue.seq,
+        "Restoring saved hive metadata must not generate new neighboring origins"
+    );
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(fresh.generated_hives, reopened.generated_hives);
+    assert_eq!(
+        fresh.leaf_queue.seq, reopened.leaf_queue.seq,
+        "Queue sequence changed after reloading known chunks"
+    );
+    assert_eq!(fresh.leaf_queue, reopened.leaf_queue);
+    for _ in 0..3 {
+        fresh.advance_leaf_tick();
+        reopened.advance_leaf_tick();
+        assert_eq!(fresh.leaf_queue, reopened.leaf_queue);
+    }
+    assert_eq!(fresh.generated_hives, reopened.generated_hives);
+    let mut old = World::new_source(open(2641).unwrap().enable_v27().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut old_reopened, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        old_reopened
+            .source
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .generator_marker(),
+        "overworld_source_windswept_trees_v27"
+    );
+    old.load_chunk(b);
+    old_reopened.load_chunk(a);
+    old_reopened.load_chunk(b);
+    let mut delta = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let old_cell = old.get(x, y, z);
+                    assert_eq!(old_cell, old_reopened.get(x, y, z), "v27 border mismatch");
+                    let id = fresh.get(x, y, z);
+                    if crate::birch_tree::log(id)
+                        || crate::oak_leaves::is_leaf(id)
+                        || matches!(id, LOG | LOG_X | LOG_Z)
+                        || crate::hive::profile(id).is_some()
+                    {
+                        if id != old_cell {
+                            delta += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(delta > 0);
+    assert_eq!(old_reopened.get(edit.0, edit.1, edit.2), PLANK);
+    assert_eq!(old.generated_hives, old_reopened.generated_hives);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v28_flower_changed_states={delta} v27_border_preserved_cells={cells} original_nest_payload_exact=true pending_leaf_reopen_exact=true old_marker_preserved=true"
     );
 }
