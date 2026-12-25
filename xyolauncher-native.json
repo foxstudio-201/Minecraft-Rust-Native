@@ -3080,5 +3080,21 @@
     "limitations": [
       "Original lilac, rose bush, peony and lily of the valley placement and interaction; moss substrate and natural flower generation are separate pending scope."
     ]
+  },
+  "sourceForestFlowerNaturalWorldgen": {
+    "checkpoint": "17.4-dev",
+    "verifiedExeSha256": "729B128F21F3D06D5AFBD7B0649C0D0E11EC3F6BF2648B356280F6D559ADA702",
+    "nativeTests": 268,
+    "generator": "overworld source v29",
+    "sourceStage9Index": 21,
+    "sourcePlacedRuns": 640,
+    "sourceSuccessfulPlaced": 50,
+    "sourcePlacedStateCells": 2616,
+    "sourceCombinedCells": 102506,
+    "sourceFlowerCells": 64,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=false natural_stage9_index=21 source_seed=2641 source_lilac_pair=(17776,64,9523) source_sampled_flower_halves=56 queue_payload_and_flower_save_reopen_exact=true old_v28_generator_separate=true\n",
+    "limitations": [
+      "Natural tall flowers/lily in Flower Forest configured feature; other flower selectors and full Vanilla worldgen remain separate pending scopes."
+    ]
   }
 }

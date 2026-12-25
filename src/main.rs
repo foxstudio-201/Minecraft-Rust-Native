@@ -1311,6 +1311,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_FOREST_FLOWERS_WORLDGEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            natural_forest_flowers_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("forest-flowers-worldgen-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_FLOWER_FOREST_WORLDGEN_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -15843,6 +15856,114 @@ unsafe fn forest_flower_runtime_proof(
         )
         .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-forest-flower-runtime-proof.txt"),"normal_source_world=true diagnostic_platform=true original_registry_states=7 items=4 actual_right_click_placement=true vertical_section_seam_111_112=true actual_right_click_bonemeal_upper=true bone_meal_consumed_once=true one_item_drop=true source_support_removal=true save_reopen_states_items_payload_exact=true moss_block_not_playable_deferred=true natural_feature_deferred=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+mod flower_gen;
+
+unsafe fn natural_forest_flowers_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_forest_flowers_v29")
+        );
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let pair = (17776, 64, 9523);
+        let upper = (pair.0, pair.1 + 1, pair.2);
+        assert_eq!(w.get(pair.0, pair.1, pair.2), forest_flower::LILAC_LOW);
+        assert_eq!(w.get(upper.0, upper.1, upper.2), forest_flower::LILAC_UP);
+        p.x = 17776.5;
+        p.y = 63.;
+        p.z = 9527.5;
+        p.yaw = 0.;
+        p.pitch = 2.;
+        w.stream(p.x, p.z, 2);
+        w.flush_source_tree_runtime();
+        let mut sample = std::collections::BTreeMap::new();
+        for dx in -16..=16 {
+            for dz in -16..=16 {
+                for dy in -4..=12 {
+                    let pos = (pair.0 + dx, pair.1 + dy, pair.2 + dz);
+                    let id = w.get(pos.0, pos.1, pos.2);
+                    if forest_flower::is_tall(id) {
+                        sample.insert(pos, id);
+                    }
+                }
+            }
+        }
+        assert!(sample.len() > 2);
+        let mut chosen=None;
+        let center=[pair.0 as f32+0.5,pair.1 as f32+1.,pair.2 as f32+0.5];
+        for s in 0..16 {let angle=s as f32*std::f32::consts::TAU/16.;for r in [3.5,4.5,5.5,6.5]{for dy in [0.2,0.6,1.0,1.5]{let eye=[center[0]+r*angle.sin(),center[1]+dy,center[2]+r*angle.cos()];if w.get(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32)!=AIR{continue}let visible=|q:Pos|{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=std::array::from_fn::<_,3,_>(|i|t[i]-eye[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();w.hit(eye,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==q)};
+        if visible(pair)&&visible(upper){let d=std::array::from_fn::<_,3,_>(|i|center[i]-eye[i]);chosen=Some([eye[0],eye[1]-1.62,eye[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()]);break}}
+        if chosen.is_some(){break}}if chosen.is_some(){break}}
+        let cam=chosen.ok_or("No unobstructed original lilac pair camera")?;
+        for (label,x,y,z,yaw,pitch) in [("pair",cam[0],cam[1],cam[2],cam[3],cam[4]),("forest",17776.5,68.,9532.5,0.,-23.)] {
+
+            p.x = x;
+            p.y = y;
+            p.z = z;
+            p.yaw = yaw;
+            p.pitch = pitch;
+            w.stream(p.x, p.z, 2);
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-forest-flowers-{label}.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        w.flush_source_tree_runtime();
+        let queue = w.leaf_queue.clone();
+        let store = w.generated_hives.clone();
+        let save = dir.join("forest-flowers-v29-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_forest_flowers_v29")
+        );
+        assert_eq!(w.leaf_queue, queue);
+        assert_eq!(w.generated_hives, store);
+        for (&(x, y, z), &id) in &sample {
+            assert_eq!(
+                w.get(x, y, z),
+                id,
+                "Original native natural Forest flower reopened"
+            )
+        }
+        (p.x,p.y,p.z,p.yaw,p.pitch)=(cam[0],cam[1],cam[2],cam[3],cam[4]);
+        w.stream(p.x, p.z, 2);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-forest-flowers-pair-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-forest-flowers-worldgen-proof.txt"),format!("normal_source_world=true diagnostic_platform=false natural_stage9_index=21 source_seed=2641 source_lilac_pair=(17776,64,9523) source_sampled_flower_halves={} queue_payload_and_flower_save_reopen_exact=true old_v28_generator_separate=true\n",sample.len())).map_err(|e|e.to_string())?;
         Ok(())
     }
 }
