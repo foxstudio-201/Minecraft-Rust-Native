@@ -3028,5 +3028,23 @@
       "Original spruce and pine natural selectors and save boundary for tested Overworld regions; complete terrain and game content remain incomplete.",
       "Fixed radius-2 native mesh view clips distant cross-chunk canopy at render boundary; actual source trunk data verified beyond visible radius. No original render-distance parity claim."
     ]
+  },
+  "sourceWindsweptNaturalWorldgen": {
+    "checkpoint": "17.1-dev",
+    "verifiedExeSha256": "0238A3E030C558C1F5F5DCD33E3AC1792CF2B3739C62D10ABCAC8B8E08FCD43B",
+    "nativeTests": 260,
+    "originalStage9Indices": [
+      48
+    ],
+    "sourceCombinedChangedCells": 137238,
+    "sourceCombinedTreeStates": 850,
+    "sourceStage9GrassTraces": 576,
+    "actualSampledCells": 208,
+    "preservedV26BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=false natural_stage9_index=48 source_seed=2641 west_logs=6 west_leaves=78 west_camera=unmodified_camera tree=(14022,88,-4033) height=6 visible_trunk=1 lower_logs=1 visible_crown=28 eye=[14041.135, 91.0, -4028.7932] full_tree_in_frame=true high_logs=6 high_leaves=54 high_camera=unmodified_camera tree=(13950,120,-4035) height=6 visible_trunk=2 lower_logs=1 visible_crown=19 eye=[13950.5, 123.0, -4021.5] full_tree_in_frame=true low_logs=5 low_leaves=59 low_camera=unmodified_camera tree=(14162,72,-4066) height=5 visible_trunk=1 lower_logs=1 visible_crown=23 eye=[14162.5, 75.0, -4052.5] full_tree_in_frame=true source_positive_coordinates=true exact_sampled_cells=208 queue_save_reopen_exact=true all_three_same_view_reopen=true natural_terrain_unmodified=true old_v26_generator_separate=true\n",
+    "limitations": [
+      "Original Windswept selector index48, sampled natural spruce and v26 save boundary; complete terrain and game content remain incomplete.",
+      "Apparent suspended terrain is original Java noise/surface/carver geometry in sampled low view (48,510 cells comparison, zero structural air mismatch); 32 pre-feature air differences are short grass decoration. Six camera rays matched. Fixed native radius2 may cut terrain outside z=-256. No original view-distance parity claim."
+    ]
   }
 }
