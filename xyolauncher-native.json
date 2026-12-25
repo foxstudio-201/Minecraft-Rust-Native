@@ -2982,5 +2982,15 @@
     "limitations": [
       "Original giant spruce sapling 2x2 growth, source right-click and source save/reopen fixture; natural spruce forest generation, all sapling species and complete game content remain incomplete."
     ]
+  },
+  "sourceFallenSpruceFeature": {
+    "checkpoint": "16.8-dev",
+    "verifiedExeSha256": "95643FFC548658A5DCD2E7BA5C974D9B313208FEF98E4F204AB5FDC05B8931C1",
+    "nativeTests": 252,
+    "sourceRuntimeChanges": 6,
+    "runtimeProof": "source_direct_seed_minus31_scene0=true source_cells=6 horizontal_logs=4 red_mushroom=1 next_rng=8710986362378717746 save_reopen_exact=true diagnostic_platform=true natural_worldgen_deferred=true\n",
+    "limitations": [
+      "Original direct fallen spruce feature, horizontal logs, stump and red mushroom, source RNG and save/reopen fixture; natural forest distribution and complete game content remain incomplete."
+    ]
   }
 }

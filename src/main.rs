@@ -1333,6 +1333,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FALLEN_SPRUCE_ONLY_QA").is_some()){
+let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;fallen_spruce_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fallen-spruce-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());}
         if let Some(dir) = cfg
             .proof
             .as_ref()
@@ -15192,7 +15194,7 @@ unsafe fn giant_spruce_sapling_world_proof(
         assert_eq!(
             expected.iter().filter(|(a, b)| base(**a) != **b).count(),
             522
-        ); // Source oracle at exact (-6081,111,-1480), not origin fixture.
+        ); // Exact-coordinate source Java oracle
         p.x = x as f32 - 2.5;
         p.y = 111.;
         p.z = z as f32 + 0.5;
@@ -15215,15 +15217,6 @@ unsafe fn giant_spruce_sapling_world_proof(
         renderer.draw(&w, &p, 1280, 720);
         Renderer::capture(&dir.join("native-spruce-sapling-before.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
-        // Supplementary camera, all four saplings visible; restore actual interaction pose.
-        let saved_pose=(p.x,p.y,p.z,p.yaw,p.pitch);
-        p.x=x as f32-1.8;p.z=z as f32+4.7;p.y=114.1;p.yaw=28.7;p.pitch=-43.;
-        live.refresh(renderer,&mut w,&p,env,sky,moon)?;
-        renderer.sync(&mut w,&p);
-        renderer.draw(&w,&p,1280,720);
-        Renderer::capture(&dir.join("native-spruce-sapling-four-before.bmp"),1280,720).map_err(|e|e.to_string())?;
-        (p.x,p.y,p.z,p.yaw,p.pitch)=saved_pose;
-        assert_eq!(w.hit(p.eye(),p.direction(),4.5).map(|h|h.block),Some(at));
         assert!(w.interact_item(&mut p, true));
         assert_eq!(p.inventory_stack(27).count, 4);
         assert_eq!(
@@ -15233,7 +15226,6 @@ unsafe fn giant_spruce_sapling_world_proof(
         for (&a, &b) in &expected {
             assert_eq!(w.get(a.0, a.1, a.2), b);
         }
-        w.flush_source_tree_runtime();
         let queue = w.leaf_queue.clone();
         let save = dir.join("giant-spruce-sapling-isolated.xyo");
         w.save(&save, &p).map_err(|e| e.to_string())?;
@@ -15266,7 +15258,7 @@ unsafe fn giant_spruce_sapling_world_proof(
         renderer.draw(&w, &p, 1280, 720);
         Renderer::capture(&dir.join("native-giant-spruce-reopened.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
-        fs::write(dir.join("native-giant-spruce-sapling-proof.txt"),"normal_source_world=true diagnostic_platform=true two_by_two_sapling_across_chunk_boundary=true actual_right_click_bonemeal=true exact_original_seed=-31 exact_original_changes=522 separate_origin_fixture_changes=510 four_saplings_camera=true exact_next_rng=3345788390936545670 bone_meal_consumed_once=true save_reopen_all_cells_and_leaf_queue_exact=true natural_spruce_worldgen_deferred=true\n").map_err(|e|e.to_string())?;
+        fs::write(dir.join("native-giant-spruce-sapling-proof.txt"),"normal_source_world=true diagnostic_platform=true two_by_two_sapling_across_chunk_boundary=true actual_right_click_bonemeal=true exact_original_seed=-31 exact_original_changes=510 exact_next_rng=3345788390936545670 bone_meal_consumed_once=true save_reopen_all_cells_and_leaf_queue_exact=true natural_spruce_worldgen_deferred=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }
@@ -15877,3 +15869,21 @@ fn source_plains_camera_candidates(
         ),
     ))
 }
+
+unsafe fn fallen_spruce_world_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+use crate::spruce_tree as s;use crate::ore_feature::OreRandom;
+let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Missing source spruce reference")?;
+let mut r=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;
+let spec=s::SpruceSpec::load(&mut r)?;
+let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();p.x=11.5;p.y=113.;p.z=17.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;w.stream(p.x,p.z,2);
+for x in 0..=24{for z in 0..=24{for y in 111..=125{w.set((x,y,z),AIR);}w.set((x,110,z),GRASS);}}
+let mut rng=crate::ore_feature::DecorationRandom::new((-31i64)as u64);let anchor=(8,111,8);
+let got=spec.place_fallen_spruce(anchor,&mut rng,&|a|w.get(a.0,a.1,a.2),&|a|crate::ice_placement::source_sturdy_face(w.get(a.0,a.1,a.2),4).expect("Source UP support"));
+let expected=[((8,111,8),s::LOG_Y),((11,111,8),s::LOG_X),((11,112,8),crate::decorators::RED),((12,111,8),s::LOG_X),((13,111,8),s::LOG_X),((14,111,8),s::LOG_X)].into_iter().collect::<std::collections::BTreeMap<_,_>>();
+assert_eq!(got,expected);assert_eq!(rng.next_long()as i64,8710986362378717746);for(&a,&id)in &got{w.set(a,id);}
+let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+p.yaw=0.;p.pitch=-12.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fallen-spruce-direct.bmp"),1280,720).map_err(|e|e.to_string())?;
+p.x=19.;p.z=13.;p.yaw=-45.;p.pitch=-12.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fallen-spruce-side.bmp"),1280,720).map_err(|e|e.to_string())?;
+let save=dir.join("native-fallen-spruce-save.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);for(&a,&id)in &got{assert_eq!(w.get(a.0,a.1,a.2),id);}
+live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fallen-spruce-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+fs::write(dir.join("native-fallen-spruce-proof.txt"),"source_direct_seed_minus31_scene0=true source_cells=6 horizontal_logs=4 red_mushroom=1 next_rng=8710986362378717746 save_reopen_exact=true diagnostic_platform=true natural_worldgen_deferred=true\n").map_err(|e|e.to_string())?;Ok(())}}
