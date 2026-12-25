@@ -2951,5 +2951,25 @@
     "limitations": [
       "Original natural birch and old-growth birch tested sampled seeds and regions; other biome families, bee AI and all original game content are incomplete."
     ]
+  },
+  "sourceSprucePineFeature": {
+    "checkpoint": "16.6-dev",
+    "verifiedExeSha256": "EDA1873DFD0EC2A8A707001F8CDDB2113D88C7B61A030D97F5FE63E289968B27",
+    "nativeTests": 242,
+    "sourceSprucePineDirectCases": 672,
+    "sourceDirectChanges": 26004,
+    "sourceLeafLoot": 3072,
+    "sourceLeafStates": 28,
+    "sourceLeafDistance": 1176,
+    "sourceLeafPlacement": 36,
+    "sourceLeafDecay": 28,
+    "sourceShears": 28,
+    "sourceProfiles": 625,
+    "sourceAoPairs": 2343750,
+    "sourceTint": "619961",
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true source_spruce_seed=-31 exact_spruce_changes=106 source_pine_seed=462 exact_pine_changes=101 source_rng_exact=true original_spruce_tint=619961 leaf_queue_and_save_reopen_exact=true natural_spruce_worldgen_deferred=true spruce_sapling_growth_deferred=true\n",
+    "limitations": [
+      "Single-trunk spruce and pine direct features and leaf runtime verified; giant spruce, natural taiga and active bee entities remain separate."
+    ]
   }
 }

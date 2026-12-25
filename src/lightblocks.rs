@@ -1530,11 +1530,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "3f9e878ed2a0718f4a82ce30b29e18498c5828fd10d1eb6c3d9b2aaa380b4a7f",
+            "4841a379a673a36f6b79ff5c7d53f6446591ffb68cd54daa2480519dcc9c9571",
         ),
         (
             "ao-states.tsv",
-            "8d0c2dbee304f077add594dedcc0e1381ad62d5bc30dab40caa025c11428090a",
+            "d5aa1dbf78d50f4ef925aa95441c9c30c1a3b0cd2c0c8c54c2704beb7fa9b6bb",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
@@ -1559,7 +1559,7 @@ impl LocalBlockLight {
         use sha2::{Digest, Sha256};
         let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "3f9e878ed2a0718f4a82ce30b29e18498c5828fd10d1eb6c3d9b2aaa380b4a7f"
+            != "4841a379a673a36f6b79ff5c7d53f6446591ffb68cd54daa2480519dcc9c9571"
         {
             return Err("Source local block-light profile hash".into());
         }

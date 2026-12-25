@@ -22,7 +22,7 @@ pub(crate) fn item_id(name: &str) -> Option<NativeId> {
         "flint" => Some(FLINT),
         "glowstone_dust" => Some(GLOWSTONE_DUST),
         "wheat_seeds" => Some(WHEAT_SEEDS),
-        "birch_log"=>Some(crate::birch_tree::LOG_Y),"birch_leaves"=>Some(crate::birch_tree::LEAF_END),"birch_sapling"=>Some(crate::birch_tree::SAPLING_ITEM),"oak_sapling" => Some(OAK_SAPLING_ITEM),"poppy"=>Some(crate::oak_sapling::POPPY_ITEM),
+        "spruce_log"=>Some(crate::spruce_tree::LOG_Y),"spruce_leaves"=>Some(crate::spruce_tree::LEAF_END),"spruce_sapling"=>Some(crate::spruce_tree::SAPLING_ITEM),"birch_log"=>Some(crate::birch_tree::LOG_Y),"birch_leaves"=>Some(crate::birch_tree::LEAF_END),"birch_sapling"=>Some(crate::birch_tree::SAPLING_ITEM),"oak_sapling" => Some(OAK_SAPLING_ITEM),"poppy"=>Some(crate::oak_sapling::POPPY_ITEM),
         "wooden_hoe" => Some(WOODEN_HOE),
         "wheat" => Some(WHEAT_ITEM),
         "copper_ingot" => Some(COPPER_INGOT),
@@ -343,6 +343,7 @@ pub fn table_slot_pos(slot: usize) -> Option<(i32, i32)> {
 }
 
 use crate::world::NativeId;
+
 
 
 

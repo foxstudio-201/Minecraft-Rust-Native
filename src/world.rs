@@ -129,6 +129,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::hive::profile(b).is_some()
         || b == crate::oak_sapling::POPPY
         || crate::birch_tree::is_playable(b)
+        || crate::spruce_tree::is_playable(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -155,6 +156,9 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
         .chain(crate::birch_tree::LEAF_START..=crate::birch_tree::LEAF_END)
         .chain([crate::birch_tree::SAPLING_0, crate::birch_tree::SAPLING_1])
+        .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
+        .chain(crate::spruce_tree::LEAF_START..=crate::spruce_tree::LEAF_END)
+        .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1])
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -331,6 +335,15 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
     FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
+    if crate::spruce_tree::leaf_profile(b).is_some() {
+        return Some("cube/spruce_leaves".into());
+    }
+    if crate::spruce_tree::log(b) {
+        return Some(format!(
+            "cube/spruce_log/axis={}",
+            ["x", "y", "z"][(b - crate::spruce_tree::LOG_X) as usize]
+        ));
+    }
     if crate::birch_tree::leaf_profile(b).is_some() {
         return Some("cube/birch_leaves".into());
     }
@@ -439,7 +452,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 141] = [
+pub const CATALOG: [NativeId; 144] = [
     GRASS,
     DIRT,
     STONE,
@@ -581,12 +594,17 @@ pub const CATALOG: [NativeId; 141] = [
     crate::birch_tree::LOG_Y,
     crate::birch_tree::LEAF_END,
     crate::birch_tree::SAPLING_ITEM,
+    crate::spruce_tree::LOG_Y,
+    crate::spruce_tree::LEAF_END,
+    crate::spruce_tree::SAPLING_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
 }
 pub fn sapling(b: NativeId) -> bool {
-    matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1) || crate::birch_sapling::is_sapling(b)
+    matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
+        || crate::birch_sapling::is_sapling(b)
+        || crate::spruce_tree::is_sapling(b)
 }
 pub fn sapling_soil(b: NativeId) -> bool {
     crate::grass_gen::supports_short_grass(b)
@@ -1641,6 +1659,9 @@ impl World {
             .unwrap_or_else(|| self.base(x, y, z))
     }
     pub fn fertilize_oak_sapling(&mut self, p: Pos) -> bool {
+        if crate::spruce_tree::is_sapling(self.get(p.0, p.1, p.2)) {
+            return false;
+        } // Source spruce sapling growth (including giant 2x2) is deferred; never substitute oak.
         let mut rng = self
             .farm_random
             .unwrap_or_else(|| crate::farm::FarmRandom::new(self.seed));
@@ -1689,7 +1710,7 @@ impl World {
             .filter(|(_, b)| **b != AIR)
             .map(|(&p, &b)| (p, b))
             .collect::<std::collections::BTreeMap<_, _>>();
-        let requests = crate::oak_tree::source_leaf_edge_requests(&tree, &|p: Pos| {
+        let requests = crate::oak_tree::source_tree_edge_tick_requests(&tree, &|p: Pos| {
             cells
                 .get(&p)
                 .copied()
@@ -1716,9 +1737,12 @@ impl World {
                 self.dirty.insert(Self::key(x + dx, z + dz));
             }
         }
-        for p in requests {
-            let b = self.get(p.0, p.1, p.2);
-            self.leaf_queue.schedule_for(p, b);
+        for (p, b) in requests {
+            if crate::falling::gravity_block(b) {
+                self.falling.schedule(p, b);
+            } else {
+                self.leaf_queue.schedule_for(p, b);
+            }
         }
         if let Some(h) = hive {
             assert!(self.generated_hives.insert(&h));
@@ -1879,7 +1903,9 @@ impl World {
                     self.spawn_drop(
                         (x, y + 1, z),
                         ItemStack::new(
-                            if crate::birch_sapling::is_sapling(above) {
+                            if crate::spruce_tree::is_sapling(above) {
+                                crate::spruce_tree::SAPLING_ITEM
+                            } else if crate::birch_sapling::is_sapling(above) {
                                 crate::birch_tree::SAPLING_ITEM
                             } else {
                                 OAK_SAPLING_ITEM
@@ -2279,6 +2305,9 @@ impl World {
             SAPLING_STAGE0 | SAPLING_STAGE1 => return Some("oak_sapling".into()),
             crate::birch_tree::SAPLING_0 | crate::birch_tree::SAPLING_1 => {
                 return Some("birch_sapling".into());
+            }
+            crate::spruce_tree::SAPLING_0 | crate::spruce_tree::SAPLING_1 => {
+                return Some("spruce_sapling".into());
             }
             b if farmland(b) => return Some(format!("farmland/{}", b - FARMLAND_START)),
             b if wheat(b) => return Some(format!("wheat/{}", b - WHEAT_START)),
@@ -2848,6 +2877,9 @@ impl World {
                                 crate::birch_tree::LOG_Y
                                     | crate::birch_tree::LEAF_END
                                     | crate::birch_tree::SAPLING_ITEM
+                                    | crate::spruce_tree::LOG_Y
+                                    | crate::spruce_tree::LEAF_END
+                                    | crate::spruce_tree::SAPLING_ITEM
                                     | OAK_SAPLING_ITEM
                                     | ICE_CRYSTAL_ITEM
                                     | crate::lichen::LICHEN_ITEM
@@ -3048,7 +3080,10 @@ impl World {
         if crate::decorators::item(held) {
             return crate::decorators::place(self, p, h.block, h.face, held);
         }
-        if held == LEAVES || held == crate::birch_tree::LEAF_END {
+        if held == LEAVES
+            || held == crate::birch_tree::LEAF_END
+            || held == crate::spruce_tree::LEAF_END
+        {
             return crate::oak_leaves::place_species(self, h.block, h.face, held);
         }
         if held == crate::ice_block::ITEM {
@@ -3096,7 +3131,9 @@ impl World {
             h.block.1 + h.face.1,
             h.block.2 + h.face.2,
         );
-        let mut target = if held == crate::birch_tree::SAPLING_ITEM {
+        let mut target = if held == crate::spruce_tree::SAPLING_ITEM {
+            crate::spruce_tree::SAPLING_0
+        } else if held == crate::birch_tree::SAPLING_ITEM {
             crate::birch_tree::SAPLING_0
         } else if held == crate::oak_sapling::POPPY_ITEM {
             crate::oak_sapling::POPPY
@@ -3124,6 +3161,15 @@ impl World {
                     target = SLAB_TOP;
                 }
             }
+        }
+        if held == crate::spruce_tree::LOG_Y {
+            target = if h.face.0 != 0 {
+                crate::spruce_tree::LOG_X
+            } else if h.face.2 != 0 {
+                crate::spruce_tree::LOG_Z
+            } else {
+                crate::spruce_tree::LOG_Y
+            };
         }
         if held == crate::birch_tree::LOG_Y {
             target = if h.face.0 != 0 {
@@ -3236,6 +3282,19 @@ impl World {
         crate::farm::wheat_roll(b, rng)
     }
     pub fn leaf_loot_for(&mut self, b: NativeId) -> Vec<ItemStack> {
+        if crate::spruce_tree::leaf_profile(b).is_some() {
+            let seed = self.seed;
+            let rng = self
+                .random_loot
+                .entry(crate::spruce_tree::LEAF_END)
+                .or_insert_with(|| {
+                    crate::worldgen::Xoroshiro::keyed_sequence(
+                        seed,
+                        "minecraft:blocks/spruce_leaves",
+                    )
+                });
+            return crate::spruce_tree::loot_roll(rng);
+        }
         if crate::birch_tree::leaf_profile(b).is_some() {
             let seed = self.seed;
             let rng = self
@@ -3526,6 +3585,9 @@ impl World {
         rng: &mut crate::farm::FarmRandom,
         light: &crate::lightblocks::LocalBlockLight,
     ) -> Result<Option<bool>, String> {
+        if crate::spruce_tree::is_sapling(self.get(p.0, p.1, p.2)) {
+            return Ok(None);
+        }
         let (sky_rain, sky_thunder) = self.weather.sample(1.);
         let dark = crate::environment::installed_gameplay_sky()?.darken(
             0,
@@ -10181,5 +10243,181 @@ fn source_v24_border_preserved_v25_birch_pending_queue_when_supplied() {
         "source_v25_natural_birch_changed_states={delta} v24_border_preserved_cells={cells} pending_leaf_species_and_scheduled_reopen_exact=true leaf_requests_dedup={} leaf_tracking={} old_marker_preserved=true",
         queue.seq,
         queue.tracked.len()
+    );
+}
+
+#[test]
+fn source_spruce_native_lifecycle_when_supplied() {
+    let Ok(_) = std::env::var("XYO_SPRUCE_PINE_REFERENCE") else {
+        return;
+    };
+    use crate::{oak_leaves as leaf, spruce_tree as spruce};
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let loot = crate::mining::Loot::load(&mut r);
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    let dry = (15, 111, 8);
+    let wet = (16, 111, 8);
+    let log = (14, 111, 8);
+    assert!(w.set(dry, spruce::LEAF_END));
+    assert!(w.set(
+        wet,
+        spruce::leaf_id(leaf::Leaf {
+            distance: 7,
+            persistent: false,
+            wet: true
+        })
+    ));
+    assert!(w.set(log, spruce::LOG_Y));
+    let p = w.spawn();
+    let path = std::env::temp_dir().join(format!(
+        "source-spruce-leaf-seam-{}.xyo",
+        std::process::id()
+    ));
+    w.save(&path, &p).unwrap();
+    let (mut w, mut p) = World::restore(&path).unwrap();
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    w.advance_leaf_tick();
+    assert_eq!(
+        spruce::leaf_profile(w.get(dry.0, dry.1, dry.2))
+            .unwrap()
+            .distance,
+        1
+    );
+    w.advance_leaf_tick();
+    assert_eq!(
+        spruce::leaf_profile(w.get(wet.0, wet.1, wet.2)).unwrap(),
+        leaf::Leaf {
+            distance: 2,
+            persistent: false,
+            wet: true
+        }
+    );
+    assert!(w.set(log, AIR));
+    for _ in 0..20 {
+        w.advance_leaf_tick()
+    }
+    assert!(w.decay_leaf_at(dry));
+    assert!(w.decay_leaf_at(wet));
+    assert_eq!(w.get(dry.0, dry.1, dry.2), AIR);
+    assert_eq!(w.get(wet.0, wet.1, wet.2), WATER_START);
+    let before = w.random_loot.get(&spruce::LEAF_END).unwrap().words();
+    assert!(!w.random_loot.contains_key(&LEAVES));
+    assert!(!w.random_loot.contains_key(&crate::birch_tree::LEAF_END));
+    w.save(&path, &p).unwrap();
+    let (mut w, mut p) = World::restore(&path).unwrap();
+    assert_eq!(
+        w.random_loot.get(&spruce::LEAF_END).unwrap().words(),
+        before
+    );
+    w.load_chunk((0, 0));
+    let pick = (8, 111, 8);
+    w.set((8, 110, 8), STONE);
+    w.set((9, 111, 8), spruce::LOG_Y);
+    p.selected = 0;
+    p.hotbar[0] = spruce::LEAF_END;
+    p.hotbar_counts[0] = 2;
+    p.x = 8.5;
+    p.y = 113.;
+    p.z = 8.5;
+    p.yaw = 0.;
+    p.pitch = -89.;
+    assert!(
+        w.interact_item(&mut p, true),
+        "Actual spruce leaf right click"
+    );
+    assert_eq!(p.hotbar_counts[0], 1);
+    assert_eq!(
+        spruce::leaf_profile(w.get(8, 111, 8)).unwrap(),
+        leaf::Leaf {
+            distance: 1,
+            persistent: true,
+            wet: false
+        }
+    );
+    w.set((9, 111, 8), AIR);
+    w.advance_leaf_tick();
+    assert!(!w.decay_leaf_at(pick));
+    w.drops.clear();
+    p.x = 8.5;
+    p.y = 111.5 - 1.62;
+    p.z = 12.;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    p.grounded = true;
+    p.set_inventory_stack(27, ItemStack::new(crate::lichen::SHEARS, 1));
+    let mut mining = crate::mining::Controller::default();
+    assert!(mining.tick(&mut w, &mut p, true, &loot));
+    assert_eq!(p.inventory_stack(27).damage, 1);
+    assert_eq!(
+        w.drops
+            .iter()
+            .map(|d| {
+                assert_eq!(d.stack.id, spruce::LEAF_END);
+                d.stack.count as usize
+            })
+            .sum::<usize>(),
+        1
+    );
+    assert_eq!(
+        w.random_loot.get(&spruce::LEAF_END).unwrap().words(),
+        before
+    );
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "spruce_native_cross_chunk_leaf_queue=true dry_decay_air=true wet_decay_water=true species_separate_loot_rng=true save_reopen_exact=true right_click_persistent=true shears_yield_spruce=true shears_damage=1 no_loot_rng_consumption=true"
+    );
+}
+#[test]
+fn spruce_native_sapling_placement_support_and_no_wrong_growth_when_supplied() {
+    let Ok(_) = std::env::var("XYO_SPRUCE_PINE_REFERENCE") else {
+        return;
+    };
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    let p0 = (8, 111, 8);
+    w.set((8, 110, 8), GRASS);
+    let mut p = w.spawn();
+    p.x = 8.5;
+    p.y = 112.5;
+    p.z = 8.5;
+    p.yaw = 0.;
+    p.pitch = -89.;
+    p.selected = 0;
+    p.set_inventory_stack(27, ItemStack::new(crate::spruce_tree::SAPLING_ITEM, 1));
+    assert!(w.interact_item(&mut p, true));
+    assert_eq!(w.get(p0.0, p0.1, p0.2), crate::spruce_tree::SAPLING_0);
+    assert_eq!(p.inventory_stack(27).count, 0);
+    assert!(!w.fertilize_oak_sapling(p0));
+    assert_eq!(w.get(p0.0, p0.1, p0.2), crate::spruce_tree::SAPLING_0);
+    assert!(w.set((8, 110, 8), AIR));
+    assert_eq!(w.get(p0.0, p0.1, p0.2), AIR);
+    assert_eq!(
+        w.drops
+            .iter()
+            .filter(|d| d.stack.id == crate::spruce_tree::SAPLING_ITEM)
+            .map(|d| d.stack.count as usize)
+            .sum::<usize>(),
+        1
+    );
+    println!(
+        "source_spruce_sapling_item_place_support_drop=true no_oak_substitution=true spruce_growth_deferred=true"
     );
 }

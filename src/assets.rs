@@ -1056,6 +1056,11 @@ fn build_model_examples(
         "birch_sapling",
         props(&[("stage", "0")]),
     ));
+    cases.push((
+        "spruce_sapling".into(),
+        "spruce_sapling",
+        props(&[("stage", "0")]),
+    ));
     cases.push(("poppy".into(), "poppy", BTreeMap::new()));
     cases.push((
         "oak_sapling".into(),
@@ -1639,13 +1644,17 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain([crate::ice_block::BLOCK])
         .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
         .chain([crate::birch_tree::LEAF_END])
+        .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
+        .chain([crate::spruce_tree::LEAF_END])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(
             r,
             b,
             &mut tile_keys,
-            if crate::birch_tree::leaf_profile(b).is_some() {
+            if crate::spruce_tree::leaf_profile(b).is_some() {
+                [97, 153, 97]
+            } else if crate::birch_tree::leaf_profile(b).is_some() {
                 [128, 167, 85]
             } else {
                 grass

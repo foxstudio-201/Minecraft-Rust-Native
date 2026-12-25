@@ -35,8 +35,8 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "grass_block" => Some((0.600000024f32, true)),
         "dirt" => Some((0.500000000f32, true)),
         "stone" => Some((1.50000000f32, false)),
-        "oak_log"|"birch_log" => Some((2.00000000f32, true)),
-        "oak_leaves"|"birch_leaves" => Some((0.200000003f32, true)),"vine"=>Some((0.2,true)),"brown_mushroom"|"red_mushroom"=>Some((0.,true)),
+        "oak_log"|"birch_log"|"spruce_log" => Some((2.00000000f32, true)),
+        "oak_leaves"|"birch_leaves"|"spruce_leaves" => Some((0.200000003f32, true)),"vine"=>Some((0.2,true)),"brown_mushroom"|"red_mushroom"=>Some((0.,true)),
         "sand" => Some((0.500000000f32, true)),
         "oak_planks" => Some((2.00000000f32, true)),
         "bedrock" => Some((-1.00000000f32, true)),
@@ -44,7 +44,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "oak_stairs" => Some((2.00000000f32, true)),
         "oak_fence" => Some((2.00000000f32, true)),
         "short_grass" | "tall_grass" | "fern" | "large_fern" => Some((0.00000000f32, true)),
-        "oak_sapling"|"birch_sapling" => Some((0., true)),
+        "oak_sapling"|"birch_sapling"|"spruce_sapling" => Some((0., true)),
         "wheat" => Some((0., true)),
         "farmland" => Some((0.6, true)),
         "furnace" => Some((3.5, false)),
@@ -125,7 +125,7 @@ pub fn consume_placement(count: u8, success: bool) -> u8 {
 // Original loot tables read from installed JAR, deterministic hand context only; unsupported random/effect branches remain explicit.
 pub struct Loot {
     copper: bool,
-    leaf: bool,birch_leaf:bool,
+    leaf: bool,birch_leaf:bool,spruce_leaf:bool,
     tall_grass: bool,fern:bool,large_fern:bool,decorator:bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
@@ -218,7 +218,7 @@ fn entry(v: &Value, b: NativeId) -> Option<(bool, Vec<ItemStack>)> {
 }
 pub fn random_key(b: NativeId) -> Option<&'static str> {
     match b {
-        LEAVES => Some("minecraft:blocks/oak_leaves"),crate::birch_tree::LEAF_END=>Some("minecraft:blocks/birch_leaves"),
+        LEAVES => Some("minecraft:blocks/oak_leaves"),crate::birch_tree::LEAF_END=>Some("minecraft:blocks/birch_leaves"),crate::spruce_tree::LEAF_END=>Some("minecraft:blocks/spruce_leaves"),
         WHEAT_END => Some("minecraft:blocks/wheat"),
         GRAVEL => Some("minecraft:blocks/gravel"),
         DEEPSLATE_COPPER_ORE => Some("minecraft:blocks/deepslate_copper_ore"),
@@ -445,7 +445,7 @@ impl Loot {
         let mut by_tool = BTreeMap::new();
         let mut by_stone = BTreeMap::new();
         let mut by_shovel=BTreeMap::new();
-        for b in (1..=MAX_STATE).chain([crate::dripstone::BLOCK]).chain(crate::pointed::START..=crate::pointed::END).chain(crate::snowy::STATES).chain([crate::ice_block::BLOCK,crate::oak_sapling::POPPY]).chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z).chain([crate::birch_tree::SAPLING_0,crate::birch_tree::SAPLING_1]) {
+        for b in (1..=MAX_STATE).chain([crate::dripstone::BLOCK]).chain(crate::pointed::START..=crate::pointed::END).chain(crate::snowy::STATES).chain([crate::ice_block::BLOCK,crate::oak_sapling::POPPY]).chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z).chain([crate::birch_tree::SAPLING_0,crate::birch_tree::SAPLING_1]).chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z).chain([crate::spruce_tree::SAPLING_0,crate::spruce_tree::SAPLING_1]) {
             if b==crate::ice_block::BLOCK {by_state.insert(b,Some(vec![]));by_tool.insert(b,Some(vec![]));by_stone.insert(b,Some(vec![]));by_shovel.insert(b,Some(vec![]));continue}
             let name = &crate::palette::game_state(b).name;
             let Some((hard, correct)) = hardness(name) else {
@@ -547,7 +547,7 @@ impl Loot {
             .filter(|&b| random_schema(r, b) == Some(true))
             .collect();
         Self {
-            leaf: leaf_schema(r) == Some(true),birch_leaf:crate::birch_tree::leaf_loot_schema(r),
+            leaf: leaf_schema(r) == Some(true),birch_leaf:crate::birch_tree::leaf_loot_schema(r),spruce_leaf:crate::spruce_tree::leaf_loot_schema(r),
             tall_grass:crate::tall_grass::source_loot(r),fern:crate::fern::source_small_loot(r),large_fern:crate::fern::source_loot(r),decorator:crate::decorators::source_loot(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
@@ -843,7 +843,7 @@ impl Controller {
         let copper = loot.copper
             && name == "minecraft:copper_ore"
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
-        let leaf=if crate::birch_tree::leaf_profile(state).is_some(){loot.birch_leaf}else{loot.leaf&&crate::oak_leaves::is_leaf(state)};
+        let leaf=if crate::spruce_tree::leaf_profile(state).is_some(){loot.spruce_leaf}else if crate::birch_tree::leaf_profile(state).is_some(){loot.birch_leaf}else{loot.leaf&&crate::oak_leaves::is_leaf(state)};
         let decorator=crate::decorators::is_decorator(state);if decorator&&!loot.decorator{self.abort();return false}
         let wheat = loot.wheat && wheat(state);
         let canonical_state = redstone_unlit(state);
@@ -913,7 +913,7 @@ impl Controller {
                     w.spawn_drop(pos, item);
                 }
             }
-            if leaf && selected.id==crate::lichen::SHEARS {w.spawn_drop(pos,ItemStack::new(if crate::birch_tree::leaf_profile(state).is_some(){crate::birch_tree::LEAF_END}else{LEAVES},1));}else if leaf {
+            if leaf && selected.id==crate::lichen::SHEARS {w.spawn_drop(pos,ItemStack::new(crate::oak_leaves::species(state).expect("Correct leaf item species"),1));}else if leaf {
                 for item in w.leaf_loot_for(state) {
                     w.spawn_drop(pos, item);
                 }
@@ -1407,6 +1407,7 @@ fn source_underground_mining_when_supplied() {
 }
 
 use crate::world::NativeId;
+
 
 
 
