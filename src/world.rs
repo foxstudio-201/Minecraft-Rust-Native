@@ -3923,6 +3923,7 @@ impl World {
                         | "overworld_source_fern_v23"
                         | "overworld_source_plains_trees_v24"
                         | "overworld_source_birch_trees_v25"
+                        | "overworld_source_spruce_trees_v26"
                 )
             })
             || self
@@ -4543,6 +4544,7 @@ impl World {
                     | "overworld_source_fern_v23"
                     | "overworld_source_plains_trees_v24"
                     | "overworld_source_birch_trees_v25"
+                    | "overworld_source_spruce_trees_v26"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -4572,6 +4574,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4599,6 +4602,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4625,6 +4629,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4650,6 +4655,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4674,6 +4680,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4697,6 +4704,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4719,6 +4727,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4740,6 +4749,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4760,6 +4770,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4779,6 +4790,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4797,6 +4809,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4814,6 +4827,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4830,6 +4844,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ))
                     })
                     .and_then(|t| {
@@ -4845,6 +4860,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ) {
                             t.enable_lichen()
                         } else {
@@ -4863,6 +4879,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ) {
                             t.enable_large()
                         } else {
@@ -4880,6 +4897,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ) {
                             t.enable_cluster()
                         } else {
@@ -4896,6 +4914,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ) {
                             t.enable_pointed()
                         } else {
@@ -4911,6 +4930,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ) {
                             t.enable_freeze()
                         } else {
@@ -4925,6 +4945,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ) {
                             t.enable_grass()
                         } else {
@@ -4938,6 +4959,7 @@ impl World {
                                 | "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ) {
                             t.enable_tall_grass()
                         } else {
@@ -4950,6 +4972,7 @@ impl World {
                             "overworld_source_fern_v23"
                                 | "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ) {
                             t.enable_fern_gen()
                         } else {
@@ -4961,6 +4984,7 @@ impl World {
                             g,
                             "overworld_source_plains_trees_v24"
                                 | "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
                         ) {
                             t.enable_plains_trees()
                         } else {
@@ -4968,8 +4992,19 @@ impl World {
                         }
                     })
                     .and_then(|t| {
-                        if g == "overworld_source_birch_trees_v25" {
+                        if matches!(
+                            g,
+                            "overworld_source_birch_trees_v25"
+                                | "overworld_source_spruce_trees_v26"
+                        ) {
                             t.enable_birch_trees()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if g == "overworld_source_spruce_trees_v26" {
+                            t.enable_spruce_trees()
                         } else {
                             Ok(t)
                         }
@@ -10785,5 +10820,137 @@ fn source_farmland_neighbor_native_tick_save_reopen_when_supplied() {
     }
     println!(
         "source_farmland_native_up_only=true exact_delay1=true no_drop=true cancel_rechecks=true unloaded_queue_save_reopen=true typed_neighbor_queue_header85=true"
+    );
+}
+#[test]
+fn source_v25_border_preserved_v26_spruce_pending_queue_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_SPRUCE_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (886, 381);
+    let b = (887, 381);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v26().unwrap());
+    let mut found = None;
+    for x in a.0 * 16..a.0 * 16 + 16 {
+        for z in a.1 * 16..a.1 * 16 + 16 {
+            for y in 55..130 {
+                if crate::spruce_tree::log(fresh.get(x, y, z)) {
+                    found = Some((x, y, z));
+                    break;
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        if found.is_some() {
+            break;
+        }
+    }
+    let tree = found.expect("Original natural spruce in v26");
+    assert!(fresh.chunks.is_empty());
+    assert!(fresh.leaf_queue.is_empty());
+    let p = fresh.spawn();
+    let path = std::env::temp_dir().join(format!("v26-spruce-pending-{}.xyo", std::process::id()));
+    fresh.save(&path, &p).unwrap();
+    let pending = std::fs::read_to_string(&path).unwrap();
+    assert!(pending.contains("generator overworld_source_spruce_trees_v26"));
+    assert!(
+        pending
+            .lines()
+            .any(|l| l.starts_with("source_tree_leaf_request ")
+                && l.split_whitespace().count() == 7
+                && l.ends_with(&format!(" {}", crate::spruce_tree::LEAF_END)))
+    );
+    let (mut reopened, p) = World::restore_with_source(&path, open).unwrap();
+    fresh.load_chunk(a);
+    fresh.load_chunk(b);
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(fresh.leaf_queue, reopened.leaf_queue);
+    assert!(fresh.leaf_queue.tracked.len() >= 25);
+    let queue = fresh.leaf_queue.clone();
+    assert!(!queue.is_empty());
+    let mut cells = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(
+                        fresh.get(x, y, z),
+                        reopened.get(x, y, z),
+                        "v26 pending reopen at {x} {y} {z}"
+                    );
+                    cells += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cells, 196608);
+    reopened.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(reopened.leaf_queue, queue);
+    for _ in 0..3 {
+        fresh.advance_leaf_tick();
+        reopened.advance_leaf_tick();
+        assert_eq!(fresh.leaf_queue, reopened.leaf_queue);
+    }
+    assert!(crate::spruce_tree::log(
+        reopened.get(tree.0, tree.1, tree.2)
+    ));
+    let mut old = World::new_source(open(2641).unwrap().enable_v25().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut old_reopened, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        old_reopened
+            .source
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .generator_marker(),
+        "overworld_source_birch_trees_v25"
+    );
+    old.load_chunk(b);
+    old_reopened.load_chunk(a);
+    old_reopened.load_chunk(b);
+    let mut delta = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let old_cell = old.get(x, y, z);
+                    assert_eq!(
+                        old_cell,
+                        old_reopened.get(x, y, z),
+                        "v25 border cell mismatch"
+                    );
+                    let id = fresh.get(x, y, z);
+                    if crate::spruce_tree::log(id) || crate::spruce_tree::leaf_profile(id).is_some()
+                    {
+                        if id != old_cell {
+                            delta += 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(delta >= 50);
+    assert_eq!(old_reopened.get(edit.0, edit.1, edit.2), PLANK);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v26_natural_spruce_changed_states={delta} v25_border_preserved_cells={cells} pending_leaf_species_and_scheduled_reopen_exact=true leaf_requests_dedup={} leaf_tracking={} old_marker_preserved=true",
+        queue.seq,
+        queue.tracked.len()
     );
 }

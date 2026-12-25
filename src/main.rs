@@ -1298,6 +1298,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_SPRUCE_WORLDGEN_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            natural_spruce_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("spruce-worldgen-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_SPRUCE_PINE_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -1334,8 +1347,6 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
-if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FALLEN_SPRUCE_ONLY_QA").is_some()){
-let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;fallen_spruce_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fallen-spruce-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());}
 if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FARMLAND_NEIGHBOR_ONLY_QA").is_some()){
 let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;farmland_neighbor_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("farmland-neighbor-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());}
         if let Some(dir) = cfg
@@ -15197,7 +15208,7 @@ unsafe fn giant_spruce_sapling_world_proof(
         assert_eq!(
             expected.iter().filter(|(a, b)| base(**a) != **b).count(),
             522
-        ); // Exact-coordinate source Java oracle
+        ); // Exact-coordinate Java oracle
         p.x = x as f32 - 2.5;
         p.y = 111.;
         p.z = z as f32 + 0.5;
@@ -15262,6 +15273,116 @@ unsafe fn giant_spruce_sapling_world_proof(
         Renderer::capture(&dir.join("native-giant-spruce-reopened.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-giant-spruce-sapling-proof.txt"),"normal_source_world=true diagnostic_platform=true two_by_two_sapling_across_chunk_boundary=true actual_right_click_bonemeal=true exact_original_seed=-31 exact_original_changes=510 exact_next_rng=3345788390936545670 bone_meal_consumed_once=true save_reopen_all_cells_and_leaf_queue_exact=true natural_spruce_worldgen_deferred=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+unsafe fn natural_spruce_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::spruce_tree as spruce;
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_spruce_trees_v26")
+        );
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        let mut sample = std::collections::BTreeMap::new();
+        let mut stats = Vec::new();
+        let mut cameras=Vec::new();
+        for (label, x, y, z, height) in [
+            ("taiga", 9159, 72, -1274, 10),
+            ("snowy-taiga", 15, 73, -7419, 8),
+            ("old-pine", 14201, 67, 6106, 28),
+            ("old-spruce", 1747, 78, 9132, 23),
+            ("grove", -7609, 80, 6355, 10),
+        ] {
+            p.x = x as f32 + 0.5;
+            p.y = y as f32 + 1.;
+            p.z = z as f32 + 0.5;
+            w.stream(p.x, p.z, 2);
+            let (mut logs, mut leaves) = (0, 0);
+            let mut local=std::collections::BTreeMap::new();
+            for dx in -10..=10 {
+                for dz in -10..=10 {
+                    for dy in -5..=36 {
+                        let pos = (x + dx, y + dy, z + dz);
+                        let id = w.get(pos.0, pos.1, pos.2);
+                        if spruce::log(id) {
+                            logs += 1;
+                            sample.insert(pos, id); local.insert(pos,id);
+                        }
+                        if spruce::leaf_profile(id).is_some() {
+                            leaves += 1;
+                            sample.insert(pos, id); local.insert(pos,id);
+                        }
+                    }
+                }
+            }
+            if logs < 5 || leaves < 20 {
+                return Err(format!(
+                    "No verified natural spruce at {label}, logs={logs} leaves={leaves}"
+                ));
+            }
+            stats.push(format!("{label}_logs={logs} {label}_leaves={leaves}"));
+            let(camera,proof)=source_spruce_natural_camera(&w,(x,y,z),&local,height>20)?;
+            [p.x,p.y,p.z,p.yaw,p.pitch]=camera;
+            w.stream(p.x,p.z,2);
+            cameras.push((label,camera));
+            stats.push(format!("{label}_camera {proof}"));
+            live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+            renderer.sync(&mut w, &p);
+            renderer.draw(&w, &p, 1280, 720);
+            Renderer::capture(
+                &dir.join(format!("native-{label}-spruce-natural.bmp")),
+                1280,
+                720,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        w.flush_source_tree_runtime();
+        assert!(!w.leaf_queue.has_farmland_pending());
+        let queue = w.leaf_queue.clone();
+        let save = dir.join("spruce-natural-v26-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_spruce_trees_v26")
+        );
+        assert_eq!(w.leaf_queue, queue);
+        w.stream(p.x, p.z, 2);
+        assert_eq!(w.leaf_queue, queue);
+        for (&(x, y, z), &id) in &sample {
+            assert_eq!(
+                w.get(x, y, z),
+                id,
+                "Source natural spruce after save/reopen"
+            )
+        }
+        p.motion_position=None; p.motion_velocity=None;
+        for(label,camera) in cameras {
+            [p.x,p.y,p.z,p.yaw,p.pitch]=camera;
+            w.stream(p.x,p.z,2);
+            live.refresh(renderer,&mut w,&p,env,sky,moon)?;
+            renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);
+            Renderer::capture(&dir.join(format!("native-{label}-spruce-reopened.bmp")),1280,720).map_err(|e|e.to_string())?;
+        }
+        fs::write(dir.join("native-spruce-worldgen-proof.txt"),format!("normal_source_world=true diagnostic_platform=false natural_stage9_indices=44,45,46,47,49 seed=2641 {} exact_sampled_cells={} original_leaf_queue_save_reopen=true old_v25_generator_separate=true safe_source_derived_all_five_cameras=true all_five_same_view_reopen=true natural_terrain_unmodified=true\n",stats.join(" "),sample.len())).map_err(|e|e.to_string())?;
         Ok(())
     }
 }
@@ -15897,11 +16018,28 @@ let a=(8,111,8);let b=(10,111,8);let soil=FARMLAND_START+7;
 assert!(w.set(a,soil));assert!(w.set(b,soil));assert!(w.set((8,112,8),STONE));assert!(w.set((10,112,8),STONE));assert_eq!(w.get(a.0,a.1,a.2),soil);assert_eq!(w.get(b.0,b.1,b.2),soil);assert!(w.leaf_queue.has_farmland_pending());
 let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
 live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-pending.bmp"),1280,720).map_err(|e|e.to_string())?;
-let save=dir.join("farmland-neighbor-pending.xyo");let queue=w.leaf_queue.encode();w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.leaf_queue.encode(),queue);
+let save=dir.join("farmland-neighbor-pending.xyo");let queue=w.leaf_queue.encode();w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.leaf_queue.encode(),queue);
 assert!(w.set((10,112,8),AIR));w.advance_leaf_tick();assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);assert!(!w.leaf_queue.has_farmland_pending());
 live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-after.bmp"),1280,720).map_err(|e|e.to_string())?;
-(p.x,p.y,p.z,p.yaw,p.pitch)=(9.5,113.8,11.5,0.,-49.);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-after-top.bmp"),1280,720).map_err(|e|e.to_string())?;
-(p.x,p.y,p.z,p.yaw,p.pitch)=(9.5,111.1,14.5,0.,-12.);
-let save=dir.join("farmland-neighbor-resolved.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
-(p.x,p.y,p.z,p.yaw,p.pitch)=(9.5,113.8,11.5,0.,-49.);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-reopened-top.bmp"),1280,720).map_err(|e|e.to_string())?;
-fs::write(dir.join("native-farmland-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true two_pending_up_neighbor_ticks=true source_delay_one=true pending_save_reopen_exact=true solid_top_converts_dirt=true removed_top_cancels_preserves_moisture7=true after_reopen_exact=true supplementary_wet_top_same_camera=true\n").map_err(|e|e.to_string())?;Ok(())}}
+let save=dir.join("farmland-neighbor-resolved.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+fs::write(dir.join("native-farmland-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true two_pending_up_neighbor_ticks=true source_delay_one=true pending_save_reopen_exact=true solid_top_converts_dirt=true removed_top_cancels_preserves_moisture7=true after_reopen_exact=true\n").map_err(|e|e.to_string())?;Ok(())}}
+
+fn source_spruce_natural_camera(w:&World,anchor:Pos,cells:&std::collections::BTreeMap<Pos,NativeId>,tall:bool)->Result<([f32;5],String),String>{
+ use crate::spruce_tree as b;
+ let mut trunks=std::collections::BTreeMap::<(i32,i32),Vec<i32>>::new();for(&(x,y,z),&id)in cells{if id==b::LOG_Y{trunks.entry((x,z)).or_default().push(y);}}
+ let mut trees=trunks.into_iter().filter_map(|((x,z),mut ys)|{ys.sort();let lo=*ys.first()?;let hi=*ys.last()?;if hi-lo+1!=ys.len()as i32||ys.len()<(if tall{20}else{6}){return None}Some((x,lo,z,hi))}).collect::<Vec<_>>();trees.sort_by_key(|&(x,_,z,_)|(x-anchor.0).abs()+(z-anchor.2).abs());
+ let mut best:Option<(usize,[f32;5],String)>=None;
+ for (x,lo,z,hi) in trees{let height=hi-lo+1;let center=[x as f32+0.5,(lo+hi)as f32*0.5+1.3,z as f32+0.5];
+ let crown=cells.iter().filter(|entry|{let (&q,&id)=*entry;b::leaf_profile(id).is_some()&&(q.0-x).abs()<=6&&(q.2-z).abs()<=6&&q.1>=hi-8&&q.1<=hi+4}).map(|(&q,_)|q).collect::<Vec<_>>();
+ for sector in 0..32{let a=sector as f32*std::f32::consts::TAU/32.; for radius in [15.,19.,23.,27.,31.,35.]{for dy in [2.,4.,6.,9.,12.,15.,18.,22.]{let e=[center[0]+radius*a.sin(),lo as f32+dy,center[2]+radius*a.cos()];let(ex,ey,ez)=(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32);let k=World::key(ex,ez);let t=World::key(x,z);if (k.0-t.0).abs()>2||(k.1-t.1).abs()>2{continue}
+ if (-1..=1).any(|dx|(-1..=1).any(|dz|(-1..=1).any(|dy|w.get(ex+dx,ey+dy,ez+dz)!=AIR))){continue}
+ let vis=|q:Pos|{let t=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let d=std::array::from_fn::<_,3,_>(|i|t[i]-e[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();w.hit(e,d.map(|v|v/len),len+0.15).is_some_and(|h|h.block==q)};
+ let logs=(lo..=hi).filter(|&y|vis((x,y,z))).count();let lower=(lo..=lo+2).filter(|&y|vis((x,y,z))).count();if lower<2||logs<(height as usize/3){continue}let leaves=crown.iter().filter(|&&q|vis(q)).count();if leaves<12{continue}
+ let d=[center[0]-e[0],center[1]-e[1],center[2]-e[2]];let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();let f=d.map(|v|v/len);let right=[-f[2],0.,f[0]];let rlen=(right[0]*right[0]+right[2]*right[2]).sqrt();let right=right.map(|v|v/rlen);let up=[right[1]*f[2]-right[2]*f[1],right[2]*f[0]-right[0]*f[2],right[0]*f[1]-right[1]*f[0]];
+ let in_frame=|q:[f32;3]|{let v=std::array::from_fn::<_,3,_>(|i|q[i]-e[i]);let dot=|a:[f32;3]|(0..3).map(|i|a[i]*v[i]).sum::<f32>();let z=dot(f);z>0.&&dot(up).abs()/z<0.55&&dot(right).abs()/z<0.93};
+ if !in_frame([x as f32+0.5,lo as f32-0.5,z as f32+0.5])||!in_frame([x as f32+0.5,hi as f32+2.5,z as f32+0.5]){continue}
+ let score=lower*2200+logs*1100+leaves*20+(36-radius as usize)*10;let cam=[e[0],e[1]-1.62,e[2],d[0].atan2(-d[2]).to_degrees(),d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees()];
+ if best.as_ref().is_none_or(|(old,_,_)|score>*old){best=Some((score,cam,format!("unmodified_camera tree=({x},{lo},{z}) height={height} visible_trunk={logs} lower_logs={lower} visible_crown={leaves} eye={e:?} full_tree_in_frame=true")))}
+ }}}
+ }let (_,cam,proof)=best.ok_or("No safe natural spruce camera with trunk, canopy and ground framing")?;Ok((cam,proof))
+}

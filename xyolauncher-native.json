@@ -3006,5 +3006,27 @@
     "limitations": [
       "Original farmland upper-neighbor scheduled tick, solid upper face conversion/cancellation and save/reopen; complete game content remains incomplete."
     ]
+  },
+  "sourceSpruceNaturalWorldgen": {
+    "checkpoint": "17.0-dev",
+    "verifiedExeSha256": "7F8AFCC873FE7D247B4B02F6FFCAABEF2B4640ED5B340BA63EEEB88D8FB00C7F",
+    "nativeTests": 257,
+    "originalStage9Indices": [
+      44,
+      45,
+      46,
+      47,
+      49
+    ],
+    "sourceCombinedChangedCells": 139979,
+    "sourceCombinedTreeStates": 8188,
+    "sourceStage9GrassTraces": 540,
+    "actualSampledCells": 3386,
+    "preservedV25BorderCells": 196608,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=false natural_stage9_indices=44,45,46,47,49 seed=2641 taiga_logs=70 taiga_leaves=496 taiga_camera unmodified_camera tree=(9159,72,-1274) height=10 visible_trunk=9 lower_logs=3 visible_crown=39 eye=[9178.592, 87.0, -1254.4081] full_tree_in_frame=true snowy-taiga_logs=38 snowy-taiga_leaves=287 snowy-taiga_camera unmodified_camera tree=(15,73,-7419) height=8 visible_trunk=6 lower_logs=3 visible_crown=31 eye=[28.935028, 79.0, -7431.935] full_tree_in_frame=true old-pine_logs=425 old-pine_leaves=796 old-pine_camera unmodified_camera tree=(14201,67,6106) height=28 visible_trunk=22 lower_logs=3 visible_crown=42 eye=[14170.5, 89.0, 6106.5] full_tree_in_frame=true old-spruce_logs=197 old-spruce_leaves=706 old-spruce_camera unmodified_camera tree=(1747,78,9132) height=23 visible_trunk=14 lower_logs=3 visible_crown=30 eye=[1722.7512, 96.0, 9107.751] full_tree_in_frame=true grove_logs=51 grove_leaves=320 grove_camera unmodified_camera tree=(-7605,79,6355) height=10 visible_trunk=8 lower_logs=3 visible_crown=30 eye=[-7608.2065, 88.0, 6374.135] full_tree_in_frame=true exact_sampled_cells=3386 original_leaf_queue_save_reopen=true old_v25_generator_separate=true safe_source_derived_all_five_cameras=true all_five_same_view_reopen=true natural_terrain_unmodified=true\n",
+    "limitations": [
+      "Original spruce and pine natural selectors and save boundary for tested Overworld regions; complete terrain and game content remain incomplete.",
+      "Fixed radius-2 native mesh view clips distant cross-chunk canopy at render boundary; actual source trunk data verified beyond visible radius. No original render-distance parity claim."
+    ]
   }
 }

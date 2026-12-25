@@ -92,3 +92,42 @@ pub fn source_tree_edge_tick_requests(cells:&BTreeMap<Pos,NativeId>,base:&impl F
  let state=|p|cells.get(&p).copied().unwrap_or_else(||base(p));let mut requests=Vec::new();if !cells.values().any(|b|crate::oak_leaves::is_leaf(*b)){return requests}
  for(a,b)in source_tree_edge_pairs(cells){for(p,q)in[(a,b),(b,a)]{let id=state(p);if let Some(s)=crate::oak_leaves::profile(id){if crate::oak_leaves::needs_tick(s,crate::oak_leaves::neighbor_distance(state(q))){requests.push((p,crate::oak_leaves::species(id).expect("Source leaf species")))}}else if farmland(id)&&q==(p.0,p.1+1,p.2)&&crate::farmland_neighbor::schedule_for_neighbor(id,state(q),true).expect("Original farmland neighbor profile"){requests.push((p,crate::farmland_neighbor::KIND))}else if crate::falling::gravity_block(id){requests.push((p,id))}}}requests
 }
+
+// v26 source StructureTemplate.updateShapeAtEdge: update the occupied side then
+// the adjacent outside side in source face order. DoublePlantBlock may return
+// air immediately when its opposite half has just been replaced by a tree.
+// Keep the original shape boundary fixed; update the state lookup as writes occur.
+pub fn source_tree_edge_updates_with_ticks(cells:&BTreeMap<Pos,NativeId>,base:&impl Fn(Pos)->NativeId)->(BTreeMap<Pos,NativeId>,Vec<(Pos,NativeId)>){
+    let mut updates=cells.clone();let mut requests=Vec::new();
+    if !cells.values().any(|b|crate::oak_leaves::is_leaf(*b)){return(updates,requests)}
+    for(a,b)in source_tree_edge_pairs(cells){for(p,q)in[(a,b),(b,a)]{
+        let read=|pos|updates.get(&pos).copied().unwrap_or_else(||base(pos));
+        let id=read(p);let neighbor=read(q);
+        if let Some(s)=crate::oak_leaves::profile(id){
+            if crate::oak_leaves::needs_tick(s,crate::oak_leaves::neighbor_distance(neighbor)){requests.push((p,crate::oak_leaves::species(id).expect("Source leaf species")));}
+        }else if farmland(id)&&q==(p.0,p.1+1,p.2)&&crate::farmland_neighbor::schedule_for_neighbor(id,neighbor,true).expect("Original farmland neighbor profile"){
+            requests.push((p,crate::farmland_neighbor::KIND));
+        }else if crate::falling::gravity_block(id){
+            requests.push((p,id));
+        }else{
+            let pair=match id{
+                crate::fern::LOWER=>Some((crate::fern::UPPER,1)),crate::fern::UPPER=>Some((crate::fern::LOWER,-1)),
+                crate::tall_grass::LOWER=>Some((crate::tall_grass::UPPER,1)),crate::tall_grass::UPPER=>Some((crate::tall_grass::LOWER,-1)),_=>None};
+            if let Some((opposite,dy))=pair{
+                let partner=q==(p.0,p.1+dy,p.2)&&neighbor!=opposite;
+                let support=dy==1&&q==(p.0,p.1-1,p.2)&&!crate::grass_gen::supports_short_grass(neighbor);
+                if partner||support{updates.insert(p,AIR);}
+            }
+        }
+    }}(updates,requests)
+}
+#[test]fn source_tree_edge_double_plant_opposite_half_updates(){
+    for(lower,upper)in[(crate::fern::LOWER,crate::fern::UPPER),(crate::tall_grass::LOWER,crate::tall_grass::UPPER)]{
+        let p=(15,111,8);let q=(15,112,8);
+        let base=|a|if a==p{lower}else if a==q{upper}else if a==(15,110,8){GRASS}else{AIR};
+        let(upper_replaced,_)=source_tree_edge_updates_with_ticks(&BTreeMap::from([(q,crate::spruce_tree::LEAF_END)]),&base);
+        assert_eq!(upper_replaced[&p],AIR);assert_eq!(upper_replaced[&q],crate::spruce_tree::LEAF_END);
+        let(lower_replaced,_)=source_tree_edge_updates_with_ticks(&BTreeMap::from([(p,crate::spruce_tree::LEAF_END)]),&base);
+        assert_eq!(lower_replaced[&q],AIR);assert_eq!(lower_replaced[&p],crate::spruce_tree::LEAF_END);
+    }
+}
