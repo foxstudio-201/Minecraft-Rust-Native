@@ -1116,6 +1116,7 @@ impl Player {
 pub struct World {
     pub seed: u64,
     pub clock: crate::clock::Clock,
+    gameplay_light_tick: Option<i64>,
     pub weather: crate::weather::Weather,
     pub weather_rng: crate::weather::LegacyWeatherRng,
     pub revision: u64,
@@ -1341,6 +1342,7 @@ impl World {
         Self {
             seed,
             clock: Default::default(),
+            gameplay_light_tick: None,
             weather: Default::default(),
             weather_rng: crate::weather::LegacyWeatherRng::seeded(seed),
             revision: 0,
@@ -1401,6 +1403,7 @@ impl World {
         Some(self.source.as_ref()?.borrow_mut().visual_biome(x, y, z))
     }
     pub fn tick_environment(&mut self) {
+        self.gameplay_light_tick = Some(self.clock.total);
         self.clock.tick();
         self.weather.tick(true, true, &mut self.weather_rng);
     }
@@ -3444,6 +3447,43 @@ impl World {
 
     /// Original per-chunk ordering: precipitation trials before supported randomly-ticking sections.
     /// Current native subset does not claim full server RNG equivalence (other callbacks not yet ported).
+    pub fn has_sapling_random_sections(&self) -> bool {
+        self.edits
+            .iter()
+            .any(|(&(x, _, z), &b)| sapling(b) && self.chunks.contains_key(&Self::key(x, z)))
+    }
+    fn advance_sapling_with_light(
+        &mut self,
+        p: Pos,
+        rng: &mut crate::farm::FarmRandom,
+        light: &crate::lightblocks::LocalBlockLight,
+    ) -> Result<Option<bool>, String> {
+        let (sky_rain, sky_thunder) = self.weather.sample(1.);
+        let dark = crate::environment::installed_gameplay_sky()?.darken(
+            0,
+            self.gameplay_light_tick.unwrap_or(self.clock.total),
+            sky_rain,
+            sky_thunder,
+        )?;
+        let Some(raw) = light.raw_brightness(self, (p.0, p.1 + 1, p.2), dark)? else {
+            return Ok(None);
+        };
+        if let Some((cells, hive)) = crate::oak_sapling::random_growth(
+            crate::oak_sapling::installed()?,
+            p,
+            rng,
+            &|p: Pos| self.get(p.0, p.1, p.2),
+            raw,
+            self.min_y(),
+            self.max_y(),
+        ) {
+            if !self.apply_oak_feature(cells, hive) {
+                return Err("Source random sapling feature rejected its audited state plan".into());
+            }
+            return Ok(Some(true));
+        }
+        Ok(Some(false))
+    }
     pub fn advance_source_random_tick(
         &mut self,
         precip: &crate::precipitation_tick::Runtime,
@@ -3461,7 +3501,7 @@ impl World {
         let (mut freeze, mut snow, mut melt, mut deferred) = (0, 0, 0, 0);
         let mut edited = std::collections::BTreeMap::<Key, std::collections::BTreeSet<i32>>::new();
         for (&(x, y, z), &b) in &self.edits {
-            if farmland(b) || wheat(b) || redstone_lit(b) {
+            if farmland(b) || wheat(b) || redstone_lit(b) || sapling(b) {
                 edited
                     .entry(Self::key(x, z))
                     .or_default()
@@ -3516,6 +3556,13 @@ impl World {
                     if self.leaf_queue.tracked.contains(&p) && self.decay_leaf_at(p) {
                         continue;
                     }
+                    if sapling(state) {
+                        match self.advance_sapling_with_light(p, &mut rng, light)? {
+                            Some(_) => {}
+                            None => deferred += 1,
+                        }
+                        continue;
+                    }
                     if halo && (state == crate::ice_block::BLOCK || snow_layer(state).is_some()) {
                         match light.level(self, p)? {
                             Some(level) => {
@@ -3560,7 +3607,7 @@ impl World {
             .edits
             .iter()
             .filter(|&(&(x, _, z), &b)| {
-                (farmland(b) || wheat(b) || redstone_lit(b))
+                (farmland(b) || wheat(b) || redstone_lit(b) || sapling(b))
                     && self.chunks.contains_key(&Self::key(x, z))
             })
             .map(|(&(x, y, z), _)| {
@@ -3571,6 +3618,18 @@ impl World {
                 )
             })
             .collect::<std::collections::BTreeSet<_>>();
+        for &(x, y, z) in &self.leaf_queue.tracked {
+            if self.chunks.contains_key(&Self::key(x, z))
+                && crate::oak_leaves::profile(self.get(x, y, z))
+                    .is_some_and(crate::oak_leaves::decaying)
+            {
+                sections.insert((
+                    x.div_euclid(16) * 16,
+                    y.div_euclid(16) * 16,
+                    z.div_euclid(16) * 16,
+                ));
+            }
+        }
         for (&k, c) in &self.chunks {
             if !(k.0 - 1..=k.0 + 1)
                 .all(|x| (k.1 - 1..=k.1 + 1).all(|z| self.chunks.contains_key(&(x, z))))
@@ -3594,6 +3653,17 @@ impl World {
             for _ in 0..3 {
                 let p = rng.position(x, y, z);
                 let state = self.get(p.0, p.1, p.2);
+                if self.leaf_queue.tracked.contains(&p) && self.decay_leaf_at(p) {
+                    changes += 1;
+                    continue;
+                }
+                if sapling(state) {
+                    match self.advance_sapling_with_light(p, &mut rng, light)? {
+                        Some(v) => changes += usize::from(v),
+                        None => deferred += 1,
+                    }
+                    continue;
+                }
                 if state == crate::ice_block::BLOCK || snow_layer(state).is_some() {
                     match light.level(self, p)? {
                         Some(level) => {

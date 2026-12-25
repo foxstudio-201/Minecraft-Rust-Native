@@ -1701,3 +1701,190 @@ fn source_local_block_light_for_ice_when_supplied() {
         "source_local_block_light_cases=75 ice_11_10_threshold_exact=true unloaded_halo_explicit=true"
     );
 }
+
+// Reverse source sky query: full-brightness vertical sources follow the same
+// source_layers/sky_edge rules used by the verified native world light volume.
+impl LocalBlockLight {
+    pub fn sky_level(&self, w: &world::World, p: world::Pos) -> Result<Option<u8>> {
+        if p.1 >= w.max_y() {
+            return Ok(Some(15));
+        }
+        if p.1 < w.min_y() {
+            return Ok(None);
+        }
+        for x in (p.0 - 14).div_euclid(16)..=(p.0 + 14).div_euclid(16) {
+            for z in (p.2 - 14).div_euclid(16)..=(p.2 + 14).div_euclid(16) {
+                if !w.chunks.contains_key(&(x, z)) {
+                    return Ok(None);
+                }
+            }
+        }
+        let mut cutoffs = BTreeMap::new();
+        let mut cells = BTreeMap::new();
+        let mut seen = BTreeMap::new();
+        let mut queue = std::collections::BinaryHeap::new();
+        use std::cmp::Reverse;
+        seen.insert(p, 0u8);
+        queue.push(Reverse((0u8, p)));
+        let mut best = 0u8;
+        let dirs = [
+            (1, 0, 0),
+            (-1, 0, 0),
+            (0, 1, 0),
+            (0, -1, 0),
+            (0, 0, 1),
+            (0, 0, -1),
+        ];
+        while let Some(Reverse((dist, q))) = queue.pop() {
+            if seen.get(&q) != Some(&dist) {
+                continue;
+            }
+            if best >= 15 - dist {
+                break;
+            }
+            let k = (q.0, q.2);
+            let cutoff = if let Some(&v) = cutoffs.get(&k) {
+                v
+            } else {
+                let mut above = *self
+                    .by_id
+                    .get(&world::AIR)
+                    .ok_or("Missing source air light")?;
+                let mut low = w.max_y();
+                for y in (w.min_y()..w.max_y()).rev() {
+                    let pos = (q.0, y, q.2);
+                    let i = if let Some(&i) = cells.get(&pos) {
+                        i
+                    } else {
+                        let i = self.index(w, pos)?;
+                        cells.insert(pos, i);
+                        i
+                    };
+                    if sky_edge(&self.profiles[above], &self.profiles[i]) {
+                        break;
+                    }
+                    low = y;
+                    above = i;
+                }
+                cutoffs.insert(k, low);
+                low
+            };
+            if q.1 >= cutoff {
+                best = best.max(15 - dist);
+                continue;
+            }
+            if dist >= 14 {
+                continue;
+            }
+            let i = if let Some(&i) = cells.get(&q) {
+                i
+            } else {
+                let i = self.index(w, q)?;
+                cells.insert(q, i);
+                i
+            };
+            for (d, (dx, dy, dz)) in dirs.into_iter().enumerate() {
+                let n = (q.0 + dx, q.1 + dy, q.2 + dz);
+                if n.1 < w.min_y() || n.1 >= w.max_y() {
+                    continue;
+                }
+                let j = if let Some(&j) = cells.get(&n) {
+                    j
+                } else {
+                    let j = self.index(w, n)?;
+                    cells.insert(n, j);
+                    j
+                };
+                let next = dist + cost(&self.profiles[j], &self.profiles[i], d ^ 1);
+                if next >= 15 || best >= 15 - next {
+                    continue;
+                }
+                if seen.get(&n).is_none_or(|&old| next < old) {
+                    seen.insert(n, next);
+                    queue.push(Reverse((next, n)));
+                }
+            }
+        }
+        Ok(Some(best))
+    }
+    pub fn raw_brightness(
+        &self,
+        w: &world::World,
+        p: world::Pos,
+        darken: u8,
+    ) -> Result<Option<u8>> {
+        if p.0 < -30_000_000 || p.0 >= 30_000_000 || p.2 < -30_000_000 || p.2 >= 30_000_000 {
+            return Ok(Some(15));
+        }
+        let Some(s) = self.sky_level(w, p)? else {
+            return Ok(None);
+        };
+        if s == 15 && darken == 0 {
+            return Ok(Some(15));
+        }
+        let Some(b) = self.level(w, p)? else {
+            if p.1 >= w.max_y() {
+                return Ok(Some(s.saturating_sub(darken)));
+            }
+            return Ok(None);
+        };
+        Ok(Some(b.max(s.saturating_sub(darken))))
+    }
+}
+#[test]
+fn source_local_sky_light_when_supplied() {
+    let Ok(_) = std::env::var("XYO_SAPLING_RANDOM_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(std::env::var("XYO_RUNTIME_LIGHT_PROFILES").unwrap());
+    let local = LocalBlockLight::load(&dir).unwrap();
+    let mut w = world::World::new_flat(
+        2641,
+        world::FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![world::STONE; 65],
+        },
+    );
+    w.stream(8., 8., 3);
+    for x in -5..=8 {
+        for z in -5..=8 {
+            w.set((x, 12, z), world::STONE);
+        }
+    }
+    for x in 12..=16 {
+        for z in -3..=3 {
+            w.set((x, 12, z), crate::ice_block::BLOCK);
+        }
+    }
+    w.set((0, 8, 0), world::GLOWSTONE);
+    w.set((9, 12, 0), world::LEAVES);
+    w.set((17, 12, 0), world::WATER_START);
+    let volume = ProofLighting::build(&w, &dir, [[0; 3]; 256], None, (0, 0)).unwrap();
+    let mut count = 0;
+    for x in [-7, -4, 0, 4, 8, 9, 13, 15, 16, 17, 19] {
+        for z in [-2, 0, 2] {
+            for y in [8, 11, 12, 13] {
+                let p = (x, y, z);
+                let (b, s) = volume.levels(p);
+                assert_eq!(
+                    local.sky_level(&w, p).unwrap(),
+                    Some(s),
+                    "source local sky {p:?}"
+                );
+                for dark in [0, 4, 11] {
+                    assert_eq!(
+                        local.raw_brightness(&w, p, dark).unwrap(),
+                        Some(b.max(s.saturating_sub(dark))),
+                        "raw light {p:?} {dark}"
+                    );
+                }
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(local.sky_level(&w, (63, 8, 0)).unwrap(), None);
+    println!(
+        "source_local_sky_cases={count} exact_raw_brightness_with_weather_darkness=true loaded_halo_required=true"
+    );
+}

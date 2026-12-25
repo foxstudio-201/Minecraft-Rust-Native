@@ -2861,5 +2861,22 @@
       "Oak sapling right-click bone meal and original ordinary/fancy/bee nest growth and retry verified. Natural random sapling tick deferred to a separate checkpoint.",
       "Original hive occupant payload persists; bee AI/honey remains incomplete. Untouched other tree species and world generator profiles."
     ]
+  },
+  "sourceOakSaplingRandomLight": {
+    "checkpoint": "16.1-dev",
+    "verifiedExeSha256": "97398D4D8352A12F99BB801CE8FC8D1AC575A926B6A8BCE18FB7611EEA8A326B",
+    "nativeTests": 220,
+    "sourceSkyLightValues": 120002,
+    "sourceSkyLightMaxError": 0,
+    "sourceLocalSkyCases": 132,
+    "sourceSaplingRandomCases": 512,
+    "sourceStageAdvances": 24,
+    "sourceRawLightThreshold": 9,
+    "sourceRandomChance": "1/7",
+    "runtimeProof": "normal_source_world=true actual_source_random_scheduler=true diagnostic_platform=true source_seed=1 daylight_growth=true midnight_dark_no_growth=true midnight_block_light_growth=true raw_light_threshold_9=true weather_tick_before_growth=true save_reopen_exact=true samples=[(6000, false, 15, 114684108877360), (18000, false, 4, 115427488297881), (18000, true, 14, 114684108877360)]\n",
+    "limitations": [
+      "Original Minecraft day/weather sky light, local skylight and block light applied to native oak sapling random ticks. Native scheduler covers supported callbacks, not complete vanilla server.",
+      "Other tree species, biome decorators and bee AI/honey remain incomplete. No user Java world or launcher changes."
+    ]
   }
 }

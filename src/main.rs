@@ -1284,6 +1284,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_SAPLING_RANDOM_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            sapling_random_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("sapling-random-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_SAPLING_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -8806,7 +8819,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     precipitation_runtime.as_ref().unwrap(),
                                     ice_light_sampler.as_ref().unwrap(),
                                 )?;
-                            } else if w.has_frozen_random_sections() {
+                            } else if w.has_frozen_random_sections()
+                                || w.has_sapling_random_sections()
+                            {
                                 if ice_light_sampler.is_none() {
                                     ice_light_sampler = Some(lightblocks::LocalBlockLight::load(
                                         &lightblocks::installed_profiles()?,
@@ -14328,6 +14343,150 @@ unsafe fn sapling_world_proof(
         Renderer::capture(&dir.join("native-sapling-hive-reopened.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-sapling-proof.txt"),"normal_source_world=true diagnostic_platform=true source_bonemeal_actual_right_click=true seed=190 item_consumed=1 source_flower_hive=true original_occupant_timers=396_78 exact_rng=true exact_leaf_queue=true save_reopen_exact=true natural_random_sapling_tick_deferred=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+unsafe fn sapling_random_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original weather source missing")?;
+        let mut reference = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let precipitation = precipitation_tick::Runtime::installed(&mut reference)?;
+        let light = lightblocks::LocalBlockLight::load(&lightblocks::installed_profiles()?)?;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let key = (-889, -570);
+        let sy = 176;
+        let mut p = w.spawn();
+        p.x = key.0 as f32 * 16. + 8.;
+        p.z = key.1 as f32 * 16. + 8.;
+        p.y = 180.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        let mut picked = None;
+        for seed in 0..4096u64 {
+            let mut r = farm::FarmRandom::new(seed);
+            if !precipitation_tick::selected_columns(&mut r, key, 3).is_empty() {
+                continue;
+            }
+            let a = r.position(key.0 * 16, sy, key.1 * 16);
+            if r.next_int(7) != 0 {
+                continue;
+            }
+            if (a.0.rem_euclid(16) < 3)
+                || (a.0.rem_euclid(16) > 12)
+                || (a.2.rem_euclid(16) < 3)
+                || (a.2.rem_euclid(16) > 12)
+            {
+                continue;
+            }
+            picked = Some((seed, a));
+            break;
+        }
+        let (seed, a) = picked.ok_or("No source random scheduler candidate")?;
+        let (x, y, z) = a;
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                for dy in 0..=3 {
+                    w.set((x + dx, y + dy, z + dz), AIR);
+                }
+                w.set((x + dx, y - 1, z + dz), GRASS);
+            }
+        }
+        for yy in y + 4..w.max_y() {
+            if w.get(x, yy, z) != AIR {
+                w.set((x, yy, z), AIR);
+            }
+        }
+        w.set(a, SAPLING_STAGE0);
+        p.x = x as f32 + 0.5;
+        p.y = y as f32 - 1.15;
+        p.z = z as f32 + 4.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        w.clock.total = 6000;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-sapling-random-day-before.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.chunks
+            .retain(|&(cx, cz), _| (cx - key.0).abs() <= 1 && (cz - key.1).abs() <= 1);
+        assert_eq!(w.chunks.len(), 9);
+        assert!(!w.has_frozen_random_sections());
+        assert!(
+            !w.leaf_queue.tracked.iter().any(|&(x, y, z)| w
+                .chunks
+                .contains_key(&(x.div_euclid(16), z.div_euclid(16)))
+                && oak_leaves::profile(w.get(x, y, z)).is_some_and(oak_leaves::decaying)),
+            "Diagnostic source region has competing random leaf sections"
+        );
+        let mut samples = Vec::new();
+        for (time, lit, expected) in [
+            (6000, false, SAPLING_STAGE1),
+            (18000, false, SAPLING_STAGE0),
+            (18000, true, SAPLING_STAGE1),
+        ] {
+            w.set(a, SAPLING_STAGE0);
+            w.set((x + 1, y + 1, z), if lit { GLOWSTONE } else { AIR });
+            w.clock.total = time;
+            w.farm_random = Some(farm::FarmRandom::new(seed));
+            w.tick_environment();
+            let dark = environment::installed_gameplay_sky()?.darken(0, time, 0., 0.)?;
+            let raw = light
+                .raw_brightness(&w, (x, y + 1, z), dark)?
+                .ok_or("Source sapling missing light halo")?;
+            let result = w.advance_source_random_tick(&precipitation, &light)?;
+            assert_eq!(
+                w.get(x, y, z),
+                expected,
+                "Normal source scheduler: time={time} lit={lit} raw={raw} trace={result:?}"
+            );
+            assert_eq!(result.3, 0);
+            samples.push((time, lit, raw, w.farm_random.unwrap().random));
+            if time == 6000 || lit {
+                assert!(raw >= 9)
+            } else {
+                assert!(raw < 9)
+            }
+        }
+        assert_ne!(samples[0].3, samples[1].3);
+        assert_eq!(samples[0].3, samples[2].3);
+        let saved_rng = w.farm_random;
+        let save = dir.join("sapling-random-isolated.xyo");
+        w.flush_source_tree_runtime();
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, p) = World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+            .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 1);
+        assert_eq!(w.farm_random, saved_rng);
+        assert_eq!(w.get(x, y, z), SAPLING_STAGE1);
+        assert_eq!(w.get(x + 1, y + 1, z), GLOWSTONE);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-sapling-random-lit-night-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-sapling-random-proof.txt"),format!("normal_source_world=true actual_source_random_scheduler=true diagnostic_platform=true source_seed={seed} daylight_growth=true midnight_dark_no_growth=true midnight_block_light_growth=true raw_light_threshold_9=true weather_tick_before_growth=true save_reopen_exact=true samples={samples:?}\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }
