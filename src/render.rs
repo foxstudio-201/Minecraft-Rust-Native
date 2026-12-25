@@ -550,6 +550,7 @@ impl PreparedFluid {
         }
     }
 }
+struct GroundGpuItem {quads:Vec<ModelQuad>,texture_ids:Vec<u32>,tints:Vec<[u8;3]>,alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,bounds:([f32;3],[f32;3]),seed:u64}
 pub struct Renderer {
     pub fov: f64,
     source_gamma: f32,
@@ -579,6 +580,11 @@ pub struct Renderer {
     drop_fixture: Option<crate::drops::DropBody>,
     cracks: Option<[u32; 10]>,
     crack_stage: Option<(Pos, u8)>,
+    ground_models:BTreeMap<NativeId,GroundGpuItem>,
+    ground_shadow:Option<(u32,crate::fog_gl::CoreProgram,crate::shadow_support::ShadowProfiles)>,
+    ground_shadows_enabled:bool,
+    ground_animated:Vec<(u32,std::sync::Arc<crate::fluid::Animation>)>,
+    ground_tick:std::cell::Cell<Option<u64>>,
     flat_models: BTreeMap<NativeId, (u32, Vec<crate::flat::Quad>, [f32; 3])>,
     flat_ground: BTreeMap<NativeId, [f32; 3]>,
     proof_lighting: Option<crate::lightblocks::ProofLighting>,
@@ -752,6 +758,11 @@ impl Renderer {
                 cracks: None,
                 crack_stage: None,
                 stack_font: None,
+                ground_models:BTreeMap::new(),
+                ground_shadow:None,
+                ground_shadows_enabled:true,
+                ground_animated:Vec::new(),
+                ground_tick:std::cell::Cell::new(None),
                 flat_models: BTreeMap::new(),
                 flat_ground: BTreeMap::new(),
                 proof_lighting: None,
@@ -1478,6 +1489,103 @@ impl Renderer {
         else { generic_cube_key(b) }
     }
 
+    pub unsafe fn load_ground_catalog(&mut self,assets:BTreeMap<NativeId,assets::GroundItemAsset>)->Result<(),String>{unsafe{
+        let mut cache=BTreeMap::<String,u32>::new();for (id,item) in assets{let mut texture_ids=Vec::new();for tex in item.textures{let texture=if let Some(&t)=cache.get(&tex.path){t}else{let t=upload(&tex.image);glBindTexture(GL_TEXTURE_2D,t);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812f);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812f);if let Some(a)=tex.animation{self.ground_animated.push((t,a));}cache.insert(tex.path,t);t};texture_ids.push(texture);}self.ground_models.insert(id,GroundGpuItem{quads:item.quads,texture_ids,tints:item.tints,alpha:item.alpha,transform:item.transform,bounds:item.bounds,seed:item.seed});}
+        if self.ground_models.len()!=CATALOG.len(){return Err("Original source ground model GPU catalog incomplete".into())}glBindTexture(GL_TEXTURE_2D,self.tex);Ok(())
+    }}
+    /// Original source geometry and one render phase. One source atlas RenderType groups
+    /// translucent item submissions across copies and entities; the native per-sprite GL
+    /// storage only affects texture binding, not the source quad order.
+    unsafe fn draw_source_ground_phase(&self,p:&Player,drops:&[crate::drops::DropEntity],translucent:bool){unsafe{
+        use crate::ground_item_geometry as geom;
+        use crate::ground_sort::{Quad,stable_submit_order,ordinary_translucent_order};
+        let eye=p.eye();
+        let mut submits=Vec::new();
+        let mut origins=Vec::new();
+        for drop in drops {
+            let item=self.ground_models.get(&drop.stack.id).unwrap_or_else(||panic!("Missing initialized source ground item model {}",drop.stack.id));
+            if !item.alpha.iter().any(|a|a.1==translucent){continue}
+            let (lift,spin)=geom::motion(item.bounds.0[1],drop.body.age as f32,drop.bob);
+            let rel: [f32;3]=std::array::from_fn(|i|(drop.body.pos[i]-eye[i]as f64)as f32);
+            let cell=geom::light_probe(drop.body.pos);
+            let light=self.proof_lighting.as_ref().map(|l|{let(b,s)=l.levels(cell);l.sample_color(crate::lightdata::pack(if drop.fire_ticks>0{15}else{b as u32},s as u32),1.,1.)}).unwrap_or([1.;3]);
+            for offset in geom::cluster_offsets(item.seed,drop.stack.damage,drop.stack.count,item.bounds.1[2]-item.bounds.0[2]) {
+                origins.push(geom::copy_point(item.transform,[0.;3],offset,lift,spin,rel));
+                submits.push((item,rel,lift,spin,offset,light));
+            }
+        }
+        let submit_indices=if translucent{stable_submit_order(&origins)}else{(0..submits.len()).collect()};
+        let mut quads=Vec::new();
+        for k in submit_indices {let(item,rel,lift,spin,offset,_)=submits[k];
+            for(i,q)in item.quads.iter().enumerate(){if item.alpha[i].1!=translucent{continue}
+                let xyz=q.pos.map(|v|geom::copy_point(item.transform,v,offset,lift,spin,rel));
+                quads.push(Quad{copy:k,face:i,xyz});
+            }
+        }
+        if quads.is_empty(){return}
+        let order=ordinary_translucent_order(&quads,translucent&&!self.improved_transparency);
+        glPushMatrix();glLoadIdentity();glRotatef(-p.pitch,1.,0.,0.);glRotatef(p.yaw,0.,1.,0.);
+        glEnable(GL_ALPHA_TEST);glAlphaFunc(GL_GEQUAL,0.1);glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CW);
+        if translucent{glEnable(GL_BLEND);let ptr=wglGetProcAddress(c"glBlendFuncSeparate".as_ptr().cast()).expect("Original item color/alpha blend");let blend:unsafe extern "system" fn(u32,u32,u32,u32)=std::mem::transmute(ptr);blend(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);}else{glDisable(GL_BLEND);}
+        glDepthMask(1);
+        for j in order {let q=quads[j];let(item,rel,lift,spin,offset,light)=submits[q.copy];let face=&item.quads[q.face];
+            glPushMatrix();glTranslatef(rel[0],rel[1]+lift,rel[2]);glRotatef(spin.to_degrees(),0.,1.,0.);glTranslatef(offset[0],offset[1],offset[2]);
+            glBindTexture(GL_TEXTURE_2D,item.texture_ids[face.tile]);let shade=geom::project(face,item.transform,lift,spin).shade;let tint=item.tints[q.face];glColor4f(light[0]*shade*tint[0]as f32/255.,light[1]*shade*tint[1]as f32/255.,light[2]*shade*tint[2]as f32/255.,1.);
+            glBegin(GL_QUADS);for i in 0..4{let v=item.transform.point(face.pos[i],false);let uv=face.uv[i];glTexCoord2f(uv[0],uv[1]);glVertex3f(v[0],v[1],v[2]);}glEnd();glPopMatrix();
+        }
+        glDisable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDisable(GL_CULL_FACE);glFrontFace(GL_CCW);glAlphaFunc(GL_GREATER,0.5);glBindTexture(GL_TEXTURE_2D,self.tex);glPopMatrix();
+    }}
+    // Source ordinary entity-shadow material, with exact source fog ramps and view-depth
+    // offset. P*(scale*V.xyz,1) = scale*(P*V)+(1-scale)*P.col3; evaluate
+    // the equivalent expression using terrain MVP to avoid separate matrix rounding
+    // shifting coplanar receiver depth. This standard perspective matrix has only
+    // col3.z nonzero. No depth disabling or artificial Y/polygon bias.
+    // This is the vanilla core renderer, NOT a shaderpack or OIT implementation.
+    pub unsafe fn load_ground_shadow(&mut self,image:Image)->Result<(),String>{unsafe{
+        let vs=r#"#version 120
+varying vec2 uv;varying vec4 tint;varying float sphere;varying float cylinder;
+uniform vec3 cameraPosition;void main(){vec3 p=gl_Vertex.xyz-cameraPosition;float s=1.0-1.0/4096.0;vec4 c=gl_ModelViewProjectionMatrix*gl_Vertex;gl_Position=c*s;gl_Position.z+=gl_ProjectionMatrix[3][2]*(1.0-s);uv=gl_MultiTexCoord0.st;tint=gl_Color;sphere=length(p);cylinder=max(length(p.xz),abs(p.y));}"#;
+        let fs=r#"#version 120
+uniform sampler2D colorTex;uniform vec4 fogColor;uniform vec4 fogRanges;
+varying vec2 uv;varying vec4 tint;varying float sphere;varying float cylinder;
+float ramp(float x,float a,float b){if(x<=a)return 0.0;if(x>=b)return 1.0;return (x-a)/(b-a);}
+void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ramp(sphere,fogRanges.x,fogRanges.y),ramp(cylinder,fogRanges.z,fogRanges.w));gl_FragColor=vec4(mix(color.rgb,fogColor.rgb,f*fogColor.a),color.a);}"#;
+        let shader=crate::fog_gl::CoreProgram::link(vs,fs)?;
+        let tex=upload(&image);glBindTexture(GL_TEXTURE_2D,tex);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812f);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812f);glBindTexture(GL_TEXTURE_2D,self.tex);
+        self.ground_shadow=Some((tex,shader,crate::shadow_support::ShadowProfiles::installed()?));Ok(())
+    }}
+    pub fn set_ground_shadows(&mut self,enable:bool){self.ground_shadows_enabled=enable;}
+    pub fn source_ground_shadow_fog(&self)->Option<crate::atmosphere::AtmosphericFrame>{self.atmospheric}
+    pub fn source_ground_shadow_pieces(&self,w:&World,p:&Player,drop:&crate::drops::DropEntity)->Vec<crate::shadow_geometry::ShadowPiece>{
+        use crate::shadow_geometry::{self as src,Support};
+        let Some(l)=&self.proof_lighting else{return Vec::new()};
+        let Some((_,_,profiles))=&self.ground_shadow else{return Vec::new()};
+        let eye=p.eye();let pos=drop.body.pos;
+        let distance_sq=(0..3).map(|i|{let d=pos[i]-eye[i]as f64;d*d}).sum::<f64>();
+        let (rain,thunder)=w.weather.sample(1.);
+        let dark=crate::environment::installed_gameplay_sky().and_then(|sky|sky.darken(0,w.clock.total,rain,thunder)).expect("Original Overworld raw sky lighting profile");
+        // Native normal worlds are Overworld only: original dimension_type ambient_light=0.
+        src::pieces(pos,distance_sq,0.,self.ground_shadows_enabled,false,|at,below|{
+            let at=(at[0],at[1],at[2]);let below=(below[0],below[1],below[2]);
+            let (block,sky)=l.levels(at);
+            let eligible=profiles.supports(w,below).unwrap_or_else(||panic!("Missing original shadow support state {:?} at {below:?}",crate::palette::client_effective_state(w,below,w.client_render_get(below.0,below.1,below.2))));
+            Support{visible:eligible,collision_full:eligible,shape:eligible.then_some(([0.;3],[1.;3])),raw_brightness:block.max(sky.saturating_sub(dark))}
+        })
+    }
+    unsafe fn draw_source_ground_shadows(&self,w:&World,p:&Player,drops:&[crate::drops::DropEntity]){unsafe{
+        // Improved transparency entity OIT remains separate, not falsely substituted with ordinary blending.
+        if self.improved_transparency || !self.ground_shadows_enabled{return}
+        let Some((tex,shader,_))=&self.ground_shadow else{return};let Some(frame)=self.atmospheric else{return};
+        let eye=p.eye();glPushMatrix();glLoadIdentity();glRotatef(-p.pitch,1.,0.,0.);glRotatef(p.yaw,0.,1.,0.);glTranslatef(-eye[0],-eye[1],-eye[2]);
+        glDisable(GL_FOG);glDisable(GL_ALPHA_TEST);glEnable(GL_BLEND);glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CCW);glDepthMask(0);glDepthFunc(GL_LEQUAL);
+        let ptr=wglGetProcAddress(c"glBlendFuncSeparate".as_ptr().cast()).expect("Original shadow color/alpha blend");let blend:unsafe extern "system" fn(u32,u32,u32,u32)=std::mem::transmute(ptr);blend(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+        shader.bind();shader.i("colorTex",0);shader.v3("cameraPosition",eye);shader.v4("fogColor",frame.color);shader.v4("fogRanges",[frame.ranges.environmental_start,frame.ranges.environmental_end,frame.ranges.distance_start,frame.ranges.distance_end]);glBindTexture(GL_TEXTURE_2D,*tex);
+        for drop in drops{for piece in self.source_ground_shadow_pieces(w,p,drop){glColor4f(1.,1.,1.,piece.alpha as f32/255.);glBegin(GL_QUADS);for v in piece.vertices{glTexCoord2f(v.uv[0],v.uv[1]);let world:[f32;3]=std::array::from_fn(|i|(drop.body.pos[i]+v.pos[i]as f64)as f32);glVertex3f(world[0],world[1],world[2]);}glEnd();}}
+        shader.end();glDepthMask(1);glDisable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDisable(GL_CULL_FACE);glFrontFace(GL_CCW);glEnable(GL_ALPHA_TEST);glEnable(GL_FOG);glBindTexture(GL_TEXTURE_2D,self.tex);glPopMatrix();
+    }}
+    pub fn source_ground_model_count(&self)->usize{self.ground_models.len()}
+    pub fn source_ground_probe(&self,body:&crate::drops::DropEntity)->Option<((u8,u8),[f32;3])>{let l=self.proof_lighting.as_ref()?;let c=crate::ground_item_geometry::light_probe(body.body.pos);let(b,s)=l.levels(c);Some(((b,s),l.sample_color(crate::lightdata::pack(if body.fire_ticks>0{15}else{b as u32},s as u32),1.,1.)))}
+    unsafe fn update_ground_tick(&self,tick:u64){if self.ground_tick.get()==Some(tick){return}self.ground_tick.set(Some(tick));unsafe{glPixelStorei(GL_UNPACK_ALIGNMENT,1);for (tex,a) in &self.ground_animated{let rgba=a.interpolated_rgba(tick);glBindTexture(GL_TEXTURE_2D,*tex);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,a.width as i32,a.height as i32,GL_RGBA,GL_UNSIGNED_BYTE,rgba.as_ptr().cast());}glBindTexture(GL_TEXTURE_2D,self.tex);}}
     pub unsafe fn load_flat(&mut self, assets: &[crate::flat::FlatAsset]) {
         unsafe {
             for a in assets {
@@ -1537,6 +1645,7 @@ impl Renderer {
     pub unsafe fn draw_without_hud(&self, w: &World, p: &Player, width: i32, height: i32) {
         unsafe {
             self.update_atlas_tick(self.qa_atlas_tick.get().unwrap_or(w.clock.game_time as u64));
+            self.update_ground_tick(self.qa_atlas_tick.get().unwrap_or(w.clock.game_time as u64));
             let (width, height) = (width.max(1), height.max(1));
             glEnable(GL_DEPTH_TEST);
             glDepthFunc(GL_LEQUAL);
@@ -1797,7 +1906,15 @@ impl Renderer {
                 fire_ticks: 0,
                 tick_count: 0,
             });
-            for drop in w.drops.iter().copied().chain(fixture) {
+            // Original ordinary phase: solid item quads precede all translucent item quads.
+            // Prototype legacy path remains only when no source catalog was loaded.
+            if !self.ground_models.is_empty() {
+                let drops=w.drops.iter().copied().chain(fixture).collect::<Vec<_>>();
+                self.draw_source_ground_phase(p,&drops,false);
+                self.draw_source_ground_shadows(w,p,&drops);
+                self.draw_source_ground_phase(p,&drops,true);
+            }
+            for drop in w.drops.iter().copied().chain(fixture).filter(|_|self.ground_models.is_empty()) {
                 let body = drop.body;
                 let age = body.age as f32;
                 let bob = drop.bob;
@@ -2918,6 +3035,7 @@ impl Renderer {
     }
     pub unsafe fn dispose(&self) {
         unsafe {
+            if let Some((tex,_,_))=&self.ground_shadow{glDeleteTextures(1,tex);}
             glDeleteTextures(1, &self.tex);
             if self.leaf_tex != 0 {
                 glDeleteTextures(1, &self.leaf_tex);

@@ -3295,5 +3295,24 @@
     "limitations": [
       "Only source item vertical movement, mud, powder snow, fluid fall distance and supported plain vine centerline ray, and persisted fields. Source global ID/RNG allocation, overlap escape, cave vines, full original ground rendering, death and all entity physics are deferred. Actual screenshots are an isolated Normal diagnostic platform, not natural worldgen."
     ]
+  },
+  "sourceGroundCatalogRuntime": {
+    "checkpoint": "18.2.2-dev",
+    "verifiedExeSha256": "D64833AC611B065079CA7DFE9AADD349BC11211C888F5675378C9354491B2D6A",
+    "nativeTests": 310,
+    "sourceGroundModels": 162,
+    "originalMeshQuads": 3743,
+    "actualQDropPickup": 162,
+    "actualSourceImageComparisons": 162,
+    "actualShadowComparisons": 2,
+    "originalShadowProfiles": 807,
+    "sourceOverlapTicks": 2268,
+    "sourceOverlapRngChecks": 324,
+    "actualOverlapTicks": 26,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true all_original_ground_models=162 actual_Q_drop_and_pickup_exact=162 fixed_source_age10_bob0_3_render_diagnostic=true original_ground_baselines=162 no_item_icon_fallback=true pack_subset_diagnostic=false source_catalog_models_loaded=162",
+    "escapeProof": "normal_source_world=true diagnostic_item_escape=true seeded_original_north_partial_mud_cases=2 exact_xyz_velocity_fall_flags_ticks26=true exact_source_nextLong2=true actual_overlap_save_reopen_persisted_fields_exact=true transient_noPhysics_rng_reset=true original_global_rng_allocator_deferred=true",
+    "limitations": [
+      "Original ordinary item ground models and source-defined shadows; actual fixed age/bob pose diagnostic, no full client/OIT/render parity. Exact scoped escape from overlapping blocks with original seeded RNG; global entity ID/RNG allocator deferred. Future inventory death rule not enabled."
+    ]
   }
 }

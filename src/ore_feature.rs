@@ -144,7 +144,7 @@ pub fn fixture_base(p: Pos, mode:u8) -> NativeId {
     }
     if y < 0 { 2 } else { 1 }
 }
-fn mth_sin(a: f64) -> f32 {
+pub(crate) fn mth_sin(a: f64) -> f32 {
     let i = ((a * 10430.378350470453 + 0.5) as i64 & 65535) as f64;
     (i * std::f64::consts::TAU / 65536.).sin() as f32
 }

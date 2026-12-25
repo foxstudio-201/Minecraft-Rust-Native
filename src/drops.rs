@@ -14,6 +14,9 @@ pub struct DropBody {
     // Original finalMovementsThisTick is transient; skip cadence replays its effects.
     pub last_motion_start:Option<[f64;3]>,
     pub last_motion_z_first:bool,
+    pub last_motion_axis_dependent:bool,
+    pub no_physics:bool,
+    pub escape_random:crate::farm::FarmRandom,
     pub age: u16,
     pub delay: u16,
     pub phase: u8,
@@ -28,9 +31,9 @@ impl DropBody {
     }
     // Exact dry full-block source fixture; liquids and arbitrary block interactions are not enabled here.
     pub fn dry_tick(&mut self, shapes: &[Bounds], friction: f32) {
-        let old=self.pos[1];if self.motion_tick(shapes, friction, None){self.finish_fall(old,false,false,1.);}else if let Some(start)=self.last_motion_start{self.finish_fall(start[1],false,false,1.);}
+        let old=self.pos[1];if self.motion_tick(shapes, friction, None,None){self.finish_fall(old,false,false,1.);}else if let Some(start)=self.last_motion_start{self.finish_fall(start[1],false,false,1.);}
     }
-    fn motion_tick(&mut self, shapes: &[Bounds], friction: f32, fluid: Option<f64>) -> bool {
+    fn motion_tick(&mut self, shapes: &[Bounds], friction: f32, fluid: Option<f64>,world:Option<&World>) -> bool {
         if self.delay > 0 && self.delay != 32767 {
             self.delay -= 1;
         }
@@ -44,6 +47,7 @@ impl DropBody {
             self.velocity[1] -= 0.04;
         }
 
+        if let Some(w)=world{self.source_escape_collision(w);}else{self.no_physics=false;}
         let age = self.age + 1;
         let mut effects=false;
         if !self.grounded
@@ -53,8 +57,8 @@ impl DropBody {
         {
             effects=true;self.last_motion_start=Some(self.pos);
             let mut requested=self.velocity;
-            if self.powder_stuck{for i in 0..3{requested[i]*=crate::powder::STUCK[i];}self.powder_stuck=false;self.velocity=[0.;3];}
-            self.last_motion_z_first=requested[0].abs()<requested[2].abs();let mut moved = sweep(self.bounds(), requested, shapes);
+            if !self.no_physics&&self.powder_stuck{for i in 0..3{requested[i]*=crate::powder::STUCK[i];}self.powder_stuck=false;self.velocity=[0.;3];}
+            self.last_motion_z_first=requested[0].abs()<requested[2].abs();self.last_motion_axis_dependent=!self.no_physics;if self.no_physics{for i in 0..3{self.pos[i]+=requested[i];}}else{let mut moved = sweep(self.bounds(), requested, shapes);
             // Source shape collision skips the floor for horizontal sweeps when the
             // item bottom is at/above its top, even for sub-epsilon requested drift.
             let bottom = self.pos[1] + moved[1];
@@ -75,6 +79,7 @@ impl DropBody {
                     self.velocity[i] = 0.;
                 }
             }
+            }
             let horizontal = if self.grounded {
                 0.98f32 * friction
             } else {
@@ -88,6 +93,21 @@ impl DropBody {
             }
         }
         self.age = age;effects
+    }
+    // Original 26.4.1 server ItemEntity.tick noPhysics uses noCollision on its
+    // deflated bounding box after gravity/buoyancy and before movement cadence.
+    // Current Native block context only; full entity/world-border collision parity deferred.
+    fn source_escape_collision(&mut self,w:&World){
+        let mut bb=self.bounds();for i in 0..3{bb.min[i]+=1.0e-7;bb.max[i]-=1.0e-7;}
+        let shapes=crate::collision::drop_groups(w,bb,self.pos[1],self.fall_distance);
+        self.no_physics=shapes.iter().any(|b|(0..3).all(|i|bb.max[i]>b.min[i]&&bb.min[i]<b.max[i]));
+        if !self.no_physics{return}
+        // Original moveTowardsClosestSpace(x, centerY, z), NORTH/SOUTH/WEST/EAST/UP;
+        // strict first nearest non-full neighbor, fallback UP. LegacyRandomSource state
+        // is an independent transient native entity seed; original global allocator deferred.
+        let p=[self.pos[0],self.pos[1]+0.125,self.pos[2]];let cell=p.map(|v|v.floor()as i32);let frac:[f64;3]=std::array::from_fn(|i|p[i]-cell[i]as f64);let dirs=[(2usize,-1i32),(2,1),(0,-1),(0,1),(1,1)];let(mut chosen,mut nearest)=((1usize,1i32),f64::MAX);
+        for (axis,sign) in dirs{let mut n=cell;n[axis]+=sign;let boxes=w.collision_boxes((n[0],n[1],n[2]));if source_no_context_full_collision(&boxes){continue}let dist=if sign>0{1.-frac[axis]}else{frac[axis]};if dist<nearest{nearest=dist;chosen=(axis,sign);}}
+        let speed=crate::ore_feature::OreRandom::next_float(&mut self.escape_random)*0.2f32+0.1f32;for v in &mut self.velocity{*v*=0.75;}self.velocity[chosen.0]=(chosen.1 as f32*speed)as f64;
     }
     fn finish_fall(&mut self,old_y:f64,powder:bool,reset:bool,multiplier:f64){
         // Source PowderSnowBlock.makeStuckInBlock resets fall distance before
@@ -124,12 +144,12 @@ impl DropBody {
         }
         if self.powder_stuck{for i in 0..3{displacement[i]*=crate::powder::STUCK[i];}}
         let shapes = crate::collision::drop_groups(w, self.bounds().expanded(displacement), self.pos[1], self.fall_distance);
-        let effects=self.motion_tick(&shapes, friction, fluid);
+        let effects=self.motion_tick(&shapes, friction, fluid,Some(w));
         // Original ItemEntity.tick branch without motion also calls
         // applyEffectsFromBlocksForLastMovements. A grounded powder item can acquire
         // stuckSpeedMultiplier during skipped ticks before its scheduled movement.
         let last=if effects{Some((old,old_bounds))}else{self.last_motion_start.map(|start|(start,Bounds{min:[start[0]-0.125,start[1],start[2]-0.125],max:[start[0]+0.125,start[1]+0.25,start[2]+0.125]}))};
-        if let Some((start,bounds))=last{let (powder,water,reset)=source_inside_contacts(w,bounds,start,self.pos,old_fall,self.last_motion_z_first);let factor=if water||info.water{0.}else if info.lava{0.5}else{1.};self.finish_fall(start[1],powder,reset,factor);}
+        if !self.no_physics{if let Some((start,bounds))=last{let (powder,water,reset)=source_inside_contacts(w,bounds,start,self.pos,old_fall,self.last_motion_z_first,self.last_motion_axis_dependent);let factor=if water||info.water{0.}else if info.lava{0.5}else{1.};self.finish_fall(start[1],powder,reset,factor);}}
         let info =
             crate::travel::immersion_bounds(w, self.pos, self.velocity, self.bounds(), 0.125, true);
         for i in 0..3 {
@@ -137,6 +157,9 @@ impl DropBody {
         }
         info
     }
+}
+fn source_no_context_full_collision(boxes:&[Option<Box3>])->bool{
+ let v=boxes.iter().flatten().collect::<Vec<_>>();if v.is_empty(){return false}if v.iter().any(|(a,b)|(0..3).any(|i|a[i]<0.||b[i]>1.)){return false}let axes:[Vec<f32>;3]=std::array::from_fn(|i|{let mut points=vec![0.,1.];for (a,b) in &v{points.extend([a[i],b[i]]);}points.sort_by(f32::total_cmp);points.dedup();points});for x in axes[0].windows(2){for y in axes[1].windows(2){for z in axes[2].windows(2){let pt=[(x[0]+x[1])*0.5,(y[0]+y[1])*0.5,(z[0]+z[1])*0.5];if !v.iter().any(|(a,b)|(0..3).all(|i|a[i]<=pt[i]&&b[i]>=pt[i])){return false}}}}true
 }
 fn source_is_resetting_block(id:NativeId)->bool{crate::decorators::vine(id).is_some()}
 // Source Entity.onInsideBlock FALL_DAMAGE_RESETTING uses VoxelShape.clip on Movement.from/to,
@@ -152,17 +175,18 @@ fn source_full_shape_ray_clip(from:[f64;3],to:[f64;3],at:[f64;3])->bool{
 // (Y first, then XZ or ZX). A full inside-shape candidate is visited once per movement;
 // only its first segment can invoke onInsideBlock. Source endpoint AABB deflation
 // is exactly the promoted 1e-5f; axis-swept rectangle covers the ordinary item path.
-fn source_resetting_tag_ray(w:&World,old:[f64;3],now:[f64;3],z_first:bool)->bool{
+fn source_resetting_tag_ray(w:&World,old:[f64;3],now:[f64;3],z_first:bool)->bool{source_resetting_tag_motion(w,old,now,z_first,true)}
+fn source_resetting_tag_motion(w:&World,old:[f64;3],now:[f64;3],z_first:bool,axis_dependent:bool)->bool{
  let mut from=old;let mut visited=std::collections::HashSet::new();let order=if z_first{[1,2,0]}else{[1,0,2]};let eps=9.999999747378752e-6f64;
- for axis in order{let mut to=from;to[axis]=now[axis];if from==to{continue}let low=[from[0].min(to[0])-0.125+eps,from[1].min(to[1])+eps,from[2].min(to[2])-0.125+eps];let high=[from[0].max(to[0])+0.125-eps,from[1].max(to[1])+0.25-eps,from[2].max(to[2])+0.125-eps];
+ let steps=if axis_dependent{3}else{1};for step in 0..steps{let mut to=from;if axis_dependent{let axis=order[step];to[axis]=now[axis];}else{to=now;}if from==to{continue}let low=[from[0].min(to[0])-0.125+eps,from[1].min(to[1])+eps,from[2].min(to[2])-0.125+eps];let high=[from[0].max(to[0])+0.125-eps,from[1].max(to[1])+0.25-eps,from[2].max(to[2])+0.125-eps];
   for x in low[0].floor()as i32..=high[0].floor()as i32{for y in low[1].floor()as i32..=high[1].floor()as i32{for z in low[2].floor()as i32..=high[2].floor()as i32{let id=w.get(x,y,z);if source_is_resetting_block(id)&&visited.insert((x,y,z))&&source_full_shape_ray_clip(from,to,[x as f64,y as f64,z as f64]){return true}}}}from=to;
  }false
 }
 // Original Entity.collidedWithShapeMovingFrom / AABB.collidedAlongVector: test the
 // swept entity bounds against inside fluid/powder shape. Collision contact itself
 // at the powder fall-height top is not an inside-volume overlap.
-fn source_inside_contacts(w:&World,old_bounds:Bounds,old:[f64;3],now:[f64;3],old_fall:f64,z_first:bool)->(bool,bool,bool){
- let delta:[f64;3]=std::array::from_fn(|i|now[i]-old[i]);let broad=old_bounds.expanded(delta);let mut powder=false;let mut water=false;let reset=source_resetting_tag_ray(w,old,now,z_first);
+fn source_inside_contacts(w:&World,old_bounds:Bounds,old:[f64;3],now:[f64;3],old_fall:f64,z_first:bool,axis_dependent:bool)->(bool,bool,bool){
+ let delta:[f64;3]=std::array::from_fn(|i|now[i]-old[i]);let broad=old_bounds.expanded(delta);let mut powder=false;let mut water=false;let reset=source_resetting_tag_motion(w,old,now,z_first,axis_dependent);
  let overlaps=|b:Bounds|{let(mut lo,mut hi)=(0f64,1f64);for i in 0..3{if delta[i]==0.{if old_bounds.max[i]<=b.min[i]||old_bounds.min[i]>=b.max[i]{return false;}}else{let a=(b.min[i]-old_bounds.max[i])/delta[i];let z=(b.max[i]-old_bounds.min[i])/delta[i];lo=lo.max(a.min(z));hi=hi.min(a.max(z));if lo>=hi{return false;}}}lo<hi};
  for x in broad.min[0].floor()as i32..=broad.max[0].floor()as i32{for y in broad.min[1].floor()as i32..=broad.max[1].floor()as i32{for z in broad.min[2].floor()as i32..=broad.max[2].floor()as i32{let id=w.get(x,y,z);let at=[x as f64,y as f64,z as f64];
   if id==POWDER_SNOW{let h=crate::powder::collision_height(old_fall,now[1]-y as f64,false,false,false,false);let h=if h==0.{1.}else{h};powder|=overlaps(Bounds{min:at,max:[at[0]+1.,at[1]+h,at[2]+1.]});}
@@ -180,18 +204,8 @@ pub struct DropEntity {
     pub fire_ticks: u16,
     pub tick_count: u32,
 }
-pub fn supported_item(id: NativeId) -> bool {
-    // Source ground cube model only in this checkpoint. Other item model types must
-    // not be silently replaced with a cube.
-    item_valid(id)
-        && (crate::flat::is_flat(id)
-            || matches!(
-                id,
-                GRASS | DIRT | STONE | LOG | LEAVES | SAND | PLANK | BEDROCK
-            )
-            || id==SNOW_START
-            || generic_cube_key(id).is_some())
-}
+pub fn supported_item(id: NativeId) -> bool { id!=AIR && item_valid(id) }
+
 pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> DropEntity {
     // Block.popResource position and ItemEntity constructor velocity distributions.
     // Native RNG stream is isolated; Java's world-wide RNG sequence is not yet reproduced.
@@ -215,7 +229,7 @@ pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> Drop
             grounded: false,
             fall_distance: 0.,
             powder_stuck:false,
-            last_motion_start:None,last_motion_z_first:false,
+            last_motion_start:None,last_motion_z_first:false,last_motion_axis_dependent:true,no_physics:false,escape_random:crate::farm::FarmRandom::new(seed ^ sequence.wrapping_mul(0x9e3779b97f4a7c15)),
             age: 0,
             delay: 10,
             phase: (sequence % 4) as u8,
@@ -358,7 +372,7 @@ impl DropEntity {
                 grounded,
                 fall_distance,
                 powder_stuck:false,
-                last_motion_start:None,last_motion_z_first:false,
+                last_motion_start:None,last_motion_z_first:false,last_motion_axis_dependent:true,no_physics:false,escape_random:crate::farm::FarmRandom::new(0),
                 age,
                 delay,
                 phase,
@@ -376,7 +390,7 @@ impl DropEntity {
 pub(crate) fn reset_reopened_runtime(drops:&mut[DropEntity])->u64{
  static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(1);
  let first=NEXT.fetch_add(drops.len()as u64,std::sync::atomic::Ordering::Relaxed);
- for(i,d)in drops.iter_mut().enumerate(){d.tick_count=0;d.body.phase=((first+i as u64)%4)as u8;d.body.powder_stuck=false;d.body.last_motion_start=None;d.body.last_motion_z_first=false;}first
+ for(i,d)in drops.iter_mut().enumerate(){d.tick_count=0;d.body.phase=((first+i as u64)%4)as u8;d.body.powder_stuck=false;d.body.last_motion_start=None;d.body.last_motion_z_first=false;d.body.last_motion_axis_dependent=true;d.body.no_physics=false;d.body.escape_random=crate::farm::FarmRandom::new((first+i as u64)^0x9e3779b97f4a7c15);}first
 }
 pub fn try_pickup(body: DropBody, p: &mut Player, stack: ItemStack) -> ItemStack {
     if body.delay != 0 || p.health <= 0. {
@@ -435,7 +449,7 @@ pub fn verify(path: &Path) -> Result<String, String> {
         grounded: false,
         fall_distance: 0.,
         powder_stuck:false,
-        last_motion_start:None,last_motion_z_first:false,
+        last_motion_start:None,last_motion_z_first:false,last_motion_axis_dependent:true,no_physics:false,escape_random:crate::farm::FarmRandom::new(0),
         age: 0,
         delay: 10,
         phase: 0,
@@ -473,7 +487,7 @@ pub fn verify(path: &Path) -> Result<String, String> {
                     grounded: false,
                     fall_distance: 0.,
                     powder_stuck:false,
-                    last_motion_start:None,last_motion_z_first:false,
+                    last_motion_start:None,last_motion_z_first:false,last_motion_axis_dependent:true,no_physics:false,escape_random:crate::farm::FarmRandom::new(0),
                     age: 0,
                     delay: 10,
                 };
@@ -558,7 +572,7 @@ pub fn verify_wet(path: &Path) -> Result<String, String> {
         grounded: false,
         fall_distance: 0.,
         powder_stuck:false,
-        last_motion_start:None,last_motion_z_first:false,
+        last_motion_start:None,last_motion_z_first:false,last_motion_axis_dependent:true,no_physics:false,escape_random:crate::farm::FarmRandom::new(0),
         age: 0,
         delay: 10,
         phase: 0,
@@ -618,7 +632,7 @@ pub fn verify_wet(path: &Path) -> Result<String, String> {
                     grounded: false,
                     fall_distance: 0.,
                     powder_stuck:false,
-                    last_motion_start:None,last_motion_z_first:false,
+                    last_motion_start:None,last_motion_z_first:false,last_motion_axis_dependent:true,no_physics:false,escape_random:crate::farm::FarmRandom::new(0),
                     age: 0,
                     delay: 10,
                 };
@@ -1116,4 +1130,11 @@ fn source_original_inside_shape_centerline_ray_and_plain_vine_actual_when_suppli
  for row in std::str::from_utf8(&b).unwrap().lines(){let v=row.split('\t').collect::<Vec<_>>();if v[0]!="R"{continue}assert_eq!(v.len(),14);assert_eq!(v[12],"AABB[0.0, 0.0, 0.0] -> [1.0, 1.0, 1.0]");assert_eq!(v[13],"false");let f=|i:usize|v[i].parse::<f64>().unwrap();let from=[f(3),f(4),f(5)];let to=[f(6),f(7),f(8)];let clip=source_full_shape_ray_clip(from,to,[8.,114.,8.]);assert_eq!(clip,v[9]=="true","Original VoxelShape.clip source mismatch {row}");raw+=1;if v[1]!="vine"{continue}
   let axis=(0..3).filter(|&i|from[i]!=to[i]).count();let reset=if axis<=1{axial+=1;let got=source_resetting_tag_ray(&w,from,to,false);assert_eq!(got,clip,"Actual plain vine axial tag mismatch {row}");got}else{diagonal+=1;clip};let mut d=spawn_block((8,111,8),ItemStack::new(DIRT,1),0,2641);d.body.pos=to;d.body.fall_distance=3.;d.body.finish_fall(from[1],false,reset,1.);let err=(d.body.fall_distance-f(11)).abs();max=max.max(err);assert!(err<2e-8,"Original Entity.applyEffectsFromBlocks fall mismatch {row} actual {}",d.body.fall_distance);if !clip&&from[0]>=7.875&&from[0]<8.&&from[1]>114.{grazing+=1;assert!(d.body.fall_distance>=3.);}
  }assert_eq!((raw,axial,diagonal),(819,268,5));assert!(grazing>0);println!("source_original_full_shape_clip_rows819_plain_vine_axial268_direct_diagonal5_grazing_no_reset=true max_fall_error={max}");
+}
+#[test]
+fn source_actual_item_no_physics_seeded_xyz_and_rng_when_supplied(){
+ use sha2::{Digest,Sha256};use crate::ore_feature::OreRandom;let Ok(path)=std::env::var("XYO_ITEM_RAY_SOURCE_REFERENCE")else{return};let b=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&b)),"18A3B593911541FBF4A79D8C7C803B05D2A4A120B07F96B14FCB266278172535");let mut w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;175]});let mut d=spawn_block((8,111,8),ItemStack::new(DIRT,1),0,2641);let mut scenario=String::new();let(mut ticks,mut rng_cases,mut overlap,mut maxerr)=(0,0,0,0f64);
+ for row in std::str::from_utf8(&b).unwrap().lines(){let v=row.split('\t').collect::<Vec<_>>();let f=|i:usize|v[i].parse::<f64>().unwrap();if matches!(v[0],"N"|"G")&&v[1].starts_with("ceiling"){continue}match v[0]{"R"=>continue,"N"=>{assert_eq!(v.len(),17);let phase=v[2].parse::<u8>().unwrap();let seed=v[3].parse::<u64>().unwrap();let t=v[5].parse::<u32>().unwrap();if t==0{w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;175]});for x in 5..=11{for z in 5..=11{w.edits.insert((x,110,z),STONE);for y in 111..=119{w.edits.insert((x,y,z),AIR);}}}let p=(8,114,8);{if v[1]!="air"{w.edits.insert(p,STONE);}if matches!(v[1],"blocked"|"partial"){for (x,y,z)in [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)]{w.edits.insert((8+x,114+y,8+z),STONE);}}if v[1]=="partial"{w.edits.insert((8,114,7),MUD);}}
+ d=spawn_block((8,111,8),ItemStack::new(DIRT,1),phase as u64,2641);d.body.pos=[f(6),f(7),f(8)];d.body.velocity=[f(9),f(10),f(11)];d.body.fall_distance=f(12);d.body.delay=0;d.body.escape_random=crate::farm::FarmRandom::new(seed);scenario=v[1].into();}else{d.life_tick(&w,false);}assert_eq!(scenario,v[1]);assert_eq!(d.tick_count,t);assert_eq!(d.body.grounded,v[13]=="true","Ground state mismatch {row}");assert_eq!(d.body.no_physics,v[14]=="true","Source noPhysics mismatch {row} native {:?}",d.body);for i in 0..3{for(got,want)in [(d.body.pos[i],f(i+6)),(d.body.velocity[i],f(i+9))]{let e=(got-want).abs();maxerr=maxerr.max(e);assert!(e<2e-8,"Original seeded XYZ mismatch {row}, native {:?} index{i} got{got} expected{want}",d.body)}}let e=(d.body.fall_distance-f(12)).abs();maxerr=maxerr.max(e);assert!(e<2e-8,"Original seeded fallDistance mismatch {row} native {:?}",d.body);assert_eq!(v[16],"false");ticks+=1;overlap+=usize::from(d.body.no_physics);},"G"=>{assert_eq!(v.len(),8);assert_eq!(scenario,v[1]);assert!(v[5].ends_with("LegacyRandomSource"));let seed=v[3].parse::<u64>().unwrap();let calls=v[7].parse::<usize>().unwrap();let mut expect=crate::farm::FarmRandom::new(seed);for _ in 0..calls{expect.next_float();}assert_eq!(d.body.escape_random.random,expect.random,"Original escape RNG state mismatch {row}");let mut clone=d.body.escape_random;assert_eq!(clone.next_long()as i64,v[6].parse::<i64>().unwrap(),"Original nextLong mismatch {row}");rng_cases+=1;},_=>panic!("Unexpected source row {row}")}}
+ assert_eq!((ticks,rng_cases,overlap),(2268,324,568));println!("source_actual_no_physics_seeded_xyz_ticks2268_rng324_exact=true overlap_ticks={overlap} max_float_error={maxerr} original_global_rng_seed_allocator_deferred=true");
 }

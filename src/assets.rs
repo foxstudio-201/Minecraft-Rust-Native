@@ -315,7 +315,7 @@ impl Reference {
         }
         Err(format!("Missing resource: {name}"))
     }
-    fn json(&mut self, name: &str) -> Result<Value> {
+    pub(crate) fn json(&mut self, name: &str) -> Result<Value> {
         json(&self.read(name)?)
     }
     pub(crate) fn base_blockstate_paths(&self) -> Vec<String> {
@@ -2489,4 +2489,165 @@ fn source_noncube_crack_geometry_when_supplied() {
     println!(
         "source_crack_geometry_states222_quads2288_vertices9152_original_face_uv_exact=true max_pos={max_pos} max_uv={max_uv}"
     );
+}
+
+fn bake_ground_definition_variant(m:Definition,v:&Value,tile_keys:&mut Vec<Vec<Layer>>,grass:[u8;3],source_implicit_uv:bool)->Result<Vec<ModelQuad>>{
+    let x = v["x"].as_i64().unwrap_or(0) as f32;
+    let y = v["y"].as_i64().unwrap_or(0) as f32;
+    if x % 90. != 0. || y % 90. != 0. {
+        return Err("Unsupported model state rotation".into());
+    }
+    let lock = v["uvlock"].as_bool().unwrap_or(false);
+    let mut out = Vec::new();
+    for element in &m.elements {
+        let from = v3(&element["from"])?.map(|v| v / 16.0);
+        let to = v3(&element["to"])?.map(|v| v / 16.0);
+        if (0..3).any(|i| from[i] > to[i]) {
+            return Err("Reversed model bounds".into());
+        }
+        let element_rotation = if let Some(rot) = element.get("rotation") {
+            let origin = v3(&rot["origin"])?.map(|x| x / 16.);
+            let axis = match rot["axis"].as_str() {
+                Some("x") => 0,
+                Some("y") => 1,
+                Some("z") => 2,
+                _ => return Err("Unsupported element axis".into()),
+            };
+            let angle = rot["angle"]
+                .as_f64()
+                .ok_or("Missing element rotation angle")? as f32;
+            Some((
+                origin,
+                axis,
+                angle,
+                rot["rescale"].as_bool().unwrap_or(false),
+            ))
+        } else {
+            None
+        };
+        for (f, face) in FACES.iter().enumerate() {
+            let item = &element["faces"][face];
+            if item.is_null() {
+                continue;
+            }
+            let uvrect = if source_implicit_uv && item["uv"].is_null(){ground_source_default_uv(*face,from.map(|x|x*16.),to.map(|x|x*16.))?}else{face_uv(item)?};
+            let rotation = item["rotation"].as_u64().unwrap_or(0) as usize;
+            if ![0, 90, 180, 270].contains(&rotation) {
+                return Err("Unsupported model face UV rotation".into());
+            }
+            let mut pos = [[0.; 3]; 4];
+            let mut original_xy = [[0.; 2]; 4];
+            for (i, c) in CUBE_CORNERS[f].iter().enumerate() {
+                let mut p = [
+                    from[0] + (to[0] - from[0]) * c[0],
+                    from[1] + (to[1] - from[1]) * c[1],
+                    from[2] + (to[2] - from[2]) * c[2],
+                ];
+                original_xy[i] = face_xy(f, *c);
+                if let Some((origin, axis, angle, rescale)) = element_rotation {
+                    p = around(p, origin, axis, angle, rescale);
+                }
+                p = around(p, [0.5; 3], 0, -x, false);
+                p = around(p, [0.5; 3], 1, -y, false);
+                pos[i] = p;
+            }
+            let dest_face = state_dir(f, x, y);
+            let xy = if lock {
+                let mut dest = pos.map(|v| face_xy(dest_face, v));
+                let min = [
+                    dest.iter().map(|v| v[0]).fold(f32::INFINITY, f32::min),
+                    dest.iter().map(|v| v[1]).fold(f32::INFINITY, f32::min),
+                ];
+                let max = [
+                    dest.iter().map(|v| v[0]).fold(f32::NEG_INFINITY, f32::max),
+                    dest.iter().map(|v| v[1]).fold(f32::NEG_INFINITY, f32::max),
+                ];
+                for a in &mut dest {
+                    for j in 0..2 {
+                        a[j] = if max[j] - min[j] > 1e-6 {
+                            (a[j] - min[j]) / (max[j] - min[j])
+                        } else {
+                            0.
+                        };
+                    }
+                }
+                dest
+            } else {
+                original_xy
+            };
+            let mut us = [[0.; 2]; 4];
+            for (i, [mut u, mut v]) in xy.into_iter().enumerate() {
+                for _ in 0..rotation / 90 {
+                    (u, v) = (v, 1. - u); // Source FaceBakery exact quadrant.
+                }
+                us[i] = [
+                    (uvrect[0] + u * (uvrect[2] - uvrect[0])) / 16.,
+                    (uvrect[1] + v * (uvrect[3] - uvrect[1])) / 16.,
+                ];
+            }
+            let path = texture_ref(
+                item["texture"].as_str().ok_or("Face missing texture")?,
+                &m.textures,
+            )?;
+            let tint = if item.get("tintindex").is_some() {
+                grass
+            } else {
+                [255; 3]
+            };
+            let tile = tile_for(Layer { path, tint }, tile_keys);
+            let shade_dir = element["shade_direction_override"]
+                .as_str()
+                .and_then(|n| FACES.iter().position(|f| *f == n))
+                .map(|f| state_dir(f, x, y))
+                .unwrap_or(dest_face);
+            let shade = if element["shade"].as_bool() == Some(false) {
+                1.0
+            } else {
+                crate::lightdata::flat_factor(shade_dir)
+            };
+            let cull_face = item["cullface"]
+                .as_str()
+                .and_then(|n| FACES.iter().position(|d| *d == n))
+                .map(|d| state_dir(d, x, y));
+            out.push(ModelQuad {
+                ambient_occlusion: m.ambient_occlusion.unwrap_or(true),
+                pos,
+                uv: us,
+                tile,
+                shade,
+                tint_index: item["tintindex"].as_u64().map(|v| v as u32),
+                cull_face,
+            });
+        }
+    }
+    Ok(out)
+}
+/// Exact original FaceBakery.defaultFaceUV, held cuboid path only. Existing world path unchanged.
+fn ground_source_default_uv(face:&str,a:[f32;3],b:[f32;3])->Result<[f32;4]>{let[x0,y0,z0]=a;let[x1,y1,z1]=b;Ok(match face{"down"=>[x0,16.-z1,x1,16.-z0],"up"=>[x0,z0,x1,z1],"north"=>[16.-x1,16.-y1,16.-x0,16.-y0],"south"=>[x0,16.-y1,x1,16.-y0],"west"=>[z0,16.-y1,z1,16.-y0],"east"=>[16.-z1,16.-y1,16.-z0,16.-y0],_=>return Err("Source face direction missing".into())})}
+
+
+fn ground_region_alpha(image:&Image,uv:[[f32;2];4])->(bool,bool){
+ let minx=uv.iter().map(|v|v[0]).fold(f32::INFINITY,f32::min);let maxx=uv.iter().map(|v|v[0]).fold(f32::NEG_INFINITY,f32::max);
+ let miny=uv.iter().map(|v|v[1]).fold(f32::INFINITY,f32::min);let maxy=uv.iter().map(|v|v[1]).fold(f32::NEG_INFINITY,f32::max);
+ let x0=(minx*image.width as f32).floor().clamp(0.,image.width as f32)as usize;let x1=(maxx*image.width as f32).ceil().clamp(0.,image.width as f32)as usize;
+ let y0=(miny*image.height as f32).floor().clamp(0.,image.height as f32)as usize;let y1=(maxy*image.height as f32).ceil().clamp(0.,image.height as f32)as usize;
+ let mut out=(false,false);for y in y0..y1{for x in x0..x1{let a=image.rgba[(y*image.width+x)*4+3];out.0|=a==0;out.1|=a>0&&a<255;}}out
+}
+pub(crate) fn ground_tint(r:&mut Reference,v:&Value)->Result<Option<[u8;3]>>{
+ let Some(ts)=v["tints"].as_array()else{return Ok(Some([255;3]));};if ts.is_empty(){return Ok(Some([255;3]));}if ts.len()!=1{return Ok(None)};
+ match ts[0]["type"].as_str(){Some("minecraft:constant")=>{let v=ts[0]["value"].as_i64().ok_or("Source constant tint missing")? as u32;Ok(Some([(v>>16)as u8,(v>>8)as u8,v as u8]))},Some("minecraft:grass")=>{let t=ts[0]["temperature"].as_f64().ok_or("Source grass tint temperature missing")? as f32;let h=ts[0]["downfall"].as_f64().ok_or("Source grass tint downfall missing")? as f32;Ok(Some(tint_map(r,"assets/minecraft/textures/colormap/grass.png",t as f64,h as f64)?))},_=>Ok(None)}
+}
+fn ground_alpha_with_animation(image:&Image,anim:Option<&crate::fluid::Animation>,uv:[[f32;2];4])->(bool,bool){
+ if let Some(a)=anim{a.sequence.iter().fold((false,false),|out,(f,_)|{let im=Image{width:a.width as usize,height:a.height as usize,rgba:a.pixels[*f].clone()};let x=ground_region_alpha(&im,uv);(out.0||x.0,out.1||x.1)})}else{ground_region_alpha(image,uv)}
+}
+
+pub(crate) struct GroundTexture {pub path:String,pub image:Image,pub animation:Option<std::sync::Arc<crate::fluid::Animation>>}
+pub(crate) struct GroundItemAsset {pub id:crate::world::NativeId,pub name:String,pub quads:Vec<ModelQuad>,pub textures:Vec<GroundTexture>,pub tints:Vec<[u8;3]>,pub alpha:Vec<(bool,bool)>,pub transform:crate::item_transform::Transform,pub bounds:([f32;3],[f32;3]),pub seed:u64,pub generated:bool}
+fn ground_generated_layer(r:&mut Reference,id:&str)->Result<Option<String>>{let mut cur=id.to_owned();let mut vars=BTreeMap::<String,String>::new();for _ in 0..32{let local=cur.strip_prefix("minecraft:").unwrap_or(&cur);if local=="builtin/generated"{if vars.keys().any(|k|k.starts_with("layer")&&k!="layer0"){return Err("Ground generated multilayer requires explicit source geometry".into())}return Ok(Some(texture_ref("#layer0",&vars)?))}if local.starts_with("builtin/"){return Ok(None)}let m=r.json(&path(&cur,"models","json")?)?;if let Some(t)=m["textures"].as_object(){for(k,v)in t{vars.entry(k.clone()).or_insert_with(||v.as_str().unwrap_or("").to_owned());}}if let Some(p)=m["parent"].as_str(){cur=p.to_owned()}else{return Ok(None)}}Err("Ground source model parent cycle".into())}
+fn ground_texture(r:&mut Reference,p:&str)->Result<GroundTexture>{let animated=match r.read(&format!("{p}.mcmeta")){Ok(b)=>serde_json::from_slice::<Value>(&b).map_err(|e|e.to_string())?.get("animation").is_some(),Err(e)if e.starts_with("Missing resource:")=>false,Err(e)=>return Err(e)};let (image,animation)=if animated{let a=std::sync::Arc::new(crate::fluid::Animation::load_path(r,p,true)?);let im=Image{width:a.width as usize,height:a.height as usize,rgba:a.interpolated_rgba(0)};(im,Some(a))}else{(png(r.read(p)?)?,None)};Ok(GroundTexture{path:p.into(),image,animation})}
+pub(crate) fn load_ground_catalog(r:&mut Reference)->Result<BTreeMap<crate::world::NativeId,GroundItemAsset>>{
+ use crate::world::*;let mut names=BTreeMap::<NativeId,Vec<String>>::new();let paths=r.names.iter().filter(|n|n.starts_with("assets/minecraft/items/")&&n.ends_with(".json")).cloned().collect::<Vec<_>>();for p in paths{let n=p.strip_prefix("assets/minecraft/items/").unwrap().strip_suffix(".json").unwrap();if let Some(id)=crate::craft::item_id(&format!("minecraft:{n}")){if CATALOG.contains(&id){names.entry(id).or_default().push(n.into());}}}let cat=crate::source_catalog::installed()?;for &id in &CATALOG{if !names.contains_key(&id){if let Some(n)=cat.source_item(id).or_else(||cat.source_block(id).map(|s|s.name.as_str())){if cat.source_item_id(n).is_some(){if let Some(n)=n.strip_prefix("minecraft:"){names.insert(id,vec![n.into()]);}}}}}
+ let mut out=BTreeMap::new();for &id in &CATALOG{let candidates=names.get(&id).ok_or_else(||format!("Missing exact source ground item {id}"))?;if candidates.len()!=1{return Err(format!("Ambiguous source ground item {id}: {candidates:?}"))}let name=&candidates[0];let item=r.json(&format!("assets/minecraft/items/{name}.json"))?;let v=&item["model"];if v["type"].as_str()!=Some("minecraft:model"){return Err(format!("Unsupported source ground dispatch {name}"))}let tint=ground_tint(r,v)?.ok_or_else(||format!("Unsupported source ground tint {name}"))?;let model_id=v["model"].as_str().ok_or("Missing source ground model")?;let source_id=cat.source_item_id(&format!("minecraft:{name}")).ok_or("Missing original registry item")?;let seed=(source_id-crate::source_catalog::ITEM_BASE)as u64;
+ let (quads,textures,tints,generated)=if let Some(layer)=ground_generated_layer(r,model_id)?{let tex=ground_texture(r,&layer)?;if tex.animation.is_some(){return Err(format!("Animated generated ground model {name} needs union source edges"))}let edges=crate::ground_generated::edges(&tex.image);let mesh=crate::ground_generated::quads(&tex.image,&edges);let quads=mesh.into_iter().map(|mut q|{q.v.reverse();ModelQuad{ambient_occlusion:false,pos:q.v.map(|v|[v[0],v[1],v[2]]),uv:q.v.map(|v|[v[3],v[4]]),tile:0,shade:1.,tint_index:Some(0),cull_face:None}}).collect::<Vec<_>>();let tints=vec![tint;quads.len()];(quads,vec![tex],tints,true)}else{let m=model(r,model_id,0)?;if m.elements.iter().any(|e|e["light_emission"].as_u64().unwrap_or(0)!=0||e["faces"].as_object().is_some_and(|f|f.values().any(|v|v["tintindex"].as_i64().unwrap_or(-1)>0))){return Err(format!("Unsupported source ground emission/tint {name}"))}let mut tiles=Vec::new();let q=bake_ground_definition_variant(m,v,&mut tiles,[255;3],true)?;let mut tex=Vec::new();for layers in tiles{if layers.len()!=1{return Err(format!("Unexpected ground multilayer {name}"))}tex.push(ground_texture(r,&layers[0].path)?);}let colors=q.iter().map(|q|if q.tint_index==Some(0){tint}else{[255;3]}).collect();(q,tex,colors,false)};if quads.is_empty(){return Err(format!("Empty ground model {name}"))}let alpha=quads.iter().map(|q|ground_alpha_with_animation(&textures[q.tile].image,textures[q.tile].animation.as_deref(),q.uv)).collect();let transform=crate::item_transform::Transform::load(r,model_id,"ground")?;let bounds=crate::ground_item_geometry::bounds(&quads,transform);out.insert(id,GroundItemAsset{id,name:name.clone(),quads,textures,tints,alpha,transform,bounds,seed,generated});}
+ if out.len()!=CATALOG.len(){return Err("Ground item catalog incomplete".into())}Ok(out)
 }

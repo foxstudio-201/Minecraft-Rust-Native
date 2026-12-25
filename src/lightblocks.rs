@@ -1930,6 +1930,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
     let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").expect("Original local JAR required for installed moss loader"));
     let mut reference=crate::assets::Reference::open(&jar,None,&[]).unwrap();
     let moss=crate::moss_feature::MossGen::load(&mut reference).unwrap();
+    let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),807);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=807 original_catalog_models={} exact=true",ground.len());
     let original=std::env::current_exe().unwrap().parent().unwrap().join("source-data/moss-gen-2641/source-placed-moss-profiles.tsv");
     let source_rows=std::fs::read_to_string(original).unwrap().lines().count();assert_eq!(source_rows,37840);assert!(moss.mapped_source_profiles()>0);
     println!("actual_production_installed_moss_profile_rows={source_rows} native_mapped_profiles={} original_placed_config_and_profile_hash_exact=true",moss.mapped_source_profiles());

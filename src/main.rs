@@ -18,6 +18,14 @@ mod falling;
 mod farm;
 mod farmland_neighbor;
 mod flat;
+mod ground_generated;
+mod ground_item_geometry;
+#[cfg(test)]mod ground_catalog_proof;
+mod gui_item_geometry;
+mod item_transform;
+mod ground_sort;
+mod shadow_geometry;
+mod shadow_support;
 mod fluid;
 mod fog_gl;
 mod fog_shader_qa;
@@ -780,6 +788,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut smelt_recipes = None;
         let mut loot = None;
         let mut flat_items = None;
+        let mut ground_items=None;let mut ground_shadow=None;
         let mut stack_font = None;
         let mut crack_images: Option<[assets::Image; 10]> = None;
         let mut flat_source = None;
@@ -798,6 +807,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             smelt_recipes = Some(furnace::Recipes::load(&mut reference)?);
             loot = Some(mining::Loot::load(&mut reference));
             flat_items = Some(flat::load(&mut reference)?);
+            ground_items=Some(assets::load_ground_catalog(&mut reference)?);ground_shadow=Some(assets::png(reference.read("assets/minecraft/textures/misc/shadow.png")?)?);
             stack_font = Some(startup::Font::load(&mut reference)?);
             crack_images = Some(
                 (0..10)
@@ -893,6 +903,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             atlas
         };
         let mut renderer = Renderer::new(atlas);
+        if let Some(items)=ground_items{renderer.load_ground_catalog(items)?;}if let Some(shadow)=ground_shadow{renderer.load_ground_shadow(shadow)?;}
         renderer.set_fluid_visuals(fluid_visuals);
         renderer.set_stack_font(stack_font);
         if let Some(assets) = cloud_assets {
@@ -1368,6 +1379,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_SOURCE_DROP_FALL_ONLY_QA").is_some()) {
             source_drop_fall_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
             fs::write(dir.join("drop-fall-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
+        if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_GROUND_CATALOG_ONLY_QA").is_some()) {
+            ground_catalog_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
+            fs::write(dir.join("ground-catalog-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
+        if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_SOURCE_ITEM_ESCAPE_ONLY_QA").is_some()) {
+            source_item_escape_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
+            fs::write(dir.join("item-escape-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
         }
         if let Some(dir) = cfg
             .proof
@@ -5342,7 +5361,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         grounded: false,
                         fall_distance: 0.,
                         powder_stuck:false,
-                        last_motion_start:None,last_motion_z_first:false,
+                        last_motion_start:None,last_motion_z_first:false,last_motion_axis_dependent:true,no_physics:false,escape_random:crate::farm::FarmRandom::new(0),
                         age: 0,
                         delay: 10,
                         phase: 0,
@@ -19297,4 +19316,30 @@ unsafe fn source_drop_fall_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:
  if [0,15,60].contains(&t){live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);renderer.draw(&w,&camera,1280,720);Renderer::capture(&dir.join(format!("native-source-dry-drop-t{t}.bmp")),1280,720).map_err(|e|e.to_string())?;}
  if t==10{let path=dir.join("native-source-dry-drop-midfall-isolated.xyo");w.save(&path,&actor).map_err(|e|e.to_string())?;let(reopened,_)=World::restore_with_source(&path,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert_eq!(reopened.drops.len(),3);for(a,b)in reopened.drops.iter().zip(&w.drops){assert_eq!(a.stack,b.stack);assert_eq!(a.body.pos,b.body.pos);assert_eq!(a.body.velocity,b.body.velocity);assert_eq!(a.body.fall_distance,b.body.fall_distance);assert_eq!(a.tick_count,0);}}
  }assert_eq!(rows.len(),183);fs::write(dir.join("native-source-normal-dry-drop-proof.tsv"),rows.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-source-dry-drop-proof.txt"),"actual_world_tick_drops=183 exact_original_source_dry_tick_rows=true normal_diagnostic_three_support_columns=true source_v87_midfall_reopen_fields_exact=true original_global_entity_id_allocator_deferred=true").map_err(|e|e.to_string())?;Ok(())
+}}
+unsafe fn ground_catalog_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ renderer.set_improved_transparency(false);
+ let (cx,cz)=(-6072,-1480);let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.health=20.;p.motion_position=None;p.motion_velocity=None;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;w.stream(p.x,p.z,2);for dx in -20..=20{for dz in -20..=20{for y in 111..=118{w.set((cx+dx,y,cz+dz),AIR);}w.set((cx+dx,110,cz+dz),STONE);}}w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);assert_eq!(renderer.source_ground_model_count(),CATALOG.len());let mut rows=Vec::new();let mut recovered=0;let mut first=true;
+ let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
+ renderer.set_ground_shadows(false);
+ let mut camera=p;camera.motion_position=None;camera.camera_eye_override=Some(0.85);camera.x=body.pos[0]as f32+0.7;camera.y=body.pos[1]as f32;camera.z=body.pos[2]as f32+1.65;let eye=camera.eye();let target=[body.pos[0]as f32,body.pos[1]as f32+0.24,body.pos[2]as f32];let d=[target[0]-eye[0],target[1]-eye[1],target[2]-eye[2]];camera.yaw=d[0].atan2(-d[2]).to_degrees();camera.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();assert_eq!(w.get(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32),AIR);live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);let((block_light,sky_light),rgb)=renderer.source_ground_probe(&w.drops[0]).ok_or("Missing actual ground lighting")?;
+ // Actual gameplay throw/settled entity, not an icon pasted into scene. Diagnostic fixed animation sample uses original source age/bob, separately recorded from actual throw age.
+ let saved_age=w.drops[0].body.age;let saved_bob=w.drops[0].bob;w.drops[0].body.age=10;w.drops[0].bob=0.3;renderer.set_qa_atlas_tick(Some(0));renderer.draw_without_hud(&w,&camera,1280,720);Renderer::capture(&dir.join(format!("native-ground-item-{id}-source-pose.bmp")),1280,720).map_err(|e|e.to_string())?;
+ // Separate ordinary shadow proof: matching source model frame stays without a shadow,
+ // and reference comparison measures only the actual source shadow phase in a second frame.
+ if first||id==2147484071 {renderer.set_ground_shadows(true);let pieces=renderer.source_ground_shadow_pieces(&w,&camera,&w.drops[0]);assert!(!pieces.is_empty(),"Source visible support must produce ground shadow {id}");let f=renderer.source_ground_shadow_fog().ok_or("Original actual shadow fog state required")?;let mut trace=format!("F\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",f.color[0],f.color[1],f.color[2],f.color[3],f.ranges.environmental_start,f.ranges.environmental_end,f.ranges.distance_start,f.ranges.distance_end);for piece in &pieces{trace.push_str(&format!("P\t{id}\t{}\t{}\t{}\t{}\n",piece.cell[0],piece.cell[1],piece.cell[2],piece.alpha));for v in piece.vertices{trace.push_str(&format!("V\t{}\t{}\t{}\t{}\t{}\n",v.pos[0],v.pos[1],v.pos[2],v.uv[0],v.uv[1]));}}fs::write(dir.join(format!("native-ground-item-{id}-ordinary-shadow.tsv")),trace).map_err(|e|e.to_string())?;renderer.draw_without_hud(&w,&camera,1280,720);Renderer::capture(&dir.join(format!("native-ground-item-{id}-ordinary-shadow.bmp")),1280,720).map_err(|e|e.to_string())?;renderer.set_ground_shadows(false);assert!(renderer.source_ground_shadow_pieces(&w,&camera,&w.drops[0]).is_empty());}
+ let drop=w.drops.pop().unwrap();renderer.draw_without_hud(&w,&camera,1280,720);Renderer::capture(&dir.join(format!("native-ground-item-{id}-baseline.bmp")),1280,720).map_err(|e|e.to_string())?;w.drops.push(drop);w.drops[0].body.age=saved_age;w.drops[0].bob=saved_bob;renderer.set_qa_atlas_tick(None);
+ p.x=body.pos[0]as f32;p.y=body.pos[1]as f32;p.z=body.pos[2]as f32;p.motion_position=None;w.tick_drops(&mut p);assert!(w.drops.is_empty(),"Actual ground item pickup {id}");assert_eq!(p.inventory_stack(27),item);recovered+=1;rows.push(format!("{id}\t{}\t{wear}\t{}\t{saved_bob}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",item.count,saved_age,body.pos[0],body.pos[1],body.pos[2],eye[0],eye[1],eye[2],camera.yaw,camera.pitch));let prev=rows.last_mut().unwrap();prev.push_str(&format!("\t{block_light}\t{sky_light}\t{}\t{}\t{}",rgb[0],rgb[1],rgb[2]));if first{let f=dir.join("native-ground-first-item-recovered.xyo");w.save(&f,&p).map_err(|e|e.to_string())?;first=false;}}
+ renderer.set_ground_shadows(true);assert_eq!(recovered,ids.len());fs::write(dir.join("native-ground-catalog-runtime.tsv"),rows.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-ground-catalog-actual-proof.txt"),format!("normal_source_world=true diagnostic_platform=true all_original_ground_models={} actual_Q_drop_and_pickup_exact={} fixed_source_age10_bob0_3_render_diagnostic=true original_ground_baselines={} no_item_icon_fallback=true pack_subset_diagnostic={} source_catalog_models_loaded={}",ids.len(),recovered,ids.len(),pack_scope,CATALOG.len())).map_err(|e|e.to_string())?;Ok(())
+}}
+
+unsafe fn source_item_escape_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{use sha2::{Sha256,Digest};use crate::ore_feature::OreRandom;unsafe{
+ let path=std::env::var("XYO_ITEM_RAY_SOURCE_REFERENCE").map_err(|e|e.to_string())?;let bytes=fs::read(path).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&bytes)),"18A3B593911541FBF4A79D8C7C803B05D2A4A120B07F96B14FCB266278172535");let mut expected=std::collections::BTreeMap::new();let mut final_rng=std::collections::BTreeMap::new();
+ for row in std::str::from_utf8(&bytes).map_err(|e|e.to_string())?.lines(){let v=row.split('\t').collect::<Vec<_>>();if !matches!(v[0],"N"|"G")||!matches!(v[1],"north"|"partial")||v[2]!="0"||v[3]!="0"||v[4]!="12"{continue}let i=usize::from(v[1]=="partial");let f=|n:usize|v[n].parse::<f64>().unwrap();if v[0]=="N"{let t=v[5].parse::<u32>().unwrap();assert!(expected.insert((i,t),([f(6),f(7),f(8)],[f(9),f(10),f(11)],f(12),v[13]=="true",v[14]=="true")).is_none());}else{assert!(final_rng.insert(i,v[6].parse::<i64>().unwrap()).is_none());}}assert_eq!(expected.len(),26);assert_eq!(final_rng.len(),2);
+ let mut w=new_normal_world(cfg,2641)?;let mut camera=w.spawn_survival();camera.motion_position=None;camera.motion_velocity=None;camera.x=-6068.5;camera.y=113.0;camera.z=-1488.5;camera.yaw=180.;camera.pitch=0.;w.stream(camera.x,camera.z,2);for x in -6085..=-6060{for z in -1491..=-1470{w.set((x,110,z),STONE);for y in 111..=119{w.set((x,y,z),AIR);}}}let offsets=[[-6080.,0.,-1488.],[-6073.,0.,-1488.]];let cells=[(-6072,114,-1480),(-6065,114,-1480)];for(i,&p)in cells.iter().enumerate(){w.set(p,STONE);if i==1{for(x,y,z)in[(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)]{w.set((p.0+x,p.1+y,p.2+z),STONE);}w.set((p.0,p.1,p.2-1),MUD);}let want=expected[&(i,0)];let mut d=crate::drops::spawn_block(p,ItemStack::new(DIRT,1),0,2641);d.body.pos=std::array::from_fn(|k|want.0[k]+offsets[i][k]);d.body.velocity=want.1;d.body.fall_distance=want.2;d.body.delay=0;d.body.phase=0;d.body.escape_random=crate::farm::FarmRandom::new(0);w.drops.push(d);}assert_eq!(w.get(cells[0].0,114,-1480),STONE);assert_eq!(w.get(cells[1].0,114,-1481),MUD);assert_eq!(w.get(camera.eye()[0].floor()as i32,camera.eye()[1].floor()as i32,camera.eye()[2].floor()as i32),AIR);
+ let mut actor=camera;actor.x=-6084.5;actor.z=-1490.;actor.motion_position=None;w.clock.total=6000;renderer.set_improved_transparency(false);let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut logs=Vec::new();for t in 0..=12{if t!=0{w.tick_drops(&mut actor);}assert_eq!(w.drops.len(),2);for(i,d)in w.drops.iter().enumerate(){let want=expected[&(i,t)];assert_eq!(d.stack,ItemStack::new(DIRT,1));assert_eq!(d.tick_count,t);assert_eq!(d.body.grounded,want.3);assert_eq!(d.body.no_physics,want.4);for k in 0..3{assert!((d.body.pos[k]-offsets[i][k]-want.0[k]).abs()<2e-8);assert!((d.body.velocity[k]-want.1[k]).abs()<2e-8);}assert!((d.body.fall_distance-want.2).abs()<2e-8);logs.push(format!("{i}\t{t}\t{:?}\t{:?}\t{}\t{}",d.body.pos,d.body.velocity,d.body.fall_distance,d.body.no_physics));}
+  if [0,1,5,12].contains(&t){live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);renderer.draw(&w,&camera,1280,720);Renderer::capture(&dir.join(format!("native-item-escape-t{t}.bmp")),1280,720).map_err(|e|e.to_string())?;}
+  if t==1{let path=dir.join("item-escape-overlap-isolated.xyo");w.save(&path,&actor).map_err(|e|e.to_string())?;let(restored,_)=World::restore_with_source(&path,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert_eq!(restored.drops.len(),2);for(a,b)in restored.drops.iter().zip(&w.drops){assert_eq!(a.stack,b.stack);assert_eq!(a.body.pos,b.body.pos);assert_eq!(a.body.velocity,b.body.velocity);assert_eq!(a.body.fall_distance,b.body.fall_distance);assert_eq!(a.tick_count,0);assert!(!a.body.no_physics);assert_ne!(a.body.escape_random.random,b.body.escape_random.random);}}
+  if t==5{let mut close=camera;close.x=-6071.5;close.z=-1485.0;close.y=113.0;live.refresh(renderer,&mut w,&close,env,sky,moon)?;renderer.sync(&mut w,&close);renderer.draw(&w,&close,1280,720);Renderer::capture(&dir.join("native-item-escape-north-close.bmp"),1280,720).map_err(|e|e.to_string())?;}
+ }for(i,d)in w.drops.iter().enumerate(){let mut rng=d.body.escape_random;assert_eq!(rng.next_long()as i64,final_rng[&i]);}assert_eq!(logs.len(),26);fs::write(dir.join("native-item-escape-source-trace.tsv"),logs.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-item-escape-proof.txt"),"normal_source_world=true diagnostic_item_escape=true seeded_original_north_partial_mud_cases=2 exact_xyz_velocity_fall_flags_ticks26=true exact_source_nextLong2=true actual_overlap_save_reopen_persisted_fields_exact=true transient_noPhysics_rng_reset=true original_global_rng_allocator_deferred=true").map_err(|e|e.to_string())?;Ok(())
 }}
