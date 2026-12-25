@@ -303,7 +303,10 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     if matches!(local, "azalea" | "flowering_azalea") {
         return Some((1., false));
     }
-    if matches!(local, "moss_block" | "pale_moss_block" | "moss_carpet") {
+    if matches!(
+        local,
+        "moss_block" | "pale_moss_block" | "moss_carpet" | "pale_moss_carpet"
+    ) {
         return Some(if id == WOODEN_HOE {
             (2., true)
         } else {

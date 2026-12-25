@@ -26,7 +26,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
-        "moss_block" | "pale_moss_block" | "moss_carpet" => Some((0.1, true)),
+        "moss_block" | "pale_moss_block" | "moss_carpet" | "pale_moss_carpet" => Some((0.1, true)),
         "azalea" | "flowering_azalea" => Some((0., true)),
         "ice" => Some((0.5, true)),
         "snow" => Some((0.1, false)),
@@ -498,6 +498,7 @@ impl Loot {
             .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1])
             .chain(crate::moss::BLOCKS)
             .chain(crate::moss_veg::BLOCKS)
+            .chain(crate::pale_carpet::START..=crate::pale_carpet::END)
         {
             if b == crate::ice_block::BLOCK {
                 by_state.insert(b, Some(vec![]));

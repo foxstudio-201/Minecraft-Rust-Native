@@ -470,7 +470,7 @@ impl WeatherAssets {
             .join("source-weather-height-states.tsv");
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "cd84e08f77598769840e39ecb49bc0d2ad3038d944c14d484e2c7c3f50eca92e"
+            != "4e1d4a6e5092f47013173f09b37c4d97a5557ee9774b164b5444515eddcf915f"
         {
             return Err("Source weather motion-blocking cache hash mismatch".into());
         }
@@ -494,7 +494,7 @@ impl WeatherAssets {
                 return Err("Duplicate weather height profile".into());
             }
         }
-        if profiles.len() != 321 && profiles.len() != 449 && profiles.len() !=645 {
+        if profiles.len() != 321 && profiles.len() != 449 && profiles.len() !=807 {
             return Err(format!(
                 "Incomplete 26.4.1 weather height profiles: {}",
                 profiles.len()

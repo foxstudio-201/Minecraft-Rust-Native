@@ -1530,11 +1530,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "ed81dd8abb40999eba5b4b823a2ddaf99f627ca25bf7db1a993a54f9621f5862",
+            "15baee513c77634401b8379963da076a6b4a1f738b861986404aad1e4313de86",
         ),
         (
             "ao-states.tsv",
-            "2bf0ea77a281c6f907fc9e3f74274040494d71abc9df82e6e50fb9de7c798a22",
+            "83163379f6f3a79467d687fe1a90785b9684daec86f04d1afbd2871f4bdc1d27",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
@@ -1559,7 +1559,7 @@ impl LocalBlockLight {
         use sha2::{Digest, Sha256};
         let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "ed81dd8abb40999eba5b4b823a2ddaf99f627ca25bf7db1a993a54f9621f5862"
+            != "15baee513c77634401b8379963da076a6b4a1f738b861986404aad1e4313de86"
         {
             return Err("Source local block-light profile hash".into());
         }
@@ -1889,7 +1889,7 @@ fn source_local_sky_light_when_supplied() {
     );
 }
 /// Shared production startup and CPU preflight: require all newly expanded installed data.
-const SOURCE_RUNTIME_LIGHT_ROWS: usize = 645;
+const SOURCE_RUNTIME_LIGHT_ROWS: usize = 807;
 pub fn preflight_installed_runtime_profiles() -> Result<std::path::PathBuf> {
     let path = installed_profiles()?;
     let states =

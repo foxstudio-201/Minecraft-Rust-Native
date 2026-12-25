@@ -10,11 +10,12 @@ struct State {
     liquid: bool,
     skip: [bool; 6],
 }
-const SOURCE_ICE_PROFILE_ROWS: usize = 653;
+const SOURCE_ICE_PROFILE_ROWS: usize = 815;
 static TABLE: OnceLock<Result<BTreeMap<String, State>, String>> = OnceLock::new();
 fn load() -> Result<BTreeMap<String, State>, String> {
     #[cfg(test)]
-    let dir = std::env::var("XYO_MOSS_VEGETATION_REFERENCE")
+    let dir = std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE")
+        .or_else(|_| std::env::var("XYO_MOSS_VEGETATION_REFERENCE"))
         .or_else(|_| std::env::var("XYO_MOSS_BLOCK_REFERENCE"))
         .or_else(|_| std::env::var("XYO_SINGLE_FLOWER_REFERENCE"))
         .or_else(|_| std::env::var("XYO_FOREST_FLOWER_REFERENCE"))
@@ -40,7 +41,7 @@ fn load() -> Result<BTreeMap<String, State>, String> {
     };
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&bytes))
-        != "27fcf99b727f36d0e95387092fd3f6825970caf7821a1430089a9e2577b0d3fd"
+        != "9ee6f9feb08fe1d9e8c5dacacca128edfaae1da2dd9087d6489637d47d108b21"
     {
         return Err("Source ice profile hash".into());
     }
@@ -175,7 +176,7 @@ fn source_ice_block_profiles_when_supplied() {
     assert_eq!(block_friction(BLOCK), 0.98);
     assert_eq!(crate::mining::hardness("minecraft:ice"), Some((0.5, true)));
     println!(
-        "source_ice_profiles=653 native_support_cases={n} friction=0.98 hardness=0.5 light_dampening=1"
+        "source_ice_profiles=815 native_support_cases={n} friction=0.98 hardness=0.5 light_dampening=1"
     );
 }
 #[test]

@@ -3206,5 +3206,24 @@
     "limitations": [
       "Normal source world diagnostic platform, original moss carpet, azalea and flowering azalea placement, support, collision, mining and save/reopen. Natural generation, bone meal, higher tier hoes and full vanilla parity deferred."
     ]
+  },
+  "sourcePaleMossCarpetRuntime": {
+    "checkpoint": "17.9-dev",
+    "verifiedExeSha256": "878E3AE1F32786D55324FC4F4529F2710BB067501EE6FDF4F01EFF6A93E63C58",
+    "nativeTests": 287,
+    "sourcePaleMossCarpetStates": 162,
+    "sourceModelQuads": 1364,
+    "sourceShapeCells": 1327104,
+    "sourceStateUpdates": 129600,
+    "sourceTopperCases": 24576,
+    "sourceRandomBooleanCalls": 16384,
+    "sourcePlacementCases": 2048,
+    "sourceSupportLossRows": 4,
+    "sourceIceProfiles": 815,
+    "sourceRuntimeLightProfiles": 807,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true original_java_placement_cases_mask_0_1_9_seed0_y111=true original_base_top_and_rng_exact=true actual_survival_click_three_inventory_2_to_1=true collision_bottom_1_over_16_top_none=true save_reopen_exact=true support_mining_ticks=24 double_height_cleanup_single_item_drop=true mask9_north_west_lower_upper_inward_rays_exact=true supplementary_same_camera_reopen=true natural_and_bonemeal_deferred=true states=[(-6076, 103207, 0), (-6072, 103225, 103297), (-6068, 103227, 103298)]",
+    "limitations": [
+      "Normal source diagnostic platform, original pale moss carpet states/side/topper placement and support removal. Natural and bone meal generation, full vanilla parity deferred."
+    ]
   }
 }

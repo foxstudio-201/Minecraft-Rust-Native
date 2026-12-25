@@ -1182,6 +1182,14 @@ fn build_model_examples(
             p,
         ));
     }
+    for b in crate::pale_carpet::START..=crate::pale_carpet::END {
+        let s = crate::palette::game_state(b);
+        cases.push((
+            crate::pale_carpet::model_key(b).unwrap(),
+            "pale_moss_carpet",
+            s.properties.clone(),
+        ));
+    }
     let mut models = BTreeMap::new();
     let hive_source = std::env::var("XYO_SOURCE_HIVE_MODELS")
         .ok()
@@ -2220,6 +2228,51 @@ fn source_moss_vegetation_models_when_supplied() {
             "source_moss_vegetation_model={name} actual_quads={expected} original_item_model=true"
         );
     }
+}
+
+#[test]
+fn source_pale_carpet_models_when_supplied() {
+    let Ok(_) = std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = Reference::open(&jar, None, &[]).unwrap();
+    let data = r
+        .base_json("assets/minecraft/blockstates/pale_moss_carpet.json")
+        .unwrap();
+    let item = r
+        .base_json("assets/minecraft/items/pale_moss_carpet.json")
+        .unwrap();
+    assert_eq!(item["model"]["model"], "minecraft:block/pale_moss_carpet");
+    let mut tiles = Vec::new();
+    let mut n = 0;
+    for b in crate::pale_carpet::START..=crate::pale_carpet::END {
+        let s = crate::pale_carpet::decode(b).unwrap();
+        let p = &crate::palette::game_state(b).properties;
+        let mut mesh = Vec::new();
+        for v in variants(&data, p).unwrap() {
+            mesh.extend(bake_variant(&mut r, v, &mut tiles, [255; 3]).unwrap())
+        }
+        let side = s.sides.iter().filter(|&&x| x != 0).count();
+        let expected = if s.bottom {
+            6 + 2 * side
+        } else if side == 0 {
+            14
+        } else {
+            2 * side
+        };
+        assert_eq!(mesh.len(), expected, "{p:?}");
+        n += mesh.len();
+    }
+    assert_eq!(n, 1364);
+    assert_eq!(tiles.len(), 3);
+    for t in tiles.iter().flatten() {
+        assert_eq!(t.tint, [255; 3]);
+        assert!(t.path.contains("pale_moss_carpet"));
+    }
+    println!(
+        "source_pale_carpet_models=162 actual_source_quads={n} source_textures=3 original_item_model=true"
+    );
 }
 
 #[test]
