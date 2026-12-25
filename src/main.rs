@@ -16,6 +16,7 @@ mod drops;
 mod environment;
 mod falling;
 mod farm;
+mod farmland_neighbor;
 mod flat;
 mod fluid;
 mod fog_gl;
@@ -1335,6 +1336,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         }
 if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FALLEN_SPRUCE_ONLY_QA").is_some()){
 let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;fallen_spruce_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fallen-spruce-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());}
+if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FARMLAND_NEIGHBOR_ONLY_QA").is_some()){
+let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;farmland_neighbor_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("farmland-neighbor-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());}
         if let Some(dir) = cfg
             .proof
             .as_ref()
@@ -15887,3 +15890,18 @@ p.x=19.;p.z=13.;p.yaw=-45.;p.pitch=-12.;live.refresh(renderer,&mut w,&p,env,sky,
 let save=dir.join("native-fallen-spruce-save.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);for(&a,&id)in &got{assert_eq!(w.get(a.0,a.1,a.2),id);}
 live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fallen-spruce-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
 fs::write(dir.join("native-fallen-spruce-proof.txt"),"source_direct_seed_minus31_scene0=true source_cells=6 horizontal_logs=4 red_mushroom=1 next_rng=8710986362378717746 save_reopen_exact=true diagnostic_platform=true natural_worldgen_deferred=true\n").map_err(|e|e.to_string())?;Ok(())}}
+unsafe fn farmland_neighbor_world_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();p.x=9.5;p.z=14.5;p.y=111.1;p.pitch=-12.;p.yaw=0.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;w.stream(p.x,p.z,2);
+for x in 4..=15{for z in 4..=17{for y in 111..=120{w.set((x,y,z),AIR);}w.set((x,110,z),GRASS);}}
+let a=(8,111,8);let b=(10,111,8);let soil=FARMLAND_START+7;
+assert!(w.set(a,soil));assert!(w.set(b,soil));assert!(w.set((8,112,8),STONE));assert!(w.set((10,112,8),STONE));assert_eq!(w.get(a.0,a.1,a.2),soil);assert_eq!(w.get(b.0,b.1,b.2),soil);assert!(w.leaf_queue.has_farmland_pending());
+let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-pending.bmp"),1280,720).map_err(|e|e.to_string())?;
+let save=dir.join("farmland-neighbor-pending.xyo");let queue=w.leaf_queue.encode();w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.leaf_queue.encode(),queue);
+assert!(w.set((10,112,8),AIR));w.advance_leaf_tick();assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);assert!(!w.leaf_queue.has_farmland_pending());
+live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-after.bmp"),1280,720).map_err(|e|e.to_string())?;
+(p.x,p.y,p.z,p.yaw,p.pitch)=(9.5,113.8,11.5,0.,-49.);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-after-top.bmp"),1280,720).map_err(|e|e.to_string())?;
+(p.x,p.y,p.z,p.yaw,p.pitch)=(9.5,111.1,14.5,0.,-12.);
+let save=dir.join("farmland-neighbor-resolved.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+(p.x,p.y,p.z,p.yaw,p.pitch)=(9.5,113.8,11.5,0.,-49.);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-reopened-top.bmp"),1280,720).map_err(|e|e.to_string())?;
+fs::write(dir.join("native-farmland-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true two_pending_up_neighbor_ticks=true source_delay_one=true pending_save_reopen_exact=true solid_top_converts_dirt=true removed_top_cancels_preserves_moisture7=true after_reopen_exact=true supplementary_wet_top_same_camera=true\n").map_err(|e|e.to_string())?;Ok(())}}

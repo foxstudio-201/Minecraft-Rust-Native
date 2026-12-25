@@ -1472,11 +1472,13 @@ impl World {
             for (p, b) in requests {
                 if crate::falling::gravity_block(b) {
                     self.falling.schedule(p, b);
-                } else if self
-                    .edits
-                    .get(&p)
-                    .is_none_or(|b| crate::oak_leaves::is_leaf(*b))
-                {
+                } else if self.edits.get(&p).is_none_or(|id| {
+                    if b == crate::farmland_neighbor::KIND {
+                        farmland(*id)
+                    } else {
+                        crate::oak_leaves::is_leaf(*id)
+                    }
+                }) {
                     self.leaf_queue.schedule_for(p, b);
                 }
             }
@@ -1821,7 +1823,13 @@ impl World {
         ] {
             let v = (x + dx, y + dy, z + dz);
             let id = self.get(v.0, v.1, v.2);
-            if let Some(leaf) = crate::oak_leaves::profile(id) {
+            if dy == -1
+                && farmland(id)
+                && crate::farmland_neighbor::schedule_for_neighbor(id, self.get(x, y, z), true)
+                    .expect("Original farmland neighbor profile")
+            {
+                self.leaf_queue.schedule_for(v, id);
+            } else if let Some(leaf) = crate::oak_leaves::profile(id) {
                 if crate::oak_leaves::needs_tick(leaf, crate::oak_leaves::neighbor_distance(b)) {
                     self.leaf_queue.schedule_for(v, id);
                 }
@@ -3400,6 +3408,14 @@ impl World {
             .begin_tick_species(|p| self.chunks.contains_key(&Self::key(p.0, p.2)));
         for (p, kind) in ready {
             let b = self.get(p.0, p.1, p.2);
+            if kind == crate::farmland_neighbor::KIND {
+                let next = crate::farmland_neighbor::tick(b, self.get(p.0, p.1 + 1, p.2))
+                    .expect("Original farmland neighbor profile");
+                if next != b {
+                    self.set(p, next);
+                }
+                continue;
+            }
             if crate::oak_leaves::species(b) != Some(kind) {
                 continue;
             }
@@ -3890,7 +3906,8 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_hive = !self.generated_hives.nests.is_empty();
+        let with_farmland = self.leaf_queue.has_farmland_pending();
+        let with_hive = with_farmland || !self.generated_hives.nests.is_empty();
         let with_leaf = with_hive || self.leaf_queue.active();
         let with_wide = with_leaf
             || self.source.as_ref().is_some_and(|s| {
@@ -3946,7 +3963,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_hive {
+            if with_farmland {
+                if self.flat.is_some() { 85 } else { 84 }
+            } else if with_hive {
                 if self.flat.is_some() { 83 } else { 82 }
             } else if with_leaf {
                 if self.flat.is_some() { 81 } else { 80 }
@@ -4244,10 +4263,15 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_hive = matches!(
+        let with_farmland = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 82") | Some("XYO_VOXEL_WORLD 83")
+            Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 85")
         );
+        let with_hive = with_farmland
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 82") | Some("XYO_VOXEL_WORLD 83")
+            );
         let with_leaf = with_hive
             || matches!(
                 raw_header,
@@ -4351,7 +4375,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 76")
             | Some("XYO_VOXEL_WORLD 78")
             | Some("XYO_VOXEL_WORLD 80")
-            | Some("XYO_VOXEL_WORLD 82") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 82")
+            | Some("XYO_VOXEL_WORLD 84") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -4372,7 +4397,8 @@ impl World {
             | Some("XYO_VOXEL_WORLD 77")
             | Some("XYO_VOXEL_WORLD 79")
             | Some("XYO_VOXEL_WORLD 81")
-            | Some("XYO_VOXEL_WORLD 83") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 83")
+            | Some("XYO_VOXEL_WORLD 85") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -5889,6 +5915,9 @@ impl World {
                 } else {
                     LEAVES
                 };
+                if kind == crate::farmland_neighbor::KIND && !with_farmland {
+                    return Err(invalid());
+                }
                 if p.0.unsigned_abs() > 30_000_000
                     || p.2.unsigned_abs() > 30_000_000
                     || !(w.min_y()..w.max_y()).contains(&p.1)
@@ -10656,4 +10685,105 @@ fn source_spruce_native_random_light_dispatch_when_supplied() {
         );
     }
     println!("source_spruce_actual_random_day_night_blocklight_dispatch=true");
+}
+#[test]
+fn source_farmland_neighbor_native_tick_save_reopen_when_supplied() {
+    let Ok(_) = std::env::var("XYO_FARMLAND_NEIGHBOR_REFERENCE") else {
+        return;
+    };
+    use crate::farmland_neighbor as f;
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    let p = (15, 111, 8);
+    let soil = FARMLAND_START + 7;
+    assert!(w.set(p, soil));
+    assert!(w.set((16, 111, 8), STONE));
+    assert!(
+        !w.leaf_queue.has_farmland_pending(),
+        "Horizontal neighbor cannot schedule farmland"
+    );
+    assert!(w.set((15, 112, 8), crate::spruce_tree::LEAF_END));
+    assert!(w.leaf_queue.has_farmland_pending());
+    assert_eq!(
+        w.get(p.0, p.1, p.2),
+        soil,
+        "Source delay one tick, not immediate"
+    );
+    w.advance_leaf_tick();
+    assert_eq!(w.get(p.0, p.1, p.2), DIRT);
+    assert!(!w.leaf_queue.has_farmland_pending());
+    assert!(w.drops.is_empty());
+    assert!(w.set((15, 112, 8), AIR));
+    assert!(w.set(p, soil));
+    assert!(w.set((15, 112, 8), STONE));
+    assert!(w.leaf_queue.has_farmland_pending());
+    assert!(w.set((15, 112, 8), AIR));
+    w.advance_leaf_tick();
+    assert_eq!(
+        w.get(p.0, p.1, p.2),
+        soil,
+        "Source scheduled tick rechecks removed obstruction"
+    );
+    assert!(!w.leaf_queue.has_farmland_pending());
+    assert!(w.set((15, 112, 8), SAND));
+    assert!(w.leaf_queue.has_farmland_pending());
+    let queue = w.leaf_queue.clone();
+    let player = w.spawn();
+    let path = std::env::temp_dir().join(format!("farmland-neighbor-{}.xyo", std::process::id()));
+    w.save(&path, &player).unwrap();
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .starts_with("XYO_VOXEL_WORLD 85\n")
+    );
+    let (mut w, player) = World::restore(&path).unwrap();
+    assert_eq!(w.leaf_queue, queue);
+    assert!(w.leaf_queue.has_farmland_pending());
+    w.advance_leaf_tick();
+    assert_eq!(
+        w.get(p.0, p.1, p.2),
+        soil,
+        "Unloaded scheduled farmland waits"
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    w.advance_leaf_tick();
+    assert_eq!(w.get(p.0, p.1, p.2), DIRT);
+    assert!(!w.leaf_queue.has_farmland_pending());
+    w.save(&path, &player).unwrap();
+    let (w, _) = World::restore(&path).unwrap();
+    assert_eq!(w.get(p.0, p.1, p.2), DIRT);
+    assert!(!w.leaf_queue.has_farmland_pending());
+    std::fs::remove_file(path).unwrap();
+    for id in [
+        AIR,
+        crate::fern::FERN,
+        crate::decorators::RED,
+        POWDER_SNOW,
+        WATER_START,
+        WHEAT_START,
+    ] {
+        assert!(!f::obstructs(id).unwrap(), "Original non-solid state {id}");
+    }
+    for id in [
+        STONE,
+        DIRT,
+        SAND,
+        crate::spruce_tree::LEAF_END,
+        crate::birch_tree::LOG_Y,
+        LEAVES,
+    ] {
+        assert!(f::obstructs(id).unwrap(), "Original solid state {id}");
+    }
+    println!(
+        "source_farmland_native_up_only=true exact_delay1=true no_drop=true cancel_rechecks=true unloaded_queue_save_reopen=true typed_neighbor_queue_header85=true"
+    );
 }

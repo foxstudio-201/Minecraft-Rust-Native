@@ -2992,5 +2992,19 @@
     "limitations": [
       "Original direct fallen spruce feature, horizontal logs, stump and red mushroom, source RNG and save/reopen fixture; natural forest distribution and complete game content remain incomplete."
     ]
+  },
+  "sourceFarmlandNeighbor": {
+    "checkpoint": "16.9-dev",
+    "verifiedExeSha256": "688230AEA4A0C1661F729F3F36E3F01BBB336A5BEFDE6BA7A30B5F7C65EDA099",
+    "nativeTests": 254,
+    "sourceSupportProfiles": 37840,
+    "sourceNeighborUpdates": 16992,
+    "sourceScheduledTicks": 2272,
+    "sourceRuntimeCases": 5664,
+    "sourceCancelledTicks": 2832,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true two_pending_up_neighbor_ticks=true source_delay_one=true pending_save_reopen_exact=true solid_top_converts_dirt=true removed_top_cancels_preserves_moisture7=true after_reopen_exact=true supplementary_wet_top_same_camera=true\n",
+    "limitations": [
+      "Original farmland upper-neighbor scheduled tick, solid upper face conversion/cancellation and save/reopen; complete game content remains incomplete."
+    ]
   }
 }
