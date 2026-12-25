@@ -1308,6 +1308,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_PLAYER_GATE_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;
+            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            let loot=loot.as_ref().ok_or("Original loot missing")?;
+            player_gate_runtime_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
+            fs::write(dir.join("player-gate-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;
+            return Ok(());
+        }
         if let Some(dir) = cfg
             .proof
             .as_ref()
@@ -16613,4 +16622,31 @@ fn source_creative_catalog_all_pages_click_regression(){
  for (index,&id) in CATALOG.iter().enumerate(){let page=(index/9).min(creative_max_row());let local=index.checked_sub(page*9).expect("Visible index not underflowed");assert!(local<45);let x=((left+17+18*(local%9)as i32)*w+gw-1)/gw;let y=((top+26+18*(local/9)as i32)*h+gh-1)/gh;assert!(render::inventory_click_page(&mut p,w,h,x,y,false,page),"catalog index {index}, page {page}, local {local}");assert_eq!(p.hotbar[0],id,"exact selected source ID for {index}");}
  let last_page=creative_max_row();let first=last_page*9;assert!(first<CATALOG.len());let filled=CATALOG.len()-first;assert!((1..=45).contains(&filled));if filled<45{let x=((left+17+18*(filled%9)as i32)*w+gw-1)/gw;let y=((top+26+18*(filled/9)as i32)*h+gh-1)/gh;let before=p.hotbar[0];assert!(!render::inventory_click_page(&mut p,w,h,x,y,false,last_page));assert_eq!(p.hotbar[0],before);}
  let ore=[RAW_GOLD,REDSTONE_DUST,DIAMOND,LAPIS_LAZULI].map(|id|CATALOG.iter().position(|&b|b==id).unwrap());let page=(ore.iter().copied().min().unwrap()/9).min(creative_max_row());assert!(ore.into_iter().all(|i|i.checked_sub(page*9).is_some_and(|l|l<45)));println!("source_creative_actual_click_all_catalog_ids={} boundary_empty_slot_rejected=true all_four_ores_same_visible_page={page}",CATALOG.len());
+}
+#[inline(never)]
+unsafe fn player_gate_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline,loot:&mining::Loot)->Result<(),String>{
+ unsafe {
+ let mut world=new_normal_world(cfg,2641)?;let base=(-512,-10,-1914);let at=|x,y,z|(base.0+x,base.1+y,base.2+z);
+ for x in -33..=-30{for z in -121..=-119{world.load_chunk((x,z));}}
+ for x in -2..=9{for z in -2..=6{world.set(at(x,-1,z),STONE);for y in 0..=5{world.set(at(x,y,z),AIR);}}}
+ for x in [0,2,4,6]{world.set(at(x,-1,0),DIRT);world.set(at(x,4,2),GLOWSTONE);}
+ let rows=[("pointed",at(0,0,0),pointed::id(pointed::Point{up:true,thickness:1,wet:false}),None,WOODEN_SHOVEL,46,pointed::ITEM,1),("tall",at(2,0,0),tall_grass::LOWER,Some(tall_grass::UPPER),lichen::SHEARS,1,SHORT_GRASS,2),("fern",at(4,0,0),fern::FERN,None,lichen::SHEARS,1,fern::FERN_ITEM,1),("large-fern",at(6,0,0),fern::LOWER,Some(fern::UPPER),lichen::SHEARS,1,fern::FERN_ITEM,2)];
+ for &(_,q,b,upper,_,_,_,_) in &rows {assert!(world.set(q,b));if let Some(u)=upper{let p=(q.0,q.1+1,q.2);if world.get(p.0,p.1,p.2)!=u{assert!(world.set(p,u));}}}
+ world.drops.clear();let mut player=world.spawn();player.motion_position=None;player.motion_velocity=None;player.grounded=true;player.selected=0;for i in 0..37{player.set_inventory_stack(i,ItemStack::EMPTY);}
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+ let mut report=String::from("actual_source_normal_diagnostic_fixture=true source_seed=2641 camera_live_light=true original_textures=true noncube_crack_not_in_scope=true\n");
+ for &(label,q,b,upper,tool,expected_calls,item,count) in &rows {
+ let (lo,hi)=world.boxes(q).into_iter().flatten().next().ok_or("Source selection shape missing")?;let cx=q.0 as f32+(lo[0]+hi[0])*0.5;let cy=q.1 as f32+(lo[1]+hi[1])*0.5;let cz=q.2 as f32+(lo[2]+hi[2])*0.5;
+ player.x=cx;player.y=q.1 as f32;player.z=cz+3.;player.yaw=0.;player.pitch=((cy-(player.y+1.62))/3.).atan().to_degrees();player.motion_position=None;player.motion_velocity=None;player.set_inventory_stack(27,ItemStack::new(tool,1));player.grounded=true;
+ assert_eq!(world.hit(player.eye(),player.direction(),4.5).ok_or("Original target ray")?.block,q);assert_eq!(world.get(q.0,q.1,q.2),b);
+ live.refresh(renderer,&mut world,&player,env,sky,moon)?;renderer.sync(&mut world,&player);renderer.draw(&world,&player,1280,720);Renderer::capture(&dir.join(format!("native-player-gate-{label}-before.bmp")),1280,720).map_err(|e|e.to_string())?;
+ let mut c=mining::Controller::default();let mut calls=0;while world.get(q.0,q.1,q.2)!=AIR && calls<1000{c.tick(&mut world,&mut player,true,loot);calls+=1;}assert_eq!(calls,expected_calls);assert_eq!(world.get(q.0,q.1,q.2),AIR);assert_eq!(player.inventory_stack(27).damage,1);if upper.is_some(){assert_eq!(world.get(q.0,q.1+1,q.2),AIR);}
+ let actual=world.drops.iter().filter(|d|d.stack.id==item).map(|d|d.stack.count as u32).sum::<u32>();assert_eq!(actual,count);
+ live.refresh(renderer,&mut world,&player,env,sky,moon)?;renderer.sync(&mut world,&player);renderer.draw(&world,&player,1280,720);Renderer::capture(&dir.join(format!("native-player-gate-{label}-after.bmp")),1280,720).map_err(|e|e.to_string())?;
+ report+=&format!("kind={label} actual_client_calls={calls} wear=1 original_drop_id={item} count={actual} paired_removed={}\n",upper.is_some());
+ if label!="large-fern"{world.drops.clear();}
+ }
+ let path=dir.join("player-gate-isolated.xyo");world.save(&path,&player).map_err(|e|e.to_string())?;let(mut world,mut player)=World::restore_with_source(&path,|s|open_source_terrain(cfg,s)).map_err(|e|e.to_string())?;world.load_chunk(World::key(rows[3].1.0,rows[3].1.2));for (_,q,_,u,_,_,_,_) in rows{assert_eq!(world.get(q.0,q.1,q.2),AIR);if u.is_some(){assert_eq!(world.get(q.0,q.1+1,q.2),AIR);}}assert_eq!(player.inventory_stack(27).damage,1);assert_eq!(world.drops.iter().filter(|d|d.stack.id==fern::FERN_ITEM).map(|d|d.stack.count as u32).sum::<u32>(),2);
+ player.motion_position=None;live.refresh(renderer,&mut world,&player,env,sky,moon)?;renderer.sync(&mut world,&player);renderer.draw(&world,&player,1280,720);Renderer::capture(&dir.join("native-player-gate-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;report+="source_save_reopen=true actual_removed_states_and_tool_wear_and_drop_preserved=true\n";fs::write(dir.join("native-player-gate-proof.txt"),report).map_err(|e|e.to_string())?;Ok(())
+ }
 }

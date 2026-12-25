@@ -174,9 +174,10 @@ pub fn after_mining(stack: ItemStack, hardness: f32) -> ItemStack {
 pub fn progress(name: &str, ground: bool, water: bool) -> Option<f32> {
     progress_for(WOODEN_PICKAXE, name, ground, water)
 }
+pub fn player_profile_for(id: NativeId, name: &str) -> Option<(f32,bool)> { let (_,bare_correct)=crate::mining::hardness(name)?; let (speed, tool_correct)=profile_for(id,name)?; Some((speed,bare_correct||tool_correct)) }
 pub fn progress_for(id: NativeId, name: &str, ground: bool, water: bool) -> Option<f32> {
     let (hardness, _) = crate::mining::hardness(name)?;
-    let (mut speed, correct) = profile_for(id, name)?;
+    let (mut speed, correct) = player_profile_for(id, name)?;
     if hardness == -1. {
         return Some(0.);
     }
@@ -855,3 +856,32 @@ use crate::world::NativeId;
 
 
 
+
+#[test]
+fn source_player_gate_canonical_affected_when_supplied(){
+ let Ok(dir)=std::env::var("XYO_PLAYER_MINING_AUDIT_REFERENCE")else{return};
+ let cat=crate::source_catalog::installed().unwrap();let mut n=0;let mut affected=std::collections::BTreeMap::new();
+ for line in std::fs::read_to_string(std::path::Path::new(&dir).join("source-player-mining-progress-audit.tsv")).unwrap().lines(){let v=line.split('\t').collect::<Vec<_>>();let block=v[2].strip_prefix("Block{").unwrap().split('}').next().unwrap();if !matches!(block,"minecraft:pointed_dripstone"|"minecraft:tall_grass"|"minecraft:fern"|"minecraft:large_fern"){continue}
+ let sid=crate::source_catalog::BLOCK_BASE+v[1].parse::<NativeId>().unwrap();let state=cat.source_block(sid).unwrap();assert!(crate::palette::gameplay(state).is_some(),"{line}");let tool=if v[3]=="minecraft:air"{AIR}else{crate::craft::item_id(v[3]).unwrap()};
+ let ground=v[4]=="true";let (hard,bare)=crate::mining::hardness(block).unwrap();assert_eq!(hard,v[8].parse::<f32>().unwrap());assert_eq!(!bare,v[5]=="true");
+ let (speed,gate)=if tool==AIR{(1.,bare)}else{player_profile_for(tool,block).unwrap()};assert_eq!(speed,v[9].parse::<f32>().unwrap());assert_eq!(gate,v[7]=="true","{line}");
+ let progress=if tool==AIR{crate::mining::progress(block,ground,false)}else{progress_for(tool,block,ground,false)}.unwrap();assert_eq!(progress,v[11].parse::<f32>().unwrap(),"{line}");
+ n+=1;*affected.entry(block.to_string()).or_insert(0usize)+=1;
+ }
+ assert_eq!(n,600);println!("source_player_gate_canonical_affected600_original_progress_exact=true {affected:?}");
+}
+#[test]
+fn source_player_gate_actual_client_break_and_drops_when_supplied(){
+ let Ok(dir)=std::env::var("XYO_PLAYER_GATE_SOURCE_REGRESSION")else{return};
+ let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut rf=crate::assets::Reference::open(&jar,None,&[]).unwrap();let loot=crate::mining::Loot::load(&mut rf);let at=(15,111,8);let mut n=0;let mut deterministic=0;let mut random=0;
+ for line in std::fs::read_to_string(std::path::Path::new(&dir).join("source-player-gate-client-derived.tsv")).unwrap().lines(){
+  let v=line.split('\t').collect::<Vec<_>>();let name=v[1].strip_prefix("Block{").unwrap().split('}').next().unwrap();let (b,upper)=match name{"minecraft:pointed_dripstone"=>(crate::pointed::id(crate::pointed::Point{up:true,thickness:1,wet:false}),None),"minecraft:tall_grass"=>(crate::tall_grass::LOWER,Some(crate::tall_grass::UPPER)),"minecraft:large_fern"=>(crate::fern::LOWER,Some(crate::fern::UPPER)),"minecraft:fern"=>(crate::fern::FERN,None),_=>panic!("{line}")};
+  let tool=if v[2]=="minecraft:air"{AIR}else{crate::craft::item_id(v[2]).unwrap()};let mut w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});w.load_chunk((0,0));w.load_chunk((1,0));w.set((15,110,8),DIRT);w.set((16,111,8),LOG);
+  assert!(w.set(at,b));if let Some(u)=upper{if w.get(15,112,8)!=u{assert!(w.set((15,112,8),u));}}w.drops.clear();
+  let (lo,hi)=w.boxes(at).into_iter().flatten().next().expect("Original block selection");let mut p=w.spawn();p.x=12.5;p.z=8.0+(lo[2]+hi[2])*0.5;p.y=111.0+(lo[1]+hi[1])*0.5-1.62;p.yaw=90.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;p.grounded=true;p.selected=0;p.set_inventory_stack(27,ItemStack::new(tool,1));
+  assert_eq!(w.hit(p.eye(),p.direction(),4.5).expect("Actual player target").block,at,"{line}");let mut controller=crate::mining::Controller::default();let mut calls=0;while w.get(at.0,at.1,at.2)!=AIR&&calls<2000{controller.tick(&mut w,&mut p,true,&loot);calls+=1;}assert_eq!(w.get(at.0,at.1,at.2),AIR,"{line}");assert_eq!(calls,v[9].parse::<u32>().unwrap(),"Client source start+continue calls, separate from server delayed ticks {line}");if upper.is_some(){assert_eq!(w.get(15,112,8),AIR,"{line}")}assert_eq!(p.inventory_stack(27).damage,v[7].parse::<u16>().unwrap(),"{line}");
+  let mut actual=std::collections::BTreeMap::<NativeId,u32>::new();for e in &w.drops{*actual.entry(e.stack.id).or_default()+=e.stack.count as u32;}if name=="minecraft:pointed_dripstone"{assert_eq!(actual,[(crate::pointed::ITEM,1)].into_iter().collect(),"{line}");deterministic+=1;}else if tool==crate::lichen::SHEARS{let expected=if name=="minecraft:tall_grass"{(SHORT_GRASS,2)}else{(crate::fern::FERN_ITEM,if upper.is_some(){2}else{1})};assert_eq!(actual,[expected].into_iter().collect(),"{line}");deterministic+=1;}else{assert!(actual.is_empty()||actual==[(WHEAT_SEEDS,1)].into_iter().collect(),"{line}");random+=1;}
+  println!("source_gate_actual state={name} tool={} server_delayed_ticks={} client_calls={} wear={} drops={actual:?}",v[2],v[5],calls,p.inventory_stack(27).damage);n+=1;
+ }
+ assert_eq!((n,deterministic,random),(28,10,18));println!("source_player_gate_actual_client28_deterministic_drops10_random_loot_class18_wear28_exact=true");
+}

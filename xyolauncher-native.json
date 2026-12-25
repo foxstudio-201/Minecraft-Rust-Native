@@ -3096,5 +3096,19 @@
     "limitations": [
       "Natural tall flowers/lily in Flower Forest configured feature; other flower selectors and full Vanilla worldgen remain separate pending scopes."
     ]
+  },
+  "sourcePlayerHarvestGate": {
+    "checkpoint": "17.4.1-dev",
+    "verifiedExeSha256": "3DF7C85EE343336918CA20A57AB6EC40A760DDA9B57C7C9D351729FADBEEFAB8",
+    "nativeTests": 270,
+    "sourcePlayerGateProfiles": 600,
+    "sourceActualPlayerBreaks": 28,
+    "deterministicDrops": 10,
+    "randomLootClass": 18,
+    "wearMatches": 28,
+    "runtimeProof": "actual_source_normal_diagnostic_fixture=true source_seed=2641 camera_live_light=true original_textures=true noncube_crack_not_in_scope=true\nkind=pointed actual_client_calls=46 wear=1 original_drop_id=2147485247 count=1 paired_removed=false\nkind=tall actual_client_calls=1 wear=1 original_drop_id=21 count=2 paired_removed=true\nkind=fern actual_client_calls=1 wear=1 original_drop_id=2147483899 count=1 paired_removed=false\nkind=large-fern actual_client_calls=1 wear=1 original_drop_id=2147483899 count=2 paired_removed=true\nsource_save_reopen=true actual_removed_states_and_tool_wear_and_drop_preserved=true\n",
+    "limitations": [
+      "Player correct-for-drops gate for pointed dripstone, tall grass, fern and large fern; noncube crack rendering and shears special-case patch are separate, not part of this scope."
+    ]
   }
 }

@@ -848,7 +848,7 @@ impl Controller {
         let wheat = loot.wheat && wheat(state);
         let canonical_state = redstone_unlit(state);
         let correct_deep = deep_ore_name(state).is_some()
-            && crate::tool::profile_for(selected.id, name).is_some_and(|p| p.1);
+            && crate::tool::player_profile_for(selected.id, name).is_some_and(|p| p.1);
         if correct_deep && !loot.random.contains(&canonical_state) {
             self.abort();
             return false;
