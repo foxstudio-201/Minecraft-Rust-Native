@@ -2971,5 +2971,16 @@
     "limitations": [
       "Single-trunk spruce and pine direct features and leaf runtime verified; giant spruce, natural taiga and active bee entities remain separate."
     ]
+  },
+  "sourceGiantSpruceSapling": {
+    "checkpoint": "16.7-dev",
+    "verifiedExeSha256": "2BD3D76B7A3788B7CB1BA8191DEDA869C4E38CE6398F2CA4316175E06705A751",
+    "nativeTests": 250,
+    "sourceRuntimeChanges": 522,
+    "separateOriginFixtureChanges": 510,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true two_by_two_sapling_across_chunk_boundary=true actual_right_click_bonemeal=true exact_original_seed=-31 exact_original_changes=522 separate_origin_fixture_changes=510 four_saplings_camera=true exact_next_rng=3345788390936545670 bone_meal_consumed_once=true save_reopen_all_cells_and_leaf_queue_exact=true natural_spruce_worldgen_deferred=true\n",
+    "limitations": [
+      "Original giant spruce sapling 2x2 growth, source right-click and source save/reopen fixture; natural spruce forest generation, all sapling species and complete game content remain incomplete."
+    ]
   }
 }

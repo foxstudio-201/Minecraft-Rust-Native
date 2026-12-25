@@ -1284,6 +1284,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_GIANT_SPRUCE_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            giant_spruce_sapling_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("giant-spruce-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_SPRUCE_PINE_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -15109,6 +15122,151 @@ unsafe fn spruce_pine_world_proof(
         Renderer::capture(&dir.join("native-spruce-pine-reopened.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-spruce-pine-proof.txt"),"normal_source_world=true diagnostic_platform=true source_spruce_seed=-31 exact_spruce_changes=106 source_pine_seed=462 exact_pine_changes=101 source_rng_exact=true original_spruce_tint=619961 leaf_queue_and_save_reopen_exact=true natural_spruce_worldgen_deferred=true spruce_sapling_growth_deferred=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+unsafe fn giant_spruce_sapling_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::ore_feature::OreRandom;
+        use crate::spruce_tree as s;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 15, -93 * 16 + 8);
+        let at = (x, 111, z);
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        p.x = x as f32 + 0.5;
+        p.y = 113.;
+        p.z = z as f32 + 0.5;
+        w.stream(p.x, p.z, 2);
+        for dx in -11..=11 {
+            for dz in -11..=11 {
+                for y in 111..=148 {
+                    w.set((x + dx, y, z + dz), AIR);
+                }
+                w.set((x + dx, 110, z + dz), GRASS);
+            }
+        }
+        for dx in 0..=1 {
+            for dz in 0..=1 {
+                assert!(w.set(
+                    (x + dx, 111, z + dz),
+                    if dx == 0 && dz == 0 || (dx + dz) % 2 == 1 {
+                        s::SAPLING_1
+                    } else {
+                        s::SAPLING_0
+                    }
+                ));
+            }
+        }
+        let base = |a: world::Pos| {
+            let (dx, dy, dz) = (a.0 - x, a.1 - 111, a.2 - z);
+            if dy == -1 {
+                GRASS
+            } else if dy == 0 && (0..=1).contains(&dx) && (0..=1).contains(&dz) {
+                if dx == 0 && dz == 0 || (dx + dz) % 2 == 1 {
+                    s::SAPLING_1
+                } else {
+                    s::SAPLING_0
+                }
+            } else {
+                AIR
+            }
+        };
+        let mut expected_rng = crate::farm::FarmRandom::new((-31i64) as u64);
+        let (accepted, expected) =
+            s::installed_sapling()?.bonemeal(at, &mut expected_rng, &base, -64, 320);
+        assert!(accepted);
+        assert_eq!(expected_rng.next_long() as i64, 3345788390936545670);
+        let expected =
+            expected.ok_or("Java source giant spruce sapling did not produce feature")?;
+        assert_eq!(
+            expected.iter().filter(|(a, b)| base(**a) != **b).count(),
+            522
+        ); // Source oracle at exact (-6081,111,-1480), not origin fixture.
+        p.x = x as f32 - 2.5;
+        p.y = 111.;
+        p.z = z as f32 + 0.5;
+        p.yaw = 90.;
+        p.pitch = -25.;
+        p.selected = 0;
+        p.set_inventory_stack(27, ItemStack::new(crate::lichen_interactions::BONE_MEAL, 5));
+        p.set_inventory_stack(28, ItemStack::new(s::SAPLING_ITEM, 1));
+        w.farm_random = Some(crate::farm::FarmRandom::new((-31i64) as u64));
+        assert_eq!(
+            w.hit(p.eye(), p.direction(), 4.5).map(|h| h.block),
+            Some(at)
+        );
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-spruce-sapling-before.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        // Supplementary camera, all four saplings visible; restore actual interaction pose.
+        let saved_pose=(p.x,p.y,p.z,p.yaw,p.pitch);
+        p.x=x as f32-1.8;p.z=z as f32+4.7;p.y=114.1;p.yaw=28.7;p.pitch=-43.;
+        live.refresh(renderer,&mut w,&p,env,sky,moon)?;
+        renderer.sync(&mut w,&p);
+        renderer.draw(&w,&p,1280,720);
+        Renderer::capture(&dir.join("native-spruce-sapling-four-before.bmp"),1280,720).map_err(|e|e.to_string())?;
+        (p.x,p.y,p.z,p.yaw,p.pitch)=saved_pose;
+        assert_eq!(w.hit(p.eye(),p.direction(),4.5).map(|h|h.block),Some(at));
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.inventory_stack(27).count, 4);
+        assert_eq!(
+            w.farm_random.unwrap().next_long() as i64,
+            3345788390936545670
+        );
+        for (&a, &b) in &expected {
+            assert_eq!(w.get(a.0, a.1, a.2), b);
+        }
+        w.flush_source_tree_runtime();
+        let queue = w.leaf_queue.clone();
+        let save = dir.join("giant-spruce-sapling-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        assert_eq!(w.leaf_queue, queue);
+        for (&a, &b) in &expected {
+            assert_eq!(w.get(a.0, a.1, a.2), b);
+        }
+        p.x = x as f32 + 7.;
+        p.z = z as f32 + 24.;
+        p.y = 120.;
+        p.yaw = -15.;
+        p.pitch = 10.;
+        w.stream(p.x, p.z, 2);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-giant-spruce-grown.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.x = x as f32 + 6.;
+        p.z = z as f32 + 10.;
+        p.y = 112.;
+        p.yaw = -30.;
+        p.pitch = 5.;
+        w.stream(p.x, p.z, 2);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-giant-spruce-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-giant-spruce-sapling-proof.txt"),"normal_source_world=true diagnostic_platform=true two_by_two_sapling_across_chunk_boundary=true actual_right_click_bonemeal=true exact_original_seed=-31 exact_original_changes=522 separate_origin_fixture_changes=510 four_saplings_camera=true exact_next_rng=3345788390936545670 bone_meal_consumed_once=true save_reopen_all_cells_and_leaf_queue_exact=true natural_spruce_worldgen_deferred=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }

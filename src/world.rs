@@ -1659,14 +1659,17 @@ impl World {
             .unwrap_or_else(|| self.base(x, y, z))
     }
     pub fn fertilize_oak_sapling(&mut self, p: Pos) -> bool {
-        if crate::spruce_tree::is_sapling(self.get(p.0, p.1, p.2)) {
-            return false;
-        } // Source spruce sapling growth (including giant 2x2) is deferred; never substitute oak.
         let mut rng = self
             .farm_random
             .unwrap_or_else(|| crate::farm::FarmRandom::new(self.seed));
         let base = |q: Pos| self.get(q.0, q.1, q.2);
-        let (ok, plan) = if crate::birch_sapling::is_sapling(base(p)) {
+        let (ok, plan) = if crate::spruce_tree::is_sapling(base(p)) {
+            let Ok(spec) = crate::spruce_tree::installed_sapling() else {
+                return false;
+            };
+            let (ok, plan) = spec.bonemeal(p, &mut rng, &base, self.min_y(), self.max_y());
+            (ok, plan.map(|cells| (cells, None)))
+        } else if crate::birch_sapling::is_sapling(base(p)) {
             let Ok(spec) = crate::birch_sapling::installed() else {
                 return false;
             };
@@ -3585,9 +3588,6 @@ impl World {
         rng: &mut crate::farm::FarmRandom,
         light: &crate::lightblocks::LocalBlockLight,
     ) -> Result<Option<bool>, String> {
-        if crate::spruce_tree::is_sapling(self.get(p.0, p.1, p.2)) {
-            return Ok(None);
-        }
         let (sky_rain, sky_thunder) = self.weather.sample(1.);
         let dark = crate::environment::installed_gameplay_sky()?.darken(
             0,
@@ -3599,7 +3599,11 @@ impl World {
             return Ok(None);
         };
         let base = |p: Pos| self.get(p.0, p.1, p.2);
-        let plan = if crate::birch_sapling::is_sapling(base(p)) {
+        let plan = if crate::spruce_tree::is_sapling(base(p)) {
+            crate::spruce_tree::installed_sapling()?
+                .random_growth(p, rng, &base, raw, self.min_y(), self.max_y())
+                .map(|cells| (cells, None))
+        } else if crate::birch_sapling::is_sapling(base(p)) {
             crate::birch_sapling::installed()?.random_growth(
                 p,
                 rng,
@@ -10405,8 +10409,9 @@ fn spruce_native_sapling_placement_support_and_no_wrong_growth_when_supplied() {
     assert!(w.interact_item(&mut p, true));
     assert_eq!(w.get(p0.0, p0.1, p0.2), crate::spruce_tree::SAPLING_0);
     assert_eq!(p.inventory_stack(27).count, 0);
-    assert!(!w.fertilize_oak_sapling(p0));
-    assert_eq!(w.get(p0.0, p0.1, p0.2), crate::spruce_tree::SAPLING_0);
+    w.farm_random = Some(crate::farm::FarmRandom::new((-31i64) as u64));
+    assert!(w.fertilize_oak_sapling(p0));
+    assert_eq!(w.get(p0.0, p0.1, p0.2), crate::spruce_tree::SAPLING_1);
     assert!(w.set((8, 110, 8), AIR));
     assert_eq!(w.get(p0.0, p0.1, p0.2), AIR);
     assert_eq!(
@@ -10418,6 +10423,237 @@ fn spruce_native_sapling_placement_support_and_no_wrong_growth_when_supplied() {
         1
     );
     println!(
-        "source_spruce_sapling_item_place_support_drop=true no_oak_substitution=true spruce_growth_deferred=true"
+        "source_spruce_sapling_item_place_support_drop=true no_oak_substitution=true spruce_growth_stage_source=true"
     );
+}
+
+#[cfg(test)]
+fn source_spruce_meal_fixture(
+    scene: i32,
+    seed: i64,
+    y: i32,
+) -> (BTreeMap<Pos, NativeId>, i64, bool) {
+    let dir = std::env::var("XYO_MEGA_SPRUCE_PINE_REFERENCE").unwrap();
+    let mut current = false;
+    let mut found = false;
+    let mut expected = BTreeMap::new();
+    let (mut rng, mut accepted) = (0, false);
+    for l in std::fs::read_to_string(
+        std::path::Path::new(&dir).join("source-spruce-sapling-meal-v3.tsv"),
+    )
+    .unwrap()
+    .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        if v[0] == "F" {
+            if current {
+                break;
+            }
+            current = v[1].parse::<i32>().unwrap() == scene
+                && v[2] == "1"
+                && v[3].parse::<i32>().unwrap() == y
+                && v[4].parse::<i64>().unwrap() == seed;
+            if current {
+                found = true;
+                accepted = v[5] == "true";
+                rng = v[7].parse().unwrap();
+            }
+        } else if current && v[0] == "B" {
+            expected.insert(
+                (
+                    v[1].parse().unwrap(),
+                    v[2].parse().unwrap(),
+                    v[3].parse().unwrap(),
+                ),
+                crate::spruce_tree::spruce_source_state(v[4]),
+            );
+        }
+    }
+    assert!(found);
+    (expected, rng, accepted)
+}
+#[test]
+fn source_spruce_sapling_native_runtime_when_supplied() {
+    use crate::ore_feature::OreRandom;
+    let Ok(_) = std::env::var("XYO_MEGA_SPRUCE_PINE_REFERENCE") else {
+        return;
+    };
+    use crate::spruce_tree as s;
+    // Right-click bone meal in real player state, cross chunk seam, blocked, one below/at/above ceiling, reload before and after.
+    for (scene, seed, y) in [
+        (1, -31, 111),
+        (2, -31, 111),
+        (0, -31, 111),
+        (0, 20, 111),
+        (3, 20, 314),
+        (4, 20, 313),
+        (5, 20, 315),
+        (6, -31, 314),
+        (7, -31, 313),
+        (8, -31, 315),
+    ] {
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![STONE; (y + 64) as usize],
+            },
+        );
+        for cx in -1..=2 {
+            for cz in -1..=1 {
+                w.load_chunk((cx, cz));
+            }
+        }
+        let at = (15, y, 8);
+        let base = |(x, dy, z): Pos| -> NativeId {
+            if dy == -1 {
+                return GRASS;
+            }
+            if (x, dy, z) == (0, 0, 0) {
+                return s::SAPLING_1;
+            }
+            if dy == 0
+                && (scene == 1 || scene == 2 || scene >= 6)
+                && (0..=1).contains(&x)
+                && (0..=1).contains(&z)
+            {
+                return if (x + z).rem_euclid(2) == 0 {
+                    s::SAPLING_0
+                } else {
+                    s::SAPLING_1
+                };
+            }
+            if scene == 2 && (x, dy, z) == (0, 3, 0) {
+                return STONE;
+            }
+            AIR
+        };
+        for dx in -10..=10 {
+            for dz in -10..=10 {
+                assert!(w.set((at.0 + dx, y - 1, at.2 + dz), GRASS));
+            }
+        }
+        for dx in 0..=1 {
+            for dz in 0..=1 {
+                let b = base((dx, 0, dz));
+                if b != AIR {
+                    assert!(w.set((at.0 + dx, y, at.2 + dz), b));
+                }
+            }
+        }
+        if scene == 2 {
+            assert!(w.set((at.0, y + 3, at.2), STONE));
+        }
+        let mut p = w.spawn();
+        p.x = 15.5;
+        p.y = y as f32 + 1.5;
+        p.z = 8.5;
+        p.yaw = 0.;
+        p.pitch = -89.;
+        p.selected = 0;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.set_inventory_stack(27, ItemStack::new(crate::lichen_interactions::BONE_MEAL, 5));
+        w.farm_random = Some(crate::farm::FarmRandom::new(seed as u64));
+        let path = std::env::temp_dir().join(format!(
+            "spruce-sapling-native-{}-{scene}-{seed}.xyo",
+            std::process::id()
+        ));
+        w.save(&path, &p).unwrap();
+        let (mut w, mut p) = World::restore(&path).unwrap();
+        for cx in -1..=2 {
+            for cz in -1..=1 {
+                w.load_chunk((cx, cz));
+            }
+        }
+        let (expected, rng, accepted) = source_spruce_meal_fixture(scene, seed, y);
+        assert_eq!(
+            w.interact_item(&mut p, true),
+            accepted,
+            "scene {scene} accepted"
+        );
+        assert_eq!(
+            p.inventory_stack(27).count,
+            5 - usize::from(accepted) as u8,
+            "scene {scene} count"
+        );
+        assert_eq!(
+            w.farm_random.unwrap().next_long() as i64,
+            rng,
+            "scene {scene} source rng"
+        );
+        let mut seen = BTreeMap::new();
+        for dx in -10..=10 {
+            for dz in -10..=10 {
+                for dy in -1..=(319 - y).min(36) {
+                    let b = w.get(at.0 + dx, y + dy, at.2 + dz);
+                    if b != base((dx, dy, dz)) {
+                        seen.insert((dx, dy, dz), b);
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, expected, "scene {scene} source cells");
+        let queue = w.leaf_queue.clone();
+        let saved_rng = w.farm_random;
+        w.save(&path, &p).unwrap();
+        let (mut w, p) = World::restore(&path).unwrap();
+        for cx in -1..=2 {
+            for cz in -1..=1 {
+                w.load_chunk((cx, cz));
+            }
+        }
+        assert_eq!(w.leaf_queue, queue);
+        assert_eq!(w.farm_random.map(|r| r.random), saved_rng.map(|r| r.random));
+        assert_eq!(p.inventory_stack(27).count, 5 - usize::from(accepted) as u8);
+        for (&(dx, dy, dz), &b) in &expected {
+            assert_eq!(w.get(at.0 + dx, y + dy, at.2 + dz), b);
+        }
+        std::fs::remove_file(path).unwrap();
+        println!(
+            "source_spruce_native_bonemeal_scene={scene} seed={seed} y={y} source_cells={} exact_rng_consumption_reopen=true",
+            expected.len()
+        );
+    }
+}
+#[test]
+fn source_spruce_native_random_light_dispatch_when_supplied() {
+    let Ok(_) = std::env::var("XYO_MEGA_SPRUCE_PINE_REFERENCE") else {
+        return;
+    };
+    use crate::spruce_tree as s;
+    let dir = std::path::PathBuf::from(std::env::var("XYO_RUNTIME_LIGHT_PROFILES").unwrap());
+    let light = crate::lightblocks::LocalBlockLight::load(&dir).unwrap();
+    let mut seed = crate::farm::FarmRandom::new(-31i64 as u64);
+    let at = seed.position(0, 112, 0);
+    assert_eq!(seed.next_int(7), 0);
+    for (time, lit) in [(6000, false), (18000, false), (18000, true)] {
+        let mut v = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![STONE; 65],
+            },
+        );
+        v.stream(8., 8., 2);
+        v.clock.total = time;
+        v.set((at.0, at.1 - 1, at.2), GRASS);
+        v.set(at, s::SAPLING_0);
+        if lit {
+            v.set((at.0 + 1, at.1 + 1, at.2), GLOWSTONE);
+        }
+        v.farm_random = Some(crate::farm::FarmRandom::new(-31i64 as u64));
+        v.advance_frozen_random_tick(&light).unwrap();
+        assert_eq!(
+            v.get(at.0, at.1, at.2),
+            if time == 6000 || lit {
+                s::SAPLING_1
+            } else {
+                s::SAPLING_0
+            }
+        );
+    }
+    println!("source_spruce_actual_random_day_night_blocklight_dispatch=true");
 }
