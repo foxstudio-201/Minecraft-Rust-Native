@@ -81,6 +81,9 @@ pub fn sweep(b: Bounds, d: [f64; 3], boxes: &[Bounds]) -> [f64; 3] {
 pub(crate) fn groups(w: &World, b: Bounds, filter: bool) -> Vec<Bounds> {
     groups_snow(w, b, filter, None)
 }
+pub(crate) fn drop_groups(w: &World, b: Bounds, feet: f64, fall: f64) -> Vec<Bounds> {
+    groups_snow(w, b, false, Some((feet, fall, false, false)))
+}
 fn groups_snow(
     w: &World,
     b: Bounds,

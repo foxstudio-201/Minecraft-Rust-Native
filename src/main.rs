@@ -1365,6 +1365,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_SOURCE_DROP_FALL_ONLY_QA").is_some()) {
+            source_drop_fall_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
+            fs::write(dir.join("drop-fall-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
         if let Some(dir) = cfg
             .proof
             .as_ref()
@@ -5336,6 +5340,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         pos: [x, y + 0.7, z - 2.6],
                         velocity: [0., 0., 0.],
                         grounded: false,
+                        fall_distance: 0.,
+                        powder_stuck:false,
+                        last_motion_start:None,last_motion_z_first:false,
                         age: 0,
                         delay: 10,
                         phase: 0,
@@ -19281,3 +19288,13 @@ unsafe fn natural_moss_world_proof(
         Ok(())
     }
 }
+
+// Private draft for next q474→canonical integration; not built. Source oracle dry supports only.
+unsafe fn source_drop_fall_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{use sha2::{Sha256,Digest};unsafe{
+ let fixture=std::path::PathBuf::from(std::env::var("XYO_ITEM_FALL_SERVER_REFERENCE").map_err(|e|e.to_string())?);let source=fs::read(fixture).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&source)),"5B45DAA3B2574A45F17FD4A8230B463DAE9097A013893714D6EA86FA189E8013");let mut exact=std::collections::BTreeMap::new();for row in std::str::from_utf8(&source).map_err(|e|e.to_string())?.lines(){let v=row.split('\t').collect::<Vec<_>>();if v[0]!="T"||v[2]!="116.0000"||v[9]!="0"{continue}let index=match v[1]{"Block{minecraft:mud}"=>0,"Block{minecraft:powder_snow}"=>1,"Block{minecraft:stone}"=>2,_=>continue};assert!(exact.insert((index,v[3].parse::<u32>().unwrap()),(v[4].parse::<f64>().unwrap(),v[5].parse::<f64>().unwrap(),v[7].parse::<f64>().unwrap(),v[6]=="true")).is_none());}assert_eq!(exact.len(),183);
+ let mut w=new_normal_world(cfg,2641)?;let mut camera=w.spawn_survival();camera.motion_position=None;camera.motion_velocity=None;camera.x=-6072.5;camera.y=114.;camera.z=-1468.5;camera.yaw=0.;camera.pitch=-20.;w.stream(camera.x,camera.z,2);for x in -6083..=-6063{for z in -1485..=-1467{w.set((x,110,z),STONE);for y in 111..=118{w.set((x,y,z),AIR);}}}let z=-1480;let xs=[-6079,-6073,-6067];let support=[MUD,POWDER_SNOW,STONE];for (i,&x) in xs.iter().enumerate(){for xx in x-1..=x+1{for zz in z-1..=z+1{w.set((xx,110,zz),STONE);w.set((xx,111,zz),support[i]);for yy in 112..=118{w.set((xx,yy,zz),AIR);}}}let mut drop=crate::drops::spawn_block((x,111,z),ItemStack::new(DIRT,1),0,2641);drop.body.pos=[x as f64+0.5,116.,z as f64+0.5];drop.body.velocity=[0.;3];drop.body.delay=0;drop.body.phase=0;w.drops.push(drop);}
+ assert_eq!(w.drops.len(),3);for(i,&x)in xs.iter().enumerate(){assert_eq!(w.get(x,111,z),support[i]);assert_eq!(w.get(x,112,z),AIR);assert_eq!(w.get(x,110,z),STONE);}assert_eq!(w.get(camera.eye()[0].floor()as i32,camera.eye()[1].floor()as i32,camera.eye()[2].floor()as i32),AIR);let mut actor=camera;actor.x=-6072.5;actor.z=-1465.;actor.y=115.;actor.motion_position=None;w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut rows=Vec::new();for t in 0..=60{if t!=0{w.tick_drops(&mut actor);}assert_eq!(w.drops.len(),3,"No item pickup or merge in source physics fixture");for (i,e) in w.drops.iter().enumerate(){let want=exact[&(i,t)];assert_eq!(e.stack,ItemStack::new(DIRT,1));assert_eq!(e.tick_count,t);assert_eq!(e.body.grounded,want.3);for(a,b)in [(e.body.pos[1],want.0),(e.body.velocity[1],want.1),(e.body.fall_distance,want.2)]{assert!((a-b).abs()<2e-8,"Source actual normal drop mismatch {i} {t} got{a} expected{b}");}rows.push(format!("{i}\t{t}\t{}\t{}\t{}\t{}",e.body.pos[1],e.body.velocity[1],e.body.fall_distance,e.body.grounded));}
+ if [0,15,60].contains(&t){live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);renderer.draw(&w,&camera,1280,720);Renderer::capture(&dir.join(format!("native-source-dry-drop-t{t}.bmp")),1280,720).map_err(|e|e.to_string())?;}
+ if t==10{let path=dir.join("native-source-dry-drop-midfall-isolated.xyo");w.save(&path,&actor).map_err(|e|e.to_string())?;let(reopened,_)=World::restore_with_source(&path,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert_eq!(reopened.drops.len(),3);for(a,b)in reopened.drops.iter().zip(&w.drops){assert_eq!(a.stack,b.stack);assert_eq!(a.body.pos,b.body.pos);assert_eq!(a.body.velocity,b.body.velocity);assert_eq!(a.body.fall_distance,b.body.fall_distance);assert_eq!(a.tick_count,0);}}
+ }assert_eq!(rows.len(),183);fs::write(dir.join("native-source-normal-dry-drop-proof.tsv"),rows.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-source-dry-drop-proof.txt"),"actual_world_tick_drops=183 exact_original_source_dry_tick_rows=true normal_diagnostic_three_support_columns=true source_v87_midfall_reopen_fields_exact=true original_global_entity_id_allocator_deferred=true").map_err(|e|e.to_string())?;Ok(())
+}}

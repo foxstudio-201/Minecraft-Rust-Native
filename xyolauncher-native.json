@@ -3281,5 +3281,19 @@
     "limitations": [
       "Only natural source lush and pale moss ground features, source seed2641, actual sampled save/reopen. Added glowstone inspection is separate and labeled; no natural-light or all flora/full client claim. Exact client-loaded region read, original Octree source ordering fixture and deterministic cold/reopen; full source distance/frustum parity deferred."
     ]
+  },
+  "sourceDropFallRuntime": {
+    "checkpoint": "18.2.1-dev",
+    "verifiedExeSha256": "D47190985549CCEC4DCB050EC69D94EF085343934E798843BA65DF490D612E18",
+    "nativeTests": 302,
+    "actualOriginalItemTicks": 4392,
+    "originalPersistedRows": 192,
+    "originalShapeClipRows": 819,
+    "actualNativeWorldTicks": 183,
+    "legacyDropMigrationV87": true,
+    "runtimeProof": "actual_world_tick_drops=183 exact_original_source_dry_tick_rows=true normal_diagnostic_three_support_columns=true source_v87_midfall_reopen_fields_exact=true original_global_entity_id_allocator_deferred=true",
+    "limitations": [
+      "Only source item vertical movement, mud, powder snow, fluid fall distance and supported plain vine centerline ray, and persisted fields. Source global ID/RNG allocation, overlap escape, cave vines, full original ground rendering, death and all entity physics are deferred. Actual screenshots are an isolated Normal diagnostic platform, not natural worldgen."
+    ]
   }
 }

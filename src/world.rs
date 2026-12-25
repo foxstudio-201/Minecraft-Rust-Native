@@ -2544,6 +2544,10 @@ impl World {
     }
     pub fn collision_boxes(&self, p: Pos) -> [Option<Box3>; 8] {
         let b = self.get(p.0, p.1, p.2);
+        // Original no-entity collision context: mud is 14/16 high, powder snow empty.
+        // Entity-specific powder snow collision remains in collision::groups_snow.
+        if b == POWDER_SNOW { return [None; 8]; }
+        if b == MUD { let mut out = [None; 8]; out[0] = Some(([0.;3], [1.,0.875,1.])); return out; }
         if let Some(s) = crate::pale_carpet::decode(b) {
             return crate::pale_carpet::collision(s);
         }
@@ -4063,7 +4067,8 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_farmland = self.leaf_queue.has_farmland_pending();
+        let with_source_drop_runtime=!self.drops.is_empty();
+        let with_farmland = with_source_drop_runtime || self.leaf_queue.has_farmland_pending();
         let with_hive = with_farmland || !self.generated_hives.nests.is_empty();
         let with_leaf = with_hive || self.leaf_queue.active();
         let with_wide = with_leaf
@@ -4126,7 +4131,9 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_farmland {
+            if with_source_drop_runtime {
+                if self.flat.is_some() {87}else{86}
+            } else if with_farmland {
                 if self.flat.is_some() { 85 } else { 84 }
             } else if with_hive {
                 if self.flat.is_some() { 83 } else { 82 }
@@ -4426,9 +4433,10 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
+        let with_source_drop_runtime=matches!(raw_header,Some("XYO_VOXEL_WORLD 86")|Some("XYO_VOXEL_WORLD 87"));
         let with_farmland = matches!(
             raw_header,
-            Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 85")
+            Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 87")
         );
         let with_hive = with_farmland
             || matches!(
@@ -4539,7 +4547,7 @@ impl World {
             | Some("XYO_VOXEL_WORLD 78")
             | Some("XYO_VOXEL_WORLD 80")
             | Some("XYO_VOXEL_WORLD 82")
-            | Some("XYO_VOXEL_WORLD 84") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 86") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -4561,7 +4569,7 @@ impl World {
             | Some("XYO_VOXEL_WORLD 79")
             | Some("XYO_VOXEL_WORLD 81")
             | Some("XYO_VOXEL_WORLD 83")
-            | Some("XYO_VOXEL_WORLD 85") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 87") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -6053,6 +6061,10 @@ impl World {
                         .ok_or_else(invalid)?,
                 );
             }
+            // Original NBT does not persist transient runtime Entity ID or tickCount.
+            // New native v86/v87 uses a fresh phase on load; older native saves
+            // retain their legacy read policy, with no item/position/wear loss.
+            if with_source_drop_runtime{crate::drops::reset_reopened_runtime(&mut w.drops);}
         }
         if with_projectiles {
             let row = it
@@ -12023,3 +12035,19 @@ fn source_client_render_region_no_generation_when_supplied(){
  }
  assert_eq!(count,4);println!("source_client_read_regression_4_world_orders_exact=true");
 }
+
+
+#[test]
+fn source_native_drop_runtime_v87_migration_preserves_items_and_four_phases(){
+ let mut w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;175]});let actor=w.spawn();
+ let items=[ItemStack::new(DIRT,5),ItemStack::new(STONE,1),ItemStack::new(WOODEN_PICKAXE,1).with_damage(3),ItemStack::new(APPLE,2)];
+ for (i,stack) in items.into_iter().enumerate(){let mut d=crate::drops::spawn_block((8+i as i32,115,8),stack,i as u64,2641);d.body.age=50+i as u16;d.body.delay=i as u16+1;d.body.phase=i as u8;d.tick_count=123+i as u32;d.body.velocity=[0.012*i as f64,-0.13,0.];d.body.grounded=i==1;w.drops.push(d);}
+ let base=std::env::temp_dir().join(format!("source-drop-migration-{}-isolated.xyo",std::process::id()));let legacy_base=base.with_file_name(format!("source-drop-migration-{}-legacy.xyo",std::process::id()));
+ w.save(&base,&actor).unwrap();let v87=std::fs::read_to_string(&base).unwrap();assert!(v87.starts_with("XYO_VOXEL_WORLD 87\n"));
+ // Exact legacy v85 layout and legacy drop rows (fallDistance=0 records omit extension). Synthetic QA only.
+ std::fs::write(&legacy_base,v87.replacen("XYO_VOXEL_WORLD 87\n","XYO_VOXEL_WORLD 85\n",1)).unwrap();let (mut legacy,actor)=World::restore(&legacy_base).unwrap();assert_eq!(legacy.drops.len(),4);for (a,b) in legacy.drops.iter().zip(&w.drops){assert_eq!((a.body.phase,a.tick_count),(b.body.phase,b.tick_count));assert_eq!(a.stack,b.stack);}
+ for (i,d) in legacy.drops.iter_mut().enumerate(){d.body.fall_distance=[0.,1.25,2.75,3.5][i];d.body.powder_stuck=i==2;}
+ legacy.save(&base,&actor).unwrap();let (restored,_)=World::restore(&base).unwrap();assert_eq!(restored.drops.len(),4);let mut phases=std::collections::BTreeSet::new();for(a,b)in restored.drops.iter().zip(&legacy.drops){assert_eq!(a.stack,b.stack);assert_eq!(a.body.pos,b.body.pos);assert_eq!(a.body.velocity,b.body.velocity);assert_eq!(a.body.grounded,b.body.grounded);assert_eq!(a.body.age,b.body.age);assert_eq!(a.body.delay,b.body.delay);assert_eq!(a.body.fall_distance,b.body.fall_distance);assert_eq!(a.bob,b.bob);assert_eq!(a.health,b.health);assert_eq!(a.fire_ticks,b.fire_ticks);assert_eq!(a.tick_count,0);assert!(!a.body.powder_stuck);phases.insert(a.body.phase);}assert_eq!(phases,std::collections::BTreeSet::from([0,1,2,3]));assert_eq!(restored.drops[2].stack.damage,3);
+ std::fs::remove_file(base).unwrap();std::fs::remove_file(legacy_base).unwrap();println!("source_native_drop_runtime_v85_to_v87_four_preserved_items_all_phases_reset_tick_count_no_loss=true wear_preserved=3 global_entity_id_allocator_deferred=true");
+}
+
