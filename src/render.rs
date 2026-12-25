@@ -230,16 +230,7 @@ fn mesh(
                         models.get(&key)
                     }
                 }) {
-                    let shift = if crate::pointed::profile(b).is_some() {
-                        crate::pointed::offset((x, y, z)).map(|v| v as f32)
-                    } else if b == DANDELION
-                        || b == crate::oak_sapling::POPPY
-                        || b == crate::forest_flower::LILY
-                    {
-                        crate::oak_sapling::flower_offset((x, y, z)).map(|v| v as f32)
-                    } else {
-                        [0.; 3]
-                    };
+                    let shift = source_model_offset(b,(x,y,z)).map(|v|v as f32);
                     let whole_cube = assets::validated_cube(model).is_ok();
                     for q in model {
                         if let Some(f) = q.cull_face {
@@ -1674,47 +1665,50 @@ impl Renderer {
             glFrontFace(GL_CCW);
             if let (Some(tex), Some((at, stage))) = (&self.cracks, self.crack_stage) {
                 let b = w.get(at.0, at.1, at.2);
-                if stage < 10 && (b <= BEDROCK && b != AIR || generic_cube_key(b).is_some()) {
-                    // Source shader discards alpha<.1 and ordinary crumbling blend is
-                    // DST_COLOR/SRC_COLOR (RGB), no depth writes. Conventional non-reversed
-                    // depth here requires opposite offset sign from source RenderPearl.
+                let noncube=crate::pointed::profile(b).is_some()||slab_model(b).is_some()||stair_state(b).is_some()||b==SHORT_GRASS||b==crate::fern::FERN||crate::tall_grass::is_tall(b)||crate::fern::is_large(b);
+                let model=if noncube{w.model_key(at,b).and_then(|key|if let Some(weights)=self.weights.get(&key){self.models.get(&format!("{key}/weighted/{}",weighted_variant(at,weights)))}else{self.models.get(&key)})}else{None};
+                let cube=b<=BEDROCK&&b!=AIR||generic_cube_key(b).is_some();
+                if stage < 10 && (model.is_some() || cube && !noncube) {
+                    // Original ordinary crumbling pipeline: cull back faces,
+                    // reverse-depth GEQUAL/write off translated to our LEQUAL,
+                    // RGB DST_COLOR/SRC_COLOR and alpha ONE/ZERO.
+                    // OIT crumbling variants remain independent future scope.
                     glEnable(GL_TEXTURE_2D);
                     glEnable(GL_BLEND);
-                    glBlendFunc(GL_DST_COLOR, GL_SRC_COLOR);
+                    let blend=wglGetProcAddress(c"glBlendFuncSeparate".as_ptr().cast()).expect("OpenGL separate blend required for source crumbling pipeline");
+                    let blend:unsafe extern "system" fn(u32,u32,u32,u32)=std::mem::transmute(blend);
+                    blend(GL_DST_COLOR,GL_SRC_COLOR,GL_ONE,GL_ZERO);
+                    glDepthFunc(GL_LEQUAL);
                     glDepthMask(0);
+                    glEnable(GL_CULL_FACE);
+                    glCullFace(GL_BACK);
+                    glFrontFace(GL_CW);
                     glEnable(GL_POLYGON_OFFSET_FILL);
                     glPolygonOffset(-1., -10.);
                     glEnable(GL_ALPHA_TEST);
                     glAlphaFunc(GL_GEQUAL, 0.1);
                     glColor4f(1., 1., 1., 1.);
                     glBindTexture(GL_TEXTURE_2D, tex[stage as usize]);
-
-                    for f in 0..6 {
-                        let n = NORMALS[f];
-                        let neighbor = w.get(at.0 + n[0], at.1 + n[1], at.2 + n[2]);
-                        if neighbor != AIR
-                            && !crate::oak_leaves::is_leaf(neighbor)
-                            && w.occupied_mask((at.0 + n[0], at.1 + n[1], at.2 + n[2])) == 255
-                        {
-                            continue;
-                        }
+                    let shift=source_model_offset(b,at).map(|v|v as f32);
+                    // Actual baked model, no neighbor-face suppression. Decal UV
+                    // uses baked source cardinal and local position, NOT offset.
+                    let draw=|pos:[[f32;3];4],n:[i32;3]|{
                         glBegin(GL_QUADS);
-                        for v in FACES[f] {
-                            let [u, t] = crate::mining::crack_uv(n, v);
-                            glTexCoord2f(u, t);
-                            glVertex3f(at.0 as f32 + v[0], at.1 as f32 + v[1], at.2 as f32 + v[2]);
-                        }
+                        for v in pos{let [u,t]=crate::mining::crack_uv(n,v);glTexCoord2f(u,t);glVertex3f(at.0 as f32+v[0]+shift[0],at.1 as f32+v[1]+shift[1],at.2 as f32+v[2]+shift[2]);}
                         glEnd();
-                    }
+                    };
+                    if let Some(model)=model{for q in model{draw(q.pos,NORMALS[assets::decal_face(q.pos)]);}}
+                    else{for f in 0..6{draw(FACES[f],NORMALS[f]);}}
                     glDisable(GL_POLYGON_OFFSET_FILL);
                     glDepthMask(1);
+                    glDisable(GL_CULL_FACE);
+                    glFrontFace(GL_CCW);
                     glDisable(GL_BLEND);
                     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                     glAlphaFunc(GL_GREATER, 0.5);
                     glBindTexture(GL_TEXTURE_2D, self.tex);
                 }
-            }
-            for b in &w.falling.bodies {
+            }            for b in &w.falling.bodies {
                 glPushMatrix();
                 glTranslatef(b.x as f32, b.y as f32, b.z as f32);
                 glBindTexture(GL_TEXTURE_2D, self.tex);
@@ -3420,4 +3414,32 @@ impl Renderer {
             Ok(())
         }
     }
+}
+
+/// Actual source BlockBehaviour.Properties.OffsetFunction. Selection shapes
+/// for these six plants remain fixed local AABBs; never offset collision/ray.
+pub fn source_model_offset(b:NativeId,p:Pos)->[f64;3]{
+ if crate::pointed::profile(b).is_some(){return crate::pointed::offset(p)}
+ if b==SHORT_GRASS||b==crate::fern::FERN{
+  let mut d=crate::oak_sapling::flower_offset(p);let seed=block_render_seed((p.0,0,p.2));
+  d[1]=(((seed>>4&15)as f32/15.)as f64-1.)*0.2f32 as f64;return d
+ }
+ if b==DANDELION||b==crate::oak_sapling::POPPY||b==crate::forest_flower::LILY||crate::tall_grass::is_tall(b)||crate::fern::is_large(b){return crate::oak_sapling::flower_offset(p)}
+ [0.;3]
+}
+#[test]fn source_grass_fern_model_offsets_fixed_selection_when_supplied(){
+ let Ok(dir)=std::env::var("XYO_PLANT_OFFSET_REFERENCE")else{return};
+ let mut n=0;let mut checked=0;let mut w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});
+ for line in std::fs::read_to_string(std::path::Path::new(&dir).join("source-plant-offset-shape.tsv")).unwrap().lines(){
+  let v=line.split('\t').collect::<Vec<_>>();assert_eq!(v[0],"S");let b=match v[1]{"short_grass"=>SHORT_GRASS,"fern"=>crate::fern::FERN,"tall_grass"=>if v[3].contains("half=upper"){crate::tall_grass::UPPER}else{crate::tall_grass::LOWER},"large_fern"=>if v[3].contains("half=upper"){crate::fern::UPPER}else{crate::fern::LOWER},_=>panic!("{line}")};
+  let at=(v[4].parse::<i32>().unwrap(),v[5].parse::<i32>().unwrap(),v[6].parse::<i32>().unwrap());
+  assert_eq!(block_render_seed((at.0,0,at.2)),v[7].parse::<i64>().unwrap(),"{line}");let got=source_model_offset(b,at);
+  for i in 0..3{assert!((got[i]-v[8+i].parse::<f64>().unwrap()).abs()<1e-14,"{line} {got:?}")}
+  // Place one of each source state away from the build ceiling to verify
+  // actual Native selection/collision path; offsets differ per coordinate.
+  let q=(at.0,111,at.2);w.load_chunk(World::key(q.0,q.2));for y in 109..=113{w.set((q.0,y,q.2),AIR);}w.drops.clear();let lower=(q.0,q.1-if matches!(b,crate::tall_grass::UPPER|crate::fern::UPPER){1}else{0},q.2);w.set((lower.0,lower.1-1,lower.2),GRASS);if crate::tall_grass::is_tall(b){assert!(crate::tall_grass::place(&mut w,lower,(0,1,0)));}else if crate::fern::is_large(b){assert!(crate::fern::place(&mut w,lower,(0,1,0)));}else{assert!(w.set(q,b));}assert_eq!(w.get(q.0,q.1,q.2),b,"{line} fixture native state");let(a,z)=w.boxes(q)[0].expect("Source plant outline");
+  for (i,g) in a.into_iter().chain(z).enumerate(){assert_eq!(g,v[11+i].parse::<f32>().unwrap(),"{line} selection");}
+  assert_eq!(w.collision_boxes(q),[None;8]);w.set(q,AIR);w.drops.clear();n+=1;checked+=1;
+ }
+ assert_eq!((n,checked),(1200,1200));println!("source_grass_fern_model_offsets1200_fixed_selection_empty_collision_exact=true");
 }

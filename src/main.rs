@@ -1308,6 +1308,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_NONCUBE_CRACK_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;
+            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            let loot=loot.as_ref().ok_or("Original loot missing")?;
+            noncube_crack_runtime_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
+            fs::write(dir.join("noncube-crack-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;
+            return Ok(());
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_SHEARS_CANONICAL_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;
             let sky=sky_source.as_ref().ok_or("Source sky missing")?;
@@ -16672,5 +16681,41 @@ unsafe fn shears_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path
  live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-shears-{label}-after.bmp")),1280,720).map_err(|e|e.to_string())?;proof+=&format!("kind={label} calls={calls} wear=1 drop={drop:?}\n");if label!="diamond-correct-control"{w.drops.clear();}
  }
  let path=dir.join("shears-isolated.xyo");w.save(&path,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&path,|s|open_source_terrain(cfg,s)).map_err(|e|e.to_string())?;w.load_chunk(World::key(cases[4].1.0,cases[4].1.2));for(_,q,_,_,_,_)in cases{assert_eq!(w.get(q.0,q.1,q.2),AIR);}assert_eq!(p.inventory_stack(27).damage,1);assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,ItemStack::new(DIAMOND,1));p.motion_position=None;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-shears-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;proof+="source_save_reopen=true\n";fs::write(dir.join("native-shears-proof.txt"),proof).map_err(|e|e.to_string())?;Ok(())
+ }
+}
+unsafe fn noncube_crack_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline,loot:&mining::Loot)->Result<(),String>{
+ unsafe{
+ let mut w=new_normal_world(cfg,2641)?;let base=(-512,-10,-1914);let at=|x,y,z|(base.0+x,base.1+y,base.2+z);
+ for x in -33..=-30{for z in -121..=-119{w.load_chunk((x,z));}}for x in -2..=18{for z in -2..=6{w.set(at(x,-1,z),STONE);for y in 0..=5{w.set(at(x,y,z),AIR);}}}
+ for x in [0,3,6,9,12,15,17]{w.set(at(x,-1,0),if x>=9{GRASS}else{STONE});w.set(at(x,4,2),GLOWSTONE);}
+ let pointed_id=pointed::id(pointed::Point{up:true,thickness:1,wet:false});
+ let targets=[("pointed",at(0,0,0),pointed_id),("slab",at(3,0,0),SLAB_BOTTOM),("stair",at(6,0,0),stair_id(0,false)),("grass",at(9,0,0),SHORT_GRASS),("fern",at(12,0,0),fern::FERN),("tall",at(15,0,0),tall_grass::LOWER),("large-fern",at(17,0,0),fern::UPPER)];
+ for &(_,q,b) in &targets{if b==tall_grass::LOWER{assert!(tall_grass::place(&mut w,q,(0,1,0)));}else if b==fern::UPPER{assert!(fern::place(&mut w,q,(0,1,0)));}else{assert!(w.set(q,b));}}
+ // Large fern actual lower at y=0, upper y=1. Target upper to verify
+ // source equal XZ offset of both model halves, fixed selection unchanged.
+ let mut targets=targets;targets[6].1.1+=1;
+ w.drops.clear();let mut p=w.spawn();p.selected=0;p.grounded=true;p.motion_position=None;p.motion_velocity=None;for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY);}
+ p.set_inventory_stack(27,ItemStack::new(WOODEN_SHOVEL,1));let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);renderer.set_improved_transparency(false);
+ let aim=|w:&World,p:&mut Player,q:Pos|{let(lo,hi)=w.boxes(q).into_iter().flatten().next().expect("Source outline");let cx=q.0 as f32+(lo[0]+hi[0])*0.5;let cy=q.1 as f32+(lo[1]+hi[1])*0.5;let cz=q.2 as f32+(lo[2]+hi[2])*0.5;p.x=cx;p.y=q.1 as f32;p.z=cz+3.;p.yaw=0.;p.pitch=((cy-(p.y+1.62))/3.).atan().to_degrees();p.motion_position=None;p.motion_velocity=None;p.grounded=true;assert_eq!(w.hit(p.eye(),p.direction(),4.5).expect("Actual source selection").block,q);};
+ let mut report=String::from("normal_source_world=true isolated_diagnostic_cavity=true ordinary_crumbling=true improved_transparency=false forced_stage_is_renderer_isolation_not_gameplay=true fixed_selection=true
+");
+ for &(name,q,b) in &targets{
+  assert_eq!(w.get(q.0,q.1,q.2),b);aim(&w,&mut p,q);let offset=render::source_model_offset(b,q);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);
+  for(stage,label)in[(None,"before"),(Some((q,5)),"forced-stage5"),(None,"cleared")]{renderer.set_crack_stage(stage);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-crack-{name}-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;}
+  report+=&format!("model={name} pos={q:?} offset={offset:?} eye={:?} yaw={} pitch={} stage5_isolated=true
+",p.eye(),p.yaw,p.pitch);
+ }
+ let q=targets[0].1;aim(&w,&mut p,q);
+ for y in 0..=1{w.set((q.0,q.1+y,q.2+1),STONE);}live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);
+ for(stage,label)in[(None,"before"),(Some((q,5)),"forced-stage5")]{renderer.set_crack_stage(stage);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-crack-occluded-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;}
+ renderer.set_crack_stage(None);for y in 0..=1{w.set((q.0,q.1+y,q.2+1),AIR);}aim(&w,&mut p,q);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);
+ let mut c=mining::Controller::default();let mut calls=0;while !c.stage().is_some_and(|v|v.1>=5)&&calls<46{assert!(!c.tick(&mut w,&mut p,true,loot));calls+=1;}
+ let actual=c.stage().expect("Actual pointed mining crack");assert_eq!(actual.0,q);assert!(actual.1>=5);renderer.set_crack_stage(Some(actual));renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-crack-pointed-actual-stage.bmp"),1280,720).map_err(|e|e.to_string())?;
+ assert!(!c.tick(&mut w,&mut p,false,loot));assert!(c.stage().is_none());renderer.set_crack_stage(None);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-crack-pointed-actual-release.bmp"),1280,720).map_err(|e|e.to_string())?;
+ for _ in 0..6{c.tick(&mut w,&mut p,true,loot);}assert!(c.stage().is_some_and(|v|v.0==q));aim(&w,&mut p,targets[1].1);c.tick(&mut w,&mut p,true,loot);assert!(!c.stage().is_some_and(|v|v.0==q));renderer.set_crack_stage(c.stage());renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-crack-actual-switch-target.bmp"),1280,720).map_err(|e|e.to_string())?;
+ aim(&w,&mut p,q);let mut c=mining::Controller::default();let mut finish=0;while w.get(q.0,q.1,q.2)!=AIR&&finish<100{c.tick(&mut w,&mut p,true,loot);finish+=1;}assert_eq!(finish,46);assert_eq!(w.get(q.0,q.1,q.2),AIR);assert_eq!(p.inventory_stack(27).damage,1);assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,ItemStack::new(pointed::ITEM,1));assert!(c.stage().is_none());renderer.set_crack_stage(None);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-crack-pointed-actual-broken.bmp"),1280,720).map_err(|e|e.to_string())?;
+ report+=&format!("actual_pointed_stage={:?} calls_to_stage={calls} actual_break_calls={finish} wear=1 drop_source=true release_clears=true switch_target_clears=true occluder_pair_captured=true
+",actual);
+ fs::write(dir.join("native-noncube-crack-proof.txt"),report).map_err(|e|e.to_string())?;Ok(())
  }
 }

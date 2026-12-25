@@ -3124,5 +3124,19 @@
     "limitations": [
       "Shears wrong-tool mining and no-drop behavior on three ores, self-drop of short grass, and iron pick control; wear1 per source. Noncube crack and plant offset remain separate."
     ]
+  },
+  "sourceNoncubeCrack": {
+    "checkpoint": "17.4.3-dev",
+    "verifiedExeSha256": "6C7E5029205A3AFF807E095E74F010D7255D86F2D0959E62312DDCE1F018FD21",
+    "nativeTests": 273,
+    "sourcePlantOffsets": 1200,
+    "sourceGeometryStatePositions": 222,
+    "sourceGeometryQuads": 2288,
+    "sourceGeometryVertices": 9152,
+    "runtimeModels": 7,
+    "runtimeProof": "normal_source_world=true isolated_diagnostic_cavity=true ordinary_crumbling=true improved_transparency=false forced_stage_is_renderer_isolation_not_gameplay=true fixed_selection=true\nmodel=pointed pos=(-512, -10, -1914) offset=[0.125, 0.0, -0.0833333283662796] eye=[-511.375, -8.38, -1910.5834] yaw=0 pitch=-23.045708 stage5_isolated=true\nmodel=slab pos=(-509, -10, -1914) offset=[0.0, 0.0, 0.0] eye=[-508.5, -8.38, -1910.5] yaw=0 pitch=-24.544598 stage5_isolated=true\nmodel=stair pos=(-506, -10, -1914) offset=[0.0, 0.0, 0.0] eye=[-505.75, -8.38, -1910.75] yaw=0 pitch=-24.544598 stage5_isolated=true\nmodel=grass pos=(-503, -10, -1914) offset=[0.21666666865348816, -0.1733333345254262, -0.11666665971279144] eye=[-502.5, -8.38, -1910.5] yaw=0 pitch=-22.027433 stage5_isolated=true\nmodel=fern pos=(-500, -10, -1914) offset=[0.11666667461395264, -0.053333330949147495, 0.11666667461395264] eye=[-499.5, -8.38, -1910.5] yaw=0 pitch=-22.027433 stage5_isolated=true\nmodel=tall pos=(-497, -10, -1914) offset=[0.15000000596046448, 0.0, 0.25] eye=[-496.5, -8.38, -1910.5] yaw=0 pitch=-20.472279 stage5_isolated=true\nmodel=large-fern pos=(-495, -9, -1914) offset=[-0.11666665971279144, 0.0, -0.14999999850988388] eye=[-494.5, -7.38, -1910.5] yaw=0 pitch=-20.472279 stage5_isolated=true\nactual_pointed_stage=((-512, -10, -1914), 5) calls_to_stage=24 actual_break_calls=46 wear=1 drop_source=true release_clears=true switch_target_clears=true occluder_pair_captured=true\n",
+    "limitations": [
+      "Ordinary crumbling only, source geometry/decal UV and plant model offset, fixed selection; actual pointed dripstone mining/release/switch target and occlusion. Forced stage5 is renderer isolation. Improved transparency OIT and full Java client visual parity not claimed."
+    ]
   }
 }
