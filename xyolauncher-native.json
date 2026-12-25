@@ -3153,5 +3153,22 @@
     "limitations": [
       "Eight single-flower types actual placement/support removal/drop/save and exact source model/item assets; moss substrate64 deferred; no bone meal or natural placement claim. Inherits 17.4.1/2 mining and 17.4.3 ordinary crack/source offsets. Diagnostic platform in Normal source world."
     ]
+  },
+  "sourceNoiseFlowerRuntime": {
+    "checkpoint": "17.6-dev",
+    "verifiedExeSha256": "6BBD70E346FF5D42BD41126D23055DBE7D0AB1F6ED1AF83702FDE4816D4F590D",
+    "nativeTests": 278,
+    "sourcePlacedRuns": 640,
+    "sourcePlacedSuccess": 580,
+    "sourcePlacedChangedCells": 19352,
+    "sourceCombinedTraces": 132,
+    "sourceCombinedCells": 102888,
+    "sourceNaturalSampled": 123,
+    "sourceV30NewCells": 63,
+    "priorV29CellsPreserved": 196608,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=false natural_stage9_index=23 source_seed=2641 source_oxeye=(17776,65,9532) source_sampled_single_flowers=123 queue_payload_and_flower_save_reopen_exact=true old_v29_generator_separate=true\n",
+    "limitations": [
+      "Natural single flowers source stage9 index23. Actual four sampled species 123 states; direct Java overlap43/43, others native reopen only. No claim all eight naturally visible or full graphics/worldgen parity. Inherited player gate, shears, ordinary noncube crack and flowers lifecycle."
+    ]
   }
 }

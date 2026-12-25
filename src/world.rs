@@ -3968,6 +3968,7 @@ impl World {
                         | "overworld_source_windswept_trees_v27"
                         | "overworld_source_flower_forest_trees_v28"
                         | "overworld_source_forest_flowers_v29"
+                        | "overworld_source_noise_flowers_v30"
                 )
             })
             || self
@@ -4592,6 +4593,7 @@ impl World {
                     | "overworld_source_windswept_trees_v27"
                     | "overworld_source_flower_forest_trees_v28"
                     | "overworld_source_forest_flowers_v29"
+                    | "overworld_source_noise_flowers_v30"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -4625,6 +4627,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4656,6 +4659,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4686,6 +4690,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4715,6 +4720,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4743,6 +4749,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4770,6 +4777,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4796,6 +4804,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4821,6 +4830,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4845,6 +4855,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4868,6 +4879,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4890,6 +4902,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4911,6 +4924,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4931,6 +4945,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ))
                     })
                     .and_then(|t| {
@@ -4950,6 +4965,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_lichen()
                         } else {
@@ -4972,6 +4988,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_large()
                         } else {
@@ -4993,6 +5010,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_cluster()
                         } else {
@@ -5013,6 +5031,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_pointed()
                         } else {
@@ -5032,6 +5051,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_freeze()
                         } else {
@@ -5050,6 +5070,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_grass()
                         } else {
@@ -5067,6 +5088,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_tall_grass()
                         } else {
@@ -5083,6 +5105,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_fern_gen()
                         } else {
@@ -5098,6 +5121,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_plains_trees()
                         } else {
@@ -5112,6 +5136,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_birch_trees()
                         } else {
@@ -5125,6 +5150,7 @@ impl World {
                                 | "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_spruce_trees()
                         } else {
@@ -5137,6 +5163,7 @@ impl World {
                             "overworld_source_windswept_trees_v27"
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_windswept_trees()
                         } else {
@@ -5148,6 +5175,7 @@ impl World {
                             g,
                             "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
                         ) {
                             t.enable_flower_forest_trees()
                         } else {
@@ -5155,8 +5183,19 @@ impl World {
                         }
                     })
                     .and_then(|t| {
-                        if g == "overworld_source_forest_flowers_v29" {
+                        if matches!(
+                            g,
+                            "overworld_source_forest_flowers_v29"
+                                | "overworld_source_noise_flowers_v30"
+                        ) {
                             t.enable_forest_flowers()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if g == "overworld_source_noise_flowers_v30" {
+                            t.enable_noise_flowers()
                         } else {
                             Ok(t)
                         }
@@ -11460,5 +11499,127 @@ fn source_v28_border_preserved_v29_natural_forest_flowers_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "source_v29_flower_new_cells={delta} v28_border_preserved_cells={cells} natural_pair_and_support_drop_once=true original_queue_and_nest_payload_save_reopen=true old_generator_marker_preserved=true"
+    );
+}
+#[test]
+fn source_v29_border_preserved_v30_noise_flowers_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_NOISE_FLOWER_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (1111, 595);
+    let b = (1112, 595);
+    let f = (17776, 65, 9532);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v30().unwrap());
+    assert_eq!(fresh.get(f.0, f.1, f.2), crate::forest_flower::OXEYE_DAISY);
+    let p = fresh.spawn();
+    let path = std::env::temp_dir().join(format!("v30-noise-flowers-{}.xyo", std::process::id()));
+    fresh.save(&path, &p).unwrap();
+    let input = std::fs::read_to_string(&path).unwrap();
+    assert!(input.contains("overworld_source_noise_flowers_v30"));
+    let wrong = path.with_extension("incorrect-v29.xyo");
+    std::fs::write(
+        &wrong,
+        input.replace(
+            "overworld_source_noise_flowers_v30",
+            "overworld_source_forest_flowers_v29",
+        ),
+    )
+    .unwrap();
+    let err = match World::restore_with_source(&wrong, open) {
+        Ok(_) => panic!("v29 accepted v30 generated flower"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("Source generated state"), "{err}");
+    std::fs::remove_file(wrong).unwrap();
+    let (mut reopened, p) = World::restore_with_source(&path, open).unwrap();
+    fresh.load_chunk(a);
+    fresh.load_chunk(b);
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(fresh.leaf_queue, reopened.leaf_queue);
+    assert_eq!(fresh.generated_hives, reopened.generated_hives);
+    let mut cells = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(
+                        fresh.get(x, y, z),
+                        reopened.get(x, y, z),
+                        "v30 saved flower state {x} {y} {z}"
+                    );
+                    cells += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cells, 196608);
+    reopened.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(fresh.leaf_queue, reopened.leaf_queue);
+    assert_eq!(fresh.generated_hives, reopened.generated_hives);
+    assert_eq!(
+        reopened.get(f.0, f.1, f.2),
+        crate::forest_flower::OXEYE_DAISY
+    );
+    assert!(reopened.set((f.0, f.1 - 1, f.2), AIR));
+    assert_eq!(reopened.get(f.0, f.1, f.2), AIR);
+    assert_eq!(
+        reopened
+            .drops
+            .iter()
+            .filter(|d| d.stack.id == crate::forest_flower::OXEYE_DAISY_ITEM)
+            .map(|d| d.stack.count as usize)
+            .sum::<usize>(),
+        1
+    );
+    let mut old = World::new_source(open(2641).unwrap().enable_v29().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut old_reopened, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        old_reopened
+            .source
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .generator_marker(),
+        "overworld_source_forest_flowers_v29"
+    );
+    old.load_chunk(b);
+    old_reopened.load_chunk(a);
+    old_reopened.load_chunk(b);
+    let mut delta = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let old_cell = old.get(x, y, z);
+                    assert_eq!(old_cell, old_reopened.get(x, y, z), "v29 border mismatch");
+                    let id = fresh.get(x, y, z);
+                    if crate::forest_flower::is_flower(id)
+                        && !crate::forest_flower::is_tall(id)
+                        && old_cell != id
+                    {
+                        delta += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(delta > 0);
+    assert_eq!(old_reopened.get(edit.0, edit.1, edit.2), PLANK);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v30_noise_flower_new_cells={delta} v29_border_preserved_cells={cells} natural_oxeye_support_drop_once=true source_queue_nest_payload_save_reopen=true wrong_v29_marker_rejected=true"
     );
 }
