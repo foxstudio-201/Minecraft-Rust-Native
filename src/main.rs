@@ -1284,6 +1284,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_FALLEN_BIRCH_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            fallen_birch_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("fallen-birch-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_BIRCH_SAPLING_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -14745,6 +14758,136 @@ unsafe fn birch_sapling_world_proof(
         )
         .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-birch-sapling-proof.txt"),"normal_source_world=true diagnostic_platform=true source_birch_bonemeal_actual_right_click=true seed=190 item_consumed=1 source_flower_hive=true original_occupant_timers=396_78 hive_height=114 exact_rng=true exact_leaf_queue=true save_reopen_exact=true natural_birch_worldgen_deferred=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+unsafe fn fallen_birch_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::birch_tree as b;
+        use crate::ore_feature::OreRandom;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original birch reference missing")?;
+        let mut r = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let spec = b::BirchSpec::load(&mut r)?;
+        b::BirchSpec::verify_fallen(&mut r)?;
+        b::BirchSpec::verify_birch_selectors(&mut r)?;
+        b::BirchSpec::verify_birch_placed(&mut r)?;
+        let springs = crate::springs::Springs::load(
+            &mut r,
+            [
+                "birch_forest".to_owned(),
+                "old_growth_birch_forest".to_owned(),
+            ],
+        )?;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let mut p = w.spawn();
+        p.x = -24.;
+        p.y = 80.;
+        p.z = -8.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 2);
+        for x in -40..=-7 {
+            for z in -24..=8 {
+                for y in 64..=94 {
+                    w.set((x, y, z), AIR);
+                }
+                w.set((x, 63, z), GRASS);
+            }
+        }
+        let mut rng = crate::ore_feature::DecorationRandom::new(0);
+        let (ok, tree, hives) = spec.place_birch_placed(
+            false,
+            (-32, -16),
+            &mut rng,
+            &|a| w.get(a.0, a.1, a.2),
+            &|id| crate::ice_placement::source_sturdy_face(id, 4).expect("Full UP support"),
+            &crate::grass_gen::supports_short_grass,
+            &|id| springs.ocean_floor(id),
+            |_| true,
+            -64,
+            95,
+        );
+        assert!(ok);
+        assert_eq!(tree.len(), 424);
+        assert_eq!(rng.next_long() as i64, -3149882922350045506);
+        assert!(hives.is_empty());
+        let logs = tree
+            .values()
+            .filter(|&&v| v == b::LOG_X || v == b::LOG_Z)
+            .count();
+        assert_eq!(logs, 6);
+        for (&a, &id) in &tree {
+            if b::leaf_profile(id).is_none() {
+                w.set(a, id);
+            }
+        }
+        for (&a, &id) in &tree {
+            if b::leaf_profile(id).is_some() {
+                w.set(a, id);
+            }
+        }
+        for (&a, &id) in &tree {
+            assert_eq!(
+                w.get(a.0, a.1, a.2),
+                id,
+                "Exact original placed birch at {a:?}"
+            );
+        }
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        p.x = -34.;
+        p.z = 3.;
+        p.y = 76.;
+        p.yaw = 34.;
+        p.pitch = -22.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-birch-placed-forest.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.x = -25.5;
+        p.z = -4.;
+        p.y = 65.5;
+        p.yaw = 0.;
+        p.pitch = -13.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fallen-birch-log.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let save = dir.join("fallen-birch-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 2);
+        for (&a, &id) in &tree {
+            assert_eq!(
+                w.get(a.0, a.1, a.2),
+                id,
+                "Original birch state after reopen {a:?}"
+            );
+        }
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-fallen-birch-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-fallen-birch-proof.txt"),"normal_source_world=true diagnostic_platform=true source_trees_birch_placed_seed0=true exact_source_cells=424 horizontal_logs=6 original_rng=-3149882922350045506 save_reopen_exact=true natural_worldgen_deferred=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }

@@ -2921,5 +2921,21 @@
       "Original birch sapling two stages, placement/support, bone meal, retry, source night/block-light random tick verified. Natural birch forest worldgen separate.",
       "Other sapling species and bee entity AI/honey incomplete. No user Java world or launcher change."
     ]
+  },
+  "sourceFallenBirchFeature": {
+    "checkpoint": "16.4-dev",
+    "verifiedExeSha256": "33533B46FEDE5B85B3788E69B42A79507D6F001CDBDDE05B7119B262F977D900",
+    "nativeTests": 234,
+    "sourceFallenBirchCases": 672,
+    "sourceBirchSelectors": 1536,
+    "sourceBirchPlacedCases": 640,
+    "sourceBirchPlacedChanges": 233871,
+    "sourcePlacedHivePayloads": 11,
+    "fullUpFarmlandPair": 2,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true source_trees_birch_placed_seed0=true exact_source_cells=424 horizontal_logs=6 original_rng=-3149882922350045506 save_reopen_exact=true natural_worldgen_deferred=true\n",
+    "limitations": [
+      "Original regular and tall birch placed features verified; natural forest generator activation is next checkpoint.",
+      "Other tree species and bee entity AI remain incomplete. No Java world/launcher changes."
+    ]
   }
 }
