@@ -11448,3 +11448,117 @@ fn source_forest_flowers_worldgen_combined_when_supplied() {
         "forest_flowers_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} tree_cells={large_count} flower_cells={flower_count}"
     );
 }
+
+/// Original fixed-seed flower_flower_forest NoiseProvider uses a LegacyRandomSource
+/// positional factory (not the normal world-seed Xoroshiro registry path).
+pub struct SourceFlowerNoise(Normal);
+impl SourceFlowerNoise {
+    pub const NAMES: [&'static str; 11] = [
+        "dandelion",
+        "poppy",
+        "allium",
+        "azure_bluet",
+        "red_tulip",
+        "orange_tulip",
+        "white_tulip",
+        "pink_tulip",
+        "oxeye_daisy",
+        "cornflower",
+        "lily_of_the_valley",
+    ];
+    pub fn load(r: &mut crate::assets::Reference) -> Result<Self> {
+        let p =
+            r.base_json("data/minecraft/worldgen/block_state_provider/flower_flower_forest.json")?;
+        let states = Self::NAMES
+            .iter()
+            .map(|n| format!("minecraft:{n}"))
+            .collect::<Vec<_>>();
+        if p != serde_json::json!({"type":"minecraft:noise","noise":{"base_amplitude":0.955388882960065,"base_octave":0},"scale":0.020833334,"seed":2345,"states":states})
+        {
+            return Err("Unexpected original flower noise provider".into());
+        }
+        fn next_long(r: &mut LegacyBiomeRandom) -> u64 {
+            let a = r.bits(32) as i32 as i64;
+            let b = r.bits(32) as i32 as i64;
+            a.wrapping_shl(32).wrapping_add(b) as u64
+        }
+        fn perlin(seed: u64) -> Perlin {
+            let mut r = LegacyBiomeRandom::new(seed);
+            let offset = std::array::from_fn(|_| {
+                let a = r.bits(26) as u64;
+                let b = r.bits(27) as u64;
+                ((a << 27) + b) as f64 / 9007199254740992. * 256.
+            });
+            let mut perm = std::array::from_fn(|i| i as u8);
+            for i in 0..256 {
+                let j = i + r.int((256 - i) as u32) as usize;
+                perm.swap(i, j);
+            }
+            Perlin { offset, perm }
+        }
+        let mut root = LegacyBiomeRandom::new(2345);
+        let hash = "octave_0"
+            .encode_utf16()
+            .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) as i64
+            as u64;
+        let a = next_long(&mut root) ^ hash;
+        let b = next_long(&mut root) ^ hash;
+        let amp = 0.955388882960065f64;
+        let sd = (0.2702247831245211 * amp).powi(2).sqrt();
+        let norm = amp * 0.3333333333333333 / (sd * 2f64.sqrt());
+        let v = (norm * amp) as f32;
+        Ok(Self(Normal {
+            layers: vec![(perlin(a), 1., v), (perlin(b), 1.0181268882175227, v)],
+        }))
+    }
+    pub fn noise(&self, p: (i32, i32, i32)) -> f32 {
+        let s = 0.020833334f32 as f64;
+        self.0.get(p.0 as f64 * s, p.1 as f64 * s, p.2 as f64 * s)
+    }
+    pub fn name(&self, p: (i32, i32, i32)) -> &'static str {
+        let n = self.noise(p);
+        Self::NAMES[(((1. + n) / 2.).clamp(0., 0.9999) * 11.) as usize]
+    }
+}
+#[test]
+fn source_flower_noise_provider_when_supplied() {
+    let Ok(d) = std::env::var("XYO_FLOWER_NOISE_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let f = SourceFlowerNoise::load(&mut r).unwrap();
+    let mut count = 0;
+    let mut kinds = std::collections::BTreeSet::new();
+    for l in std::fs::read_to_string(std::path::Path::new(&d).join("source-flower-noise.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p[0] != "N" {
+            continue;
+        }
+        let at = (
+            p[1].parse().unwrap(),
+            p[2].parse().unwrap(),
+            p[3].parse().unwrap(),
+        );
+        let expected = u32::from_str_radix(p[4], 16).unwrap();
+        let got = f.noise(at);
+        assert_eq!(
+            got.to_bits(),
+            expected,
+            "{l} got={got} expected={}",
+            f32::from_bits(expected)
+        );
+        assert_eq!(f.name(at), p[5], "{l}");
+        kinds.insert(f.name(at));
+        count += 1
+    }
+    assert_eq!(count, 16384);
+    assert_eq!(kinds.len(), 11);
+    println!(
+        "source_flower_noise_coordinates={count} source_float_bits_exact=true source_state_selection_exact=true all_flower_types={}",
+        kinds.len()
+    );
+}

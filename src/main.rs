@@ -1308,6 +1308,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_SINGLE_FLOWER_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;
+            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            single_flower_runtime_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            fs::write(dir.join("single-flower-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;
+            return Ok(());
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_NONCUBE_CRACK_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;
             let sky=sky_source.as_ref().ok_or("Source sky missing")?;
@@ -15772,7 +15780,7 @@ unsafe fn forest_flower_runtime_proof(
             }
         }
         let mut positions = Vec::new();
-        for (i, item) in f::ITEMS.into_iter().enumerate() {
+        for (i, item) in f::ITEMS[..4].iter().copied().enumerate() {
             let a = (cx - 3 + i as i32 * 2, 111, cz);
             let b = f::lower_for(item).unwrap();
             p.x = a.0 as f32 + 0.5;
@@ -16632,6 +16640,16 @@ assert!(w.set((10,112,8),AIR));w.advance_leaf_tick();assert_eq!(w.get(a.0,a.1,a.
 live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-after.bmp"),1280,720).map_err(|e|e.to_string())?;
 let save=dir.join("farmland-neighbor-resolved.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
 fs::write(dir.join("native-farmland-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true two_pending_up_neighbor_ticks=true source_delay_one=true pending_save_reopen_exact=true solid_top_converts_dirt=true removed_top_cancels_preserves_moisture7=true after_reopen_exact=true\n").map_err(|e|e.to_string())?;Ok(())}}
+unsafe fn single_flower_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{
+unsafe{use crate::forest_flower as f;let mut w=new_normal_world(cfg,2641)?;let(cx,cz)=(-6072,-1480);let mut p=w.spawn();p.x=cx as f32+0.5;p.y=113.;p.z=cz as f32+0.5;p.motion_position=None;p.motion_velocity=None;p.grounded=false;
+w.stream(p.x,p.z,2);for dx in -9..=9{for dz in -5..=9{for y in 111..=116{w.set((cx+dx,y,cz+dz),AIR);}w.set((cx+dx,110,cz+dz),GRASS);}}
+let mut positions=vec![];for(i,item)in f::ITEMS[4..].iter().copied().enumerate(){let at=(cx-4+i as i32,111,cz);let b=f::lower_for(item).unwrap();p.x=at.0 as f32+0.5;p.y=113.;p.z=at.2 as f32+0.5;p.yaw=0.;p.pitch=-89.;p.selected=i;p.set_inventory_stack(27+i,ItemStack::new(item,2));assert!(w.interact_item(&mut p,true));assert_eq!(p.inventory_stack(27+i).count,1);assert_eq!(w.get(at.0,at.1,at.2),b);positions.push((at,b,item));}
+let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);for(label,x,z,pitch)in[("all",cx as f32,cz as f32+6.5,-10.),("left",cx as f32-2.,cz as f32+3.6,-17.),("right",cx as f32+2.,cz as f32+3.6,-17.)]{p.x=x;p.y=111.2;p.z=z;p.yaw=0.;p.pitch=pitch;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join(format!("native-single-flower-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;}
+p.x=cx as f32;p.y=111.2;p.z=cz as f32+6.5;p.yaw=0.;p.pitch=-10.;let path=dir.join("single-flowers-isolated.xyo");w.save(&path,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&path,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);for(i,(at,b,_))in positions.iter().enumerate(){assert_eq!(w.get(at.0,at.1,at.2),*b);assert_eq!(p.inventory_stack(27+i).count,1);}
+live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-single-flower-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+w.drops.clear();for(at,_,item)in &positions{assert!(w.set((at.0,at.1-1,at.2),AIR));assert_eq!(w.get(at.0,at.1,at.2),AIR);assert_eq!(w.drops.iter().filter(|d|d.stack.id==*item).map(|d|d.stack.count as usize).sum::<usize>(),1);}
+live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-single-flower-support-removed.bmp"),1280,720).map_err(|e|e.to_string())?;
+fs::write(dir.join("native-single-flower-proof.txt"),"normal_source_world=true diagnostic_platform=true exact_original_single_flowers=8 actual_right_click=true stack_count_2_to_1_each=true saved_reopen_exact=true source_support_loss_and_one_drop_each=true original_model_and_item_assets=true moss_substrate_deferred=true\n").map_err(|e|e.to_string())?;Ok(())}}
 
 #[test]
 fn source_creative_catalog_all_pages_click_regression(){

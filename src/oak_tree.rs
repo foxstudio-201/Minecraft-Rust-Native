@@ -113,7 +113,7 @@ pub fn source_tree_edge_updates_with_ticks(cells:&BTreeMap<Pos,NativeId>,base:&i
             let pair=match id{
                 crate::fern::LOWER=>Some((crate::fern::UPPER,1)),crate::fern::UPPER=>Some((crate::fern::LOWER,-1)),
                 crate::tall_grass::LOWER=>Some((crate::tall_grass::UPPER,1)),crate::tall_grass::UPPER=>Some((crate::tall_grass::LOWER,-1)),b if crate::forest_flower::is_tall(b)=>if crate::forest_flower::upper(b){Some((b+1,-1))}else{Some((b-1,1))},_=>None};
-            if id==crate::forest_flower::LILY&&q==(p.0,p.1-1,p.2)&&!crate::grass_gen::supports_short_grass(neighbor){updates.insert(p,AIR);}if let Some((opposite,dy))=pair{
+            if crate::forest_flower::is_flower(id)&&!crate::forest_flower::is_tall(id)&&q==(p.0,p.1-1,p.2)&&!crate::grass_gen::supports_short_grass(neighbor){updates.insert(p,AIR);}if let Some((opposite,dy))=pair{
                 let partner=q==(p.0,p.1+dy,p.2)&&neighbor!=opposite;
                 let support=dy==1&&q==(p.0,p.1-1,p.2)&&!crate::grass_gen::supports_short_grass(neighbor);
                 if partner||support{updates.insert(p,AIR);}

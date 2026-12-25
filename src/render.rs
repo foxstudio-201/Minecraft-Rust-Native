@@ -3424,7 +3424,7 @@ pub fn source_model_offset(b:NativeId,p:Pos)->[f64;3]{
   let mut d=crate::oak_sapling::flower_offset(p);let seed=block_render_seed((p.0,0,p.2));
   d[1]=(((seed>>4&15)as f32/15.)as f64-1.)*0.2f32 as f64;return d
  }
- if b==DANDELION||b==crate::oak_sapling::POPPY||b==crate::forest_flower::LILY||crate::tall_grass::is_tall(b)||crate::fern::is_large(b){return crate::oak_sapling::flower_offset(p)}
+ if b==DANDELION||b==crate::oak_sapling::POPPY||(crate::forest_flower::is_flower(b)&&!crate::forest_flower::is_tall(b))||crate::tall_grass::is_tall(b)||crate::fern::is_large(b){return crate::oak_sapling::flower_offset(p)}
  [0.;3]
 }
 #[test]fn source_grass_fern_model_offsets_fixed_selection_when_supplied(){

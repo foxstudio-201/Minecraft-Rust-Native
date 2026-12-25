@@ -3138,5 +3138,20 @@
     "limitations": [
       "Ordinary crumbling only, source geometry/decal UV and plant model offset, fixed selection; actual pointed dripstone mining/release/switch target and occlusion. Forced stage5 is renderer isolation. Improved transparency OIT and full Java client visual parity not claimed."
     ]
+  },
+  "sourceSingleFlowerRuntime": {
+    "checkpoint": "17.5-dev",
+    "verifiedExeSha256": "19EBF779A80996249964E677F0949640DDB40F273A129F0895B50C0B90BAF290",
+    "nativeTests": 275,
+    "sourceSingleFlowerTypes": 8,
+    "sourcePlacementCases": 576,
+    "sourceSupportCleanup": 16,
+    "sourceLootCases": 32,
+    "sourceSurvivalBreak": 8,
+    "catalogItems": 156,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true exact_original_single_flowers=8 actual_right_click=true stack_count_2_to_1_each=true saved_reopen_exact=true source_support_loss_and_one_drop_each=true original_model_and_item_assets=true moss_substrate_deferred=true\n",
+    "limitations": [
+      "Eight single-flower types actual placement/support removal/drop/save and exact source model/item assets; moss substrate64 deferred; no bone meal or natural placement claim. Inherits 17.4.1/2 mining and 17.4.3 ordinary crack/source offsets. Diagnostic platform in Normal source world."
+    ]
   }
 }

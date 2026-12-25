@@ -455,7 +455,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 148] = [
+pub const CATALOG: [NativeId; 156] = [
     GRASS,
     DIRT,
     STONE,
@@ -604,6 +604,14 @@ pub const CATALOG: [NativeId; 148] = [
     crate::forest_flower::ROSE_ITEM,
     crate::forest_flower::PEONY_ITEM,
     crate::forest_flower::LILY_ITEM,
+    crate::forest_flower::ALLIUM_ITEM,
+    crate::forest_flower::AZURE_BLUET_ITEM,
+    crate::forest_flower::RED_TULIP_ITEM,
+    crate::forest_flower::ORANGE_TULIP_ITEM,
+    crate::forest_flower::WHITE_TULIP_ITEM,
+    crate::forest_flower::PINK_TULIP_ITEM,
+    crate::forest_flower::OXEYE_DAISY_ITEM,
+    crate::forest_flower::CORNFLOWER_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)

@@ -48,7 +48,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "wheat" => Some((0., true)),
         "farmland" => Some((0.6, true)),
         "furnace" => Some((3.5, false)),
-        "dandelion"|"poppy"|"lilac"|"rose_bush"|"peony"|"lily_of_the_valley" => Some((0.00000000f32, true)),
+        "dandelion"|"poppy"|"lilac"|"rose_bush"|"peony"|"lily_of_the_valley"|"allium"|"azure_bluet"|"red_tulip"|"orange_tulip"|"white_tulip"|"pink_tulip"|"oxeye_daisy"|"cornflower" => Some((0.00000000f32, true)),
         "cobblestone" => Some((2.00000000f32, false)),
         "mossy_cobblestone" => Some((2.00000000f32, false)),
         "granite" => Some((1.50000000f32, false)),

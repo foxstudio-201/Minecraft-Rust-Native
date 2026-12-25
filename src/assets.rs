@@ -1072,6 +1072,18 @@ fn build_model_examples(
         "lily_of_the_valley",
         BTreeMap::new(),
     ));
+    for n in [
+        "allium",
+        "azure_bluet",
+        "red_tulip",
+        "orange_tulip",
+        "white_tulip",
+        "pink_tulip",
+        "oxeye_daisy",
+        "cornflower",
+    ] {
+        cases.push((n.into(), n, BTreeMap::new()));
+    }
     cases.push((
         "oak_sapling".into(),
         "oak_sapling",
