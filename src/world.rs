@@ -1199,12 +1199,15 @@ impl Player {
     }
 }
 pub struct World {
+    // Runtime identity only; never serialized or used by terrain RNG.
+    pub instance_id:u64,
     pub seed: u64,
     pub clock: crate::clock::Clock,
     gameplay_light_tick: Option<i64>,
     pub weather: crate::weather::Weather,
     pub weather_rng: crate::weather::LegacyWeatherRng,
     pub revision: u64,
+    pub region_revision: u64,
     pub flat: Option<FlatSpec>,
     source: Option<std::cell::RefCell<Box<crate::worldgen::SourceTerrain>>>,
     pub chunks: HashMap<Key, Chunk>,
@@ -1424,13 +1427,17 @@ pub fn generated(seed: u64, x: i32, y: i32, z: i32) -> NativeId {
 }
 impl World {
     pub fn new(seed: u64) -> Self {
+        static NEXT_WORLD:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(1);
+        let instance_id=NEXT_WORLD.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
         Self {
             seed,
             clock: Default::default(),
             gameplay_light_tick: None,
             weather: Default::default(),
             weather_rng: crate::weather::LegacyWeatherRng::seeded(seed),
+            instance_id,
             revision: 0,
+            region_revision: 0,
             flat: None,
             source: None,
             chunks: HashMap::new(),
@@ -1478,6 +1485,7 @@ impl World {
     pub fn source_generator_marker(&self) -> Option<&'static str> {
         self.source.as_ref().map(|s| s.borrow().generator_marker())
     }
+    pub fn client_generation_digest(&self)->Option<String>{use sha2::{Digest,Sha256};self.source.as_ref().map(|s|format!("{:x}",Sha256::digest(s.borrow().encode_decoration().as_bytes())))}
     pub fn source_error(&self) -> Option<String> {
         self.source.as_ref().and_then(|s| s.borrow().error.clone())
     }
@@ -1570,7 +1578,9 @@ impl World {
         }
         self.flush_source_tree_runtime();
         self.chunks.insert(k, c);
-        self.dirty.insert(k);
+        self.region_revision=self.region_revision.wrapping_add(1);
+        // A copied client region changes its border when a neighbor arrives.
+        for dx in -1..=1{for dz in -1..=1{let q=(k.0+dx,k.1+dz);if self.chunks.contains_key(&q){self.dirty.insert(q);}}}
     }
     pub fn stream(&mut self, x: f32, z: f32, radius: i32) {
         let k = Self::key(x.floor() as i32, z.floor() as i32);
@@ -1584,8 +1594,10 @@ impl World {
         }
         self.flush_source_tree_runtime();
         self.process_ready_source_postprocessing(k, radius);
+        let old_count=self.chunks.len();
         self.chunks
             .retain(|&(a, b), _| (a - k.0).abs() <= radius + 1 && (b - k.1).abs() <= radius + 1);
+        if self.chunks.len()!=old_count{self.region_revision=self.region_revision.wrapping_add(1);}
         self.dirty.retain(|k| self.chunks.contains_key(k));
     }
     fn process_ready_source_postprocessing(&mut self, center: Key, radius: i32) {
@@ -1698,6 +1710,11 @@ impl World {
         self.source
             .as_ref()
             .map_or(0, |s| s.borrow().post_processed_count())
+    }
+    pub fn client_render_get(&self,x:i32,y:i32,z:i32)->NativeId{
+        if self.source.is_none(){return self.get(x,y,z)}
+        if y<self.min_y()||y>=self.max_y(){return AIR}
+        self.chunks.get(&Self::key(x,z)).map_or(AIR,|c|c.get(x.rem_euclid(CHUNK),y,z.rem_euclid(CHUNK)))
     }
     pub fn get(&self, x: i32, y: i32, z: i32) -> NativeId {
         if y < self.min_y() || y >= self.max_y() {
@@ -2212,10 +2229,18 @@ impl World {
 
     /// Original fresh Survival player starts with empty inventory. The existing spawn() remains the explicit
     /// demonstration/QA initializer, and restored players are never passed through this constructor.
-    pub fn spawn_survival(&self)->Player {
-        let mut p=self.spawn();p.hotbar=[AIR;9];p.hotbar_counts=[0;9];p.hotbar_damage=[0;9];p.selected=0;
-        p.backpack=[ItemStack::EMPTY;27];p.carried=ItemStack::EMPTY;p.offhand=ItemStack::EMPTY;
-        p.crafting=[ItemStack::EMPTY;4];p.table_crafting=[ItemStack::EMPTY;9];p
+    pub fn spawn_survival(&self) -> Player {
+        let mut p = self.spawn();
+        p.hotbar = [AIR; 9];
+        p.hotbar_counts = [0; 9];
+        p.hotbar_damage = [0; 9];
+        p.selected = 0;
+        p.backpack = [ItemStack::EMPTY; 27];
+        p.carried = ItemStack::EMPTY;
+        p.offhand = ItemStack::EMPTY;
+        p.crafting = [ItemStack::EMPTY; 4];
+        p.table_crafting = [ItemStack::EMPTY; 9];
+        p
     }
     pub fn spawn(&self) -> Player {
         for r in 0i32..24 {
@@ -2319,10 +2344,12 @@ impl World {
             table_crafting: [crate::world::ItemStack::EMPTY; 9],
         }
     }
-    pub fn stair_shape(&self, p: Pos, f: usize, top: bool) -> usize {
+    pub fn stair_shape(&self,p:Pos,f:usize,top:bool)->usize{self.stair_shape_query(p,f,top,|q|self.get(q.0,q.1,q.2))}
+    pub fn client_stair_shape(&self,p:Pos,f:usize,top:bool)->usize{self.stair_shape_query(p,f,top,|q|self.client_render_get(q.0,q.1,q.2))}
+    fn stair_shape_query(&self, p: Pos, f: usize, top: bool,read:impl Fn(Pos)->NativeId+Copy) -> usize {
         let adjacent = |d: usize| {
             let (x, z) = DIRECTIONS[d];
-            stair_state(self.get(p.0 + x, p.1, p.2 + z))
+            stair_state(read((p.0+x,p.1,p.2+z)))
         };
         let clear = |d: usize| adjacent(d) != Some((f, top));
         if let Some((other, half)) = adjacent(f) {
@@ -2337,11 +2364,13 @@ impl World {
         }
         0
     }
-    pub fn fence_mask(&self, p: Pos) -> u8 {
+    pub fn fence_mask(&self,p:Pos)->u8{self.fence_mask_query(p,|q|self.get(q.0,q.1,q.2))}
+    pub fn client_fence_mask(&self,p:Pos)->u8{self.fence_mask_query(p,|q|self.client_render_get(q.0,q.1,q.2))}
+    fn fence_mask_query(&self, p: Pos,read:impl Fn(Pos)->NativeId+Copy) -> u8 {
         let mut mask = 0;
         for (i, (dx, dz)) in DIRECTIONS.iter().enumerate() {
             let q = (p.0 + dx, p.1, p.2 + dz);
-            let b = self.get(q.0, q.1, q.2);
+            let b = read(q);
             let connect = b == FENCE
                 || (b != AIR
                     && fluid_state(b).is_none()
@@ -2351,7 +2380,7 @@ impl World {
                     && crate::pointed::profile(b).is_none()
                     && slab_shape(b) == 0
                     && (stair_state(b).is_none() || {
-                        let m = self.occupied_mask(q);
+                        let m = self.occupied_mask_query(q,read);
                         let side = [0xcc, 0x55, 0x33, 0xaa][i];
                         m & side == side
                     }));
@@ -2361,7 +2390,9 @@ impl World {
         }
         mask
     }
-    pub fn model_key(&self, p: Pos, b: NativeId) -> Option<String> {
+    pub fn model_key(&self,p:Pos,b:NativeId)->Option<String>{self.model_key_query(p,b,false)}
+    pub fn client_model_key(&self,p:Pos,b:NativeId)->Option<String>{self.model_key_query(p,b,true)}
+    fn model_key_query(&self, p: Pos, b: NativeId,client:bool) -> Option<String> {
         if let Some(k) = crate::pale_carpet::model_key(b) {
             return Some(k);
         }
@@ -2394,7 +2425,7 @@ impl World {
                 let (f, _) = crystal_state(b).unwrap();
                 return Some(format!("ice_crystal/{}", CRYSTAL_FACING[f]));
             }
-            FENCE => return Some(format!("oak_fence/{}", self.fence_mask(p))),
+            FENCE => return Some(format!("oak_fence/{}", if client{self.client_fence_mask(p)}else{self.fence_mask(p)})),
             SHORT_GRASS => return Some("short_grass".into()),
             DANDELION => return Some("dandelion".into()),
             b if b == crate::oak_sapling::POPPY => return Some("poppy".into()),
@@ -2414,14 +2445,16 @@ impl World {
                 "oak_stairs/{}/{}/{}",
                 FACING[f],
                 if top { "top" } else { "bottom" },
-                SHAPES[self.stair_shape(p, f, top)]
+                SHAPES[if client{self.client_stair_shape(p,f,top)}else{self.stair_shape(p,f,top)}]
             ))
         } else {
             slab_model(b).map(str::to_owned)
         }
     }
-    pub fn occupied_mask(&self, p: Pos) -> u8 {
-        let b = self.get(p.0, p.1, p.2);
+    pub fn occupied_mask(&self,p:Pos)->u8{self.occupied_mask_query(p,|q|self.get(q.0,q.1,q.2))}
+    pub fn client_occupied_mask(&self,p:Pos)->u8{self.occupied_mask_query(p,|q|self.client_render_get(q.0,q.1,q.2))}
+    fn occupied_mask_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->u8{
+        let b = read(p);
         if crate::lichen::is_lichen(b)
             || crate::pointed::profile(b).is_some()
             || crate::decorators::is_decorator(b)
@@ -2429,7 +2462,7 @@ impl World {
             return 0;
         }
         if let Some((f, top)) = stair_state(b) {
-            stair_mask(f, top, self.stair_shape(p, f, top))
+            stair_mask(f, top, self.stair_shape_query(p,f,top,read))
         } else {
             match b {
                 AIR => 0,
@@ -3079,7 +3112,9 @@ impl World {
                     return false;
                 }
             } else if crate::pale_carpet::decode(target).is_some() {
-                if !crate::pale_carpet::fertilize(self, h.block) { return false; }
+                if !crate::pale_carpet::fertilize(self, h.block) {
+                    return false;
+                }
             } else if !crate::lichen_interactions::fertilize(
                 self,
                 h.block,
@@ -4050,6 +4085,7 @@ impl World {
                         | "overworld_source_flower_forest_trees_v28"
                         | "overworld_source_forest_flowers_v29"
                         | "overworld_source_noise_flowers_v30"
+                        | "overworld_source_moss_v31"
                 )
             })
             || self
@@ -4675,6 +4711,7 @@ impl World {
                     | "overworld_source_flower_forest_trees_v28"
                     | "overworld_source_forest_flowers_v29"
                     | "overworld_source_noise_flowers_v30"
+                    | "overworld_source_moss_v31"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -4709,6 +4746,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4741,6 +4779,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4772,6 +4811,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4802,6 +4842,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4831,6 +4872,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4859,6 +4901,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4886,6 +4929,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4912,6 +4956,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4937,6 +4982,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4961,6 +5007,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -4984,6 +5031,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -5006,6 +5054,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -5027,6 +5076,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ))
                     })
                     .and_then(|t| {
@@ -5047,6 +5097,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_lichen()
                         } else {
@@ -5070,6 +5121,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_large()
                         } else {
@@ -5092,6 +5144,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_cluster()
                         } else {
@@ -5113,6 +5166,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_pointed()
                         } else {
@@ -5133,6 +5187,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_freeze()
                         } else {
@@ -5152,6 +5207,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_grass()
                         } else {
@@ -5170,6 +5226,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_tall_grass()
                         } else {
@@ -5187,6 +5244,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_fern_gen()
                         } else {
@@ -5203,6 +5261,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_plains_trees()
                         } else {
@@ -5218,6 +5277,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_birch_trees()
                         } else {
@@ -5232,6 +5292,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_spruce_trees()
                         } else {
@@ -5245,6 +5306,7 @@ impl World {
                                 | "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_windswept_trees()
                         } else {
@@ -5257,6 +5319,7 @@ impl World {
                             "overworld_source_flower_forest_trees_v28"
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_flower_forest_trees()
                         } else {
@@ -5268,6 +5331,7 @@ impl World {
                             g,
                             "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
+                                | "overworld_source_moss_v31"
                         ) {
                             t.enable_forest_flowers()
                         } else {
@@ -5275,8 +5339,18 @@ impl World {
                         }
                     })
                     .and_then(|t| {
-                        if g == "overworld_source_noise_flowers_v30" {
+                        if matches!(
+                            g,
+                            "overworld_source_noise_flowers_v30" | "overworld_source_moss_v31"
+                        ) {
                             t.enable_noise_flowers()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if g == "overworld_source_moss_v31" {
+                            t.enable_moss()
                         } else {
                             Ok(t)
                         }
@@ -11705,8 +11779,247 @@ fn source_v29_border_preserved_v30_noise_flowers_when_supplied() {
     );
 }
 
-#[test] fn source_fresh_survival_player_when_supplied(){
- let Ok(d)=std::env::var("XYO_FRESH_PLAYER_REFERENCE")else{return};let input=std::fs::read_to_string(std::path::Path::new(&d).join("source-fresh-player-inventory.tsv")).unwrap();let(mut modes,mut slots,mut equipment,mut menus)=(0,0,0,0);for row in input.lines(){let v=row.split('\t').collect::<Vec<_>>();match v[0]{"M"=>{assert_eq!(v[1],v[2]);assert_eq!((&v[3],&v[4],&v[5]),(&"43",&"0",&"true"));modes+=1;},"I"=>{assert_eq!((&v[3],&v[4]),(&"true",&"0"));slots+=1;},"E"=>{assert_eq!((&v[3],&v[4]),(&"true",&"0"));equipment+=1;},"U"=>{assert_eq!((&v[3],&v[4]),(&"true",&"0"));menus+=1;},_=>panic!("Unexpected original row {row}")}}assert_eq!(modes,4);assert_eq!(slots,172);assert_eq!(modes+slots+equipment+menus,392);
- let w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});let p=w.spawn_survival();assert_eq!(p.hotbar,[AIR;9]);assert_eq!(p.hotbar_counts,[0;9]);assert_eq!(p.hotbar_damage,[0;9]);assert_eq!(p.selected,0);assert!(p.backpack.iter().all(|s|*s==ItemStack::EMPTY));assert_eq!(p.offhand,ItemStack::EMPTY);assert_eq!(p.carried,ItemStack::EMPTY);assert!(p.crafting.iter().chain(p.table_crafting.iter()).all(|s|*s==ItemStack::EMPTY));assert_eq!(w.spawn().hotbar,HOTBAR);
- let path=std::env::temp_dir().join(format!("native-fresh-inventory-{}.xyo",std::process::id()));w.save(&path,&p).unwrap();let(_,reopened)=World::restore(&path).unwrap();assert_eq!(reopened.hotbar,[AIR;9]);assert_eq!(reopened.hotbar_counts,[0;9]);let mut old=w.spawn();old.set_inventory_stack(27,ItemStack::new(WOODEN_PICKAXE,1).with_damage(7));old.set_inventory_stack(28,ItemStack::new(APPLE,3));old.offhand=ItemStack::new(PLANK,4);old.set_inventory_stack(0,ItemStack::new(STONE,5));old.selected=1;w.save(&path,&old).unwrap();let(_,restored)=World::restore(&path).unwrap();assert_eq!(restored.hotbar,old.hotbar);assert_eq!(restored.hotbar_counts,old.hotbar_counts);assert_eq!(restored.hotbar_damage,old.hotbar_damage);assert_eq!(restored.backpack,old.backpack);assert_eq!(restored.offhand,old.offhand);assert_eq!(restored.selected,old.selected);std::fs::remove_file(path).unwrap();println!("source_fresh_player_modes4_original_inventory172_menu_and_equipment_empty=true native_supported37_inventory_slots_empty=true qa_sample_spawn_unchanged=true prior_saved_inventory_counts_damage_offhand_selected_exact=true equipment_and_other_modes_deferred=true");
+#[test]
+fn source_fresh_survival_player_when_supplied() {
+    let Ok(d) = std::env::var("XYO_FRESH_PLAYER_REFERENCE") else {
+        return;
+    };
+    let input =
+        std::fs::read_to_string(std::path::Path::new(&d).join("source-fresh-player-inventory.tsv"))
+            .unwrap();
+    let (mut modes, mut slots, mut equipment, mut menus) = (0, 0, 0, 0);
+    for row in input.lines() {
+        let v = row.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "M" => {
+                assert_eq!(v[1], v[2]);
+                assert_eq!((&v[3], &v[4], &v[5]), (&"43", &"0", &"true"));
+                modes += 1;
+            }
+            "I" => {
+                assert_eq!((&v[3], &v[4]), (&"true", &"0"));
+                slots += 1;
+            }
+            "E" => {
+                assert_eq!((&v[3], &v[4]), (&"true", &"0"));
+                equipment += 1;
+            }
+            "U" => {
+                assert_eq!((&v[3], &v[4]), (&"true", &"0"));
+                menus += 1;
+            }
+            _ => panic!("Unexpected original row {row}"),
+        }
+    }
+    assert_eq!(modes, 4);
+    assert_eq!(slots, 172);
+    assert_eq!(modes + slots + equipment + menus, 392);
+    let w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    let p = w.spawn_survival();
+    assert_eq!(p.hotbar, [AIR; 9]);
+    assert_eq!(p.hotbar_counts, [0; 9]);
+    assert_eq!(p.hotbar_damage, [0; 9]);
+    assert_eq!(p.selected, 0);
+    assert!(p.backpack.iter().all(|s| *s == ItemStack::EMPTY));
+    assert_eq!(p.offhand, ItemStack::EMPTY);
+    assert_eq!(p.carried, ItemStack::EMPTY);
+    assert!(
+        p.crafting
+            .iter()
+            .chain(p.table_crafting.iter())
+            .all(|s| *s == ItemStack::EMPTY)
+    );
+    assert_eq!(w.spawn().hotbar, HOTBAR);
+    let path =
+        std::env::temp_dir().join(format!("native-fresh-inventory-{}.xyo", std::process::id()));
+    w.save(&path, &p).unwrap();
+    let (_, reopened) = World::restore(&path).unwrap();
+    assert_eq!(reopened.hotbar, [AIR; 9]);
+    assert_eq!(reopened.hotbar_counts, [0; 9]);
+    let mut old = w.spawn();
+    old.set_inventory_stack(27, ItemStack::new(WOODEN_PICKAXE, 1).with_damage(7));
+    old.set_inventory_stack(28, ItemStack::new(APPLE, 3));
+    old.offhand = ItemStack::new(PLANK, 4);
+    old.set_inventory_stack(0, ItemStack::new(STONE, 5));
+    old.selected = 1;
+    w.save(&path, &old).unwrap();
+    let (_, restored) = World::restore(&path).unwrap();
+    assert_eq!(restored.hotbar, old.hotbar);
+    assert_eq!(restored.hotbar_counts, old.hotbar_counts);
+    assert_eq!(restored.hotbar_damage, old.hotbar_damage);
+    assert_eq!(restored.backpack, old.backpack);
+    assert_eq!(restored.offhand, old.offhand);
+    assert_eq!(restored.selected, old.selected);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_fresh_player_modes4_original_inventory172_menu_and_equipment_empty=true native_supported37_inventory_slots_empty=true qa_sample_spawn_unchanged=true prior_saved_inventory_counts_damage_offhand_selected_exact=true equipment_and_other_modes_deferred=true"
+    );
+}
+
+#[test]
+fn source_moss_v31_migration_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_MOSS_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (-360, -376);
+    let b = (-359, -376);
+    let support = (-5753, 119, -6011);
+    let carpet = (-5753, 120, -6011);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_latest().unwrap());
+    fresh.load_chunk(a);
+    assert_eq!(
+        fresh.source_generator_marker(),
+        Some("overworld_source_moss_v31")
+    );
+    assert_eq!(
+        fresh.get(support.0, support.1, support.2),
+        crate::moss::BLOCKS[1]
+    );
+    assert_eq!(
+        fresh.get(carpet.0, carpet.1, carpet.2),
+        crate::pale_carpet::START
+    );
+    fresh.load_chunk(b);
+    let mut cells = std::collections::BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = fresh.get(x, y, z);
+                    if crate::moss::is_moss(id)
+                        || crate::moss_veg::is_vegetation(id)
+                        || crate::pale_carpet::decode(id).is_some()
+                    {
+                        cells.insert((x, y, z), id);
+                    }
+                }
+            }
+        }
+    }
+    assert!(!cells.is_empty());
+    let path = std::env::temp_dir().join(format!("moss-v31-{}-isolated.xyo", std::process::id()));
+    let p = fresh.spawn();
+    fresh.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        reopened.source_generator_marker(),
+        Some("overworld_source_moss_v31")
+    );
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    for (&(x, y, z), &id) in &cells {
+        assert_eq!(reopened.get(x, y, z), id);
+    }
+    assert!(reopened.set(support, AIR));
+    assert_eq!(reopened.get(carpet.0, carpet.1, carpet.2), AIR);
+    assert_eq!(
+        reopened
+            .drops
+            .iter()
+            .filter(|e| e.stack.id == crate::pale_carpet::START)
+            .map(|e| e.stack.count as u32)
+            .sum::<u32>(),
+        1
+    );
+    let saved = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        saved.replace(
+            "overworld_source_moss_v31",
+            "overworld_source_noise_flowers_v30",
+        ),
+    )
+    .unwrap();
+    assert!(
+        World::restore_with_source(&path, open).is_err(),
+        "Wrong v30 marker must reject generated moss"
+    );
+    std::fs::remove_file(&path).unwrap();
+    let mut old = World::new_source(open(2641).unwrap().enable_v30().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 120, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut old_reopened, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        old_reopened.source_generator_marker(),
+        Some("overworld_source_noise_flowers_v30")
+    );
+    old.load_chunk(b);
+    old_reopened.load_chunk(a);
+    old_reopened.load_chunk(b);
+    let (mut compared, mut new_moss) = (0, 0);
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let old_cell = old.get(x, y, z);
+                    assert_eq!(old_cell, old_reopened.get(x, y, z), "v30 border mismatch");
+                    if cells.get(&(x, y, z)).is_some_and(|&id| id != old_cell) {
+                        new_moss += 1
+                    }
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert!(new_moss > 0);
+    assert_eq!(old_reopened.get(edit.0, edit.1, edit.2), PLANK);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v31_moss_new_cells={new_moss} saved_moss_cells={} v30_border_preserved_cells={compared} natural_support_drop_once=true wrong_marker_rejected=true",
+        cells.len()
+    );
+}
+
+
+#[test]
+fn source_client_render_region_no_generation_when_supplied(){
+ use sha2::{Digest,Sha256};use std::path::PathBuf;
+ let Ok(dir)=std::env::var("XYO_MOSS_WORLDGEN_REFERENCE")else{return};let table=PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");let jar=PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+ let hash=|w:&World|format!("{:x}",Sha256::digest(w.source.as_ref().unwrap().borrow().encode_decoration().as_bytes()));
+ let profiles=crate::lightblocks::installed_profiles().unwrap();
+ let mut count=0;
+ for (label,xyz,target) in [("pale",[-5748.8047f32,125.5,-6008.969],[-5752.5,-6010.5]),("lush",[7098.8433,-3.5,3401.1567],[7104.5,3395.5])] {
+  let mut prior=None;
+  for reverse in [false,true]{
+   let mut w=World::new_source(crate::worldgen::SourceTerrain::open(&jar,None,&table,2641).unwrap().enable_latest().unwrap());let mut p=w.spawn();p.x=xyz[0];p.y=xyz[1]-1.62;p.z=xyz[2];w.stream(target[0],target[1],2);w.stream(p.x,p.z,3);assert!(w.source_error().is_none());
+   let before=hash(&w);assert_eq!(before,if label=="pale"{"78698650285e2c5044a20a7b8aecf17867127208bd98c1cfdc802d667143b7a3"}else{"9783b5bec374643d2322c93572dbbad66ff081f0ea1aa25e8620a4572d48f889"},"pre-render original source generation unchanged");if let Some(prev)=prior.as_ref(){assert_eq!(&before,prev,"same explicit stream order {label}")};prior=Some(before.clone());
+   let mut keys=w.chunks.keys().copied().collect::<Vec<_>>();keys.sort_unstable();if reverse{keys.reverse()}
+   let cells=crate::render::Renderer::client_fluid_cells_in_order(&w,&p,&keys);assert!(!cells.is_empty());assert_eq!(hash(&w),before,"fluid read generated source terrain {label}/{reverse}");
+   let faces=crate::render::Renderer::client_fluid_face_probe(&cells,&w);assert!(faces>0);assert_eq!(hash(&w),before,"fluid mesh generated source terrain {label}/{reverse}");
+   let center=World::key(p.x.floor()as i32,p.z.floor()as i32);
+   let lighting=crate::lightblocks::ProofLighting::build(&w,&profiles,[[255;3];256],Some(&profiles),center).unwrap();assert!(lighting.levels((xyz[0].floor()as i32,xyz[1].floor()as i32,xyz[2].floor()as i32)).0<=15);assert_eq!(hash(&w),before,"client lighting/AO generated source terrain {label}/{reverse}");
+   println!("source_client_loaded_region_{label}_{reverse}_no_generation=true before_after_sha256={before} fluid_cells={} fluid_faces={faces}",cells.len());
+   if !reverse{
+    let border=((center.0+4)*16-1,310,center.1*16+8);let outer=(border.0+1,border.1,border.2);let adjacent=World::key(outer.0,outer.2);
+    assert!(w.chunks.contains_key(&World::key(border.0,border.2)));assert!(!w.chunks.contains_key(&adjacent));assert_eq!(w.client_render_get(outer.0,outer.1,outer.2),AIR);assert_eq!(hash(&w),before);
+    // Isolated synthetic border fixture, not the natural screenshot world.
+    for x in border.0-1..=border.0{for y in 309..=311 { for z in border.2-1..=border.2+1{let pos=(x,y,z);w.edits.insert(pos,AIR);let k=World::key(pos.0,pos.2);w.chunks.get_mut(&k).unwrap().set(pos.0.rem_euclid(16),pos.1,pos.2.rem_euclid(16),AIR);}}}
+    w.edits.insert(border,WATER_START);w.chunks.get_mut(&World::key(border.0,border.2)).unwrap().set(border.0.rem_euclid(16),border.1,border.2.rem_euclid(16),WATER_START);
+    let fence=(border.0,border.1+1,border.2);w.chunks.get_mut(&World::key(fence.0,fence.2)).unwrap().set(fence.0.rem_euclid(16),fence.1,fence.2.rem_euclid(16),FENCE);
+    let controlled=hash(&w);let cells=crate::render::Renderer::world_fluid_cells(&w,&p);assert!(cells.contains_key(&border));let faces1=crate::render::Renderer::client_fluid_border_face_probe(&cells,&w,border);assert_eq!(faces1,[1,1,1,1],"Both authored boundary sides and reverse faces before arrival");assert_eq!(hash(&w),controlled);
+    let state=crate::palette::client_effective_state(&w,fence,FENCE);assert_eq!(state.properties.get("east").map(String::as_str),Some("false"));assert_eq!(hash(&w),controlled);
+    let epoch=w.region_revision;w.load_chunk(adjacent);assert!(w.region_revision>epoch);assert!(w.chunks.contains_key(&adjacent));assert_eq!(w.client_render_get(outer.0,outer.1,outer.2),w.get(outer.0,outer.1,outer.2));
+    // Source chunk arrived, present known opaque boundary neighbor in the disposable fixture.
+    w.chunks.get_mut(&adjacent).unwrap().set(outer.0.rem_euclid(16),outer.1,outer.2.rem_euclid(16),STONE);let q2=(outer.0,outer.1+1,outer.2);w.chunks.get_mut(&adjacent).unwrap().set(q2.0.rem_euclid(16),q2.1,q2.2.rem_euclid(16),STONE);
+    let after_load=hash(&w);let state=crate::palette::client_effective_state(&w,fence,FENCE);assert_eq!(state.properties.get("east").map(String::as_str),Some("true"));let cells=crate::render::Renderer::world_fluid_cells(&w,&p);let faces2=crate::render::Renderer::client_fluid_border_face_probe(&cells,&w,border);assert_eq!(faces2,[0,0,1,1],"East authored forward/back pair must vanish and opposite West pair remain: {faces1:?}->{faces2:?}");assert_eq!(hash(&w),after_load);
+    println!("source_client_border_{label}_unloaded_empty_then_loaded_known=true region_epoch_invalidates=true east_west_forward_reverse_before={faces1:?} after={faces2:?} dynamic_fence_before_false_after_true=true renderer_no_generation=true");
+   }
+   count+=1;
+  }
+ }
+ assert_eq!(count,4);println!("source_client_read_regression_4_world_orders_exact=true");
 }

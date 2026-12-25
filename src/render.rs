@@ -193,6 +193,7 @@ pub fn verify_weighted_variant(path: &std::path::Path) -> Result<String, String>
         "source_variant_rows={count}\nmismatches={errors}\nvariant_counts={variants:?}\n"
     ))
 }
+#[derive(Clone,Copy,Debug)]struct SectionDrawRange{y:i32,solid:(usize,usize),sampled:(usize,usize),ice:(usize,usize)}
 fn mesh(
     w: &World,
     k: Key,
@@ -206,21 +207,24 @@ fn mesh(
     leaf_mip_tiles: &[bool],
     mip_layout: assets::PaddedMipLayout,
     ambient_occlusion: bool,
-) -> (Vec<Vertex>, Vec<Vertex>, Vec<Vertex>) {
+) -> (Vec<Vertex>, Vec<Vertex>, Vec<Vertex>,Vec<SectionDrawRange>) {
     let mut out = Vec::new();
     let mut ice_mesh = Vec::new();
     let mut leaf_cache = HashMap::new();
     let mut leaf_mesh = Vec::new();
-    for y in w.mesh_min_y()..w.max_y() {
+    let mut ranges=Vec::new();
+    for sy in w.mesh_min_y().div_euclid(16)..=(w.max_y()-1).div_euclid(16){
+        let (a,b,c)=(out.len(),leaf_mesh.len(),ice_mesh.len());
         for lz in 0..CHUNK {
+          for y in (sy*16).max(w.mesh_min_y())..((sy+1)*16).min(w.max_y()){
             for lx in 0..CHUNK {
                 let x = k.0 * CHUNK + lx;
                 let z = k.1 * CHUNK + lz;
-                let b = w.get(x, y, z);
+                let b = w.client_render_get(x, y, z);
                 if b == AIR || fluid_state(b).is_some() {
                     continue;
                 }
-                if let Some(model) = w.model_key((x, y, z), b).and_then(|key| {
+                if let Some(model) = w.client_model_key((x, y, z), b).and_then(|key| {
                     if let Some(w) = weights.get(&key) {
                         models.get(&format!(
                             "{key}/weighted/{}",
@@ -235,7 +239,7 @@ fn mesh(
                     for q in model {
                         if let Some(f) = q.cull_face {
                             let n = NORMALS[f];
-                            let neighbor = w.get(x + n[0], y + n[1], z + n[2]);
+                            let neighbor = w.client_render_get(x + n[0], y + n[1], z + n[2]);
                             let range = q
                                 .pos
                                 .iter()
@@ -321,7 +325,7 @@ fn mesh(
                 );
                 for f in 0..6 {
                     let n = NORMALS[f];
-                    let neighbor = w.get(x + n[0], y + n[1], z + n[2]);
+                    let neighbor = w.client_render_get(x + n[0], y + n[1], z + n[2]);
                     if occludes(neighbor, f ^ 1, (0., 1.)) {
                         continue;
                     }
@@ -368,8 +372,10 @@ fn mesh(
                 }
             }
         }
+        }
+        ranges.push(SectionDrawRange{y:sy,solid:(a,out.len()),sampled:(b,leaf_mesh.len()),ice:(c,ice_mesh.len())});
     }
-    (out, ice_mesh, leaf_mesh)
+    (out, ice_mesh, leaf_mesh,ranges)
 }
 struct HudTextures {
     hotbar: u32,
@@ -550,7 +556,7 @@ pub struct Renderer {
     ambient_occlusion: bool,
     fluid_visuals: Option<FluidVisuals>,
     fluid_cells_cache:
-        std::cell::RefCell<Option<((u64, u64, Key, i32, i32), std::rc::Rc<Vec<FluidFace>>)>>,
+        std::cell::RefCell<Option<((u64, u64, u64, Key, i32, i32), std::rc::Rc<Vec<FluidFace>>)>>,
 
     fluid_mesh_rebuilds: std::cell::Cell<usize>,
     fluid_clock: std::time::Instant,
@@ -601,6 +607,8 @@ pub struct Renderer {
     ice_mesh: HashMap<Key, Vec<Vertex>>,
     translucent_tiles: Vec<bool>,
     last: Option<Key>,
+    last_world:Option<u64>,
+    section_ranges:HashMap<Key,Vec<SectionDrawRange>>,
     faces: [[Face; 6]; 9],
     tiles: usize,
 }
@@ -785,6 +793,7 @@ impl Renderer {
                         .collect()
                 },
                 last: None,
+                last_world:None,section_ranges:HashMap::new(),
                 faces: atlas.faces,
                 tiles: (atlas.width / atlas.height) as usize,
             }
@@ -980,13 +989,12 @@ impl Renderer {
             .unwrap_or(([0, 0], 0, 0))
     }
     // Reuse existing vanilla OIT pass; classify the original texture alpha, no new shader.
-    unsafe fn draw_ice_translucent(&self, eye: [f32; 3], classic: bool) {
+    unsafe fn draw_ice_translucent(&self, eye: [f32; 3], classic: bool,sections:&[(Key,usize)]) {
         unsafe {
-            let mut faces = self
-                .ice_mesh
-                .values()
-                .flat_map(|m| m.chunks_exact(6))
-                .collect::<Vec<_>>();
+            let mut faces=Vec::new();
+            // Original classic translucent traversal reverses source section encounter order;
+            // preserve existing far-to-near face sorter and only make equal-key insertion source-stable.
+            for i in 0..sections.len(){let (k,j)=sections[if classic{sections.len()-1-i}else{i}];let(a,b)=self.section_ranges[&k][j].ice;if let Some(m)=self.ice_mesh.get(&k){faces.extend(m[a..b].chunks_exact(6));}}
             if faces.is_empty() {
                 return;
             }
@@ -1022,6 +1030,11 @@ impl Renderer {
                 glDepthMask(1);
             }
         }
+    }
+    fn source_section_draw_order(&self,w:&World,eye:[f32;3])->Vec<(Key,usize)>{
+        let camera=eye.map(|v|(v.floor()as i32).div_euclid(16));let count=(w.max_y()-w.min_y()+15)/16;
+        let mut sections=self.section_ranges.iter().flat_map(|(&k,r)|r.iter().enumerate().map(move |(i,s)|(k,i,[k.0,s.y,k.1]))).collect::<Vec<_>>();
+        sections.sort_by_key(|(_,_,section)|crate::section_order::octree_key(camera,*section,12,count,w.min_y()));sections.into_iter().map(|(k,i,_)|(k,i)).collect()
     }
     pub fn ice_translucent_stats(&self) -> usize {
         self.ice_mesh.values().map(|m| m.len() / 6).sum()
@@ -1079,10 +1092,14 @@ impl Renderer {
     }
     /// Native fluid render scope includes full solids, air, pure fluids and oak slab shapes. Other partial shapes unsupported.
     pub fn world_fluid_cells(w: &World, p: &Player) -> BTreeMap<Pos, crate::fluid::Cell> {
+        let mut keys=w.chunks.keys().copied().collect::<Vec<_>>();keys.sort_unstable();
+        Self::client_fluid_cells_in_order(w,p,&keys)
+    }
+    pub(crate) fn client_fluid_cells_in_order(w:&World,p:&Player,keys:&[Key])->BTreeMap<Pos,crate::fluid::Cell>{
         use crate::fluid::Cell;
-        let key = World::key(p.x.floor() as i32, p.z.floor() as i32);
-        let mut out = BTreeMap::new();
-        for (&k, chunk) in &w.chunks {
+        let key=World::key(p.x.floor() as i32,p.z.floor()as i32);
+        let mut out=BTreeMap::new();
+        for &k in keys {let chunk=&w.chunks[&k];
             if (k.0 - key.0).abs() > 3 || (k.1 - key.1).abs() > 3 {
                 continue;
             }
@@ -1090,7 +1107,7 @@ impl Renderer {
                 // Six fully internal same-fluid faces cannot be visible. Surface geometry
                 // samples all 27 real neighboring cells later, not guessed air at map edges.
                 let visible = NORMALS.iter().any(|d| {
-                    contained_fluid(w.get(q.0 + d[0], q.1 + d[1], q.2 + d[2]))
+                    contained_fluid(w.client_render_get(q.0 + d[0], q.1 + d[1], q.2 + d[2]))
                         .is_none_or(|(k, _)| k != kind)
                 });
                 if visible {
@@ -1098,6 +1115,8 @@ impl Renderer {
                 }
             }
         }
+        // Client source chunks are snapshots: unloaded edits are not presented until loaded.
+        if w.has_source_terrain(){return out}
         // Legacy isolated/editor states before the loaded chunk has been constructed.
         for (&q, &b) in &w.edits {
             let k = World::key(q.0, q.2);
@@ -1110,6 +1129,10 @@ impl Renderer {
         }
         out
     }
+    #[cfg(test)]
+    pub(crate) fn client_fluid_border_face_probe(cells:&BTreeMap<Pos,crate::fluid::Cell>,w:&World,border:Pos)->[usize;4]{ let mut out=[0;4];for f in Self::build_fluid_faces(cells,Some(w)).iter().filter(|f|f.1==border){let q=&f.2; let east=q.vertices.iter().all(|v|v[0].to_bits()==(1f32-0.001f32).to_bits()); let west=q.vertices.iter().all(|v|v[0].to_bits()==0.001f32.to_bits()); match (east,west,q.normal,q.reversed){(true,false,"EAST",false)=>out[0]+=1,(true,false,"WEST",true)=>out[1]+=1,(false,true,"WEST",false)=>out[2]+=1,(false,true,"EAST",true)=>out[3]+=1,_=>{}} }out }
+    #[cfg(test)]
+    pub(crate) fn client_fluid_face_probe(cells:&BTreeMap<Pos,crate::fluid::Cell>,w:&World)->usize {Self::build_fluid_faces(cells,Some(w)).len()}
     pub fn fluid_geometry_rebuild_count(&self) -> usize {
         self.fluid_mesh_rebuilds.get()
     }
@@ -1117,6 +1140,7 @@ impl Renderer {
         let key = (
             w.seed,
             w.revision,
+            w.region_revision,
             World::key(p.x.floor() as i32, p.z.floor() as i32),
             w.min_y(),
             w.max_y(),
@@ -1253,7 +1277,7 @@ impl Renderer {
         self.source_gamma = gamma.clamp(0., 1.);
         if self.ambient_occlusion != ao {
             self.ambient_occlusion = ao;
-            self.mesh.clear();
+            self.mesh.clear();self.section_ranges.clear();
             self.ice_mesh.clear();
             self.leaf_mesh.clear();
         }
@@ -1267,7 +1291,7 @@ impl Renderer {
         if let Some(c) = self.clouds.as_mut() {
             c.clear();
         }
-        self.mesh.clear();
+        self.mesh.clear();self.section_ranges.clear();
         self.ice_mesh.clear();
         self.leaf_mesh.clear();
         self.last = None;
@@ -1284,12 +1308,25 @@ impl Renderer {
         let (affected, blocks, sky) = lights.update(w, verify)?;
         let count = affected.len();
         for key in affected {
-            self.mesh.remove(&key);
+            self.mesh.remove(&key);self.section_ranges.remove(&key);
             self.ice_mesh.remove(&key);
             self.leaf_mesh.remove(&key);
         }
         Ok((count, blocks, sky))
     }
+    /// Diagnostic only: bind the exact actual terrain model/tile and read the original
+    /// source sprite from GPU level0. This is not a replacement texture or a material override.
+    pub unsafe fn source_moss_binding_proof(&self,w:&World,pos:Pos,source:&Image)->Result<String,String>{unsafe{
+        let id=w.client_render_get(pos.0,pos.1,pos.2);let key=w.client_model_key(pos,id).ok_or("Source moss model key")?;
+        let model=self.models.get(&key).ok_or("Actual bound moss model missing")?;if model.len()!=6{return Err("Source moss cube must have six actual model quads".into())}let tile=model[0].tile;
+        if !model.iter().all(|q|q.tile==tile&&q.tint_index.is_none()&&q.cull_face.is_some()){return Err("Source cube material/tint/face routing differs".into())}
+        if self.leaf_mip_tiles.get(tile)!=Some(&true)||self.leaf_tex==0{return Err("Source moss texture must use validated original MEAN mip atlas".into())}
+        let layout=self.mip_layout;let a=layout.uv(tile,[0.,0.]);let b=layout.uv(tile,[1.,1.]);let x=(a[0]*layout.width as f32).round()as usize;let y=(a[1]*layout.height as f32).round()as usize;let x1=(b[0]*layout.width as f32).round()as usize;let y1=(b[1]*layout.height as f32).round()as usize;
+        if x1-x!=source.width||y1-y!=source.height{return Err("Actual source moss sprite dimensions differ from original".into())}
+        let mut actual=vec![0u8;layout.width*layout.height*4];glBindTexture(GL_TEXTURE_2D,self.leaf_tex);glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,actual.as_mut_ptr().cast());if glGetError()!=GL_NO_ERROR{return Err("Actual moss GPU sprite readback failed".into())}glBindTexture(GL_TEXTURE_2D,self.tex);
+        let mut sprite=Vec::new();for yy in y..y1{let from=(yy*layout.width+x)*4;sprite.extend_from_slice(&actual[from..from+(x1-x)*4]);}if sprite!=source.rgba{return Err("Actual bound moss GPU texture differs from original source RGBA".into())}
+        let frame=self.atmospheric.ok_or("Missing actual source light/fog frame")?;use sha2::{Digest,Sha256};Ok(format!("source_gpu_bound_moss_material=true id={id} model={key} tile={tile} source_rgba_sha256={:x} frame_fog={:?} environment_range={},{} distance_range={},{} gamma={} ao={} actual_top_light={:?}",Sha256::digest(&sprite),frame.color,frame.ranges.environmental_start,frame.ranges.environmental_end,frame.ranges.distance_start,frame.ranges.distance_end,self.source_gamma,self.ambient_occlusion,self.proof_levels((pos.0,pos.1+1,pos.2))))
+    }}
     pub fn proof_levels(&self, p: Pos) -> Option<(u8, u8)> {
         self.proof_lighting.as_ref().map(|l| l.levels(p))
     }
@@ -1325,15 +1362,16 @@ impl Renderer {
     }
     pub fn set_showcase(&mut self, items: Vec<(String, Pos)>) {
         self.showcase = items;
-        self.mesh.clear();
+        self.mesh.clear();self.section_ranges.clear();
         self.ice_mesh.clear();
         self.leaf_mesh.clear();
         self.last = None;
     }
     pub fn sync(&mut self, w: &mut World, p: &Player) {
         // Fresh/restored world needs its own meshes even when camera chunk matches the prior world.
-        if w.chunks.is_empty() {
-            self.mesh.clear();
+        if self.last_world!=Some(w.instance_id)||w.chunks.is_empty() {
+            self.last_world=Some(w.instance_id);*self.fluid_cells_cache.borrow_mut()=None;
+            self.mesh.clear();self.section_ranges.clear();
             self.ice_mesh.clear();
             self.leaf_mesh.clear();
             self.last = None;
@@ -1347,6 +1385,7 @@ impl Renderer {
             self.last = Some(key);
         }
         let radius = 2;
+        self.section_ranges.retain(|&(x,z),_|(x-key.0).abs()<=radius&&(z-key.1).abs()<=radius);
         self.leaf_mesh
             .retain(|&(x, z), _| (x - key.0).abs() <= radius && (z - key.1).abs() <= radius);
         self.ice_mesh
@@ -1357,7 +1396,7 @@ impl Renderer {
             for z in key.1 - radius..=key.1 + radius {
                 let k = (x, z);
                 if !self.mesh.contains_key(&k) || w.dirty.remove(&k) {
-                    let (solid, ice, leaf) = mesh(
+                    let (solid, ice, leaf,ranges) = mesh(
                         w,
                         k,
                         &self.faces,
@@ -1371,6 +1410,7 @@ impl Renderer {
                         self.mip_layout,
                         self.ambient_occlusion,
                     );
+                    self.section_ranges.insert(k,ranges);
                     self.mesh.insert(k, solid);
                     self.ice_mesh.insert(k, ice);
                     self.leaf_mesh.insert(k, leaf);
@@ -1597,7 +1637,8 @@ impl Renderer {
             glEnableClientState(GL_TEXTURE_COORD_ARRAY);
             glEnableClientState(GL_COLOR_ARRAY);
             let stride = std::mem::size_of::<Vertex>() as i32;
-            for m in self.mesh.values() {
+            let section_order=self.source_section_draw_order(w,eye);
+            for &(k,i) in &section_order { let(a,b)=self.section_ranges[&k][i].solid;let m=&self.mesh[&k][a..b];
                 if m.is_empty() {
                     continue;
                 }
@@ -1613,7 +1654,7 @@ impl Renderer {
                     gl.source_leaf_sampling(Some(self.leaf_pixel_size));
                 }
                 glAlphaFunc(GL_GEQUAL, 0.5);
-                for m in self.leaf_mesh.values() {
+                for &(k,i) in &section_order {let(a,b)=self.section_ranges[&k][i].sampled;let m=&self.leaf_mesh[&k][a..b];
                     if m.is_empty() {
                         continue;
                     }
@@ -1634,7 +1675,7 @@ impl Renderer {
                     for q in model {
                         if let Some(f) = q.cull_face {
                             let n = NORMALS[f];
-                            let b = w.get(at.0 + n[0], at.1 + n[1], at.2 + n[2]);
+                            let b = w.client_render_get(at.0 + n[0], at.1 + n[1], at.2 + n[2]);
                             if b != AIR && !crate::oak_leaves::is_leaf(b) {
                                 continue;
                             }
@@ -1664,9 +1705,9 @@ impl Renderer {
             glDisable(GL_CULL_FACE);
             glFrontFace(GL_CCW);
             if let (Some(tex), Some((at, stage))) = (&self.cracks, self.crack_stage) {
-                let b = w.get(at.0, at.1, at.2);
+                let b = w.client_render_get(at.0, at.1, at.2);
                 let noncube=crate::pointed::profile(b).is_some()||slab_model(b).is_some()||stair_state(b).is_some()||b==SHORT_GRASS||b==crate::fern::FERN||crate::tall_grass::is_tall(b)||crate::fern::is_large(b);
-                let model=if noncube{w.model_key(at,b).and_then(|key|if let Some(weights)=self.weights.get(&key){self.models.get(&format!("{key}/weighted/{}",weighted_variant(at,weights)))}else{self.models.get(&key)})}else{None};
+                let model=if noncube{w.client_model_key(at,b).and_then(|key|if let Some(weights)=self.weights.get(&key){self.models.get(&format!("{key}/weighted/{}",weighted_variant(at,weights)))}else{self.models.get(&key)})}else{None};
                 let cube=b<=BEDROCK&&b!=AIR||generic_cube_key(b).is_some();
                 if stage < 10 && (model.is_some() || cube && !noncube) {
                     // Original ordinary crumbling pipeline: cull back faces,
@@ -1947,7 +1988,7 @@ impl Renderer {
                             fog.sky_texture(),
                             self.improved_fog,
                         );
-                        self.draw_ice_translucent(eye, false);
+                        self.draw_ice_translucent(eye, false,&section_order);
                         oit.end_geometry(phase);
                     }
                     oit.begin_geometry(
@@ -1989,7 +2030,7 @@ impl Renderer {
                     if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
                         gl.terrain_begin(f, eye, self.improved_fog, cloud_oit);
                     }
-                    self.draw_ice_translucent(eye, true);
+                    self.draw_ice_translucent(eye, true,&section_order);
                     if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
                         gl.terrain_end();
                     }
@@ -2008,7 +2049,7 @@ impl Renderer {
                 glColor3f(0.08, 0.08, 0.10);
                 glLineWidth(2.0);
                 glBegin(GL_LINES);
-                let block = w.get(pos.0, pos.1, pos.2);
+                let block = w.client_render_get(pos.0, pos.1, pos.2);
                 if block == FENCE || plant(block) || farmland(block) {
                     for (lo, hi) in w.boxes(pos).into_iter().flatten() {
                         for axis in 0..3 {
@@ -2027,7 +2068,7 @@ impl Renderer {
                         }
                     }
                 } else {
-                    let mask = w.occupied_mask(pos);
+                    let mask = w.client_occupied_mask(pos);
                     let filled = |c: [i32; 3]| -> bool {
                         c.iter().all(|n| (0..2).contains(n))
                             && mask & (1 << (c[0] + 2 * c[2] + 4 * c[1])) != 0
@@ -2113,7 +2154,7 @@ impl Renderer {
                 for dz in -1..=1 {
                     for dx in -1..=1 {
                         if let Some(w) = world {
-                            let b = w.get(x + dx, y + dy, z + dz);
+                            let b = w.client_render_get(x + dx, y + dy, z + dz);
                             shapes[i] = slab_shape(b);
                             sample[i] = if let Some((k, l)) = contained_fluid(b) {
                                 Cell::Fluid(k, l)

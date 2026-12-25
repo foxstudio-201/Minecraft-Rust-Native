@@ -223,13 +223,15 @@ pub fn gameplay(s:&State)->Option<NativeId>{if s.name=="minecraft:pale_moss_carp
  ids.get(&s.id).copied().filter(|&id|game_state(id)==s)
 }
 
-pub fn effective_state(w: &World, p: Pos, b: NativeId) -> State {
+pub fn effective_state(w:&World,p:Pos,b:NativeId)->State{effective_state_query(w,p,b,false)}
+pub fn client_effective_state(w:&World,p:Pos,b:NativeId)->State{effective_state_query(w,p,b,true)}
+fn effective_state_query(w: &World, p: Pos, b: NativeId,client:bool) -> State {
     let mut props = game_state(b).properties.clone();
     if let Some((f, top)) = stair_state(b) {
-        props.insert("shape".into(), SHAPES[w.stair_shape(p, f, top)].into());
+        props.insert("shape".into(), SHAPES[if client{w.client_stair_shape(p,f,top)}else{w.stair_shape(p,f,top)}].into());
     }
     if b == FENCE {
-        let mask = w.fence_mask(p);
+        let mask = if client{w.client_fence_mask(p)}else{w.fence_mask(p)};
         for (i, d) in FACING.iter().enumerate() {
             props.insert(
                 d.to_string(),

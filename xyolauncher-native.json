@@ -3263,5 +3263,23 @@
     "limitations": [
       "Only direct source pale moss carpet bone meal growth, rejection and persistence. Isolated Normal diagnostic fixture. Natural moss generation, all flora, full vanilla graphics and GUI parity remain separate."
     ]
+  },
+  "sourceMossWorldgenRuntime": {
+    "checkpoint": "18.2-dev",
+    "verifiedExeSha256": "2223A70648C03EAB45F87F2A02D2C2654BAEA3C725F5F355C295EBDCAADE1D93",
+    "nativeTests": 299,
+    "sourceMossProfiles": 37840,
+    "sourceStage9Indices": [
+      17,
+      33
+    ],
+    "sourceCombinedWrites": 78340,
+    "sourceClientLoadedRegionNoGeneration": true,
+    "sourceOctreeLeaves": 2400,
+    "coldReplayExactRgbAndSave": true,
+    "runtimeProof": "normal_source_world=true natural_source_stage9_indices=17,33 source_seed=2641 terrain_unmodified_at_natural_capture=true\nsource_client_render_generation_unchanged_pale=true source_generation_sha256=78698650285e2c5044a20a7b8aecf17867127208bd98c1cfdc802d667143b7a3\nsource_client_render_generation_reopened_unchanged_pale=true source_generation_sha256=78698650285e2c5044a20a7b8aecf17867127208bd98c1cfdc802d667143b7a3\npale_target=(-5753, 119, -6011) exact_source_state=103206 natural_sample_cells=74 visible_ray_hits=43 actual_camera=[-5748.8047, 125.5, -6008.969] save_reopen_exact=true\nsource_client_render_generation_unchanged_lush=true source_generation_sha256=9783b5bec374643d2322c93572dbbad66ff081f0ea1aa25e8620a4572d48f889\nsource_client_render_generation_reopened_unchanged_lush=true source_generation_sha256=9783b5bec374643d2322c93572dbbad66ff081f0ea1aa25e8620a4572d48f889\nlush_inspection_added_original_glowstone_after_natural_capture=true inspection_not_saved=true original_source_moss_states_unchanged=true source_ray_unchanged=true target=(7106, -8, 3396) inspection_eye=[7108.665, -5.4100003, 3397.75] offscreen_glowstone=(7110, -7, 3398) cosine=-0.47154707 source_light_before=(0, 0) source_light_after=(9, 0)\nsource_gpu_bound_moss_material=true id=101365 model=cube/moss_block tile=174 source_rgba_sha256=94985f5c8055ce442fdcaf995a5d9d70a0ae6a40d594549303ad4fe1c0aa0460 frame_fog=[0.637456, 0.74087745, 0.9310218, 1.0] environment_range=0,1024 distance_range=43.2,48 gamma=0.5 ao=true actual_top_light=Some((9, 0))\nlush_target=(7104, -6, 3395) exact_source_state=101365 natural_sample_cells=121 visible_ray_hits=33 actual_camera=[7098.8433, -3.4999998, 3401.1567] save_reopen_exact=true\n",
+    "limitations": [
+      "Only natural source lush and pale moss ground features, source seed2641, actual sampled save/reopen. Added glowstone inspection is separate and labeled; no natural-light or all flora/full client claim. Exact client-loaded region read, original Octree source ordering fixture and deterministic cold/reopen; full source distance/frustum parity deferred."
+    ]
   }
 }
