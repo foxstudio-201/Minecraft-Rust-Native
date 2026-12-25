@@ -3225,5 +3225,18 @@
     "limitations": [
       "Normal source diagnostic platform, original pale moss carpet states/side/topper placement and support removal. Natural and bone meal generation, full vanilla parity deferred."
     ]
+  },
+  "sourceFreshSurvivalRuntime": {
+    "checkpoint": "17.9.1-dev",
+    "verifiedExeSha256": "1463023540B90BEADAE3C206138BBD8A3CBAE522C3FF7079972A815D84AC53A5",
+    "nativeTests": 288,
+    "sourceModes": 4,
+    "sourceFreshInventoryRows": 172,
+    "sourceTotalEmptyRows": 392,
+    "nativeSupportedSlots": 37,
+    "runtimeProof": "normal_source_world=true no_diagnostic_world_edits=true original_fresh_survival_inventory_supported37_empty=true selected0=true actual_hotbar_and_survival_inventory=true save_reopen_empty_exact=true prior_save_hotbar_backpack_counts_damage_offhand_selected_exact=true prototype_sample_initializer_unchanged=true bonus_chest_other_modes_armor_deferred=true",
+    "limitations": [
+      "Only actual new Survival inventory initialization; existing saves, demo spawn and terrain untouched. Native extra equipment slots/modes, bonus chest and complete GUI parity deferred; existing inventory player 3D preview not implemented. Reopen inventory state exact, full RGB not equal in animated water region; no source fluid phase parity claim."
+    ]
   }
 }

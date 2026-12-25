@@ -1312,6 +1312,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_FRESH_SURVIVAL_ONLY_QA").is_some()) {
+            fresh_survival_inventory_runtime_proof(&cfg,&mut renderer,dir,startup_ui.as_ref().ok_or("Missing source GUI")?,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
+            fs::write(dir.join("fresh-survival-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
         if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_PALE_CARPET_ONLY_QA").is_some()) {
             pale_carpet_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?,loot.as_ref().ok_or("Missing loot")?)?;
             fs::write(dir.join("pale-carpet-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
@@ -1837,7 +1841,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     } else {
                         World::new(form_seed)
                     };
-                    let spawn = fresh.spawn();
+                    let spawn = if live_form_source {fresh.spawn_survival()}else{fresh.spawn()};
                     fresh.save(&newpath, &spawn).map_err(|e| e.to_string())?;
                     startup::save_name(&newpath, &form.name)?;
                     let (restored, _) = World::restore_with_source(&newpath, |seed| {
@@ -1982,7 +1986,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     } else {
                                         new_normal_world(&cfg, cfg.seed)?
                                     };
-                                    let player = fresh.spawn();
+                                    let player = if cfg.prototype{fresh.spawn()}else{fresh.spawn_survival()};
                                     if let Some(e) = fresh.source_error() {
                                         return Err(e);
                                     }
@@ -2074,7 +2078,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 } else {
                     new_normal_world(&cfg, cfg.seed)?
                 };
-                let p = w.spawn();
+                let p = if is_proof||cfg.prototype{w.spawn()}else{w.spawn_survival()};
                 if let Some(e) = w.source_error() {
                     return Err(e);
                 }
@@ -18402,3 +18406,11 @@ unsafe fn pale_carpet_runtime_proof(cfg:&Launch, renderer:&mut Renderer, dir:&st
         fs::write(dir.join("native-pale-carpet-proof.txt"),format!("normal_source_world=true diagnostic_platform=true original_java_placement_cases_mask_0_1_9_seed0_y111=true original_base_top_and_rng_exact=true actual_survival_click_three_inventory_2_to_1=true collision_bottom_1_over_16_top_none=true save_reopen_exact=true support_mining_ticks={ticks} double_height_cleanup_single_item_drop=true mask9_north_west_lower_upper_inward_rays_exact=true supplementary_same_camera_reopen=true natural_and_bonemeal_deferred=true states={expected:?}")).map_err(|e|e.to_string())?;Ok(())
     }
 }
+
+unsafe fn fresh_survival_inventory_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,ui:&startup::StartupUi,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ let mut w=new_normal_world(cfg,2641)?;let p=w.spawn_survival();assert_eq!((p.hotbar,p.hotbar_counts,p.hotbar_damage),([AIR;9],[0;9],[0;9]));assert!(p.backpack.iter().all(|s|*s==ItemStack::EMPTY));assert_eq!(p.offhand,ItemStack::EMPTY);assert_eq!(p.selected,0);w.stream(p.x,p.z,2);w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fresh-survival-hotbar.bmp"),1280,720).map_err(|e|e.to_string())?;renderer.draw_survival_inventory(&p,1280,720,(0,0),ItemStack::EMPTY);ui.draw_survival_text(&p,1280,720,(0,0),ItemStack::EMPTY);Renderer::capture(&dir.join("native-fresh-survival-inventory.bmp"),1280,720).map_err(|e|e.to_string())?;
+ let save=dir.join("fresh-survival-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(p.hotbar,[AIR;9]);assert_eq!(p.hotbar_counts,[0;9]);assert!(p.backpack.iter().all(|s|*s==ItemStack::EMPTY));assert_eq!(p.offhand,ItemStack::EMPTY);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-fresh-survival-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+ p.set_inventory_stack(27,ItemStack::new(WOODEN_PICKAXE,1).with_damage(7));p.set_inventory_stack(28,ItemStack::new(APPLE,3));p.set_inventory_stack(0,ItemStack::new(STONE,5));p.offhand=ItemStack::new(PLANK,4);p.selected=1;let legacy=dir.join("legacy-survival-isolated.xyo");w.save(&legacy,&p).map_err(|e|e.to_string())?;let(mut w,r)=World::restore_with_source(&legacy,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert_eq!(r.hotbar,p.hotbar);assert_eq!(r.hotbar_counts,p.hotbar_counts);assert_eq!(r.hotbar_damage,p.hotbar_damage);assert_eq!(r.backpack,p.backpack);assert_eq!(r.offhand,p.offhand);assert_eq!(r.selected,p.selected);w.stream(r.x,r.z,2);live.refresh(renderer,&mut w,&r,env,sky,moon)?;renderer.sync(&mut w,&r);renderer.draw(&w,&r,1280,720);renderer.draw_survival_inventory(&r,1280,720,(0,0),ItemStack::EMPTY);ui.draw_survival_text(&r,1280,720,(0,0),ItemStack::EMPTY);Renderer::capture(&dir.join("native-existing-survival-preserved.bmp"),1280,720).map_err(|e|e.to_string())?;fs::write(dir.join("native-fresh-survival-proof.txt"),"normal_source_world=true no_diagnostic_world_edits=true original_fresh_survival_inventory_supported37_empty=true selected0=true actual_hotbar_and_survival_inventory=true save_reopen_empty_exact=true prior_save_hotbar_backpack_counts_damage_offhand_selected_exact=true prototype_sample_initializer_unchanged=true bonus_chest_other_modes_armor_deferred=true").map_err(|e|e.to_string())?;Ok(())
+}}
+
+

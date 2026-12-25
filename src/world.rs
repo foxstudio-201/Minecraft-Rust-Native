@@ -2210,6 +2210,13 @@ impl World {
         }
     }
 
+    /// Original fresh Survival player starts with empty inventory. The existing spawn() remains the explicit
+    /// demonstration/QA initializer, and restored players are never passed through this constructor.
+    pub fn spawn_survival(&self)->Player {
+        let mut p=self.spawn();p.hotbar=[AIR;9];p.hotbar_counts=[0;9];p.hotbar_damage=[0;9];p.selected=0;
+        p.backpack=[ItemStack::EMPTY;27];p.carried=ItemStack::EMPTY;p.offhand=ItemStack::EMPTY;
+        p.crafting=[ItemStack::EMPTY;4];p.table_crafting=[ItemStack::EMPTY;9];p
+    }
     pub fn spawn(&self) -> Player {
         for r in 0i32..24 {
             for x in -r..=r {
@@ -11690,4 +11697,10 @@ fn source_v29_border_preserved_v30_noise_flowers_when_supplied() {
     println!(
         "source_v30_noise_flower_new_cells={delta} v29_border_preserved_cells={cells} natural_oxeye_support_drop_once=true source_queue_nest_payload_save_reopen=true wrong_v29_marker_rejected=true"
     );
+}
+
+#[test] fn source_fresh_survival_player_when_supplied(){
+ let Ok(d)=std::env::var("XYO_FRESH_PLAYER_REFERENCE")else{return};let input=std::fs::read_to_string(std::path::Path::new(&d).join("source-fresh-player-inventory.tsv")).unwrap();let(mut modes,mut slots,mut equipment,mut menus)=(0,0,0,0);for row in input.lines(){let v=row.split('\t').collect::<Vec<_>>();match v[0]{"M"=>{assert_eq!(v[1],v[2]);assert_eq!((&v[3],&v[4],&v[5]),(&"43",&"0",&"true"));modes+=1;},"I"=>{assert_eq!((&v[3],&v[4]),(&"true",&"0"));slots+=1;},"E"=>{assert_eq!((&v[3],&v[4]),(&"true",&"0"));equipment+=1;},"U"=>{assert_eq!((&v[3],&v[4]),(&"true",&"0"));menus+=1;},_=>panic!("Unexpected original row {row}")}}assert_eq!(modes,4);assert_eq!(slots,172);assert_eq!(modes+slots+equipment+menus,392);
+ let w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});let p=w.spawn_survival();assert_eq!(p.hotbar,[AIR;9]);assert_eq!(p.hotbar_counts,[0;9]);assert_eq!(p.hotbar_damage,[0;9]);assert_eq!(p.selected,0);assert!(p.backpack.iter().all(|s|*s==ItemStack::EMPTY));assert_eq!(p.offhand,ItemStack::EMPTY);assert_eq!(p.carried,ItemStack::EMPTY);assert!(p.crafting.iter().chain(p.table_crafting.iter()).all(|s|*s==ItemStack::EMPTY));assert_eq!(w.spawn().hotbar,HOTBAR);
+ let path=std::env::temp_dir().join(format!("native-fresh-inventory-{}.xyo",std::process::id()));w.save(&path,&p).unwrap();let(_,reopened)=World::restore(&path).unwrap();assert_eq!(reopened.hotbar,[AIR;9]);assert_eq!(reopened.hotbar_counts,[0;9]);let mut old=w.spawn();old.set_inventory_stack(27,ItemStack::new(WOODEN_PICKAXE,1).with_damage(7));old.set_inventory_stack(28,ItemStack::new(APPLE,3));old.offhand=ItemStack::new(PLANK,4);old.set_inventory_stack(0,ItemStack::new(STONE,5));old.selected=1;w.save(&path,&old).unwrap();let(_,restored)=World::restore(&path).unwrap();assert_eq!(restored.hotbar,old.hotbar);assert_eq!(restored.hotbar_counts,old.hotbar_counts);assert_eq!(restored.hotbar_damage,old.hotbar_damage);assert_eq!(restored.backpack,old.backpack);assert_eq!(restored.offhand,old.offhand);assert_eq!(restored.selected,old.selected);std::fs::remove_file(path).unwrap();println!("source_fresh_player_modes4_original_inventory172_menu_and_equipment_empty=true native_supported37_inventory_slots_empty=true qa_sample_spawn_unchanged=true prior_saved_inventory_counts_damage_offhand_selected_exact=true equipment_and_other_modes_deferred=true");
 }
