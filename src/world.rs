@@ -127,6 +127,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::oak_leaves::is_leaf(b)
         || crate::decorators::is_decorator(b)
         || crate::hive::profile(b).is_some()
+        || b == crate::oak_sapling::POPPY
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -149,6 +150,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain([crate::decorators::BROWN, crate::decorators::RED])
         .chain(crate::decorators::VINE_START..=crate::decorators::VINE_END)
         .chain(crate::hive::START..=crate::hive::END)
+        .chain([crate::oak_sapling::POPPY])
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -424,7 +426,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 137] = [
+pub const CATALOG: [NativeId; 138] = [
     GRASS,
     DIRT,
     STONE,
@@ -562,6 +564,7 @@ pub const CATALOG: [NativeId; 137] = [
     crate::decorators::VINE_ITEM,
     crate::decorators::BROWN_ITEM,
     crate::decorators::RED_ITEM,
+    crate::oak_sapling::POPPY_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -570,7 +573,7 @@ pub fn sapling(b: NativeId) -> bool {
     matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
 }
 pub fn sapling_soil(b: NativeId) -> bool {
-    matches!(crate::snowy::dry(b), GRASS | DIRT)
+    crate::grass_gen::supports_short_grass(b)
 }
 pub fn farmland(b: NativeId) -> bool {
     (FARMLAND_START..=FARMLAND_END).contains(&b)
@@ -581,6 +584,7 @@ pub fn wheat(b: NativeId) -> bool {
 pub fn plant(b: NativeId) -> bool {
     b == SHORT_GRASS
         || b == DANDELION
+        || b == crate::oak_sapling::POPPY
         || sapling(b)
         || wheat(b)
         || crate::tall_grass::is_tall(b)
@@ -1615,6 +1619,88 @@ impl World {
             .copied()
             .unwrap_or_else(|| self.base(x, y, z))
     }
+    pub fn fertilize_oak_sapling(&mut self, p: Pos) -> bool {
+        let Ok(spec) = crate::oak_sapling::installed() else {
+            return false;
+        };
+        let mut rng = self
+            .farm_random
+            .unwrap_or_else(|| crate::farm::FarmRandom::new(self.seed));
+        let (ok, plan) = spec.bonemeal(
+            p,
+            &mut rng,
+            &|q: Pos| self.get(q.0, q.1, q.2),
+            self.min_y(),
+            self.max_y(),
+        );
+        self.farm_random = Some(rng);
+        if let Some((cells, hive)) = plan {
+            if !self.apply_oak_feature(cells, hive) {
+                return false;
+            }
+        }
+        ok
+    }
+    pub fn apply_oak_feature(
+        &mut self,
+        cells: std::collections::BTreeMap<Pos, NativeId>,
+        hive: Option<crate::oak_tree::HivePlan>,
+    ) -> bool {
+        if cells.iter().any(|(&p, &b)| {
+            p.1 < self.min_y()
+                || p.1 >= self.max_y()
+                || !block_valid(b)
+                || self.generated_hives.nests.contains_key(&p)
+        }) {
+            return false;
+        }
+        if let Some(ref h) = hive {
+            if crate::hive::Hive::generated(h).is_none()
+                || cells.get(&h.pos) != Some(&crate::hive::NEST_SOUTH_EMPTY)
+            {
+                return false;
+            }
+        }
+        let tree = cells
+            .iter()
+            .filter(|(_, b)| **b != AIR)
+            .map(|(&p, &b)| (p, b))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let requests = crate::oak_tree::source_leaf_edge_requests(&tree, &|p: Pos| {
+            cells
+                .get(&p)
+                .copied()
+                .unwrap_or_else(|| self.get(p.0, p.1, p.2))
+        });
+        for (&(x, y, z), &b) in &cells {
+            let p = (x, y, z);
+            if self.get(x, y, z) == b {
+                continue;
+            }
+            self.leaf_queue.track(p, b);
+            self.revision = self.revision.wrapping_add(1);
+            if b == self.base(x, y, z) {
+                self.edits.remove(&p);
+            } else {
+                self.edits.insert(p, b);
+            }
+            let k = Self::key(x, z);
+            if let Some(c) = self.chunks.get_mut(&k) {
+                c.set(x.rem_euclid(CHUNK), y, z.rem_euclid(CHUNK), b);
+            }
+            self.dirty.insert(k);
+            for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                self.dirty.insert(Self::key(x + dx, z + dz));
+            }
+        }
+        for p in requests {
+            self.leaf_queue.schedule(p);
+        }
+        if let Some(h) = hive {
+            assert!(self.generated_hives.insert(&h));
+        }
+        true
+    }
     pub fn set(&mut self, p: Pos, b: NativeId) -> bool {
         let (x, y, z) = p;
         if !((self.min_y() + 1)..self.max_y()).contains(&y)
@@ -1767,6 +1853,18 @@ impl World {
                     }
                 } else if sapling(above) {
                     self.spawn_drop((x, y + 1, z), ItemStack::new(OAK_SAPLING_ITEM, 1));
+                } else if above == DANDELION || above == crate::oak_sapling::POPPY {
+                    self.spawn_drop(
+                        (x, y + 1, z),
+                        ItemStack::new(
+                            if above == DANDELION {
+                                DANDELION
+                            } else {
+                                crate::oak_sapling::POPPY_ITEM
+                            },
+                            1,
+                        ),
+                    );
                 } else if wheat(above) {
                     for item in self.wheat_loot(above) {
                         self.spawn_drop((x, y + 1, z), item);
@@ -2143,6 +2241,7 @@ impl World {
             FENCE => return Some(format!("oak_fence/{}", self.fence_mask(p))),
             SHORT_GRASS => return Some("short_grass".into()),
             DANDELION => return Some("dandelion".into()),
+            b if b == crate::oak_sapling::POPPY => return Some("poppy".into()),
             SAPLING_STAGE0 | SAPLING_STAGE1 => return Some("oak_sapling".into()),
             b if farmland(b) => return Some(format!("farmland/{}", b - FARMLAND_START)),
             b if wheat(b) => return Some(format!("wheat/{}", b - WHEAT_START)),
@@ -2222,7 +2321,7 @@ impl World {
                 } else if sapling(b) {
                     ([0.125, 0., 0.125], [0.875, 0.75, 0.875])
                 } else {
-                    ([0.3125, 0., 0.3125], [0.6875, 0.625, 0.6875])
+                    crate::oak_sapling::flower_shape(p)
                 },
             );
             return out;
@@ -2244,7 +2343,7 @@ impl World {
     }
     pub fn collision_boxes(&self, p: Pos) -> [Option<Box3>; 8] {
         let b = self.get(p.0, p.1, p.2);
-        if crate::lichen::is_lichen(b) || crate::decorators::is_decorator(b) {
+        if plant(b) || crate::lichen::is_lichen(b) || crate::decorators::is_decorator(b) {
             return [None; 8];
         }
         if let Some(n) = snow_layer(b) {
@@ -2721,6 +2820,7 @@ impl World {
                                     | crate::decorators::VINE_ITEM
                                     | crate::decorators::BROWN_ITEM
                                     | crate::decorators::RED_ITEM
+                                    | crate::oak_sapling::POPPY_ITEM
                             )
                     {
                         return true;
@@ -2784,8 +2884,15 @@ impl World {
             let Some(h) = self.hit(p.eye(), p.direction(), 4.5) else {
                 return false;
             };
-            if !crate::lichen_interactions::fertilize(self, h.block, crate::snowball::unique_seed())
-            {
+            if sapling(self.get(h.block.0, h.block.1, h.block.2)) {
+                if !self.fertilize_oak_sapling(h.block) {
+                    return false;
+                }
+            } else if !crate::lichen_interactions::fertilize(
+                self,
+                h.block,
+                crate::snowball::unique_seed(),
+            ) {
                 return false;
             }
             p.set_inventory_stack(27 + p.selected, stack.with_count(stack.count - 1));
@@ -2949,7 +3056,9 @@ impl World {
             h.block.1 + h.face.1,
             h.block.2 + h.face.2,
         );
-        let mut target = if held == OAK_SAPLING_ITEM {
+        let mut target = if held == crate::oak_sapling::POPPY_ITEM {
+            crate::oak_sapling::POPPY
+        } else if held == OAK_SAPLING_ITEM {
             SAPLING_STAGE0
         } else {
             held

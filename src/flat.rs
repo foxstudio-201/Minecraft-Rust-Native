@@ -41,7 +41,7 @@ pub const NAMES: [&str; 37] = [
     "snowball","wooden_shovel","stone_shovel","iron_shovel","golden_shovel","diamond_shovel","netherite_shovel",
 ];
 pub fn is_flat(id: NativeId) -> bool {
-    (200..=236).contains(&id)||matches!(id,SHORT_GRASS|crate::tall_grass::ITEM|crate::fern::FERN_ITEM|crate::fern::ITEM|crate::decorators::VINE_ITEM|crate::decorators::BROWN_ITEM|crate::decorators::RED_ITEM|crate::lichen::LICHEN_ITEM|crate::lichen::SHEARS|crate::lichen_interactions::BONE_MEAL|crate::pointed::ITEM)
+    (200..=236).contains(&id)||matches!(id,SHORT_GRASS|crate::tall_grass::ITEM|crate::fern::FERN_ITEM|crate::fern::ITEM|crate::decorators::VINE_ITEM|crate::decorators::BROWN_ITEM|crate::decorators::RED_ITEM|crate::oak_sapling::POPPY_ITEM|crate::lichen::LICHEN_ITEM|crate::lichen::SHEARS|crate::lichen_interactions::BONE_MEAL|crate::pointed::ITEM)
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -184,7 +184,7 @@ fn asset_path(kind: &str, name: &str, extension: &str) -> String {
 }
 pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
     let mut out = Vec::new();
-    for (id, name) in NAMES.into_iter().enumerate().map(|(i,n)|(200+i as NativeId,n)).chain([(crate::lichen::LICHEN_ITEM,"glow_lichen"),(crate::lichen::SHEARS,"shears"),(crate::lichen_interactions::BONE_MEAL,"bone_meal"),(crate::pointed::ITEM,"pointed_dripstone"),(SHORT_GRASS,"short_grass"),(crate::tall_grass::ITEM,"tall_grass"),(crate::fern::FERN_ITEM,"fern"),(crate::fern::ITEM,"large_fern"),(crate::decorators::VINE_ITEM,"vine"),(crate::decorators::BROWN_ITEM,"brown_mushroom"),(crate::decorators::RED_ITEM,"red_mushroom")]) {
+    for (id, name) in NAMES.into_iter().enumerate().map(|(i,n)|(200+i as NativeId,n)).chain([(crate::lichen::LICHEN_ITEM,"glow_lichen"),(crate::lichen::SHEARS,"shears"),(crate::lichen_interactions::BONE_MEAL,"bone_meal"),(crate::pointed::ITEM,"pointed_dripstone"),(SHORT_GRASS,"short_grass"),(crate::tall_grass::ITEM,"tall_grass"),(crate::fern::FERN_ITEM,"fern"),(crate::fern::ITEM,"large_fern"),(crate::decorators::VINE_ITEM,"vine"),(crate::decorators::BROWN_ITEM,"brown_mushroom"),(crate::decorators::RED_ITEM,"red_mushroom"),(crate::oak_sapling::POPPY_ITEM,"poppy")]) {
         let initial: Value =
             serde_json::from_slice(&r.read(&format!("assets/minecraft/items/{name}.json"))?)
                 .map_err(|e| e.to_string())?;

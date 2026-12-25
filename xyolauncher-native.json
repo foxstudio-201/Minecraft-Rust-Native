@@ -2836,5 +2836,30 @@
       "Natural Plains tree feature and original ordering now enabled for new Normal worlds. Other vanilla biome tree selectors and full Java worldgen parity are incomplete. Existing v23 world generator stays pinned.",
       "Original bee nest payload persists, active bee AI/release/honey remains deferred."
     ]
+  },
+  "sourceOakSaplingGrowth": {
+    "checkpoint": "16.0-dev",
+    "verifiedExeSha256": "0B56C27F2DD2F5CF8BC7F5650090C17F5DF77ADD81C630E78934D2F4BEE5079C",
+    "nativeTests": 216,
+    "sourceSaplingSelectorCases": 4096,
+    "sourceGrowthCases": 640,
+    "sourceGrowthChanges": 20603,
+    "sourceBoneMealCases": 768,
+    "sourceBoneMealAccepted": 640,
+    "sourceBoneMealRejected": 128,
+    "sourceBoneMealChangedCells": 5698,
+    "sourceRetryAttempts": 19,
+    "sourceSkyFlowerOffsetCases": 1089,
+    "sourceLightProfiles": 559,
+    "sourceLightPairs": 1874886,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true source_bonemeal_actual_right_click=true seed=190 item_consumed=1 source_flower_hive=true original_occupant_timers=396_78 exact_rng=true exact_leaf_queue=true save_reopen_exact=true natural_random_sapling_tick_deferred=true\n",
+    "sourceCatalogIconRoutes": 138,
+    "sourceStackCountFont": true,
+    "sourceStackCountSinglePass": true,
+    "sourcePartialAlphaResourcePackProof": true,
+    "limitations": [
+      "Oak sapling right-click bone meal and original ordinary/fancy/bee nest growth and retry verified. Natural random sapling tick deferred to a separate checkpoint.",
+      "Original hive occupant payload persists; bee AI/honey remains incomplete. Untouched other tree species and world generator profiles."
+    ]
   }
 }

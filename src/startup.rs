@@ -980,12 +980,12 @@ struct Glyph {
     h: i32,
     advance: i32,
 }
-struct Font {
+pub(crate) struct Font {
     tex: Tex,
     glyphs: BTreeMap<char, Glyph>,
 }
 impl Font {
-    unsafe fn load(r: &mut Reference) -> Result<Self> {
+    pub(crate) unsafe fn load(r: &mut Reference) -> Result<Self> {
         let spec: Value =
             serde_json::from_slice(&r.read(&format!("{BASE}font/include/default.json"))?)
                 .map_err(|e| e.to_string())?;
@@ -1049,7 +1049,7 @@ impl Font {
             glyphs,
         })
     }
-    fn width(&self, text: &str) -> i32 {
+    pub(crate) fn width(&self, text: &str) -> i32 {
         text.chars()
             .map(|c| {
                 self.glyphs
@@ -1059,7 +1059,7 @@ impl Font {
             })
             .sum()
     }
-    unsafe fn draw(&self, text: &str, x: f32, y: f32, color: [f32; 4], shadow: bool) {
+    pub(crate) unsafe fn draw(&self, text: &str, x: f32, y: f32, color: [f32; 4], shadow: bool) {
         unsafe {
             if shadow {
                 self.draw(
@@ -1920,53 +1920,13 @@ impl StartupUi {
             glFinish();
         }
     }
-    pub unsafe fn draw_food_counts(
-        &self,
-        p: &crate::world::Player,
-        width: i32,
-        height: i32,
-        inventory: bool,
-    ) {
-        unsafe {
-            let (gw, gh) = render::gui_dimensions(width, height);
-            ortho(gw, gh);
-            let (left, top) = render::inventory_origin(gw, gh);
-            for i in 0..9 {
-                if p.hotbar[i] != crate::world::AIR && p.hotbar_counts[i] > 1 {
-                    let count = p.hotbar_counts[i].to_string();
-                    let (x, y) = if inventory {
-                        (left + 9 + 18 * i as i32, top + 112)
-                    } else {
-                        (gw / 2 - 88 + 20 * i as i32, gh - 19)
-                    };
-                    self.font.draw(
-                        &count,
-                        (x + 17 - self.font.width(&count)) as f32,
-                        (y + 9) as f32,
-                        WHITE,
-                        true,
-                    );
-                }
-            }
-            if !inventory && p.offhand.count > 1 {
-                let n = p.offhand.count.to_string();
-                self.font.draw(
-                    &n,
-                    (gw / 2 - 117 + 17 - self.font.width(&n)) as f32,
-                    (gh - 10) as f32,
-                    WHITE,
-                    true,
-                );
-            }
-        }
-    }
     pub unsafe fn draw_table_text(
         &self,
-        p: &crate::world::Player,
+        _p: &crate::world::Player,
         width: i32,
         height: i32,
-        mouse: (i32, i32),
-        result: crate::world::ItemStack,
+        _mouse: (i32, i32),
+        _result: crate::world::ItemStack,
     ) {
         unsafe {
             let (gw, gh) = render::gui_dimensions(width, height);
@@ -1987,46 +1947,15 @@ impl StartupUi {
                 color,
                 false,
             );
-            for slot in 0..46 {
-                let (x, y) = crate::craft::table_slot_pos(slot).unwrap();
-                let s = if slot == 0 {
-                    result
-                } else if slot < 10 {
-                    p.table_crafting[slot - 1]
-                } else {
-                    p.inventory_stack(slot - 10)
-                };
-                if s.count > 1 {
-                    let n = s.count.to_string();
-                    self.font.draw(
-                        &n,
-                        (left + x + 17 - self.font.width(&n)) as f32,
-                        (top + y + 9) as f32,
-                        WHITE,
-                        true,
-                    );
-                }
-            }
-            if p.carried.count > 1 {
-                let n = p.carried.count.to_string();
-                let (mx, my) = (mouse.0 * gw / width.max(1), mouse.1 * gh / height.max(1));
-                self.font.draw(
-                    &n,
-                    (mx + 9 - self.font.width(&n)) as f32,
-                    (my + 1) as f32,
-                    WHITE,
-                    true,
-                );
-            }
         }
     }
     pub unsafe fn draw_furnace_text(
         &self,
-        p: &crate::world::Player,
+        _p: &crate::world::Player,
         width: i32,
         height: i32,
-        mouse: (i32, i32),
-        f: &crate::furnace::Furnace,
+        _mouse: (i32, i32),
+        _f: &crate::furnace::Furnace,
     ) {
         unsafe {
             let (gw, gh) = render::gui_dimensions(width, height);
@@ -2047,44 +1976,15 @@ impl StartupUi {
                 color,
                 false,
             );
-            for slot in 0..39 {
-                let (x, y) = crate::furnace::slot_pos(slot).unwrap();
-                let s = if slot < 3 {
-                    f.slots[slot]
-                } else {
-                    p.inventory_stack(slot - 3)
-                };
-                if s.count > 1 {
-                    let n = s.count.to_string();
-                    self.font.draw(
-                        &n,
-                        (left + x + 17 - self.font.width(&n)) as f32,
-                        (top + y + 9) as f32,
-                        WHITE,
-                        true,
-                    );
-                }
-            }
-            if p.carried.count > 1 {
-                let n = p.carried.count.to_string();
-                let (mx, my) = (mouse.0 * gw / width.max(1), mouse.1 * gh / height.max(1));
-                self.font.draw(
-                    &n,
-                    (mx + 9 - self.font.width(&n)) as f32,
-                    (my + 1) as f32,
-                    WHITE,
-                    true,
-                );
-            }
         }
     }
     pub unsafe fn draw_survival_text(
         &self,
-        p: &crate::world::Player,
+        _p: &crate::world::Player,
         width: i32,
         height: i32,
-        mouse: (i32, i32),
-        result: crate::world::ItemStack,
+        _mouse: (i32, i32),
+        _result: crate::world::ItemStack,
     ) {
         unsafe {
             let (gw, gh) = render::gui_dimensions(width, height);
@@ -2097,55 +1997,6 @@ impl StartupUi {
                 [64. / 255., 64. / 255., 64. / 255., 1.],
                 false,
             );
-            for i in 0..37 {
-                let s = p.inventory_stack(i);
-                if s.count > 1 {
-                    let (x, y) = crate::world::inventory_slot_pos(i + 9).unwrap();
-                    let n = s.count.to_string();
-                    self.font.draw(
-                        &n,
-                        (left + x + 17 - self.font.width(&n)) as f32,
-                        (top + y + 9) as f32,
-                        WHITE,
-                        true,
-                    );
-                }
-            }
-            for i in 0..4 {
-                let s = p.crafting[i];
-                if s.count > 1 {
-                    let (x, y) = crate::world::inventory_slot_pos(i + 1).unwrap();
-                    let n = s.count.to_string();
-                    self.font.draw(
-                        &n,
-                        (left + x + 17 - self.font.width(&n)) as f32,
-                        (top + y + 9) as f32,
-                        WHITE,
-                        true,
-                    );
-                }
-            }
-            if result.count > 1 {
-                let n = result.count.to_string();
-                self.font.draw(
-                    &n,
-                    (left + 154 + 17 - self.font.width(&n)) as f32,
-                    (top + 28 + 9) as f32,
-                    WHITE,
-                    true,
-                );
-            }
-            if p.carried.count > 1 {
-                let n = p.carried.count.to_string();
-                let (mx, my) = (mouse.0 * gw / width.max(1), mouse.1 * gh / height.max(1));
-                self.font.draw(
-                    &n,
-                    (mx + 9 - self.font.width(&n)) as f32,
-                    (my + 1) as f32,
-                    WHITE,
-                    true,
-                );
-            }
         }
     }
     pub unsafe fn draw_death(&self, width: i32, height: i32, mouse: (i32, i32), flow: DeathFlow) {

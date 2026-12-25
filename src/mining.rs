@@ -48,7 +48,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "wheat" => Some((0., true)),
         "farmland" => Some((0.6, true)),
         "furnace" => Some((3.5, false)),
-        "dandelion" => Some((0.00000000f32, true)),
+        "dandelion"|"poppy" => Some((0.00000000f32, true)),
         "cobblestone" => Some((2.00000000f32, false)),
         "mossy_cobblestone" => Some((2.00000000f32, false)),
         "granite" => Some((1.50000000f32, false)),
@@ -445,7 +445,7 @@ impl Loot {
         let mut by_tool = BTreeMap::new();
         let mut by_stone = BTreeMap::new();
         let mut by_shovel=BTreeMap::new();
-        for b in (1..=MAX_STATE).chain([crate::dripstone::BLOCK]).chain(crate::pointed::START..=crate::pointed::END).chain(crate::snowy::STATES).chain([crate::ice_block::BLOCK]) {
+        for b in (1..=MAX_STATE).chain([crate::dripstone::BLOCK]).chain(crate::pointed::START..=crate::pointed::END).chain(crate::snowy::STATES).chain([crate::ice_block::BLOCK,crate::oak_sapling::POPPY]) {
             if b==crate::ice_block::BLOCK {by_state.insert(b,Some(vec![]));by_tool.insert(b,Some(vec![]));by_stone.insert(b,Some(vec![]));by_shovel.insert(b,Some(vec![]));continue}
             let name = &crate::palette::game_state(b).name;
             let Some((hard, correct)) = hardness(name) else {

@@ -445,3 +445,11 @@ fn source_growth_if_supplied() {
 }
 
 use crate::world::NativeId;
+
+impl crate::ore_feature::OreRandom for FarmRandom {
+ fn next_int(&mut self,b:u32)->u32{FarmRandom::next_int(self,b)}
+ fn next_float(&mut self)->f32{self.source_bits(24)as f32*(1./16777216.)}
+ fn next_double(&mut self)->f64{(((self.source_bits(26)as u64)<<27)+self.source_bits(27)as u64)as f64*(1./9007199254740992.)}
+ fn next_long(&mut self)->u64{let hi=self.source_bits(32)as i32 as i64;let lo=self.source_bits(32)as i32 as i64;(hi<<32).wrapping_add(lo)as u64}
+}
+impl FarmRandom{fn source_bits(&mut self,n:u32)->u32{self.random=self.random.wrapping_mul(0x5deece66d).wrapping_add(11)&((1u64<<48)-1);(self.random>>(48-n))as u32}}

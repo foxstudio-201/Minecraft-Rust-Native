@@ -485,20 +485,95 @@ impl AnimationTile {
 }
 /// Java 26.4.1 Stitcher default padding: (1<<mipLevel)<<clamp(anisotropyBit-1,0,4).
 /// Default filtering NONE, four mip levels => 16 edge-replicated texels each side.
-#[derive(Clone,Copy,Debug,Default)]
-pub(crate) struct PaddedMipLayout{pub width:usize,pub height:usize,size:usize,cols:usize,stride:usize}
-impl PaddedMipLayout{
- pub fn source_padding(mip:u32,aniso_bit:i32)->usize{(1usize<<mip)<<((aniso_bit-1).clamp(0,4) as usize)}
- pub fn new(n:usize,size:usize)->Self{assert!(n>0&&size.is_power_of_two()&&size>=16);let cols=(n as f64).sqrt().ceil()as usize;let stride=size+2*Self::source_padding(4,0);let rows=n.div_ceil(cols);Self{width:(cols*stride).next_power_of_two(),height:(rows*stride).next_power_of_two(),size,cols,stride}}
- pub fn uv(self,tile:usize,uv:[f32;2])->[f32;2]{assert!(self.cols>0);let x=(tile%self.cols)*self.stride+Self::source_padding(4,0);let y=(tile/self.cols)*self.stride+Self::source_padding(4,0);[(x as f32+self.size as f32*uv[0])/self.width as f32,(y as f32+self.size as f32*uv[1])/self.height as f32]}
- fn fill(self,atlas:&mut [u8],level:usize,tile:usize,src:&[u8],src_size:usize){let pad=Self::source_padding(4,0)>>level;let size=self.size>>level;let stride=self.stride>>level;let w=self.width>>level;let h=self.height>>level;assert_eq!(atlas.len(),w*h*4);let ox=(tile%self.cols)*stride;let oy=(tile/self.cols)*stride;assert_eq!(src.len(),src_size*src_size*4);for y in 0..stride{for x in 0..stride{let cx=x.saturating_sub(pad).min(size-1)*src_size/size;let cy=y.saturating_sub(pad).min(size-1)*src_size/size;let a=(cy*src_size+cx)*4;let b=((oy+y)*w+ox+x)*4;atlas[b..b+4].copy_from_slice(&src[a..a+4]);}}}
- fn validate(self,atlas:&[u8],level:usize,tile:usize,src:&[u8],src_size:usize)->usize{let pad=Self::source_padding(4,0)>>level;let size=self.size>>level;let stride=self.stride>>level;let w=self.width>>level;let ox=(tile%self.cols)*stride;let oy=(tile/self.cols)*stride;for y in 0..stride{for x in 0..stride{let cx=x.saturating_sub(pad).min(size-1)*src_size/size;let cy=y.saturating_sub(pad).min(size-1)*src_size/size;let a=(cy*src_size+cx)*4;let b=((oy+y)*w+ox+x)*4;assert_eq!(&atlas[b..b+4],&src[a..a+4],"source sprite gutter tile {tile} level {level} local {x},{y}");}}stride*stride-size*size}
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PaddedMipLayout {
+    pub width: usize,
+    pub height: usize,
+    size: usize,
+    cols: usize,
+    stride: usize,
+}
+impl PaddedMipLayout {
+    pub fn source_padding(mip: u32, aniso_bit: i32) -> usize {
+        (1usize << mip) << ((aniso_bit - 1).clamp(0, 4) as usize)
+    }
+    pub fn new(n: usize, size: usize) -> Self {
+        assert!(n > 0 && size.is_power_of_two() && size >= 16);
+        let cols = (n as f64).sqrt().ceil() as usize;
+        let stride = size + 2 * Self::source_padding(4, 0);
+        let rows = n.div_ceil(cols);
+        Self {
+            width: (cols * stride).next_power_of_two(),
+            height: (rows * stride).next_power_of_two(),
+            size,
+            cols,
+            stride,
+        }
+    }
+    pub fn uv(self, tile: usize, uv: [f32; 2]) -> [f32; 2] {
+        assert!(self.cols > 0);
+        let x = (tile % self.cols) * self.stride + Self::source_padding(4, 0);
+        let y = (tile / self.cols) * self.stride + Self::source_padding(4, 0);
+        [
+            (x as f32 + self.size as f32 * uv[0]) / self.width as f32,
+            (y as f32 + self.size as f32 * uv[1]) / self.height as f32,
+        ]
+    }
+    fn fill(self, atlas: &mut [u8], level: usize, tile: usize, src: &[u8], src_size: usize) {
+        let pad = Self::source_padding(4, 0) >> level;
+        let size = self.size >> level;
+        let stride = self.stride >> level;
+        let w = self.width >> level;
+        let h = self.height >> level;
+        assert_eq!(atlas.len(), w * h * 4);
+        let ox = (tile % self.cols) * stride;
+        let oy = (tile / self.cols) * stride;
+        assert_eq!(src.len(), src_size * src_size * 4);
+        for y in 0..stride {
+            for x in 0..stride {
+                let cx = x.saturating_sub(pad).min(size - 1) * src_size / size;
+                let cy = y.saturating_sub(pad).min(size - 1) * src_size / size;
+                let a = (cy * src_size + cx) * 4;
+                let b = ((oy + y) * w + ox + x) * 4;
+                atlas[b..b + 4].copy_from_slice(&src[a..a + 4]);
+            }
+        }
+    }
+    fn validate(
+        self,
+        atlas: &[u8],
+        level: usize,
+        tile: usize,
+        src: &[u8],
+        src_size: usize,
+    ) -> usize {
+        let pad = Self::source_padding(4, 0) >> level;
+        let size = self.size >> level;
+        let stride = self.stride >> level;
+        let w = self.width >> level;
+        let ox = (tile % self.cols) * stride;
+        let oy = (tile / self.cols) * stride;
+        for y in 0..stride {
+            for x in 0..stride {
+                let cx = x.saturating_sub(pad).min(size - 1) * src_size / size;
+                let cy = y.saturating_sub(pad).min(size - 1) * src_size / size;
+                let a = (cy * src_size + cx) * 4;
+                let b = ((oy + y) * w + ox + x) * 4;
+                assert_eq!(
+                    &atlas[b..b + 4],
+                    &src[a..a + 4],
+                    "source sprite gutter tile {tile} level {level} local {x},{y}"
+                );
+            }
+        }
+        stride * stride - size * size
+    }
 }
 pub(crate) struct Atlas {
     pub(crate) leaf_colors: crate::leaf_visual::Colors,
     pub(crate) leaf_mips: Vec<Vec<u8>>,
     pub(crate) leaf_mip_tiles: Vec<bool>,
-    pub(crate) mip_layout:PaddedMipLayout,
+    pub(crate) mip_layout: PaddedMipLayout,
     pub(crate) animated: Vec<AnimationTile>,
     pub(crate) image: Vec<u8>,
     pub(crate) width: i32,
@@ -976,6 +1051,7 @@ fn build_model_examples(
         props(&[("half", "upper")]),
     ));
     cases.push(("dandelion".into(), "dandelion", BTreeMap::new()));
+    cases.push(("poppy".into(), "poppy", BTreeMap::new()));
     cases.push((
         "oak_sapling".into(),
         "oak_sapling",
@@ -1075,7 +1151,12 @@ fn build_model_examples(
         ));
     }
     let mut models = BTreeMap::new();
-    let hive_source=std::env::var("XYO_SOURCE_HIVE_MODELS").ok().map(|p|std::fs::read_to_string(p)).transpose().map_err(|e|e.to_string())?;let mut hive_count=0;
+    let hive_source = std::env::var("XYO_SOURCE_HIVE_MODELS")
+        .ok()
+        .map(|p| std::fs::read_to_string(p))
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let mut hive_count = 0;
     for (key, name, p) in cases {
         let state = r.json(&format!("assets/minecraft/blockstates/{name}.json"))?;
         let mut mesh = Vec::new();
@@ -1090,17 +1171,65 @@ fn build_model_examples(
         if mesh.is_empty() {
             return Err(format!("No faces in source model {key}"));
         }
-        if matches!(name,"bee_nest"|"beehive") && r.packs.is_empty(){
-            if let Some(rows)=hive_source.as_ref(){
-                let selector=format!("facing={},honey_level={}",p["facing"],p["honey_level"]);
-                let expected=rows.lines().find_map(|row|{let f=row.split('\t').collect::<Vec<_>>();if f.len()==5&&f[0]=="state"&&f[1]==name&&f[2]==selector{Some(f[4])}else{None}}).ok_or_else(||format!("Missing original hive state row {name} {selector}"))?;
-                let faces:Value=serde_json::from_str(expected).map_err(|e|e.to_string())?;
-                let mut seen=std::collections::BTreeSet::new();
-                if mesh.len()!=6{return Err(format!("Original hive six faces missing {key}"))}
-                for q in &mesh{let Some(f)=q.cull_face else{return Err(format!("Original hive cull face missing {key}"))};let face=FACES[f];if !seen.insert(f)||!q.ambient_occlusion||q.tint_index.is_some()||q.pos.iter().any(|v|v.iter().any(|&x|x.abs()>0.0001&&(x-1.).abs()>0.0001))||q.uv.iter().any(|v|v.iter().any(|&x|x.abs()>0.0001&&(x-1.).abs()>0.0001)){return Err(format!("Original hive face/UV/AO geometry differs {key} {face}"))}
-                    let n=faces[face].as_str().and_then(|p|p.strip_prefix("minecraft:block/")).ok_or("Original hive face texture missing")?;let path=format!("assets/minecraft/textures/block/{n}.png");if tile_keys[q.tile].len()!=1||tile_keys[q.tile][0].path!=path||tile_keys[q.tile][0].tint!=[255;3]{return Err(format!("Original hive face texture differs {key} {face}: expected {path}"))}
+        if matches!(name, "bee_nest" | "beehive") && r.packs.is_empty() {
+            if let Some(rows) = hive_source.as_ref() {
+                let selector = format!("facing={},honey_level={}", p["facing"], p["honey_level"]);
+                let expected = rows
+                    .lines()
+                    .find_map(|row| {
+                        let f = row.split('\t').collect::<Vec<_>>();
+                        if f.len() == 5 && f[0] == "state" && f[1] == name && f[2] == selector {
+                            Some(f[4])
+                        } else {
+                            None
+                        }
+                    })
+                    .ok_or_else(|| format!("Missing original hive state row {name} {selector}"))?;
+                let faces: Value = serde_json::from_str(expected).map_err(|e| e.to_string())?;
+                let mut seen = std::collections::BTreeSet::new();
+                if mesh.len() != 6 {
+                    return Err(format!("Original hive six faces missing {key}"));
+                }
+                for q in &mesh {
+                    let Some(f) = q.cull_face else {
+                        return Err(format!("Original hive cull face missing {key}"));
+                    };
+                    let face = FACES[f];
+                    if !seen.insert(f)
+                        || !q.ambient_occlusion
+                        || q.tint_index.is_some()
+                        || q.pos.iter().any(|v| {
+                            v.iter()
+                                .any(|&x| x.abs() > 0.0001 && (x - 1.).abs() > 0.0001)
+                        })
+                        || q.uv.iter().any(|v| {
+                            v.iter()
+                                .any(|&x| x.abs() > 0.0001 && (x - 1.).abs() > 0.0001)
+                        })
+                    {
+                        return Err(format!(
+                            "Original hive face/UV/AO geometry differs {key} {face}"
+                        ));
+                    }
+                    let n = faces[face]
+                        .as_str()
+                        .and_then(|p| p.strip_prefix("minecraft:block/"))
+                        .ok_or("Original hive face texture missing")?;
+                    let path = format!("assets/minecraft/textures/block/{n}.png");
+                    if tile_keys[q.tile].len() != 1
+                        || tile_keys[q.tile][0].path != path
+                        || tile_keys[q.tile][0].tint != [255; 3]
+                    {
+                        return Err(format!(
+                            "Original hive face texture differs {key} {face}: expected {path}"
+                        ));
+                    }
                     report.push_str(&format!("source_hive_model_face={key}/{face} raw_texture={path} source_uv_corners=true ambient_occlusion=true\n"));
-                }if seen.len()!=6{return Err("Missing source hive face".into())}hive_count+=1;
+                }
+                if seen.len() != 6 {
+                    return Err("Missing source hive face".into());
+                }
+                hive_count += 1;
             }
         }
         if matches!(name, "vine" | "red_mushroom" | "brown_mushroom") && r.packs.is_empty() {
@@ -1149,7 +1278,13 @@ fn build_model_examples(
         ));
         models.insert(key, mesh);
     }
-    if hive_source.is_some()&&r.packs.is_empty(){assert_eq!(hive_count,48);eprintln!("source_hive_model_java_match_states={hive_count} faces={}",hive_count*6);}
+    if hive_source.is_some() && r.packs.is_empty() {
+        assert_eq!(hive_count, 48);
+        eprintln!(
+            "source_hive_model_java_match_states={hive_count} faces={}",
+            hive_count * 6
+        );
+    }
     for (f, facing) in crate::world::FACING.iter().enumerate() {
         for top in [false, true] {
             for (shape, name) in crate::world::SHAPES.iter().enumerate() {
@@ -1607,14 +1742,20 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     }
     let mut leaf_mips = Vec::new();
     let mut leaf_mip_tiles = vec![false; tile_keys.len()];
-    let mut mip_layout=PaddedMipLayout::default();let mut verified_gutter_texels=0usize;
+    let mut mip_layout = PaddedMipLayout::default();
+    let mut verified_gutter_texels = 0usize;
     // Vanilla source mip atlas for all eligible static, single-layer untinted
     // terrain sprites. Layered/baked-tint, animated, and translucent
     // paths retain their prior rendering until their source pipelines are audited.
     if size.is_power_of_two() && size >= 16 {
-        mip_layout=PaddedMipLayout::new(tile_keys.len(),size);
+        mip_layout = PaddedMipLayout::new(tile_keys.len(), size);
         for level in 0..=4 {
-            leaf_mips.push(vec![0; (mip_layout.width >> level) * (mip_layout.height >> level) * 4]);
+            leaf_mips.push(vec![
+                0;
+                (mip_layout.width >> level)
+                    * (mip_layout.height >> level)
+                    * 4
+            ]);
         }
         let expected = std::env::var("XYO_LEAF_MIP_REFERENCE")
             .ok()
@@ -1633,8 +1774,13 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             .map_err(|e| e.to_string())?;
         use crate::leaf_mipmap::{Strategy, source_mips};
         use sha2::{Digest, Sha256};
-        let mean_expected = std::env::var("XYO_ALL_OPAQUE_MEAN_MIP_REFERENCE").ok().map(|p|std::fs::read_to_string(p)).transpose().map_err(|e|e.to_string())?;
-        let mut count = 0;let mut mean_count=0;
+        let mean_expected = std::env::var("XYO_ALL_OPAQUE_MEAN_MIP_REFERENCE")
+            .ok()
+            .map(|p| std::fs::read_to_string(p))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let mut count = 0;
+        let mut mean_count = 0;
         for (tile, layers) in tile_keys.iter().enumerate() {
             if layers.len() != 1
                 || layers[0].tint != [255; 3]
@@ -1665,11 +1811,14 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 .as_ref()
                 .and_then(|j| j["texture"]["alpha_cutoff_bias"].as_f64())
                 .unwrap_or(0.) as f32;
-            let mean= strategy==Strategy::Mean && img.rgba.chunks_exact(4).all(|p|p[3]==255);
-            if !mean && !matches!(
-                strategy,
-                Strategy::Cutout | Strategy::StrictCutout | Strategy::DarkCutout
-            ) || !img.width.is_power_of_two() || img.width != img.height
+            let mean = strategy == Strategy::Mean && img.rgba.chunks_exact(4).all(|p| p[3] == 255);
+            if !mean
+                && !matches!(
+                    strategy,
+                    Strategy::Cutout | Strategy::StrictCutout | Strategy::DarkCutout
+                )
+                || !img.width.is_power_of_two()
+                || img.width != img.height
                 || img.width < 16
                 || (img.rgba.chunks_exact(4).any(|p| p[3] != 0 && p[3] != 255)
                     && !(strategy == Strategy::DarkCutout && path.ends_with("_leaves.png")))
@@ -1683,7 +1832,11 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 .and_then(|p| p.strip_suffix(".png"));
             for (level, src) in mip.iter().enumerate() {
                 if r.packs.is_empty() {
-                    if let Some(rows) = if mean {mean_expected.as_ref()} else {all_expected.as_ref()} {
+                    if let Some(rows) = if mean {
+                        mean_expected.as_ref()
+                    } else {
+                        all_expected.as_ref()
+                    } {
                         let want = rows
                             .lines()
                             .find_map(|row| {
@@ -1734,17 +1887,30 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                     }
                 }
                 let src_size = img.width >> level;
-                mip_layout.fill(&mut leaf_mips[level],level,tile,src,src_size);
-                verified_gutter_texels+=mip_layout.validate(&leaf_mips[level],level,tile,src,src_size);
+                mip_layout.fill(&mut leaf_mips[level], level, tile, src, src_size);
+                verified_gutter_texels +=
+                    mip_layout.validate(&leaf_mips[level], level, tile, src, src_size);
                 report.push_str(&format!(
                     "source_cutout_mip={path} strategy={strategy:?} level={level} sha256={:x}\n",
                     Sha256::digest(src)
                 ));
             }
             leaf_mip_tiles[tile] = true;
-            if mean {mean_count+=1}else{count+=1;}
+            if mean {
+                mean_count += 1
+            } else {
+                count += 1;
+            }
         }
-        report.push_str(&format!("source_static_single_layer_opaque_mean_atlas_tiles={mean_count}\n"));if mean_expected.is_some()&&r.packs.is_empty(){eprintln!("source_static_opaque_mean_java_match_tiles={mean_count} levels={}",mean_count*5);}
+        report.push_str(&format!(
+            "source_static_single_layer_opaque_mean_atlas_tiles={mean_count}\n"
+        ));
+        if mean_expected.is_some() && r.packs.is_empty() {
+            eprintln!(
+                "source_static_opaque_mean_java_match_tiles={mean_count} levels={}",
+                mean_count * 5
+            );
+        }
         report.push_str(&format!(
             "source_static_single_layer_cutout_atlas_tiles={count}\n"
         ));
@@ -1755,7 +1921,16 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             );
         }
     }
-    if !leaf_mips.is_empty(){assert!(verified_gutter_texels>0);let evidence=format!("source_stitcher_padding=16,8,4,2,1 atlas={}x{} edge_clamped_verified_texels={verified_gutter_texels} exact_content_uv=true",mip_layout.width,mip_layout.height);report.push_str(&evidence);report.push('\n');eprintln!("{evidence}");}
+    if !leaf_mips.is_empty() {
+        assert!(verified_gutter_texels > 0);
+        let evidence = format!(
+            "source_stitcher_padding=16,8,4,2,1 atlas={}x{} edge_clamped_verified_texels={verified_gutter_texels} exact_content_uv=true",
+            mip_layout.width, mip_layout.height
+        );
+        report.push_str(&evidence);
+        report.push('\n');
+        eprintln!("{evidence}");
+    }
     report.insert_str(0,&format!("supported_blocks=41\nsupported_default_faces=48\nresolved_texture_paths={}\natlas_tiles={}\natlas_resolution={}x{}\nplains_tint_grass={grass:?}\nplains_tint_foliage={foliage:?}\nitem_default_foliage_tint={item_foliage:?}\n",images.len(),tile_keys.len(),width,size));
     let hud = HudAssets {
         table_gui:png(r.read("assets/minecraft/textures/gui/container/crafting_table.png")?)?,
@@ -1788,7 +1963,8 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     Ok(Atlas {
         leaf_colors,
         leaf_mips,
-        leaf_mip_tiles,mip_layout,
+        leaf_mip_tiles,
+        mip_layout,
         animated: animated_tiles,
         image: rgba,
         width: width as i32,
@@ -1815,9 +1991,15 @@ pub(crate) fn uv_local(face: usize, position: [f32; 3], f: Face) -> [f32; 2] {
     }
     let u = (f.uv[0] + u * (f.uv[2] - f.uv[0])) / 16.0;
     let v = (f.uv[1] + v * (f.uv[3] - f.uv[1])) / 16.0;
-    [u,v]
+    [u, v]
 }
-pub(crate) fn uv(face:usize,position:[f32;3],f:Face,tiles:usize)->[f32;2]{let[u,v]=uv_local(face,position,f);[(f.tile as f32+u.clamp(0.001,0.999))/tiles as f32,v.clamp(0.001,0.999)]}
+pub(crate) fn uv(face: usize, position: [f32; 3], f: Face, tiles: usize) -> [f32; 2] {
+    let [u, v] = uv_local(face, position, f);
+    [
+        (f.tile as f32 + u.clamp(0.001, 0.999)) / tiles as f32,
+        v.clamp(0.001, 0.999),
+    ]
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1950,10 +2132,58 @@ fn source_ice_block_model_alpha_when_supplied() {
     println!("source_ice_cube_faces=6 original_alpha=190/255 all_256_texels=true");
 }
 
-#[test]fn source_atlas_padding_when_supplied(){
- use std::fs;let Ok(p)=std::env::var("XYO_SOURCE_ATLAS_PADDING_REFERENCE")else{return};
- let mut n=0;for l in fs::read_to_string(p).unwrap().lines().skip(1){let v=l.split('\t').collect::<Vec<_>>();let mip=v[0].parse::<u32>().unwrap();let aniso=v[1].parse::<i32>().unwrap();let a=v[2].parse::<usize>().unwrap();let b=v[3].parse::<usize>().unwrap();let w=v[5].parse::<usize>().unwrap();let h=v[6].parse::<usize>().unwrap();let x=v[7].parse::<usize>().unwrap();let y=v[8].parse::<usize>().unwrap();let pad=PaddedMipLayout::source_padding(mip,aniso);assert_eq!(pad,v[9].parse::<usize>().unwrap());let expected=[(x+pad)as f32/a as f32,(x+pad+w)as f32/a as f32,(y+pad)as f32/b as f32,(y+pad+h)as f32/b as f32];for i in 0..4{assert!((expected[i]-v[10+i].parse::<f32>().unwrap()).abs()<=f32::EPSILON);}n+=1;}
- assert_eq!(n,90);
- let layout=PaddedMipLayout::new(3,16);let mut gutters=0;for level in 0..=4{let s=16>>level;let mut a=vec![0;(layout.width>>level)*(layout.height>>level)*4];let tiles=(0..3).map(|i|(0..s*s).flat_map(|k|[i*100+k%13,k%251,255-i*70,255].map(|x|x as u8)).collect::<Vec<_>>()).collect::<Vec<_>>();for i in 0..3{layout.fill(&mut a,level,i,&tiles[i],s);}for i in 0..3{gutters+=layout.validate(&a,level,i,&tiles[i],s);}}
- assert_eq!(gutters,8184);println!("source_atlas_stitcher_rows={n} source_padding_levels=16,8,4,2,1 synthetic_gutter_texels={gutters} exact_texels_and_uv=true");
+#[test]
+fn source_atlas_padding_when_supplied() {
+    use std::fs;
+    let Ok(p) = std::env::var("XYO_SOURCE_ATLAS_PADDING_REFERENCE") else {
+        return;
+    };
+    let mut n = 0;
+    for l in fs::read_to_string(p).unwrap().lines().skip(1) {
+        let v = l.split('\t').collect::<Vec<_>>();
+        let mip = v[0].parse::<u32>().unwrap();
+        let aniso = v[1].parse::<i32>().unwrap();
+        let a = v[2].parse::<usize>().unwrap();
+        let b = v[3].parse::<usize>().unwrap();
+        let w = v[5].parse::<usize>().unwrap();
+        let h = v[6].parse::<usize>().unwrap();
+        let x = v[7].parse::<usize>().unwrap();
+        let y = v[8].parse::<usize>().unwrap();
+        let pad = PaddedMipLayout::source_padding(mip, aniso);
+        assert_eq!(pad, v[9].parse::<usize>().unwrap());
+        let expected = [
+            (x + pad) as f32 / a as f32,
+            (x + pad + w) as f32 / a as f32,
+            (y + pad) as f32 / b as f32,
+            (y + pad + h) as f32 / b as f32,
+        ];
+        for i in 0..4 {
+            assert!((expected[i] - v[10 + i].parse::<f32>().unwrap()).abs() <= f32::EPSILON);
+        }
+        n += 1;
+    }
+    assert_eq!(n, 90);
+    let layout = PaddedMipLayout::new(3, 16);
+    let mut gutters = 0;
+    for level in 0..=4 {
+        let s = 16 >> level;
+        let mut a = vec![0; (layout.width >> level) * (layout.height >> level) * 4];
+        let tiles = (0..3)
+            .map(|i| {
+                (0..s * s)
+                    .flat_map(|k| [i * 100 + k % 13, k % 251, 255 - i * 70, 255].map(|x| x as u8))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        for i in 0..3 {
+            layout.fill(&mut a, level, i, &tiles[i], s);
+        }
+        for i in 0..3 {
+            gutters += layout.validate(&a, level, i, &tiles[i], s);
+        }
+    }
+    assert_eq!(gutters, 8184);
+    println!(
+        "source_atlas_stitcher_rows={n} source_padding_levels=16,8,4,2,1 synthetic_gutter_texels={gutters} exact_texels_and_uv=true"
+    );
 }

@@ -123,7 +123,8 @@ pub(crate) fn prototype_atlas() -> Atlas {
     Atlas {
         leaf_colors: crate::leaf_visual::Colors::default(),
         leaf_mips: Vec::new(),
-        leaf_mip_tiles: Vec::new(),mip_layout:assets::PaddedMipLayout::default(),
+        leaf_mip_tiles: Vec::new(),
+        mip_layout: assets::PaddedMipLayout::default(),
         animated: Vec::new(),
         image,
         width: 160,
@@ -202,7 +203,8 @@ fn mesh(
     lights: Option<&crate::lightblocks::ProofLighting>,
     translucent_tiles: &[bool],
     leaf_colors: &crate::leaf_visual::Colors,
-    leaf_mip_tiles: &[bool],mip_layout:assets::PaddedMipLayout,
+    leaf_mip_tiles: &[bool],
+    mip_layout: assets::PaddedMipLayout,
     ambient_occlusion: bool,
 ) -> (Vec<Vertex>, Vec<Vertex>, Vec<Vertex>) {
     let mut out = Vec::new();
@@ -230,6 +232,8 @@ fn mesh(
                 }) {
                     let shift = if crate::pointed::profile(b).is_some() {
                         crate::pointed::offset((x, y, z)).map(|v| v as f32)
+                    } else if b == DANDELION || b == crate::oak_sapling::POPPY {
+                        crate::oak_sapling::flower_offset((x, y, z)).map(|v| v as f32)
                     } else {
                         [0.; 3]
                     };
@@ -298,7 +302,14 @@ fn mesh(
                                     y as f32 + v[1] + shift[1],
                                     z as f32 + v[2] + shift[2],
                                 ],
-                                uv: if leaf_mip_tiles.get(q.tile)==Some(&true){mip_layout.uv(q.tile,uv)}else{[(q.tile as f32+uv[0].clamp(0.001,0.999))/tiles as f32,uv[1].clamp(0.001,0.999)]},
+                                uv: if leaf_mip_tiles.get(q.tile) == Some(&true) {
+                                    mip_layout.uv(q.tile, uv)
+                                } else {
+                                    [
+                                        (q.tile as f32 + uv[0].clamp(0.001, 0.999)) / tiles as f32,
+                                        uv[1].clamp(0.001, 0.999),
+                                    ]
+                                },
                                 light: sample
                                     .and_then(|(p, n, d)| lights.map(|l| l.sample_color(p, n, d)))
                                     .map(|rgb| std::array::from_fn(|k| rgb[k] * tint[k]))
@@ -348,7 +359,11 @@ fn mesh(
                         output.push(Vertex {
                             tint: [1.; 3],
                             pos: [x as f32 + v[0], y as f32 + v[1], z as f32 + v[2]],
-                            uv: if leaf_mip_tiles.get(face.tile)==Some(&true){mip_layout.uv(face.tile,assets::uv_local(f,v,face))}else{assets::uv(f,v,face,tiles)},
+                            uv: if leaf_mip_tiles.get(face.tile) == Some(&true) {
+                                mip_layout.uv(face.tile, assets::uv_local(f, v, face))
+                            } else {
+                                assets::uv(f, v, face, tiles)
+                            },
                             light: sample
                                 .and_then(|(p, n, d)| lights.map(|l| l.sample_color(p, n, d)))
                                 .unwrap_or([shade; 3]),
@@ -551,10 +566,12 @@ pub struct Renderer {
     atlas_tick: std::cell::Cell<Option<u64>>,
     qa_atlas_tick: std::cell::Cell<Option<u64>>,
     hud: Option<HudTextures>,
+    stack_font: Option<crate::startup::Font>,
     leaf_colors: crate::leaf_visual::Colors,
     leaf_tex: u32,
     leaf_pixel_size: [f32; 2],
-    leaf_mip_tiles: Vec<bool>,mip_layout:assets::PaddedMipLayout,
+    leaf_mip_tiles: Vec<bool>,
+    mip_layout: assets::PaddedMipLayout,
     leaf_mesh: HashMap<Key, Vec<Vertex>>,
     models: BTreeMap<String, Vec<ModelQuad>>,
     weights: BTreeMap<String, Vec<u32>>,
@@ -719,8 +736,12 @@ impl Renderer {
                 hud,
                 leaf_colors: atlas.leaf_colors,
                 leaf_tex,
-                leaf_pixel_size: [1. / atlas.mip_layout.width.max(1) as f32, 1. / atlas.mip_layout.height.max(1) as f32],
-                leaf_mip_tiles: atlas.leaf_mip_tiles,mip_layout:atlas.mip_layout,
+                leaf_pixel_size: [
+                    1. / atlas.mip_layout.width.max(1) as f32,
+                    1. / atlas.mip_layout.height.max(1) as f32,
+                ],
+                leaf_mip_tiles: atlas.leaf_mip_tiles,
+                mip_layout: atlas.mip_layout,
                 leaf_mesh: HashMap::new(),
                 models: atlas.models,
                 weights: atlas.weights,
@@ -728,6 +749,7 @@ impl Renderer {
                 drop_fixture: None,
                 cracks: None,
                 crack_stage: None,
+                stack_font: None,
                 flat_models: BTreeMap::new(),
                 flat_ground: BTreeMap::new(),
                 proof_lighting: None,
@@ -1351,7 +1373,8 @@ impl Renderer {
                         self.proof_lighting.as_ref(),
                         &self.translucent_tiles,
                         &self.leaf_colors,
-                        &self.leaf_mip_tiles,self.mip_layout,
+                        &self.leaf_mip_tiles,
+                        self.mip_layout,
                         self.ambient_occlusion,
                     );
                     self.mesh.insert(k, solid);
@@ -1390,6 +1413,37 @@ impl Renderer {
             glEnable(GL_DEPTH_TEST);
         }
     }
+    pub fn set_stack_font(&mut self, font: Option<crate::startup::Font>) { self.stack_font = font; }
+    /// Validate every currently implemented catalogue icon at runtime.
+    /// Unknown or absent wide model IDs must not silently appear as oak planks.
+    pub fn verify_catalog_icons(&self) -> Result<String,String> {
+        let mut out=String::new();
+        for &b in &CATALOG {
+            let route=if self.flat_models.contains_key(&b) {
+                "source_generated".to_owned()
+            } else if crate::flat::is_flat(b) {
+                return Err(format!("missing generated source icon {b}"));
+            } else if b==DANDELION && self.hud.is_some() {
+                "source_dandelion_sprite".to_owned()
+            } else if let Some(k)=Self::catalog_model_key(b) {
+                if !self.models.contains_key(&k) { return Err(format!("missing source icon model {b} {k}")); }
+                format!("source_geometry:{k}")
+            } else if (GRASS..=BEDROCK).contains(&b) || b==SLAB_BOTTOM {
+                "legacy_source_block_geometry".to_owned()
+            } else {
+                return Err(format!("unresolved source catalog icon {b}"));
+            };
+            out.push_str(&format!("{b}\t{route}\n"));
+        }
+        Ok(out)
+    }
+    fn catalog_model_key(b: NativeId) -> Option<String> {
+        if b==FENCE { Some("item/fence".into()) }
+        else if b==SNOW_START { Some("snow/1".into()) }
+        else if b==STAIR_START { Some("oak_stairs/north/bottom/straight".into()) }
+        else { generic_cube_key(b) }
+    }
+
     pub unsafe fn load_flat(&mut self, assets: &[crate::flat::FlatAsset]) {
         unsafe {
             for a in assets {
@@ -2243,6 +2297,7 @@ impl Renderer {
     }
     unsafe fn stack_icon(&self, stack: ItemStack, anchor: [f32; 2]) {
         unsafe {
+            if stack.id == AIR || stack.count == 0 { return; }
             self.icon(stack.id, anchor);
             if tool_item(stack.id) {
                 let (visible, wide, color) = crate::tool::bar_for(stack.id, stack.damage);
@@ -2270,6 +2325,14 @@ impl Renderer {
                     glEnable(GL_TEXTURE_2D);
                 }
             }
+            // GuiGraphicsExtractor.itemCount: itemX+17-font.width, itemY+9, white shadow.
+            if stack.count > 1 {
+                if let Some(font) = &self.stack_font {
+                    let count=stack.count.to_string();
+                    font.draw(&count, anchor[0]+9.-font.width(&count) as f32, anchor[1]+1., [1.;4], true);
+                }
+            }
+            glColor4f(1.,1.,1.,1.);
         }
     }
     unsafe fn icon(&self, b: NativeId, anchor: [f32; 2]) {
@@ -2277,21 +2340,15 @@ impl Renderer {
             if b == AIR {
                 return;
             }
-            if (RAW_COPPER..=NETHERITE_SHOVEL).contains(&b)
-                || matches!(
-                    b,
-                    SHORT_GRASS
-                        | crate::tall_grass::ITEM
-                        | crate::fern::FERN_ITEM
-                        | crate::fern::ITEM
-                        | crate::decorators::VINE_ITEM
-                        | crate::decorators::RED_ITEM
-                        | crate::decorators::BROWN_ITEM
-                )
-            {
-                if let Some((tex, _, _)) = self.flat_models.get(&b) {
-                    sprite(*tex, anchor[0] - 8., anchor[1] - 8., 16., 16.);
-                }
+            // All resolved generated items use their effective resource-stack texture,
+            // including wide item IDs; there is no legacy numeric whitelist.
+            if let Some((tex, _, _)) = self.flat_models.get(&b) {
+                sprite(*tex, anchor[0] - 8., anchor[1] - 8., 16., 16.);
+                return;
+            }
+            if crate::flat::is_flat(b) && self.stack_font.is_some() {
+                // Source mode requires the generated item asset; don't draw an unrelated block.
+                eprintln!("missing source flat item icon: {b}");
                 return;
             }
             if tool_item(b) {
@@ -2353,16 +2410,7 @@ impl Renderer {
                 return;
             }
             glBindTexture(GL_TEXTURE_2D, self.tex);
-            if b == STAIR_START || b == FENCE || b == SNOW_START || generic_cube_key(b).is_some() {
-                let model_key = if b == FENCE {
-                    "item/fence".into()
-                } else if b == SNOW_START {
-                    "snow/1".into()
-                } else if b == STAIR_START {
-                    "oak_stairs/north/bottom/straight".into()
-                } else {
-                    generic_cube_key(b).unwrap()
-                };
+            if let Some(model_key) = Self::catalog_model_key(b) {
                 if let Some(model) = self.models.get(&model_key) {
                     for q in model {
                         let v = q.pos;
@@ -2396,6 +2444,7 @@ impl Renderer {
                     return;
                 }
             }
+            if b > BEDROCK && b != SLAB_BOTTOM { eprintln!("unresolved source item icon: {b}"); return; }
             for (f, shade) in [(4, 0.82), (0, 0.65), (2, 1.0)] {
                 glColor3f(shade, shade, shade);
                 glBegin(GL_QUADS);
@@ -2701,12 +2750,12 @@ impl Renderer {
             }
             for i in 0..4 {
                 let (x, y) = inventory_slot_pos(i + 1).unwrap();
-                self.icon(
-                    p.crafting[i].id,
+                self.stack_icon(
+                    p.crafting[i],
                     [(left + x + 8) as f32, (top + y + 8) as f32],
                 );
             }
-            self.icon(result.id, [(left + 154 + 8) as f32, (top + 28 + 8) as f32]);
+            self.stack_icon(result, [(left + 154 + 8) as f32, (top + 28 + 8) as f32]);
             if p.carried.id != AIR {
                 self.stack_icon(p.carried, [mx as f32, my as f32]);
             }
@@ -3270,45 +3319,46 @@ impl Renderer {
                 ));
             }
             let mut seen = std::collections::BTreeSet::new();
-            let mut backups = Vec::<(bool,Key, usize, [f32; 3])>::new();
+            let mut backups = Vec::<(bool, Key, usize, [f32; 3])>::new();
             let mut bad = 0usize;
             let mut first = String::new();
-            for (sampled,meshes) in [(false,&mut self.mesh),(true,&mut self.leaf_mesh)] {for (&chunk, mesh) in meshes.iter_mut() {
-                for (index, quad) in mesh.chunks_exact_mut(6).enumerate() {
-                    let Some((block, face)) = room_face_key(quad) else {
-                        continue;
-                    };
-                    for (i, vert) in quad.iter_mut().enumerate() {
-                        let pos = (vert.pos[0] as i32, vert.pos[1] as i32, vert.pos[2] as i32);
-                        let key = (block, face, pos);
-                        if let Some(source) = expected.get(&key) {
-                            seen.insert(key);
-                            let brightness = if vert.source_factor[1] == 255. {
-                                vert.source_factor[0] as u8
-                            } else {
-                                (vert.source_factor[0] * 255. / vert.source_factor[1]) as u8
-                            };
-                            if vert.source_packed != source.packed
-                                || brightness != source.brightness
-                            {
-                                bad += 1;
-                                if first.is_empty() {
-                                    first = format!(
-                                        "{key:?} packed {} vs {} brightness {} vs {}",
-                                        vert.source_packed,
-                                        source.packed,
-                                        brightness,
-                                        source.brightness
-                                    );
+            for (sampled, meshes) in [(false, &mut self.mesh), (true, &mut self.leaf_mesh)] {
+                for (&chunk, mesh) in meshes.iter_mut() {
+                    for (index, quad) in mesh.chunks_exact_mut(6).enumerate() {
+                        let Some((block, face)) = room_face_key(quad) else {
+                            continue;
+                        };
+                        for (i, vert) in quad.iter_mut().enumerate() {
+                            let pos = (vert.pos[0] as i32, vert.pos[1] as i32, vert.pos[2] as i32);
+                            let key = (block, face, pos);
+                            if let Some(source) = expected.get(&key) {
+                                seen.insert(key);
+                                let brightness = if vert.source_factor[1] == 255. {
+                                    vert.source_factor[0] as u8
+                                } else {
+                                    (vert.source_factor[0] * 255. / vert.source_factor[1]) as u8
+                                };
+                                if vert.source_packed != source.packed
+                                    || brightness != source.brightness
+                                {
+                                    bad += 1;
+                                    if first.is_empty() {
+                                        first = format!(
+                                            "{key:?} packed {} vs {} brightness {} vs {}",
+                                            vert.source_packed,
+                                            source.packed,
+                                            brightness,
+                                            source.brightness
+                                        );
+                                    }
                                 }
+                                backups.push((sampled, chunk, index * 6 + i, vert.light));
+                                vert.light = crate::ao::sample_table(source_table, source.packed)
+                                    .map(|v| v * source.brightness as f32 / 255.);
                             }
-                            backups.push((sampled,chunk,index * 6 + i,vert.light));
-                            vert.light = crate::ao::sample_table(source_table, source.packed)
-                                .map(|v| v * source.brightness as f32 / 255.);
                         }
                     }
                 }
-            }
             }
             if seen.len() != expected.len() {
                 let missing = expected
@@ -3329,8 +3379,13 @@ impl Renderer {
                 720,
             )
             .map_err(|e| e.to_string())?;
-            for (sampled,chunk,index,original) in backups {
-                let meshes=if sampled{&mut self.leaf_mesh}else{&mut self.mesh};meshes.get_mut(&chunk).unwrap()[index].light=original;
+            for (sampled, chunk, index, original) in backups {
+                let meshes = if sampled {
+                    &mut self.leaf_mesh
+                } else {
+                    &mut self.mesh
+                };
+                meshes.get_mut(&chunk).unwrap()[index].light = original;
             }
             let file = dir.join(format!("native-room-vertex-{label}.txt"));
             std::fs::write(file,format!("actual_mesh_unique_source_vertices={} source_java_vertices={} mismatches={bad} lightmap_max_error={lightmap_error} first={first}\nsource_derived_same_camera_reference=true not_full_java_client_frame=true\n",seen.len(),expected.len())).map_err(|e|e.to_string())?;
