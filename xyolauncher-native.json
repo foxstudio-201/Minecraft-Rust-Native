@@ -3351,5 +3351,24 @@
     "limitations": [
       "Original hanging ceiling moss feature and natural cave vines, selected source seed/site plus source combined order and legacy generator. No complete cave worldgen/culling/distant visual parity; future standalone cave vines and other source features separate."
     ]
+  },
+  "sourceSporeBlossomRuntime": {
+    "checkpoint": "18.5-dev",
+    "verifiedExeSha256": "270FC2DE29733D818B94BF66BA5566E652E471DE9D0CCA68CA7EF8726BCD1830",
+    "nativeTests": 331,
+    "sourceBlockProfiles": 862,
+    "sourceGroundModels": 164,
+    "sourceSupportProfiles": 37840,
+    "sourceParticleEmitCases": 512,
+    "sourceParticleSpawnPositions": 4420,
+    "sourceParticleMotionCases": 64,
+    "sourceCollisionCases": 8400,
+    "sourceBillboardCases": 1080,
+    "sourceBillboardVertices": 4320,
+    "runtimeProof": "normal_source_world=true diagnostic_room=true original_spore_item_actual_right_click=true source_glowstone_inspection_light=true original_667_pairs_client_tick=true no_gameplay_rng_change=true exact_serialized_world_before_after_client_particles=true source_particle_live_falling=16 live_air=996 emitted=[200, 1329] source_blossom_animate_ticks=200 original_texture_light_color=true source_support_loss_and_particle_expiry=true no_particles_after_removal=true source_block_and_stack_save_reopen=true three_support_drops_save_reopen=true client_particles_transient_reopen=true\n",
+    "itemRuntimeProof": "normal_source_world=true diagnostic_platform=true all_original_ground_models=1 actual_Q_drop_and_pickup_exact=1 fixed_source_age10_bob0_3_render_diagnostic=true original_ground_baselines=1 no_item_icon_fallback=true pack_subset_diagnostic=false source_catalog_models_loaded=164",
+    "limitations": [
+      "Direct source spore blossom lifecycle and ordinary source particle visuals (diagnostic Normal with intentional source glowstone inspection lighting); no natural spore generation yet, full source client particle RNG/global allocator/OIT/complete renderer not claimed."
+    ]
   }
 }

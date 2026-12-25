@@ -1505,6 +1505,10 @@ fn source_cube(
             {
                 return Err("Unexpected powder snow source shell".into());
             }
+        } else if name == "spore_blossom" {
+            if mesh.len() != 10 || mesh.iter().any(|q| q.cull_face.is_some()) {
+                return Err("Original spore blossom 10-quad nonculling model geometry".into());
+            }
         } else if name == "moss_carpet" {
             if mesh.len() != 6
                 || mesh
@@ -1708,6 +1712,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain([crate::spruce_tree::LEAF_END])
         .chain(crate::moss::BLOCKS)
         .chain(crate::moss_veg::BLOCKS)
+        .chain([crate::spore_blossom::BLOCK])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(
@@ -2336,6 +2341,28 @@ fn source_cave_vines_models_when_supplied() {
         .unwrap();
     assert_eq!(item["model"]["model"], "minecraft:item/glow_berries");
     println!("source_cave_vines_models=4 cross_faces=16 glow_berries_original_model=true");
+}
+
+#[test]
+fn source_spore_blossom_model_when_supplied() {
+    let Ok(_) = std::env::var("XYO_SPORE_BLOSSOM_REFERENCE") else {
+        return;
+    };
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = Reference::open(&jar, None, &[]).unwrap();
+    assert_eq!(
+        r.base_json("assets/minecraft/items/spore_blossom.json")
+            .unwrap()["model"]["model"],
+        "minecraft:block/spore_blossom"
+    );
+    let mut tiles = Vec::new();
+    let m = source_cube(&mut r, crate::spore_blossom::BLOCK, &mut tiles, [255; 3]).unwrap();
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].1.len(), 10);
+    assert!(tiles.iter().flatten().all(|l| l.tint == [255; 3]
+        && (l.path.ends_with("/spore_blossom.png")
+            || l.path.ends_with("/spore_blossom_base.png"))));
+    println!("source_spore_model_quad_count=10 source_item_same_model=true");
 }
 
 #[test]

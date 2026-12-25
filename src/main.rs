@@ -790,6 +790,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut flat_items = None;
         let mut ground_items=None;let mut ground_shadow=None;
         let mut stack_font = None;
+        let mut spore_assets = None;
         let mut crack_images: Option<[assets::Image; 10]> = None;
         let mut flat_source = None;
         let mut fluid_visuals = None;
@@ -809,6 +810,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             flat_items = Some(flat::load(&mut reference)?);
             ground_items=Some(assets::load_ground_catalog(&mut reference)?);ground_shadow=Some(assets::png(reference.read("assets/minecraft/textures/misc/shadow.png")?)?);
             stack_font = Some(startup::Font::load(&mut reference)?);
+            spore_assets = Some(spore_particle::Assets::load(&mut reference)?);
             crack_images = Some(
                 (0..10)
                     .map(|i| {
@@ -906,6 +908,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(items)=ground_items{renderer.load_ground_catalog(items)?;}if let Some(shadow)=ground_shadow{renderer.load_ground_shadow(shadow)?;}
         renderer.set_fluid_visuals(fluid_visuals);
         renderer.set_stack_font(stack_font);
+        if let Some(a) = spore_assets {
+            renderer.load_spore_visuals(a);
+        }
         if let Some(assets) = cloud_assets {
             renderer.load_clouds(assets)?;
             renderer.load_source_fog()?;
@@ -1513,6 +1518,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_SPORE_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            spore_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("spore-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_CEILING_MOSS_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -1523,11 +1540,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
-        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_CAVE_VINES_ONLY_QA").is_some()){
-            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
-            cave_vines_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
-            cave_vine_world_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
-            fs::write(dir.join("cave-vines-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_CAVE_VINES_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            cave_vines_visual_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            cave_vine_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("cave-vines-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
         }
         if let Some(dir) = cfg
             .proof
@@ -8749,6 +8774,12 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 let mut death_flow = startup::DeathFlow::default();
                 let mut dead_last = false;
                 let mut death_clock = 0f64;
+                renderer.reset_spore_particles(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos() as u64,
+                );
                 'game: loop {
                     let mut wheel_events = Vec::new();
                     while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -9283,6 +9314,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             }
                             w.advance_leaf_tick();
                             w.advance_falling_tick();
+                            renderer.tick_spore_particles(&w, &p)?;
                             if let Some(r) = smelt_recipes.as_ref() {
                                 w.advance_furnaces(r);
                             }
@@ -9327,6 +9359,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         return Err(e);
                     }
                     renderer.prepare_weather(&w, &render_player, t as f32)?;
+                    renderer.set_spore_partial(t as f32);
                     renderer.draw(&w, &render_player, width, height);
                     if let Some(e) = renderer.source_oit_error() {
                         return Err(e);
@@ -16491,6 +16524,8 @@ unsafe fn forest_flower_runtime_proof(
 mod flower_gen;
 
 mod cave_vines;
+mod spore_blossom;
+mod spore_particle;
 
 unsafe fn natural_noise_flowers_proof(
     cfg: &Launch,
@@ -19682,18 +19717,300 @@ unsafe fn natural_ceiling_moss_proof(
     }
 }
 
-unsafe fn cave_vines_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
- use crate::cave_vines::{self as v,Vine};let mut w=World::new_source(open_source_terrain(cfg,2641)?.enable_v31()?);let mut p=w.spawn();p.motion_position=None;p.motion_velocity=None;p.grounded=false;p.x=8.5;p.z=8.5;p.y=109.;p.yaw=0.;p.pitch=89.;w.stream(p.x,p.z,2);
- for x in 3..=16{for z in 3..=16{for y in 108..=113{let shell=x==3||x==16||z==3||z==16||y==108||y==113;w.set((x,y,z),if shell{STONE}else{AIR});}}}
- p.set_inventory_stack(27,ItemStack::new(v::BERRY_ITEM,5));p.set_inventory_stack(28,ItemStack::new(lichen_interactions::BONE_MEAL,3));p.selected=0;
- for x in [8,11]{p.x=x as f32+0.5;p.z=8.5;p.y=109.;p.yaw=0.;p.pitch=89.;w.farm_random=Some(crate::farm::FarmRandom::new(0));assert!(w.interact_item(&mut p,true));assert_eq!(v::decode(w.get(x,112,8)),Some(Vine{age:Some(10),berries:false}));assert!(w.interact_item(&mut p,true));assert_eq!(v::decode(w.get(x,112,8)),Some(Vine{age:None,berries:false}));assert!(v::decode(w.get(x,111,8)).is_some_and(|s|s.age.is_some()&&!s.berries));}assert_eq!(p.inventory_stack(27).count,1);
- p.selected=1;p.x=11.5;p.z=8.5;p.y=109.;p.yaw=0.;p.pitch=89.;assert!(w.interact_item(&mut p,true));assert!(v::decode(w.get(11,111,8)).unwrap().berries);p.y=110.88;p.z=12.5;p.pitch=0.;assert!(w.interact_item(&mut p,true));assert!(v::decode(w.get(11,112,8)).unwrap().berries);assert_eq!(p.inventory_stack(28).count,1);
- let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);p.x=10.;p.y=110.1;p.z=14.5;p.yaw=0.;p.pitch=0.;p.selected=0;live.refresh(renderer,&mut w,&p,env,sky,moon)?;let lit=renderer.proof_levels((11,112,8)).ok_or("Missing actual cave vine light")?;let dry=renderer.proof_levels((8,112,8)).ok_or("Missing actual cave vine dry lighting")?;assert_eq!(lit,(14,0));assert!(dry.0<14);renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-cave-vines-four-models.bmp"),1280,720).map_err(|e|e.to_string())?;
- let save=dir.join("cave-vines-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(v::decode(w.get(8,112,8)),Some(Vine{age:None,berries:false}));assert!(v::decode(w.get(8,111,8)).is_some_and(|s|s.age.is_some()&&!s.berries));assert_eq!(v::decode(w.get(11,112,8)),Some(Vine{age:None,berries:true}));assert!(v::decode(w.get(11,111,8)).is_some_and(|s|s.age.is_some()&&s.berries));assert_eq!(p.inventory_stack(27).count,1);assert_eq!(p.inventory_stack(28).count,1);
- live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-cave-vines-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;p.selected=2;p.x=11.5;p.z=8.5;p.y=109.;p.pitch=89.;p.yaw=0.;assert!(w.interact_item(&mut p,true));assert!(!v::decode(w.get(11,111,8)).unwrap().berries);assert_eq!(w.drops.iter().filter(|d|d.stack.id==v::BERRY_ITEM).map(|d|d.stack.count as u32).sum::<u32>(),1);p.x=10.;p.y=110.1;p.z=14.5;p.yaw=0.;p.pitch=0.;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-cave-vines-harvest.bmp"),1280,720).map_err(|e|e.to_string())?;
- fs::write(dir.join("native-cave-vines-proof.txt"),"normal_source_world=true enclosed_diagnostic_room=true four_source_models=true original_right_click_placement_four=true berries5_to1=true bonemeal3_to1=true harvest_drop1=true save_reopen_exact=true actual_lit_light14_sky0=true dry_neighbor_light_below14=true
-").map_err(|e|e.to_string())?;Ok(())
-}}
+unsafe fn cave_vines_visual_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::cave_vines::{self as v, Vine};
+        let mut w = World::new_source(open_source_terrain(cfg, 2641)?.enable_v31()?);
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        p.x = 8.5;
+        p.z = 8.5;
+        p.y = 109.;
+        p.yaw = 0.;
+        p.pitch = 89.;
+        w.stream(p.x, p.z, 2);
+        for x in 3..=16 {
+            for z in 3..=16 {
+                for y in 108..=113 {
+                    let shell = x == 3 || x == 16 || z == 3 || z == 16 || y == 108 || y == 113;
+                    w.set((x, y, z), if shell { STONE } else { AIR });
+                }
+            }
+        }
+        p.set_inventory_stack(27, ItemStack::new(v::BERRY_ITEM, 5));
+        p.set_inventory_stack(28, ItemStack::new(lichen_interactions::BONE_MEAL, 3));
+        p.selected = 0;
+        for x in [8, 11] {
+            p.x = x as f32 + 0.5;
+            p.z = 8.5;
+            p.y = 109.;
+            p.yaw = 0.;
+            p.pitch = 89.;
+            w.farm_random = Some(crate::farm::FarmRandom::new(0));
+            assert!(w.interact_item(&mut p, true));
+            assert_eq!(
+                v::decode(w.get(x, 112, 8)),
+                Some(Vine {
+                    age: Some(10),
+                    berries: false
+                })
+            );
+            assert!(w.interact_item(&mut p, true));
+            assert_eq!(
+                v::decode(w.get(x, 112, 8)),
+                Some(Vine {
+                    age: None,
+                    berries: false
+                })
+            );
+            assert!(v::decode(w.get(x, 111, 8)).is_some_and(|s| s.age.is_some() && !s.berries));
+        }
+        assert_eq!(p.inventory_stack(27).count, 1);
+        p.selected = 1;
+        p.x = 11.5;
+        p.z = 8.5;
+        p.y = 109.;
+        p.yaw = 0.;
+        p.pitch = 89.;
+        assert!(w.interact_item(&mut p, true));
+        assert!(v::decode(w.get(11, 111, 8)).unwrap().berries);
+        p.y = 110.88;
+        p.z = 12.5;
+        p.pitch = 0.;
+        assert!(w.interact_item(&mut p, true));
+        assert!(v::decode(w.get(11, 112, 8)).unwrap().berries);
+        assert_eq!(p.inventory_stack(28).count, 1);
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        p.x = 10.;
+        p.y = 110.1;
+        p.z = 14.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.selected = 0;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        let lit = renderer
+            .proof_levels((11, 112, 8))
+            .ok_or("Missing actual cave vine light")?;
+        let dry = renderer
+            .proof_levels((8, 112, 8))
+            .ok_or("Missing actual cave vine dry lighting")?;
+        assert_eq!(lit, (14, 0));
+        assert!(dry.0 < 14);
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-cave-vines-four-models.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let save = dir.join("cave-vines-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 2);
+        assert_eq!(
+            v::decode(w.get(8, 112, 8)),
+            Some(Vine {
+                age: None,
+                berries: false
+            })
+        );
+        assert!(v::decode(w.get(8, 111, 8)).is_some_and(|s| s.age.is_some() && !s.berries));
+        assert_eq!(
+            v::decode(w.get(11, 112, 8)),
+            Some(Vine {
+                age: None,
+                berries: true
+            })
+        );
+        assert!(v::decode(w.get(11, 111, 8)).is_some_and(|s| s.age.is_some() && s.berries));
+        assert_eq!(p.inventory_stack(27).count, 1);
+        assert_eq!(p.inventory_stack(28).count, 1);
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-cave-vines-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        p.selected = 2;
+        p.x = 11.5;
+        p.z = 8.5;
+        p.y = 109.;
+        p.pitch = 89.;
+        p.yaw = 0.;
+        assert!(w.interact_item(&mut p, true));
+        assert!(!v::decode(w.get(11, 111, 8)).unwrap().berries);
+        assert_eq!(
+            w.drops
+                .iter()
+                .filter(|d| d.stack.id == v::BERRY_ITEM)
+                .map(|d| d.stack.count as u32)
+                .sum::<u32>(),
+            1
+        );
+        p.x = 10.;
+        p.y = 110.1;
+        p.z = 14.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-cave-vines-harvest.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-cave-vines-proof.txt"),"normal_source_world=true enclosed_diagnostic_room=true four_source_models=true original_right_click_placement_four=true berries5_to1=true bonemeal3_to1=true harvest_drop1=true save_reopen_exact=true actual_lit_light14_sky0=true dry_neighbor_light_below14=true
+").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+unsafe fn spore_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 15, -93 * 16 + 8);
+        let mut p = w.spawn_survival();
+        p.x = x as f32 + 0.5;
+        p.z = z as f32 + 0.5;
+        p.y = 110.;
+        p.pitch = 89.;
+        p.yaw = 0.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        p.selected = 0;
+        w.stream(p.x, p.z, 3);
+        // Explicit source-block inspection room in a disposable Normal-world save.
+        for dx in -7i32..=7 {
+            for dz in -7i32..=8 {
+                for y in 108..=116 {
+                    let wall = dx.abs() == 7 || dz == -7 || dz == 8 || y == 108 || y == 116;
+                    w.set((x + dx, y, z + dz), if wall { STONE } else { AIR });
+                }
+            }
+        }
+        for dx in [-3, 0, 3] {
+            w.set((x + dx, 114, z), STONE);
+        }
+        p.set_inventory_stack(27, ItemStack::new(crate::spore_blossom::ITEM, 3));
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(w.get(x, 113, z), crate::spore_blossom::BLOCK);
+        assert_eq!(p.inventory_stack(27).count, 2);
+        for dx in [-3, 3] {
+            w.set((x + dx, 113, z), crate::spore_blossom::BLOCK);
+        }
+        // Original glowstone is intentional inspection lighting, not spore emission.
+        for dx in [-5, 5] {
+            w.set((x + dx, 112, z - 3), GLOWSTONE);
+        }
+        p.x = x as f32 + 0.5;
+        p.z = z as f32 + 7.;
+        p.y = 110.7;
+        p.pitch = 13.;
+        p.yaw = 0.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.reset_spore_particles(2641);
+        renderer.set_spore_partial(1.);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-spore-room-no-particles.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let before_file=dir.join("native-spore-room-before-particles-isolated.xyo");
+        w.save(&before_file,&p).map_err(|e|e.to_string())?;
+        let before_world=fs::read(&before_file).map_err(|e|e.to_string())?;
+        for _ in 0..900 {
+            renderer.tick_spore_particles(&w, &p)?;
+        }
+        let (fall, air, emitted, attempts) = renderer.spore_particle_stats();
+        assert!(air > 0 && emitted[0] > 0 && emitted[1] > 0 && attempts > 0);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-spore-room-source-particles.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        // Different source-simulated time, same camera: actual evolving particles.
+        for _ in 0..40 {
+            renderer.tick_spore_particles(&w, &p)?;
+        }
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-spore-room-source-particles-later.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        let after_file=dir.join("native-spore-room-after-particles-isolated.xyo");
+        w.save(&after_file,&p).map_err(|e|e.to_string())?;
+        assert_eq!(fs::read(&after_file).map_err(|e|e.to_string())?,before_world,"Client-only spore particle simulation must not change serialized world/player/RNG");
+        let (_, _, emitted_before_removal, _) = renderer.spore_particle_stats();
+        for dx in [-3, 0, 3] {
+            assert!(w.set((x + dx, 114, z), AIR));
+            assert_eq!(w.get(x + dx, 113, z), AIR);
+        }
+        for _ in 0..1100 {
+            renderer.tick_spore_particles(&w, &p)?;
+        }
+        let (f, a, post, _) = renderer.spore_particle_stats();
+        assert_eq!((f, a, post), (0, 0, emitted_before_removal));
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-spore-room-particles-expired.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        assert_eq!(
+            w.drops
+                .iter()
+                .filter(|e| e.stack.id == crate::spore_blossom::ITEM)
+                .map(|e| e.stack.count as u32)
+                .sum::<u32>(),
+            3
+        );
+        let removed_file=dir.join("native-spore-room-removed-isolated.xyo");
+        w.save(&removed_file,&p).map_err(|e|e.to_string())?;
+        let (mut removed,removed_p)=World::restore_with_source(&removed_file,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;
+        removed.stream(removed_p.x,removed_p.z,3);
+        for dx in [-3,0,3]{assert_eq!(removed.get(x+dx,114,z),AIR);assert_eq!(removed.get(x+dx,113,z),AIR);}
+        assert_eq!(removed.drops.iter().filter(|d|d.stack.id==crate::spore_blossom::ITEM).map(|d|d.stack.count as u32).sum::<u32>(),3);
+        assert_eq!(removed_p.inventory_stack(27),ItemStack::new(crate::spore_blossom::ITEM,2));
+        live.refresh(renderer,&mut removed,&removed_p,env,sky,moon)?;renderer.sync(&mut removed,&removed_p);renderer.draw(&removed,&removed_p,1280,720);
+        Renderer::capture(&dir.join("native-spore-room-removed-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+        // Client particles do not persist; original blocks and stack do.
+        let (mut restored,restored_p)=World::restore_with_source(&before_file,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;
+        restored.stream(restored_p.x,restored_p.z,3);
+        for dx in [-3,0,3]{assert_eq!(restored.get(x+dx,114,z),STONE);assert_eq!(restored.get(x+dx,113,z),crate::spore_blossom::BLOCK);}
+        assert_eq!(restored_p.inventory_stack(27),ItemStack::new(crate::spore_blossom::ITEM,2));
+        renderer.reset_spore_particles(2641);assert_eq!(renderer.spore_particle_stats(),(0,0,[0,0],0));
+        live.refresh(renderer,&mut restored,&restored_p,env,sky,moon)?;renderer.sync(&mut restored,&restored_p);renderer.draw(&restored,&restored_p,1280,720);
+        Renderer::capture(&dir.join("native-spore-room-reopened-no-particles.bmp"),1280,720).map_err(|e|e.to_string())?;
+        fs::write(dir.join("native-spore-runtime-proof.txt"),format!("normal_source_world=true diagnostic_room=true original_spore_item_actual_right_click=true source_glowstone_inspection_light=true original_667_pairs_client_tick=true no_gameplay_rng_change=true exact_serialized_world_before_after_client_particles=true source_particle_live_falling={fall} live_air={air} emitted={emitted:?} source_blossom_animate_ticks={attempts} original_texture_light_color=true source_support_loss_and_particle_expiry=true no_particles_after_removal=true source_block_and_stack_save_reopen=true three_support_drops_save_reopen=true client_particles_transient_reopen=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
 
 
 unsafe fn source_drop_fall_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{use sha2::{Sha256,Digest};unsafe{
@@ -19707,7 +20024,7 @@ unsafe fn source_drop_fall_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:
 unsafe fn ground_catalog_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
  renderer.set_improved_transparency(false);
  let (cx,cz)=(-6072,-1480);let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.health=20.;p.motion_position=None;p.motion_velocity=None;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;w.stream(p.x,p.z,2);for dx in -20..=20{for dz in -20..=20{for y in 111..=118{w.set((cx+dx,y,cz+dz),AIR);}w.set((cx+dx,110,cz+dz),STONE);}}w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);assert_eq!(renderer.source_ground_model_count(),CATALOG.len());let mut rows=Vec::new();let mut recovered=0;let mut first=true;
- let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let berry_scope=std::env::var_os("XYO_GROUND_GLOW_BERRY_ONLY_QA").is_some();assert!(!(pack_scope&&berry_scope));let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else if berry_scope{vec![crate::cave_vines::BERRY_ITEM]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
+ let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let berry_scope=std::env::var_os("XYO_GROUND_GLOW_BERRY_ONLY_QA").is_some();let spore_scope=std::env::var_os("XYO_GROUND_SPORE_ONLY_QA").is_some();assert!((pack_scope as u8+berry_scope as u8+spore_scope as u8)<=1);let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else if berry_scope{vec![crate::cave_vines::BERRY_ITEM]}else if spore_scope{vec![crate::spore_blossom::ITEM]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
  renderer.set_ground_shadows(false);
  let mut camera=p;camera.motion_position=None;camera.camera_eye_override=Some(0.85);camera.x=body.pos[0]as f32+0.7;camera.y=body.pos[1]as f32;camera.z=body.pos[2]as f32+1.65;let eye=camera.eye();let target=[body.pos[0]as f32,body.pos[1]as f32+0.24,body.pos[2]as f32];let d=[target[0]-eye[0],target[1]-eye[1],target[2]-eye[2]];camera.yaw=d[0].atan2(-d[2]).to_degrees();camera.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();assert_eq!(w.get(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32),AIR);live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);let((block_light,sky_light),rgb)=renderer.source_ground_probe(&w.drops[0]).ok_or("Missing actual ground lighting")?;
  // Actual gameplay throw/settled entity, not an icon pasted into scene. Diagnostic fixed animation sample uses original source age/bob, separately recorded from actual throw age.

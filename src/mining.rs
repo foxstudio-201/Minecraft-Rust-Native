@@ -26,7 +26,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
-        "cave_vines" | "cave_vines_plant" => Some((0., true)),
+        "spore_blossom" | "cave_vines" | "cave_vines_plant" => Some((0., true)),
         "moss_block" | "pale_moss_block" | "moss_carpet" | "pale_moss_carpet" => Some((0.1, true)),
         "azalea" | "flowering_azalea" => Some((0., true)),
         "ice" => Some((0.5, true)),
@@ -145,6 +145,7 @@ pub struct Loot {
     decorator: bool,
     forest_flower: bool,
     cave_vines: bool,
+    spore_blossom: bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
     by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
@@ -626,6 +627,7 @@ impl Loot {
             decorator: crate::decorators::source_loot(r),
             forest_flower: crate::forest_flower::source_loot(r),
             cave_vines: crate::cave_vines::verify_loot(r),
+            spore_blossom: crate::spore_blossom::verify_loot(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
@@ -937,6 +939,11 @@ impl Controller {
             self.abort();
             return false;
         };
+        let spore = state == crate::spore_blossom::BLOCK;
+        if spore && !loot.spore_blossom {
+            self.abort();
+            return false;
+        }
         let vine = crate::cave_vines::decode(state).is_some();
         if vine && !loot.cave_vines {
             self.abort();
@@ -989,7 +996,8 @@ impl Controller {
             } else {
                 state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
             });
-        let Some(items) = (if vine
+        let Some(items) = (if spore
+            || vine
             || flower
             || tall
             || large_fern
@@ -1072,6 +1080,9 @@ impl Controller {
         if done {
             if short_sheared {
                 w.spawn_drop(pos, ItemStack::new(SHORT_GRASS, 1));
+            }
+            if spore {
+                w.spawn_drop(pos, ItemStack::new(crate::spore_blossom::ITEM, 1));
             }
             if vine {
                 let drop = crate::cave_vines::loot(state);

@@ -551,6 +551,10 @@ impl PreparedFluid {
     }
 }
 struct GroundGpuItem {quads:Vec<ModelQuad>,texture_ids:Vec<u32>,tints:Vec<[u8;3]>,alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,bounds:([f32;3],[f32;3]),seed:u64}
+struct SporeVisuals {
+    runtime: std::cell::RefCell<crate::spore_particle::Runtime>,
+    sprites: [Vec<u32>; 2],
+}
 pub struct Renderer {
     pub fov: f64,
     source_gamma: f32,
@@ -568,6 +572,8 @@ pub struct Renderer {
     qa_atlas_tick: std::cell::Cell<Option<u64>>,
     hud: Option<HudTextures>,
     stack_font: Option<crate::startup::Font>,
+    spore_visuals: Option<SporeVisuals>,
+    spore_partial: std::cell::Cell<f32>,
     leaf_colors: crate::leaf_visual::Colors,
     leaf_tex: u32,
     leaf_pixel_size: [f32; 2],
@@ -763,6 +769,8 @@ impl Renderer {
                 ground_shadows_enabled:true,
                 ground_animated:Vec::new(),
                 ground_tick:std::cell::Cell::new(None),
+                spore_visuals: None,
+                spore_partial: std::cell::Cell::new(1.),
                 flat_models: BTreeMap::new(),
                 flat_ground: BTreeMap::new(),
                 proof_lighting: None,
@@ -1458,6 +1466,113 @@ impl Renderer {
             glEnable(GL_DEPTH_TEST);
         }
     }
+    pub unsafe fn load_spore_visuals(&mut self, assets: crate::spore_particle::Assets) {
+        unsafe {
+            let sprites = assets
+                .sprites
+                .map(|images| images.iter().map(|img| upload(img)).collect());
+            self.spore_visuals = Some(SporeVisuals {
+                runtime: std::cell::RefCell::new(crate::spore_particle::Runtime::new(0)),
+                sprites,
+            });
+        }
+    }
+    pub fn reset_spore_particles(&self, seed: u64) {
+        if let Some(v) = &self.spore_visuals {
+            *v.runtime.borrow_mut() = crate::spore_particle::Runtime::new(seed);
+        }
+    }
+    pub fn tick_spore_particles(&self, w: &World, p: &Player) -> Result<(), String> {
+        if let Some(v) = &self.spore_visuals {
+            let pp = p.physical_position();
+            let center = (
+                pp[0].floor() as i32,
+                pp[1].floor() as i32,
+                pp[2].floor() as i32,
+            );
+            v.runtime.borrow_mut().tick(
+                w,
+                center,
+                p.eye().map(f64::from),
+                v.sprites.each_ref().map(|r| r.len() as u32),
+            )?;
+        }
+        Ok(())
+    }
+    pub fn set_spore_partial(&self, t: f32) {
+        self.spore_partial.set(t.clamp(0., 1.));
+    }
+    pub fn spore_particle_stats(&self) -> (usize, usize, [u64; 2], u64) {
+        self.spore_visuals
+            .as_ref()
+            .map(|v| {
+                let rt = v.runtime.borrow();
+                let air = rt.particles.iter().filter(|p| !p.motion.falling).count();
+                (
+                    rt.particles.len() - air,
+                    air,
+                    rt.emitted,
+                    rt.sampled_blossoms,
+                )
+            })
+            .unwrap_or((0, 0, [0; 2], 0))
+    }
+    unsafe fn draw_spore_particles(&self, w: &World, p: &Player) {
+        unsafe {
+            let (Some(v), Some(lights)) = (&self.spore_visuals, &self.proof_lighting) else {
+                return;
+            };
+            let rt = v.runtime.borrow();
+            if rt.particles.is_empty() {
+                return;
+            }
+            let camera_q=crate::spore_particle::source_camera_quaternion(p.yaw+180.,-p.pitch);
+            let eye=p.eye().map(f64::from);
+            let partial=self.spore_partial.get();
+            // Particle extraction is camera-relative; use only camera rotation in the draw matrix.
+            glPushMatrix();glLoadIdentity();glRotatef(-p.pitch,1.,0.,0.);glRotatef(p.yaw,0.,1.,0.);
+            glEnable(GL_TEXTURE_2D);
+            glEnable(GL_ALPHA_TEST);
+            glAlphaFunc(GL_GEQUAL, 0.1);
+            glDisable(GL_BLEND);
+            glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CCW);
+            glDepthMask(1);
+            for particle in &rt.particles {
+                let m = particle.motion;
+                let vertices=crate::spore_particle::source_billboard(m.previous,m.position,eye,partial,m.size,camera_q);
+                let cell = (
+                    m.position[0].floor() as i32,
+                    m.position[1].floor() as i32,
+                    m.position[2].floor() as i32,
+                );
+                let packed =
+                    lights.particle_light(cell, w.chunks.contains_key(&World::key(cell.0, cell.2)));
+                let color = lights.sample_color(packed, 255., 255.);
+                // SingleQuadParticle.extractRotatedQuad packs ARGB.colorFromFloat, flooring channels.
+                let tint = crate::spore_particle::SOURCE_COLOR.map(|v| (v * 255.).floor() / 255.);
+                glColor4f(
+                    tint[0] * color[0],
+                    tint[1] * color[1],
+                    tint[2] * color[2],
+                    1.,
+                );
+                let kind = usize::from(!m.falling);
+                glBindTexture(GL_TEXTURE_2D, v.sprites[kind][particle.sprite]);
+                glBegin(GL_QUADS);
+                for (at,uv) in vertices {
+                    glTexCoord2f(uv[0],uv[1]);
+                    glVertex3f(at[0],at[1],at[2]);
+                }
+                glEnd();
+            }
+            glColor4f(1., 1., 1., 1.);
+            glAlphaFunc(GL_GREATER, 0.5);
+            glDisable(GL_ALPHA_TEST);
+            glDisable(GL_TEXTURE_2D);
+            glDisable(GL_CULL_FACE);glFrontFace(GL_CCW);
+            glPopMatrix();
+        }
+    }
     pub fn set_stack_font(&mut self, font: Option<crate::startup::Font>) {
         self.stack_font = font;
     }
@@ -2095,6 +2210,21 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                         glBindTexture(GL_TEXTURE_2D, self.tex);
                         glPopMatrix();
                     }
+                }
+            }
+            // Source SingleQuadParticle opaque layer before transparent contributors:
+            // ordinary texture sampling, original lightmap color and alpha >= .1, source standard fog.
+            if self
+                .spore_visuals
+                .as_ref()
+                .is_some_and(|v| !v.runtime.borrow().particles.is_empty())
+            {
+                if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
+                    gl.terrain_begin(f, [0.,0.,0.], false, None);
+                }
+                self.draw_spore_particles(w, p);
+                if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
+                    gl.terrain_end();
                 }
             }
             glDisable(GL_ALPHA_TEST);
@@ -3746,3 +3876,4 @@ fn source_grass_fern_model_offsets_fixed_selection_when_supplied() {
     assert_eq!((n, checked), (1200, 1200));
     println!("source_grass_fern_model_offsets1200_fixed_selection_empty_collision_exact=true");
 }
+

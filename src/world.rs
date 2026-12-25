@@ -136,6 +136,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::moss_veg::is_vegetation(b)
         || crate::pale_carpet::decode(b).is_some()
         || crate::cave_vines::decode(b).is_some()
+        || b == crate::spore_blossom::BLOCK
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -170,6 +171,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain(crate::moss_veg::BLOCKS)
         .chain(crate::pale_carpet::START..=crate::pale_carpet::END)
         .chain(crate::cave_vines::START..=crate::cave_vines::END)
+        .chain([crate::spore_blossom::BLOCK])
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -346,6 +348,9 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
     FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
+    if b == crate::spore_blossom::BLOCK || b == crate::spore_blossom::ITEM {
+        return Some("cube/spore_blossom".into());
+    }
     if b == crate::pale_carpet::START {
         return crate::pale_carpet::model_key(b);
     }
@@ -475,7 +480,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 163] = [
+pub const CATALOG: [NativeId; 164] = [
     GRASS,
     DIRT,
     STONE,
@@ -639,6 +644,7 @@ pub const CATALOG: [NativeId; 163] = [
     crate::moss_veg::FLOWERING,
     crate::pale_carpet::START,
     crate::cave_vines::BERRY_ITEM,
+    crate::spore_blossom::ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -806,6 +812,7 @@ pub fn slab_model(b: NativeId) -> Option<&'static str> {
 }
 pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
     match b {
+        crate::spore_blossom::BLOCK => Some(crate::spore_blossom::selection()),
         crate::moss_veg::CARPET => Some(([0.; 3], [1., 0.0625, 1.])),
         AIR => None,
         b if fluid_state(b).is_some() => None,
@@ -824,6 +831,9 @@ pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
     }
 }
 pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
+    if b == crate::spore_blossom::BLOCK {
+        return false;
+    }
     if crate::cave_vines::decode(b).is_some() {
         return false;
     }
@@ -1950,6 +1960,9 @@ impl World {
                     self.spawn_drop(v, ItemStack::new(crate::pale_carpet::START, 1));
                 }
             }
+            if crate::spore_blossom::lost_support(self, id, v, p) && self.set(v, AIR) {
+                self.spawn_drop(v, ItemStack::new(crate::spore_blossom::ITEM, 1));
+            }
             if crate::moss_veg::lost_support(self, v, id, p) && self.set(v, AIR) {
                 self.spawn_drop(v, ItemStack::new(id, 1));
             }
@@ -2387,6 +2400,7 @@ impl World {
                     && fluid_state(b).is_none()
                     && !crate::oak_leaves::is_leaf(b)
                     && !plant(b)
+                    && b != crate::spore_blossom::BLOCK
                     && crate::cave_vines::decode(b).is_none()
                     && !crate::lichen::is_lichen(b)
                     && crate::pointed::profile(b).is_none()
@@ -2488,8 +2502,14 @@ impl World {
             }
         }
     }
-    pub fn boxes(&self, p: Pos) -> [Option<Box3>; 8] {
-        let b = self.get(p.0, p.1, p.2);
+    pub fn boxes(&self,p:Pos)->[Option<Box3>;8]{self.boxes_query(p,|q|self.get(q.0,q.1,q.2))}
+    fn boxes_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->[Option<Box3>;8]{
+        let b=read(p);
+        if b == crate::spore_blossom::BLOCK {
+            let mut out = [None; 8];
+            out[0] = Some(crate::spore_blossom::selection());
+            return out;
+        }
         if crate::cave_vines::decode(b).is_some() {
             let mut out = [None; 8];
             out[0] = Some(crate::cave_vines::selection());
@@ -2514,7 +2534,7 @@ impl World {
         }
         let mut out = [None; 8];
         if b == FENCE {
-            let m = self.fence_mask(p);
+            let m = self.fence_mask_query(p,read);
             out[0] = Some(([0.375, 0., 0.375], [0.625, 1., 0.625]));
             for (i, (a, b)) in [
                 ([0.375, 0., 0.], [0.625, 1., 0.375]),
@@ -2551,7 +2571,7 @@ impl World {
             out[0] = bounds(b);
             return out;
         }
-        let mask = self.occupied_mask(p);
+        let mask = self.occupied_mask_query(p,read);
         for i in 0..8 {
             if mask & (1 << i) != 0 {
                 let x = (i % 2) as f32 * 0.5;
@@ -2562,8 +2582,13 @@ impl World {
         }
         out
     }
-    pub fn collision_boxes(&self, p: Pos) -> [Option<Box3>; 8] {
-        let b = self.get(p.0, p.1, p.2);
+    pub fn collision_boxes(&self,p:Pos)->[Option<Box3>;8]{self.collision_boxes_query(p,|q|self.get(q.0,q.1,q.2))}
+    pub fn client_collision_boxes(&self,p:Pos)->[Option<Box3>;8]{self.collision_boxes_query(p,|q|self.client_render_get(q.0,q.1,q.2))}
+    fn collision_boxes_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->[Option<Box3>;8]{
+        let b=read(p);
+        if b == crate::spore_blossom::BLOCK {
+            return [None; 8];
+        }
         if crate::cave_vines::decode(b).is_some() {
             return [None; 8];
         }
@@ -2584,7 +2609,7 @@ impl World {
             }
             out
         } else {
-            self.boxes(p)
+            self.boxes_query(p,read)
         }
     }
     pub fn solid_body(&self, x: f32, y: f32, z: f32) -> bool {
@@ -3288,6 +3313,9 @@ impl World {
             );
         }
         let held = p.hotbar[p.selected];
+        if held == crate::spore_blossom::ITEM {
+            return crate::spore_blossom::place(self, h.block, h.face);
+        }
         if held == crate::cave_vines::BERRY_ITEM {
             return self.place_cave_vine(h.block, h.face);
         }
@@ -12384,3 +12412,24 @@ fn source_native_drop_runtime_v87_migration_preserves_items_and_four_phases(){
  std::fs::remove_file(base).unwrap();std::fs::remove_file(legacy_base).unwrap();println!("source_native_drop_runtime_v85_to_v87_four_preserved_items_all_phases_reset_tick_count_no_loss=true wear_preserved=3 global_entity_id_allocator_deferred=true");
 }
 
+
+#[test]
+fn source_client_spore_collision_reads_never_generate_unloaded_chunks_when_supplied(){
+    use sha2::{Digest,Sha256};
+    let Ok(dir)=std::env::var("XYO_MOSS_WORLDGEN_REFERENCE")else{return};
+    let table=std::path::Path::new(&dir).with_file_name("milestone-39dev-biome-reference");
+    let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut w=World::new_source(crate::worldgen::SourceTerrain::open(&jar,None,&table,2641).unwrap().enable_latest().unwrap());w.load_chunk((0,0));
+    let point=(15,111,8);w.set(point,STONE);assert!(!w.chunks.contains_key(&(1,0)));
+    let signature=|w:&World|{let mut chunks=w.chunks.keys().copied().collect::<Vec<_>>();chunks.sort_unstable();(format!("{:x}",Sha256::digest(w.source.as_ref().unwrap().borrow().encode_decoration().as_bytes())),chunks,w.edits.clone(),w.leaf_queue.clone())};
+    let before=signature(&w);
+    let min=[15.99,112.1,8.49];let max=[16.0,112.11,8.50];
+    assert!((crate::spore_particle::clip_down(&w,min,max,-0.5)-(-0.1)).abs()<1e-10);
+    assert!(w.client_collision_boxes((16,111,8)).iter().all(Option::is_none));
+    // Client fence and stair geometry must use the same loaded-state reads, not source-generation reads.
+    let _=w.client_collision_boxes(point);assert_eq!(signature(&w),before);
+    w.set(point,FENCE);let before=signature(&w);let _=w.client_collision_boxes(point);let _=crate::spore_particle::clip_down(&w,min,max,-0.5);assert_eq!(signature(&w),before);
+    w.set(point,STAIR_START);let before=signature(&w);let _=w.client_collision_boxes(point);let _=crate::spore_particle::clip_down(&w,min,max,-0.5);assert_eq!(signature(&w),before);
+    w.load_chunk((1,0));w.set((16,111,8),STONE);let loaded=signature(&w);assert_eq!(w.client_collision_boxes((16,111,8))[0],Some(([0.;3],[1.;3])));let _=crate::spore_particle::clip_down(&w,[16.0,112.1,8.49],[16.01,112.11,8.50],-0.5);assert_eq!(signature(&w),loaded);assert!(w.source_error().is_none());
+    println!("source_client_spore_collision_unloaded_neighbor_no_generation_fence_stair_and_loaded_transition_exact=true");
+}
