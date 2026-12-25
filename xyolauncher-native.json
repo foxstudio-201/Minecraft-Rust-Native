@@ -3331,5 +3331,25 @@
     "limitations": [
       "Direct cave vine head/body ripe/unripe placement, harvest and scheduled support with original light/profile and item; original seeded fall fixture exact. Actual ordinary new glow berries ground model; all163 source item continuity CPU. No natural cave vine worldgen or full renderer/OIT/global ID/RNG/death parity."
     ]
+  },
+  "sourceCeilingMossNaturalRuntime": {
+    "checkpoint": "18.4-dev",
+    "verifiedExeSha256": "5BCD59099BB39514C3CCAF8876D69E2FA4308540F210C1468A4321B8992655C0",
+    "nativeTests": 321,
+    "sourceBlockProfiles": 861,
+    "sourceGroundModels": 163,
+    "sourceDirectRuns": 768,
+    "sourceDirectWrites": 200145,
+    "sourcePlacedRuns": 120,
+    "sourcePlacedFinalCells": 81240,
+    "sourceCombinedOrders": 6,
+    "sourceCombinedCells": 79233,
+    "sourceGeneratorMarker": "overworld_source_ceiling_moss_v32",
+    "legacyV31PreservedCells": 196608,
+    "actualRipeLight": 14,
+    "runtimeProof": "normal_source_world=true worldgen_version=v32 natural_stage9_index=30 terrain_unmodified=true source_seed=2641 target=(7105, -2, 3397) source_state=101305 natural_vine_sample=30 original_ripe_light=14 visible_vines=26 visible_ripe=7 actual_camera=[7107.0, -2.2, 3400.0981] save_reopen_exact=true extra_light=false\n",
+    "limitations": [
+      "Original hanging ceiling moss feature and natural cave vines, selected source seed/site plus source combined order and legacy generator. No complete cave worldgen/culling/distant visual parity; future standalone cave vines and other source features separate."
+    ]
   }
 }

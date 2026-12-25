@@ -1510,6 +1510,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             return Ok(());
         }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
+            .filter(|_| std::env::var_os("XYO_CEILING_MOSS_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            natural_ceiling_moss_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("ceiling-moss-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_CAVE_VINES_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             cave_vines_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
@@ -19500,6 +19513,171 @@ unsafe fn cave_vine_world_proof(
         reopened.advance_leaf_tick();
         assert_eq!(reopened.get(head.0, head.1, head.2), AIR);
         fs::write(dir.join("native-cave-vine-proof.txt"),format!("normal_source_world=true diagnostic_enclosed_room=true actual_right_click_plant_two=true vertical_section_seam_111_112=true actual_right_click_bonemeal_once=true original_ripe_emission=14 after_harvest_block_light={light_after} harvested_exact_berry_drop=1 save_reopen_vine_state_and_tick_queue=true delayed_support_removal=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+unsafe fn natural_ceiling_moss_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg, 2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_ceiling_moss_v32")
+        );
+        let target = (7105, -2, 3397);
+        let expected = crate::cave_vines::encode(crate::cave_vines::Vine {
+            age: Some(23),
+            berries: true,
+        });
+        let mut p = w.spawn();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(target.0 as f32 + 0.5, target.2 as f32 + 0.5, 2);
+        assert_eq!(
+            w.get(target.0, target.1, target.2),
+            expected,
+            "Original source ripe cave vine target"
+        );
+        let mut sample = std::collections::BTreeMap::new();
+        for dx in -8..=8 {
+            for dz in -8..=8 {
+                for dy in -6..=9 {
+                    let q = (target.0 + dx, target.1 + dy, target.2 + dz);
+                    let b = w.get(q.0, q.1, q.2);
+                    if crate::cave_vines::decode(b).is_some() {
+                        sample.insert(q, b);
+                    }
+                }
+            }
+        }
+        assert!(!sample.is_empty());
+        let aim = [
+            target.0 as f32 + 0.5,
+            target.1 as f32 + 0.8,
+            target.2 as f32 + 0.5,
+        ];
+        let mut best = None;
+        let mut close = None;
+        for radius in [3., 4., 5., 6., 8., 10.] {
+            for sector in 0..24 {
+                let a = sector as f32 * std::f32::consts::TAU / 24.;
+                for h in [-6., -4., -3., -2., -1., 0., 1., 2.] {
+                    let eye = [
+                        aim[0] + radius * a.sin(),
+                        aim[1] + h,
+                        aim[2] + radius * a.cos(),
+                    ];
+                    let cell = (
+                        eye[0].floor() as i32,
+                        eye[1].floor() as i32,
+                        eye[2].floor() as i32,
+                    );
+                    if w.get(cell.0, cell.1, cell.2) != AIR {
+                        continue;
+                    }
+                    let (mut count, mut ripe, mut target_visible) = (0, 0, false);
+                    for (&(x, y, z), &b) in &sample {
+                        let d = [
+                            x as f32 + 0.5 - eye[0],
+                            y as f32 + 0.5 - eye[1],
+                            z as f32 + 0.5 - eye[2],
+                        ];
+                        let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                        if len < 0.1 || len > 18. {
+                            continue;
+                        }
+                        if w.hit(eye, d.map(|v| v / len), len + 0.02)
+                            .is_some_and(|hit| hit.block == (x, y, z))
+                        {
+                            count += 1;
+                            ripe += usize::from(crate::cave_vines::decode(b).unwrap().berries);
+                            target_visible |= (x, y, z) == target;
+                        }
+                    }
+                    if target_visible {
+                        let score = count + 2 * ripe;
+                        if best.as_ref().is_none_or(|(n, _, _, _)| score > *n) {
+                            best = Some((score, count, ripe, eye));
+                        }
+                        if radius <= 4. && close.as_ref().is_none_or(|(n, _, _, _)| score > *n) {
+                            close = Some((score, count, ripe, eye));
+                        }
+                    }
+                }
+            }
+        }
+        let (_, visible, ripe, eye) = best.ok_or("No view of original natural cave vine")?;
+        if visible < 2 || ripe < 1 {
+            return Err(format!("Natural vine visibility {visible} ripe {ripe}"));
+        }
+        let position = |p: &mut Player, eye: [f32; 3]| {
+            let d = [aim[0] - eye[0], aim[1] - eye[1], aim[2] - eye[2]];
+            p.x = eye[0];
+            p.y = eye[1] - 1.62;
+            p.z = eye[2];
+            p.yaw = d[0].atan2(-d[2]).to_degrees();
+            p.pitch = d[1].atan2((d[0] * d[0] + d[2] * d[2]).sqrt()).to_degrees();
+        };
+        position(&mut p, eye);
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        let light = renderer
+            .proof_levels(target)
+            .ok_or("Missing original natural ripe light")?
+            .0;
+        assert_eq!(light, 14);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-ceiling-moss-vines-natural.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        let save = dir.join("ceiling-moss-v32-natural-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 2);
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_ceiling_moss_v32")
+        );
+        for (&(x, y, z), &b) in &sample {
+            assert_eq!(w.get(x, y, z), b);
+        }
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-ceiling-moss-vines-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        if let Some((_, n, _, eye)) = close {
+            if n >= 2 {
+                position(&mut p, eye);
+                live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+                renderer.sync(&mut w, &p);
+                renderer.draw(&w, &p, 1280, 720);
+                Renderer::capture(&dir.join("native-ceiling-moss-vines-close.bmp"), 1280, 720)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        fs::write(dir.join("native-ceiling-moss-vines-proof.txt"),format!("normal_source_world=true worldgen_version=v32 natural_stage9_index=30 terrain_unmodified=true source_seed=2641 target={target:?} source_state={expected} natural_vine_sample={} original_ripe_light={light} visible_vines={visible} visible_ripe={ripe} actual_camera={eye:?} save_reopen_exact=true extra_light=false\n",sample.len())).map_err(|e|e.to_string())?;
         Ok(())
     }
 }
