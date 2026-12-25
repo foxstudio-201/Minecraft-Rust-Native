@@ -232,7 +232,10 @@ fn mesh(
                 }) {
                     let shift = if crate::pointed::profile(b).is_some() {
                         crate::pointed::offset((x, y, z)).map(|v| v as f32)
-                    } else if b == DANDELION || b == crate::oak_sapling::POPPY {
+                    } else if b == DANDELION
+                        || b == crate::oak_sapling::POPPY
+                        || b == crate::forest_flower::LILY
+                    {
                         crate::oak_sapling::flower_offset((x, y, z)).map(|v| v as f32)
                     } else {
                         [0.; 3]

@@ -48,7 +48,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "wheat" => Some((0., true)),
         "farmland" => Some((0.6, true)),
         "furnace" => Some((3.5, false)),
-        "dandelion"|"poppy" => Some((0.00000000f32, true)),
+        "dandelion"|"poppy"|"lilac"|"rose_bush"|"peony"|"lily_of_the_valley" => Some((0.00000000f32, true)),
         "cobblestone" => Some((2.00000000f32, false)),
         "mossy_cobblestone" => Some((2.00000000f32, false)),
         "granite" => Some((1.50000000f32, false)),
@@ -126,7 +126,7 @@ pub fn consume_placement(count: u8, success: bool) -> u8 {
 pub struct Loot {
     copper: bool,
     leaf: bool,birch_leaf:bool,spruce_leaf:bool,
-    tall_grass: bool,fern:bool,large_fern:bool,decorator:bool,
+    tall_grass: bool,fern:bool,large_fern:bool,decorator:bool,forest_flower:bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
     by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
@@ -548,7 +548,7 @@ impl Loot {
             .collect();
         Self {
             leaf: leaf_schema(r) == Some(true),birch_leaf:crate::birch_tree::leaf_loot_schema(r),spruce_leaf:crate::spruce_tree::leaf_loot_schema(r),
-            tall_grass:crate::tall_grass::source_loot(r),fern:crate::fern::source_small_loot(r),large_fern:crate::fern::source_loot(r),decorator:crate::decorators::source_loot(r),
+            tall_grass:crate::tall_grass::source_loot(r),fern:crate::fern::source_small_loot(r),large_fern:crate::fern::source_loot(r),decorator:crate::decorators::source_loot(r),forest_flower:crate::forest_flower::source_loot(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
@@ -839,7 +839,7 @@ impl Controller {
             self.abort();
             return false;
         };
-        let tall=crate::tall_grass::is_tall(state);let large_fern=crate::fern::is_large(state);let fern=state==crate::fern::FERN;if tall&&!loot.tall_grass||large_fern&&!loot.large_fern||fern&&!loot.fern{self.abort();return false}
+        let flower=crate::forest_flower::is_flower(state);if flower&&!loot.forest_flower{self.abort();return false}let tall=crate::tall_grass::is_tall(state);let large_fern=crate::fern::is_large(state);let fern=state==crate::fern::FERN;if tall&&!loot.tall_grass||large_fern&&!loot.large_fern||fern&&!loot.fern{self.abort();return false}
         let copper = loot.copper
             && name == "minecraft:copper_ore"
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
@@ -859,7 +859,7 @@ impl Controller {
             } else {
                 state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
             });
-        let Some(items) = (if tall || large_fern || fern || copper || random || leaf || wheat || decorator {
+        let Some(items) = (if flower || tall || large_fern || fern || copper || random || leaf || wheat || decorator {
             Some(&[][..])
         } else if tool_item(selected.id) {
             loot.tool_drops_for(state, selected.id)
@@ -890,7 +890,7 @@ impl Controller {
             }
         }
         let items = items.to_vec();
-        let tall_items=if tall{crate::tall_grass::drop_for_pair(w,pos,state,selected.id==crate::lichen::SHEARS)}else if large_fern{crate::fern::drop_for_pair(w,pos,state,selected.id==crate::lichen::SHEARS)}else if fern{crate::fern::small_drop(w,selected.id==crate::lichen::SHEARS)}else{ItemStack::EMPTY};
+        let tall_items=if flower{crate::forest_flower::loot(state)}else if tall{crate::tall_grass::drop_for_pair(w,pos,state,selected.id==crate::lichen::SHEARS)}else if large_fern{crate::fern::drop_for_pair(w,pos,state,selected.id==crate::lichen::SHEARS)}else if fern{crate::fern::small_drop(w,selected.id==crate::lichen::SHEARS)}else{ItemStack::EMPTY};
         let ice_out=if state==crate::ice_block::BLOCK{match crate::ice_block::break_result(w,pos){Ok(x)=>Some(x),Err(e)=>{eprintln!("{e}");self.abort();return false}}}else{None};
         let done = w.set(
             pos,

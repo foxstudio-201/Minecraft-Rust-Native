@@ -1298,6 +1298,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_FOREST_FLOWER_RUNTIME_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            forest_flower_runtime_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("forest-flower-runtime-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_FLOWER_FOREST_WORLDGEN_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -3603,17 +3616,21 @@ let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_sou
                     assert_eq!(reopened_mined.get(target.0, target.1, target.2), AIR);
                     assert!(reopened_mined.drops.iter().any(|d| d.stack.id == DIAMOND));
                     fs::write(dir.join("native-deep-ore-mining-proof.txt"),ore_mining_report+"natural_diamond_mined=true\nnatural_dropped_item=true\nmined_save_reopen=true\n").map_err(|e|e.to_string())?;
-                    // Real catalog clicking through the bottom scroll page reaches all new items.
+                    // Real catalog clicking through an actual visible page reaches all these items, even after catalog growth.
                     let mut ore_catalog = natural_miner.clone();
                     let (gw, gh) = render::gui_dimensions(1280, 720);
                     let (left, top) = render::inventory_origin(gw, gh);
-                    let page = creative_max_row();
+                    let ore_ids = [RAW_GOLD, REDSTONE_DUST, DIAMOND, LAPIS_LAZULI];
+                    let ore_indexes = ore_ids.map(|id| CATALOG.iter().position(|&b| b == id).expect("Source ore in creative catalog"));
+                    let first = *ore_indexes.iter().min().unwrap();
+                    let page = (first / 9).min(creative_max_row());
+                    assert!(ore_indexes.iter().all(|&i| i.checked_sub(page * 9).is_some_and(|local| local < 45)));
                     for (slot, id) in [RAW_GOLD, REDSTONE_DUST, DIAMOND, LAPIS_LAZULI]
                         .into_iter()
                         .enumerate()
                     {
                         ore_catalog.selected = slot;
-                        let local = CATALOG.iter().position(|&b| b == id).unwrap() - page * 9;
+                        let local = ore_indexes[slot].checked_sub(page * 9).expect("Actual visible ore slot");
                         assert!(local < 45);
                         let x = (left + 17 + 18 * (local % 9) as i32) * 1280 / gw;
                         let y = (top + 26 + 18 * (local / 9) as i32) * 720 / gh;
@@ -6640,14 +6657,14 @@ let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_sou
                     actor.hotbar[2] = LAVA_BUCKET;
                     let (gw, gh) = render::gui_dimensions(1280, 720);
                     let (left, top) = render::inventory_origin(gw, gh);
+                    let bucket_index=CATALOG.iter().position(|&id|id==BUCKET).expect("Bucket in creative catalog");
+                    let bucket_page=(bucket_index / 9).min(creative_max_row());
+                    let bucket_slot=bucket_index.checked_sub(bucket_page*9).expect("Visible bucket slot");assert!(bucket_slot<45);
                     assert!(render::inventory_click_page(
-                        &mut actor,
-                        1280,
-                        720,
-                        ((left + 17) * 1280 + gw - 1) / gw,
-                        ((top + 26 + 4 * 18) * 720 + gh - 1) / gh,
-                        false,
-                        1
+                        &mut actor,1280,720,
+                        ((left + 17 + 18 * (bucket_slot % 9) as i32) * 1280 + gw - 1) / gw,
+                        ((top + 26 + 18 * (bucket_slot / 9) as i32) * 720 + gh - 1) / gh,
+                        false,bucket_page
                     ));
                     assert_eq!(actor.hotbar[0], BUCKET);
                     actor.hotbar_counts[0] = 1;
@@ -15684,6 +15701,151 @@ unsafe fn natural_flower_forest_world_proof(
         Ok(())
     }
 }
+mod forest_flower;
+
+unsafe fn forest_flower_runtime_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::forest_flower as f;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (cx, cz) = (-6072, -1480);
+        let mut p = w.spawn();
+        p.x = cx as f32 + 0.5;
+        p.y = 113.;
+        p.z = cz as f32 + 0.5;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 2);
+        for dx in -9..=9 {
+            for dz in -5..=9 {
+                for y in 111..=116 {
+                    w.set((cx + dx, y, cz + dz), AIR);
+                }
+                w.set((cx + dx, 110, cz + dz), GRASS);
+            }
+        }
+        let mut positions = Vec::new();
+        for (i, item) in f::ITEMS.into_iter().enumerate() {
+            let a = (cx - 3 + i as i32 * 2, 111, cz);
+            let b = f::lower_for(item).unwrap();
+            p.x = a.0 as f32 + 0.5;
+            p.y = 113.;
+            p.z = a.2 as f32 + 0.5;
+            p.yaw = 0.;
+            p.pitch = -89.;
+            p.selected = i;
+            p.set_inventory_stack(27 + i, ItemStack::new(item, 2));
+            assert!(w.interact_item(&mut p, true));
+            assert_eq!(p.inventory_stack(27 + i).count, 1);
+            assert_eq!(w.get(a.0, a.1, a.2), b);
+            if f::is_tall(b) {
+                assert_eq!(w.get(a.0, a.1 + 1, a.2), b - 1);
+            }
+            positions.push((a, b));
+        }
+        p.x = cx as f32 + 0.5;
+        p.y = 111.4;
+        p.z = cz as f32 + 7.5;
+        p.yaw = 0.;
+        p.pitch = -7.;
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-forest-flowers-placed.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        // Bone meal is a duplicate item drop, not another placed flower or RNG growth.
+        let a = positions[0].0;
+        p.x = a.0 as f32 + 0.5;
+        p.z = a.2 as f32 + 3.5;
+        p.y = 112.5 - 1.62;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        p.selected = 4;
+        p.set_inventory_stack(31, ItemStack::new(lichen_interactions::BONE_MEAL, 2));
+        assert_eq!(
+            w.hit(p.eye(), p.direction(), 4.5).map(|h| h.block),
+            Some((a.0, a.1 + 1, a.2))
+        );
+        assert!(w.interact_item(&mut p, true));
+        assert_eq!(p.inventory_stack(31).count, 1);
+        assert_eq!(
+            w.drops
+                .iter()
+                .filter(|d| d.stack.id == f::LILAC_ITEM)
+                .map(|d| d.stack.count as usize)
+                .sum::<usize>(),
+            1
+        );
+        assert_eq!(w.get(a.0, a.1, a.2), f::LILAC_LOW);
+        p.x = cx as f32 + 0.5;
+        p.y = 111.4;
+        p.z = cz as f32 + 7.5;
+        p.yaw = 0.;
+        p.pitch = -7.;
+        let save = dir.join("forest-flower-vertical-seam-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 2);
+        for (i, (a, b)) in positions.iter().copied().enumerate() {
+            assert_eq!(w.get(a.0, a.1, a.2), b);
+            if f::is_tall(b) {
+                assert_eq!(w.get(a.0, a.1 + 1, a.2), b - 1);
+            }
+            assert_eq!(p.inventory_stack(27 + i).count, 1);
+        }
+        assert_eq!(p.inventory_stack(31).count, 1);
+        assert_eq!(
+            w.drops
+                .iter()
+                .filter(|d| d.stack.id == f::LILAC_ITEM)
+                .map(|d| d.stack.count as usize)
+                .sum::<usize>(),
+            1
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-forest-flowers-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        let a = positions[1].0;
+        w.drops.clear();
+        assert!(w.set((a.0, a.1 - 1, a.2), AIR));
+        assert_eq!(w.get(a.0, a.1, a.2), AIR);
+        assert_eq!(w.get(a.0, a.1 + 1, a.2), AIR);
+        assert_eq!(
+            w.drops
+                .iter()
+                .filter(|d| d.stack.id == f::ROSE_ITEM)
+                .map(|d| d.stack.count as usize)
+                .sum::<usize>(),
+            1
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-forest-flowers-support-removed.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-forest-flower-runtime-proof.txt"),"normal_source_world=true diagnostic_platform=true original_registry_states=7 items=4 actual_right_click_placement=true vertical_section_seam_111_112=true actual_right_click_bonemeal_upper=true bone_meal_consumed_once=true one_item_drop=true source_support_removal=true save_reopen_states_items_payload_exact=true moss_block_not_playable_deferred=true natural_feature_deferred=true\n").map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
 
 
 unsafe fn source_light_visual_world_proof(
@@ -16322,3 +16484,12 @@ assert!(w.set((10,112,8),AIR));w.advance_leaf_tick();assert_eq!(w.get(a.0,a.1,a.
 live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-after.bmp"),1280,720).map_err(|e|e.to_string())?;
 let save=dir.join("farmland-neighbor-resolved.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.get(a.0,a.1,a.2),DIRT);assert_eq!(w.get(b.0,b.1,b.2),soil);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-farmland-neighbor-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
 fs::write(dir.join("native-farmland-neighbor-proof.txt"),"normal_source_world=true diagnostic_platform=true two_pending_up_neighbor_ticks=true source_delay_one=true pending_save_reopen_exact=true solid_top_converts_dirt=true removed_top_cancels_preserves_moisture7=true after_reopen_exact=true\n").map_err(|e|e.to_string())?;Ok(())}}
+
+#[test]
+fn source_creative_catalog_all_pages_click_regression(){
+ let world=World::new_flat(2641,world::FlatSpec{min:-64,height:384,layers:vec![STONE;65]});let mut p=world.spawn();p.selected=0;
+ let(w,h)=(1280,720);let(gw,gh)=render::gui_dimensions(w,h);let(left,top)=render::inventory_origin(gw,gh);
+ for (index,&id) in CATALOG.iter().enumerate(){let page=(index/9).min(creative_max_row());let local=index.checked_sub(page*9).expect("Visible index not underflowed");assert!(local<45);let x=((left+17+18*(local%9)as i32)*w+gw-1)/gw;let y=((top+26+18*(local/9)as i32)*h+gh-1)/gh;assert!(render::inventory_click_page(&mut p,w,h,x,y,false,page),"catalog index {index}, page {page}, local {local}");assert_eq!(p.hotbar[0],id,"exact selected source ID for {index}");}
+ let last_page=creative_max_row();let first=last_page*9;assert!(first<CATALOG.len());let filled=CATALOG.len()-first;assert!((1..=45).contains(&filled));if filled<45{let x=((left+17+18*(filled%9)as i32)*w+gw-1)/gw;let y=((top+26+18*(filled/9)as i32)*h+gh-1)/gh;let before=p.hotbar[0];assert!(!render::inventory_click_page(&mut p,w,h,x,y,false,last_page));assert_eq!(p.hotbar[0],before);}
+ let ore=[RAW_GOLD,REDSTONE_DUST,DIAMOND,LAPIS_LAZULI].map(|id|CATALOG.iter().position(|&b|b==id).unwrap());let page=(ore.iter().copied().min().unwrap()/9).min(creative_max_row());assert!(ore.into_iter().all(|i|i.checked_sub(page*9).is_some_and(|l|l<45)));println!("source_creative_actual_click_all_catalog_ids={} boundary_empty_slot_rejected=true all_four_ores_same_visible_page={page}",CATALOG.len());
+}

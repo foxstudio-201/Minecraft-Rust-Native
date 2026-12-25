@@ -22,7 +22,7 @@ pub(crate) fn item_id(name: &str) -> Option<NativeId> {
         "flint" => Some(FLINT),
         "glowstone_dust" => Some(GLOWSTONE_DUST),
         "wheat_seeds" => Some(WHEAT_SEEDS),
-        "spruce_log"=>Some(crate::spruce_tree::LOG_Y),"spruce_leaves"=>Some(crate::spruce_tree::LEAF_END),"spruce_sapling"=>Some(crate::spruce_tree::SAPLING_ITEM),"birch_log"=>Some(crate::birch_tree::LOG_Y),"birch_leaves"=>Some(crate::birch_tree::LEAF_END),"birch_sapling"=>Some(crate::birch_tree::SAPLING_ITEM),"oak_sapling" => Some(OAK_SAPLING_ITEM),"poppy"=>Some(crate::oak_sapling::POPPY_ITEM),
+        "spruce_log"=>Some(crate::spruce_tree::LOG_Y),"spruce_leaves"=>Some(crate::spruce_tree::LEAF_END),"spruce_sapling"=>Some(crate::spruce_tree::SAPLING_ITEM),"birch_log"=>Some(crate::birch_tree::LOG_Y),"birch_leaves"=>Some(crate::birch_tree::LEAF_END),"birch_sapling"=>Some(crate::birch_tree::SAPLING_ITEM),"oak_sapling" => Some(OAK_SAPLING_ITEM),"poppy"=>Some(crate::oak_sapling::POPPY_ITEM),"lilac"=>Some(crate::forest_flower::LILAC_ITEM),"rose_bush"=>Some(crate::forest_flower::ROSE_ITEM),"peony"=>Some(crate::forest_flower::PEONY_ITEM),"lily_of_the_valley"=>Some(crate::forest_flower::LILY_ITEM),
         "wooden_hoe" => Some(WOODEN_HOE),
         "wheat" => Some(WHEAT_ITEM),
         "copper_ingot" => Some(COPPER_INGOT),

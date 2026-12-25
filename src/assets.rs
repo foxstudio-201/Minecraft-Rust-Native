@@ -1062,6 +1062,16 @@ fn build_model_examples(
         props(&[("stage", "0")]),
     ));
     cases.push(("poppy".into(), "poppy", BTreeMap::new()));
+    for n in ["lilac", "rose_bush", "peony"] {
+        for h in ["upper", "lower"] {
+            cases.push((format!("{n}/{h}"), n, props(&[("half", h)])));
+        }
+    }
+    cases.push((
+        "lily_of_the_valley".into(),
+        "lily_of_the_valley",
+        BTreeMap::new(),
+    ));
     cases.push((
         "oak_sapling".into(),
         "oak_sapling",

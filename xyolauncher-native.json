@@ -3064,5 +3064,21 @@
       "Original Flower Forest natural oak and birch selector and generated bee nest occupant data; flower generation and live bee AI are not part of this checkpoint.",
       "Fixed radius-2 native mesh view limits distant visibility; no full original client render-distance parity claim."
     ]
+  },
+  "sourceForestFlowerRuntime": {
+    "checkpoint": "17.3-dev",
+    "verifiedExeSha256": "6A4A02C1BF8B35739C49DCE7F887610F29D091EFA5E45F6A0BCA790DE33AE649",
+    "nativeTests": 265,
+    "sourcePlacementCases": 288,
+    "sourceCleanupCases": 11,
+    "sourceLootCases": 28,
+    "sourceBoneMealCases": 6,
+    "sourceSurvivalBreakCases": 7,
+    "originalStates": 7,
+    "sourceItems": 4,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true original_registry_states=7 items=4 actual_right_click_placement=true vertical_section_seam_111_112=true actual_right_click_bonemeal_upper=true bone_meal_consumed_once=true one_item_drop=true source_support_removal=true save_reopen_states_items_payload_exact=true moss_block_not_playable_deferred=true natural_feature_deferred=true\n",
+    "limitations": [
+      "Original lilac, rose bush, peony and lily of the valley placement and interaction; moss substrate and natural flower generation are separate pending scope."
+    ]
   }
 }

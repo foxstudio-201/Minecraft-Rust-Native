@@ -124,12 +124,14 @@ pub fn block_valid(b: NativeId) -> bool {
         || b == crate::ice_block::BLOCK
         || crate::tall_grass::is_tall(b)
         || crate::fern::is_fern(b)
+        || crate::forest_flower::is_flower(b)
         || crate::oak_leaves::is_leaf(b)
         || crate::decorators::is_decorator(b)
         || crate::hive::profile(b).is_some()
         || b == crate::oak_sapling::POPPY
         || crate::birch_tree::is_playable(b)
         || crate::spruce_tree::is_playable(b)
+        || crate::forest_flower::is_flower(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -159,6 +161,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
         .chain(crate::spruce_tree::LEAF_START..=crate::spruce_tree::LEAF_END)
         .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1])
+        .chain(crate::forest_flower::STATES)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -452,7 +455,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 144] = [
+pub const CATALOG: [NativeId; 148] = [
     GRASS,
     DIRT,
     STONE,
@@ -597,6 +600,10 @@ pub const CATALOG: [NativeId; 144] = [
     crate::spruce_tree::LOG_Y,
     crate::spruce_tree::LEAF_END,
     crate::spruce_tree::SAPLING_ITEM,
+    crate::forest_flower::LILAC_ITEM,
+    crate::forest_flower::ROSE_ITEM,
+    crate::forest_flower::PEONY_ITEM,
+    crate::forest_flower::LILY_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -623,6 +630,7 @@ pub fn plant(b: NativeId) -> bool {
         || wheat(b)
         || crate::tall_grass::is_tall(b)
         || crate::fern::is_fern(b)
+        || crate::forest_flower::is_flower(b)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemStack {
@@ -1863,6 +1871,16 @@ impl World {
                 }
             }
 
+            if let Some(drop) = crate::forest_flower::neighbor(self, v, id, p) {
+                let stack = if drop {
+                    crate::forest_flower::loot(id)
+                } else {
+                    ItemStack::EMPTY
+                };
+                if self.set(v, AIR) && stack.id != AIR {
+                    self.spawn_drop(v, stack);
+                }
+            }
             if let Some(next) = crate::decorators::update(self, v, id, p) {
                 let drop = crate::decorators::drop(id, false);
                 if self.set(v, next) && next == AIR && drop.id != AIR {
@@ -1896,6 +1914,7 @@ impl World {
         if plant(above)
             && !crate::tall_grass::is_tall(above)
             && !crate::fern::is_large(above)
+            && !crate::forest_flower::is_flower(above)
             && !(if matches!(above, SHORT_GRASS | crate::fern::FERN) {
                 crate::grass_gen::supports_short_grass(b)
             } else if wheat(above) {
@@ -2289,6 +2308,7 @@ impl World {
             .or_else(|| crate::fern::model_key(b))
             .or_else(|| crate::decorators::model(b))
             .or_else(|| crate::hive::model(b))
+            .or_else(|| crate::forest_flower::model_key(b))
         {
             return Some(key);
         }
@@ -2388,19 +2408,19 @@ impl World {
             return out;
         }
         if plant(b) {
-            out[0] = Some(
-                if crate::tall_grass::is_tall(b) || crate::fern::is_large(b) {
-                    ([0.; 3], [1.; 3])
-                } else if matches!(b, SHORT_GRASS | crate::fern::FERN) {
-                    ([0.125, 0., 0.125], [0.875, 0.8125, 0.875])
-                } else if wheat(b) {
-                    ([0.; 3], [1., (b - WHEAT_START + 1) as f32 / 8., 1.])
-                } else if sapling(b) {
-                    ([0.125, 0., 0.125], [0.875, 0.75, 0.875])
-                } else {
-                    crate::oak_sapling::flower_shape(p)
-                },
-            );
+            out[0] = Some(if crate::forest_flower::is_flower(b) {
+                crate::forest_flower::shape(b, p)
+            } else if crate::tall_grass::is_tall(b) || crate::fern::is_large(b) {
+                ([0.; 3], [1.; 3])
+            } else if matches!(b, SHORT_GRASS | crate::fern::FERN) {
+                ([0.125, 0., 0.125], [0.875, 0.8125, 0.875])
+            } else if wheat(b) {
+                ([0.; 3], [1., (b - WHEAT_START + 1) as f32 / 8., 1.])
+            } else if sapling(b) {
+                ([0.125, 0., 0.125], [0.875, 0.75, 0.875])
+            } else {
+                crate::oak_sapling::flower_shape(p)
+            });
             return out;
         }
         if stair_state(b).is_none() {
@@ -2883,6 +2903,7 @@ impl World {
                     // placement passes through to normal right-click placement.
                     if item == AIR
                         || item >= 200
+                            && !crate::forest_flower::item(item)
                             && !matches!(
                                 item,
                                 crate::birch_tree::LOG_Y
@@ -2967,7 +2988,12 @@ impl World {
             let Some(h) = self.hit(p.eye(), p.direction(), 4.5) else {
                 return false;
             };
-            if sapling(self.get(h.block.0, h.block.1, h.block.2)) {
+            let target = self.get(h.block.0, h.block.1, h.block.2);
+            if crate::forest_flower::is_tall(target) {
+                if !crate::forest_flower::bonemeal(self, h.block, target) {
+                    return false;
+                }
+            } else if sapling(target) {
                 if !self.fertilize_oak_sapling(h.block) {
                     return false;
                 }
@@ -3059,6 +3085,10 @@ impl World {
             return false;
         };
         if !place {
+            let target = self.get(h.block.0, h.block.1, h.block.2);
+            if crate::forest_flower::is_flower(target) {
+                return crate::forest_flower::creative_remove(self, h.block, target);
+            }
             return self.set(
                 h.block,
                 if wet_slab(self.get(h.block.0, h.block.1, h.block.2))
@@ -3087,6 +3117,9 @@ impl World {
             || held == crate::lichen_interactions::BONE_MEAL
         {
             return false;
+        }
+        if crate::forest_flower::item(held) {
+            return crate::forest_flower::place(self, h.block, h.face, held);
         }
         if crate::decorators::item(held) {
             return crate::decorators::place(self, p, h.block, h.face, held);
