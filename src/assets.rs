@@ -1051,6 +1051,11 @@ fn build_model_examples(
         props(&[("half", "upper")]),
     ));
     cases.push(("dandelion".into(), "dandelion", BTreeMap::new()));
+    cases.push((
+        "birch_sapling".into(),
+        "birch_sapling",
+        props(&[("stage", "0")]),
+    ));
     cases.push(("poppy".into(), "poppy", BTreeMap::new()));
     cases.push((
         "oak_sapling".into(),

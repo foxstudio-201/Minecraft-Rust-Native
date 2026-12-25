@@ -128,7 +128,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::decorators::is_decorator(b)
         || crate::hive::profile(b).is_some()
         || b == crate::oak_sapling::POPPY
-        || crate::birch_tree::log(b)
+        || crate::birch_tree::is_playable(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -154,6 +154,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain([crate::oak_sapling::POPPY])
         .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
         .chain(crate::birch_tree::LEAF_START..=crate::birch_tree::LEAF_END)
+        .chain([crate::birch_tree::SAPLING_0, crate::birch_tree::SAPLING_1])
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -585,7 +586,7 @@ pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
 }
 pub fn sapling(b: NativeId) -> bool {
-    matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
+    matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1) || crate::birch_sapling::is_sapling(b)
 }
 pub fn sapling_soil(b: NativeId) -> bool {
     crate::grass_gen::supports_short_grass(b)
@@ -1638,19 +1639,21 @@ impl World {
             .unwrap_or_else(|| self.base(x, y, z))
     }
     pub fn fertilize_oak_sapling(&mut self, p: Pos) -> bool {
-        let Ok(spec) = crate::oak_sapling::installed() else {
-            return false;
-        };
         let mut rng = self
             .farm_random
             .unwrap_or_else(|| crate::farm::FarmRandom::new(self.seed));
-        let (ok, plan) = spec.bonemeal(
-            p,
-            &mut rng,
-            &|q: Pos| self.get(q.0, q.1, q.2),
-            self.min_y(),
-            self.max_y(),
-        );
+        let base = |q: Pos| self.get(q.0, q.1, q.2);
+        let (ok, plan) = if crate::birch_sapling::is_sapling(base(p)) {
+            let Ok(spec) = crate::birch_sapling::installed() else {
+                return false;
+            };
+            spec.bonemeal(p, &mut rng, &base, self.min_y(), self.max_y())
+        } else {
+            let Ok(spec) = crate::oak_sapling::installed() else {
+                return false;
+            };
+            spec.bonemeal(p, &mut rng, &base, self.min_y(), self.max_y())
+        };
         self.farm_random = Some(rng);
         if let Some((cells, hive)) = plan {
             if !self.apply_oak_feature(cells, hive) {
@@ -1871,7 +1874,17 @@ impl World {
                         self.spawn_drop((x, y + 1, z), stack);
                     }
                 } else if sapling(above) {
-                    self.spawn_drop((x, y + 1, z), ItemStack::new(OAK_SAPLING_ITEM, 1));
+                    self.spawn_drop(
+                        (x, y + 1, z),
+                        ItemStack::new(
+                            if crate::birch_sapling::is_sapling(above) {
+                                crate::birch_tree::SAPLING_ITEM
+                            } else {
+                                OAK_SAPLING_ITEM
+                            },
+                            1,
+                        ),
+                    );
                 } else if above == DANDELION || above == crate::oak_sapling::POPPY {
                     self.spawn_drop(
                         (x, y + 1, z),
@@ -2262,6 +2275,9 @@ impl World {
             DANDELION => return Some("dandelion".into()),
             b if b == crate::oak_sapling::POPPY => return Some("poppy".into()),
             SAPLING_STAGE0 | SAPLING_STAGE1 => return Some("oak_sapling".into()),
+            crate::birch_tree::SAPLING_0 | crate::birch_tree::SAPLING_1 => {
+                return Some("birch_sapling".into());
+            }
             b if farmland(b) => return Some(format!("farmland/{}", b - FARMLAND_START)),
             b if wheat(b) => return Some(format!("wheat/{}", b - WHEAT_START)),
             _ => {}
@@ -2829,6 +2845,7 @@ impl World {
                                 item,
                                 crate::birch_tree::LOG_Y
                                     | crate::birch_tree::LEAF_END
+                                    | crate::birch_tree::SAPLING_ITEM
                                     | OAK_SAPLING_ITEM
                                     | ICE_CRYSTAL_ITEM
                                     | crate::lichen::LICHEN_ITEM
@@ -3077,7 +3094,9 @@ impl World {
             h.block.1 + h.face.1,
             h.block.2 + h.face.2,
         );
-        let mut target = if held == crate::oak_sapling::POPPY_ITEM {
+        let mut target = if held == crate::birch_tree::SAPLING_ITEM {
+            crate::birch_tree::SAPLING_0
+        } else if held == crate::oak_sapling::POPPY_ITEM {
             crate::oak_sapling::POPPY
         } else if held == OAK_SAPLING_ITEM {
             SAPLING_STAGE0
@@ -3515,15 +3534,28 @@ impl World {
         let Some(raw) = light.raw_brightness(self, (p.0, p.1 + 1, p.2), dark)? else {
             return Ok(None);
         };
-        if let Some((cells, hive)) = crate::oak_sapling::random_growth(
-            crate::oak_sapling::installed()?,
-            p,
-            rng,
-            &|p: Pos| self.get(p.0, p.1, p.2),
-            raw,
-            self.min_y(),
-            self.max_y(),
-        ) {
+        let base = |p: Pos| self.get(p.0, p.1, p.2);
+        let plan = if crate::birch_sapling::is_sapling(base(p)) {
+            crate::birch_sapling::installed()?.random_growth(
+                p,
+                rng,
+                &base,
+                raw,
+                self.min_y(),
+                self.max_y(),
+            )
+        } else {
+            crate::oak_sapling::random_growth(
+                crate::oak_sapling::installed()?,
+                p,
+                rng,
+                &base,
+                raw,
+                self.min_y(),
+                self.max_y(),
+            )
+        };
+        if let Some((cells, hive)) = plan {
             if !self.apply_oak_feature(cells, hive) {
                 return Err("Source random sapling feature rejected its audited state plan".into());
             }
@@ -9870,5 +9902,117 @@ fn source_birch_mixed_leaf_tick_species_when_supplied() {
     std::fs::remove_file(path).unwrap();
     println!(
         "source_mixed_leaf_tick_cases={count} stale_other_species_noop=true same_position_distinct_species_ticks=true save_reopen_species_exact=true old_oak_tick_format_unchanged=true"
+    );
+}
+#[test]
+fn source_birch_sapling_native_runtime_when_supplied() {
+    let Ok(_) = std::env::var("XYO_BIRCH_SAPLING_REFERENCE") else {
+        return;
+    };
+    use crate::birch_tree as birch;
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    let a = (15, 111, 8);
+    for dx in -8..=8 {
+        for dz in -8..=8 {
+            w.set((a.0 + dx, a.1 - 1, a.2 + dz), GRASS);
+        }
+    }
+    let mut p = w.spawn();
+    p.x = 15.5;
+    p.y = 113.;
+    p.z = 8.5;
+    p.yaw = 0.;
+    p.pitch = -89.;
+    p.motion_position = None;
+    p.motion_velocity = None;
+    p.grounded = true;
+    p.selected = 0;
+    p.set_inventory_stack(27, ItemStack::new(birch::SAPLING_ITEM, 3));
+    assert!(w.interact_item(&mut p, true));
+    assert_eq!(w.get(a.0, a.1, a.2), birch::SAPLING_0);
+    assert_eq!(p.inventory_stack(27).count, 2);
+    w.set((a.0, a.1 - 1, a.2), AIR);
+    assert_eq!(w.get(a.0, a.1, a.2), AIR);
+    assert_eq!(
+        w.drops.last().unwrap().stack,
+        ItemStack::new(birch::SAPLING_ITEM, 1)
+    );
+    w.set((a.0, a.1 - 1, a.2), GRASS);
+    assert!(w.set(a, birch::SAPLING_1));
+    assert!(w.set((a.0, a.1 + 3, a.2), STONE));
+    p.x = 15.5;
+    p.y = 109.6;
+    p.z = 11.5;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    p.set_inventory_stack(
+        27,
+        ItemStack::new(crate::lichen_interactions::BONE_MEAL, 20),
+    );
+    w.farm_random = Some(crate::farm::FarmRandom::new(-31i64 as u64));
+    assert!(w.interact_item(&mut p, true));
+    assert_eq!(p.inventory_stack(27).count, 19);
+    assert_eq!(w.get(a.0, a.1, a.2), birch::SAPLING_1);
+    assert_eq!(w.farm_random.unwrap().random, 23607028676891);
+    let path =
+        std::env::temp_dir().join(format!("birch-sapling-native-{}.xyo", std::process::id()));
+    w.save(&path, &p).unwrap();
+    let (mut w, mut p) = World::restore(&path).unwrap();
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    assert_eq!(w.farm_random.unwrap().random, 23607028676891);
+    assert!(w.set((a.0, a.1 + 3, a.2), AIR));
+    assert!(w.interact_item(&mut p, true));
+    assert_eq!(p.inventory_stack(27).count, 18);
+    assert_eq!(w.get(a.0, a.1, a.2), birch::LOG_Y);
+    assert_eq!(w.farm_random.unwrap().random, 89638618968894);
+    w.save(&path, &p).unwrap();
+    let (r, _) = World::restore(&path).unwrap();
+    assert_eq!(r.get(a.0, a.1, a.2), birch::LOG_Y);
+    assert_eq!(r.farm_random, w.farm_random);
+    std::fs::remove_file(path).unwrap();
+    let dir = std::path::PathBuf::from(std::env::var("XYO_RUNTIME_LIGHT_PROFILES").unwrap());
+    let light = crate::lightblocks::LocalBlockLight::load(&dir).unwrap();
+    let mut seed = crate::farm::FarmRandom::new(-31i64 as u64);
+    let at = seed.position(0, 112, 0);
+    assert_eq!(seed.next_int(7), 0);
+    for (time, lit) in [(6000, false), (18000, false), (18000, true)] {
+        let mut v = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![STONE; 65],
+            },
+        );
+        v.stream(8., 8., 2);
+        v.clock.total = time;
+        v.set((at.0, at.1 - 1, at.2), GRASS);
+        v.set(at, birch::SAPLING_0);
+        if lit {
+            v.set((at.0 + 1, at.1 + 1, at.2), GLOWSTONE);
+        }
+        v.farm_random = Some(crate::farm::FarmRandom::new(-31i64 as u64));
+        v.advance_frozen_random_tick(&light).unwrap();
+        assert_eq!(
+            v.get(at.0, at.1, at.2),
+            if time == 6000 || lit {
+                birch::SAPLING_1
+            } else {
+                birch::SAPLING_0
+            }
+        );
+    }
+    println!(
+        "source_birch_actual_placement=true support_loss_birch_sapling_drop=true blocked_retry_bonemeal_actual_rightclick=true exact_rng_23607028676891_89638618968894=true save_reopen_exact=true source_random_day_dark_block_light_dispatch=true"
     );
 }

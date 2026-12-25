@@ -2901,5 +2901,25 @@
       "Native supported birch log/leaf states, exact source configured tree (diagnostic), water/decay, loot and species-specific scheduled ticks. Natural birch worldgen and birch sapling planting/growth deferred to next checkpoints.",
       "No bee AI or honey yet. Untouched Java worlds and XyoLauncher."
     ]
+  },
+  "sourceBirchSaplingGrowth": {
+    "checkpoint": "16.3-dev",
+    "verifiedExeSha256": "3C0199F6F0831299F92B35DEADFAFE7E3AB33D9F27A387F590588ECC95BA1BD9",
+    "nativeTests": 231,
+    "sourceBirchSaplingSelectorCases": 4096,
+    "sourceGrowthCases": 640,
+    "sourceGrowthChanges": 16266,
+    "sourceBoneMealCases": 768,
+    "sourceBoneMealAccepted": 640,
+    "sourceBoneMealChanges": 5270,
+    "sourceRandomLightCases": 512,
+    "sourceRetryAttempts": 19,
+    "sourceMinimumHeight": 5,
+    "sourceSupportProfiles": 592,
+    "runtimeProof": "normal_source_world=true diagnostic_platform=true source_birch_bonemeal_actual_right_click=true seed=190 item_consumed=1 source_flower_hive=true original_occupant_timers=396_78 hive_height=114 exact_rng=true exact_leaf_queue=true save_reopen_exact=true natural_birch_worldgen_deferred=true\n",
+    "limitations": [
+      "Original birch sapling two stages, placement/support, bone meal, retry, source night/block-light random tick verified. Natural birch forest worldgen separate.",
+      "Other sapling species and bee entity AI/honey incomplete. No user Java world or launcher change."
+    ]
   }
 }

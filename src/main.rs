@@ -1284,6 +1284,19 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_BIRCH_SAPLING_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            birch_sapling_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("birch-sapling-focused-pass.txt"), "PASS")
+                .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_BIRCH_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -12310,6 +12323,7 @@ unsafe fn pointed_gen_world_proof(
         Ok(())
     }
 }
+mod birch_sapling;
 mod birch_tree;
 mod client_light;
 mod decorators;
@@ -14608,6 +14622,129 @@ unsafe fn birch_world_proof(
         Renderer::capture(&dir.join("native-birch-hive-reopened.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-birch-proof.txt"),format!("normal_source_world=true diagnostic_feature_placement=true source_birch_feature_seed=7296 changed_cells=60 logs={logs} leaves={leaves} source_fixed_birch_tint=80a755 source_hive_occupants=117_348 exact_rng=true exact_leaf_queue=true save_reopen_exact=true natural_birch_worldgen_and_sapling_growth_deferred=true\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+unsafe fn birch_sapling_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::birch_tree as birch;
+        use crate::ore_feature::OreRandom;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, z) = (-381 * 16 + 15, -93 * 16 + 8);
+        let a = (x, 111, z);
+        let mut p = w.spawn();
+        p.x = x as f32 - 2.5;
+        p.y = 111.4;
+        p.z = z as f32 + 4.9;
+        p.yaw = 27.;
+        p.pitch = -18.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        p.selected = 0;
+        w.stream(p.x, p.z, 1);
+        for dx in -8..=8 {
+            for dz in -8..=8 {
+                for y in 111..=121 {
+                    w.set((x + dx, y, z + dz), AIR);
+                }
+                w.set((x + dx, 110, z + dz), GRASS);
+            }
+        }
+        assert!(w.set(a, birch::SAPLING_1));
+        assert!(w.set((x + 2, 111, z), DANDELION));
+        p.set_inventory_stack(27, ItemStack::new(crate::lichen_interactions::BONE_MEAL, 5));
+        w.farm_random = Some(crate::farm::FarmRandom::new(190));
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-birch-sapling-before-bonemeal.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        p.x = x as f32 + 0.5;
+        p.y = 109.6;
+        p.z = z as f32 + 3.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        assert!(
+            w.interact_item(&mut p, true),
+            "Actual source birch bone meal right-click"
+        );
+        assert_eq!(p.inventory_stack(27).count, 4);
+        let h = (x + 1, 114, z);
+        assert_eq!(w.get(h.0, h.1, h.2), crate::hive::NEST_SOUTH_EMPTY);
+        assert_eq!(w.get(a.0, a.1, a.2), birch::LOG_Y);
+        let expected = w
+            .generated_hives
+            .nests
+            .get(&h)
+            .ok_or("Missing birch source resident payload")?
+            .occupants
+            .iter()
+            .map(|o| (o.ticks_in_hive, o.min_ticks_in_hive))
+            .collect::<Vec<_>>();
+        assert_eq!(expected, vec![(396, 600), (78, 600)]);
+        assert_eq!(
+            w.farm_random.unwrap().clone().next_long() as i64,
+            -597625580253537215
+        );
+        p.x = x as f32 - 4.5;
+        p.y = 112.5;
+        p.z = z as f32 + 9.;
+        p.yaw = 25.;
+        p.pitch = -4.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-birch-sapling-after-bonemeal.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        w.flush_source_tree_runtime();
+        let queue = w.leaf_queue.clone();
+        let residents = w.generated_hives.clone();
+        let rng = w.farm_random;
+        let save = dir.join("birch-sapling-bonemeal-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 1);
+        assert_eq!(w.generated_hives, residents);
+        assert_eq!(w.leaf_queue, queue);
+        assert_eq!(w.farm_random, rng);
+        assert_eq!(w.get(h.0, h.1, h.2), crate::hive::NEST_SOUTH_EMPTY);
+        p.x = h.0 as f32 + 0.5;
+        p.y = h.1 as f32 + 0.5 - 1.62;
+        p.z = h.2 as f32 + 4.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-birch-sapling-hive-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-birch-sapling-proof.txt"),"normal_source_world=true diagnostic_platform=true source_birch_bonemeal_actual_right_click=true seed=190 item_consumed=1 source_flower_hive=true original_occupant_timers=396_78 hive_height=114 exact_rng=true exact_leaf_queue=true save_reopen_exact=true natural_birch_worldgen_deferred=true\n").map_err(|e|e.to_string())?;
         Ok(())
     }
 }
