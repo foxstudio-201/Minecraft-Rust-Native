@@ -3110,5 +3110,19 @@
     "limitations": [
       "Player correct-for-drops gate for pointed dripstone, tall grass, fern and large fern; noncube crack rendering and shears special-case patch are separate, not part of this scope."
     ]
+  },
+  "sourceShearsHarvestCorrectness": {
+    "checkpoint": "17.4.2-dev",
+    "verifiedExeSha256": "E0CFE8DD2E1FD7223F4AF9B0C75A6698D92B4F59FC1D0662687FF177C3145232",
+    "nativeTests": 271,
+    "sourceProfiles": 8,
+    "sourceActualBreaks": 20,
+    "deterministicDrops": 16,
+    "randomLootClass": 4,
+    "wearMatches": 20,
+    "runtimeProof": "normal_source_world=true isolated_diagnostic_cavity=true source_seed=2641 actual_client_calls=true no_full_plant_offset_parity_claim=true\nkind=iron-wrong-tool calls=302 wear=1 drop=None\nkind=diamond-wrong-tool calls=302 wear=1 drop=None\nkind=deepslate-diamond-wrong-tool calls=451 wear=1 drop=None\nkind=grass calls=1 wear=1 drop=Some(21)\nkind=diamond-correct-control calls=16 wear=1 drop=Some(225)\nsource_save_reopen=true\n",
+    "limitations": [
+      "Shears wrong-tool mining and no-drop behavior on three ores, self-drop of short grass, and iron pick control; wear1 per source. Noncube crack and plant offset remain separate."
+    ]
   }
 }

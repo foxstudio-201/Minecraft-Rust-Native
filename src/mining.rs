@@ -425,7 +425,7 @@ fn random_schema(r: &mut Reference, b: NativeId) -> Option<bool> {
                         && m[3]["type"] == "minecraft:explosion_decay"
                 }
                 SHORT_GRASS => {
-                    a["children"][0]["condition"] == "minecraft:tool/can_shear"
+                    a["children"][0]["condition"] == "minecraft:tool/can_shear" && a["children"][0]["name"] == "minecraft:short_grass"
                         && x["name"] == "minecraft:wheat_seeds"
                         && x["condition"]["type"] == "minecraft:random_chance"
                         && x["condition"]["chance"] == 0.125
@@ -720,7 +720,7 @@ impl Loot {
     pub fn tool_drops_for(&self, b: NativeId, id: NativeId) -> Option<&[ItemStack]> {
  if let Some(p)=crate::lichen::profile(b){return Some(if id==crate::lichen::SHEARS{crate::lichen::loot(p.mask)}else{&[]})}
  if crate::pointed::profile(b).is_some()||b==crate::ice_block::BLOCK{return self.drops(b)}
- if id==crate::lichen::SHEARS{return if b==crate::dripstone::BLOCK{Some(&[])}else{None}} // unverified source shears behavior on non-lichen is not silently replaced
+ if id==crate::lichen::SHEARS{return if matches!(b,crate::dripstone::BLOCK|IRON_ORE|DIAMOND_ORE|DEEPSLATE_DIAMOND_ORE){Some(&[])}else{None}} // unverified source shears behavior on non-lichen is not silently replaced
         if shovel(id){return self.by_shovel.get(&b)?.as_deref()}
         if id == WOODEN_HOE {
             return self.drops(b);
@@ -853,13 +853,14 @@ impl Controller {
             self.abort();
             return false;
         }
-        let random = loot.random.contains(&canonical_state)
+        let short_sheared=state==SHORT_GRASS&&selected.id==crate::lichen::SHEARS;if short_sheared&&!loot.random.contains(&SHORT_GRASS){self.abort();return false;}
+        let random = !short_sheared && loot.random.contains(&canonical_state)
             && (if deep_ore_name(state).is_some() {
                 correct_deep
             } else {
                 state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
             });
-        let Some(items) = (if flower || tall || large_fern || fern || copper || random || leaf || wheat || decorator {
+        let Some(items) = (if flower || tall || large_fern || fern || copper || random || leaf || wheat || decorator || short_sheared {
             Some(&[][..])
         } else if tool_item(selected.id) {
             loot.tool_drops_for(state, selected.id)
@@ -901,11 +902,11 @@ impl Controller {
             },
         );
         if done {
-            if tall_items.id!=AIR{w.spawn_drop(pos,tall_items);}if decorator{let drop=crate::decorators::drop(state,selected.id==crate::lichen::SHEARS);if drop.id!=AIR{w.spawn_drop(pos,drop);}}
+            if short_sheared{w.spawn_drop(pos,ItemStack::new(SHORT_GRASS,1));}if tall_items.id!=AIR{w.spawn_drop(pos,tall_items);}if decorator{let drop=crate::decorators::drop(state,selected.id==crate::lichen::SHEARS);if drop.id!=AIR{w.spawn_drop(pos,drop);}}
             if tool_item(selected.id) {
                 p.set_inventory_stack(
                     27 + p.selected,
-                    crate::tool::after_mining(selected, if (tall||large_fern||fern)&&selected.id==crate::lichen::SHEARS{1.}else{hardness(name).unwrap().0}),
+                    crate::tool::after_mining(selected, if (tall||large_fern||fern||short_sheared)&&selected.id==crate::lichen::SHEARS{1.}else{hardness(name).unwrap().0}),
                 );
             }
             if wheat {
