@@ -2878,5 +2878,28 @@
       "Original Minecraft day/weather sky light, local skylight and block light applied to native oak sapling random ticks. Native scheduler covers supported callbacks, not complete vanilla server.",
       "Other tree species, biome decorators and bee AI/honey remain incomplete. No user Java world or launcher changes."
     ]
+  },
+  "sourceBirchTreeFeature": {
+    "checkpoint": "16.2-dev",
+    "verifiedExeSha256": "ABA3392CC5F42084B7F1BAB7AE7EA79F3D94A1D9C47070800B87F6998CF9923D",
+    "nativeTests": 225,
+    "sourceBirchFeatureCases": 1008,
+    "sourceBirchFeatureChanges": 45331,
+    "sourcePositiveHiveCases": 48,
+    "sourcePositiveHiveChanges": 3108,
+    "sourceLeafLootCases": 3072,
+    "sourceLeafStates": 28,
+    "sourceLeafDistanceCases": 1176,
+    "sourceLeafPlacementCases": 36,
+    "sourceLeafDecayCases": 28,
+    "sourceShearsCases": 28,
+    "sourceMixedLeafTickCases": 16,
+    "sourceProfileStates": 592,
+    "fixedTint": "80a755",
+    "runtimeProof": "normal_source_world=true diagnostic_feature_placement=true source_birch_feature_seed=7296 changed_cells=60 logs=5 leaves=53 source_fixed_birch_tint=80a755 source_hive_occupants=117_348 exact_rng=true exact_leaf_queue=true save_reopen_exact=true natural_birch_worldgen_and_sapling_growth_deferred=true\n",
+    "limitations": [
+      "Native supported birch log/leaf states, exact source configured tree (diagnostic), water/decay, loot and species-specific scheduled ticks. Natural birch worldgen and birch sapling planting/growth deferred to next checkpoints.",
+      "No bee AI or honey yet. Untouched Java worlds and XyoLauncher."
+    ]
   }
 }

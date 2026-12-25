@@ -1284,6 +1284,18 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg
             .proof
             .as_ref()
+            .filter(|_| std::env::var_os("XYO_BIRCH_ONLY_QA").is_some())
+        {
+            let env = env_source.as_ref().ok_or("Source environment missing")?;
+            let sky = sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon = moon_source.as_ref().ok_or("Source moon missing")?;
+            birch_world_proof(&cfg, &mut renderer, dir, env, sky, moon)?;
+            fs::write(dir.join("birch-focused-pass.txt"), "PASS").map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        if let Some(dir) = cfg
+            .proof
+            .as_ref()
             .filter(|_| std::env::var_os("XYO_SAPLING_RANDOM_ONLY_QA").is_some())
         {
             let env = env_source.as_ref().ok_or("Source environment missing")?;
@@ -12298,6 +12310,7 @@ unsafe fn pointed_gen_world_proof(
         Ok(())
     }
 }
+mod birch_tree;
 mod client_light;
 mod decorators;
 mod fern;
@@ -14272,6 +14285,7 @@ unsafe fn sapling_world_proof(
             Renderer::capture(&dir.join(format!("native-source-catalog-row-{row}.bmp")),1280,720).map_err(|e|e.to_string())?;
         }
 
+
         p.x = x as f32 + 0.5;
         p.y = 109.6;
         p.z = z as f32 + 3.5;
@@ -14318,6 +14332,7 @@ unsafe fn sapling_world_proof(
         renderer.draw_survival_inventory(&baseline,1280,720,(0,0),ItemStack::EMPTY);
         ui.draw_survival_text(&baseline,1280,720,(0,0),ItemStack::EMPTY);
         Renderer::capture(&dir.join("native-sapling-inventory-after-baseline-one.bmp"),1280,720).map_err(|e|e.to_string())?;
+
         w.flush_source_tree_runtime();
         let queue = w.leaf_queue.clone();
         let residents = w.generated_hives.clone();
@@ -14487,6 +14502,112 @@ unsafe fn sapling_random_world_proof(
         )
         .map_err(|e| e.to_string())?;
         fs::write(dir.join("native-sapling-random-proof.txt"),format!("normal_source_world=true actual_source_random_scheduler=true diagnostic_platform=true source_seed={seed} daylight_growth=true midnight_dark_no_growth=true midnight_block_light_growth=true raw_light_threshold_9=true weather_tick_before_growth=true save_reopen_exact=true samples={samples:?}\n")).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+unsafe fn birch_world_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        use crate::birch_tree as birch;
+        use crate::ore_feature::OreRandom;
+        let jar = cfg
+            .reference
+            .clone()
+            .or_else(assets::default_reference)
+            .ok_or("Original birch source missing")?;
+        let mut reference = assets::Reference::open(&jar, cfg.assets_root.as_deref(), &[])?;
+        let spec = birch::BirchSpec::load(&mut reference)?;
+        let mut w = new_normal_world(cfg, 2641)?;
+        let (x, y, z) = (-381 * 16 + 15, 111, -93 * 16 + 8);
+        let a = (x, y, z);
+        let mut p = w.spawn();
+        p.x = x as f32 - 3.5;
+        p.y = y as f32 + 2.5;
+        p.z = z as f32 + 8.5;
+        p.yaw = 25.;
+        p.pitch = -5.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(p.x, p.z, 1);
+        for dx in -5..=5 {
+            for dz in -5..=5 {
+                for dy in 0..=15 {
+                    w.set((x + dx, y + dy, z + dz), AIR);
+                }
+                w.set((x + dx, y - 1, z + dz), GRASS);
+            }
+        }
+        let mut rng = crate::ore_feature::DecorationRandom::new(7296);
+        let (cells, hive) = spec
+            .place(
+                birch::Variant::BeeBirch,
+                a,
+                &mut rng,
+                &|q: Pos| w.get(q.0, q.1, q.2),
+                w.min_y(),
+                w.max_y(),
+            )
+            .ok_or("Source birch feature did not place")?;
+        assert_eq!(rng.next_long() as i64, -8002468449448649789);
+        let h = hive.as_ref().ok_or("Source positive birch hive missing")?;
+        let pos = h.pos;
+        assert_eq!(pos, (x + 1, y + 1, z));
+        assert_eq!(h.occupied_ticks, vec![(117, 600), (348, 600)]);
+        let logs = cells.values().filter(|&&b| birch::log(b)).count();
+        let leaves = cells
+            .values()
+            .filter(|&&b| birch::leaf_profile(b).is_some())
+            .count();
+        assert_eq!(
+            cells
+                .iter()
+                .filter(|&(q, b)| w.get(q.0, q.1, q.2) != *b)
+                .count(),
+            60
+        );
+        assert!(w.apply_oak_feature(cells.clone(), hive));
+        assert!(w.generated_hives.nests.contains_key(&pos));
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-birch-source-tree.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        w.flush_source_tree_runtime();
+        let leaf_queue = w.leaf_queue.clone();
+        let payload = w.generated_hives.clone();
+        let path = dir.join("birch-source-tree-isolated.xyo");
+        w.save(&path, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&path, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 1);
+        for (q, b) in cells {
+            assert_eq!(w.get(q.0, q.1, q.2), b)
+        }
+        assert_eq!(w.leaf_queue, leaf_queue);
+        assert_eq!(w.generated_hives, payload);
+        p.x = pos.0 as f32 + 0.5;
+        p.y = pos.1 as f32 + 0.5 - 1.62;
+        p.z = pos.2 as f32 + 4.5;
+        p.yaw = 0.;
+        p.pitch = 0.;
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(&dir.join("native-birch-hive-reopened.bmp"), 1280, 720)
+            .map_err(|e| e.to_string())?;
+        fs::write(dir.join("native-birch-proof.txt"),format!("normal_source_world=true diagnostic_feature_placement=true source_birch_feature_seed=7296 changed_cells=60 logs={logs} leaves={leaves} source_fixed_birch_tint=80a755 source_hive_occupants=117_348 exact_rng=true exact_leaf_queue=true save_reopen_exact=true natural_birch_worldgen_and_sapling_growth_deferred=true\n")).map_err(|e|e.to_string())?;
         Ok(())
     }
 }

@@ -22,7 +22,7 @@ pub(crate) fn item_id(name: &str) -> Option<NativeId> {
         "flint" => Some(FLINT),
         "glowstone_dust" => Some(GLOWSTONE_DUST),
         "wheat_seeds" => Some(WHEAT_SEEDS),
-        "oak_sapling" => Some(OAK_SAPLING_ITEM),"poppy"=>Some(crate::oak_sapling::POPPY_ITEM),
+        "birch_log"=>Some(crate::birch_tree::LOG_Y),"birch_leaves"=>Some(crate::birch_tree::LEAF_END),"birch_sapling"=>Some(crate::birch_tree::SAPLING_ITEM),"oak_sapling" => Some(OAK_SAPLING_ITEM),"poppy"=>Some(crate::oak_sapling::POPPY_ITEM),
         "wooden_hoe" => Some(WOODEN_HOE),
         "wheat" => Some(WHEAT_ITEM),
         "copper_ingot" => Some(COPPER_INGOT),

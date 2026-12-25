@@ -1632,9 +1632,20 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain([crate::dripstone::BLOCK])
         .chain(crate::snowy::STATES)
         .chain([crate::ice_block::BLOCK])
+        .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
+        .chain([crate::birch_tree::LEAF_END])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
-        let variants = source_cube(r, b, &mut tile_keys, grass)?;
+        let variants = source_cube(
+            r,
+            b,
+            &mut tile_keys,
+            if crate::birch_tree::leaf_profile(b).is_some() {
+                [128, 167, 85]
+            } else {
+                grass
+            },
+        )?;
         report.push_str(&format!(
             "generic_cube={key} alternatives={} model_source=blockstate_json\n",
             variants.len()

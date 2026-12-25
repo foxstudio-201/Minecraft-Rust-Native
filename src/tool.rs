@@ -37,8 +37,8 @@ pub fn profile(name: &str) -> Option<(f32, bool)> {
         "ice"=>Some((2.0,true)),"grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((2.0f32, true)),
-        "oak_log" => Some((1.0f32, true)),
-        "oak_leaves" => Some((1.0f32, true)),
+        "oak_log"|"birch_log" => Some((1.0f32, true)),
+        "oak_leaves"|"birch_leaves" => Some((1.0f32, true)),
         "sand" => Some((1.0f32, true)),
         "oak_planks" => Some((1.0f32, true)),
         "bedrock" => Some((1.0f32, true)),
@@ -282,7 +282,7 @@ pub fn verify_for(path: &Path, loot: &crate::mining::Loot, id: NativeId) -> Resu
 
 pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
- if local=="oak_leaves"&&id==crate::lichen::SHEARS{return Some((15.0,true))}if local=="vine"&&id==crate::lichen::SHEARS{return Some((2.0,true))}if matches!(local,"vine"|"brown_mushroom"|"red_mushroom"){return Some((1.0,true))}if matches!(local,"tall_grass"|"fern"|"large_fern"){return Some((1.0,false))}
+ if matches!(local,"oak_leaves"|"birch_leaves")&&id==crate::lichen::SHEARS{return Some((15.0,true))}if local=="vine"&&id==crate::lichen::SHEARS{return Some((2.0,true))}if matches!(local,"vine"|"brown_mushroom"|"red_mushroom"){return Some((1.0,true))}if matches!(local,"tall_grass"|"fern"|"large_fern"){return Some((1.0,false))}
  if local=="ice"{return Some((match id{WOODEN_PICKAXE=>2.,STONE_PICKAXE=>4.,IRON_PICKAXE=>6.,_=>1.},true))}
  if local=="glow_lichen"{return Some((if id==crate::lichen::SHEARS{2.}else{1.},true))}
  if local=="dripstone_block"||local=="pointed_dripstone"{return Some(match id{WOODEN_PICKAXE=>(2.,true),STONE_PICKAXE=>(4.,true),IRON_PICKAXE=>(6.,true),_=>(1.,false)})}
@@ -345,7 +345,7 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     if id == WOODEN_HOE {
         return crate::mining::hardness(name).map(|(_, c)| {
             (
-                if name.strip_prefix("minecraft:").unwrap_or(name) == "oak_leaves" {
+                if matches!(name.strip_prefix("minecraft:").unwrap_or(name),"oak_leaves"|"birch_leaves") {
                     2.
                 } else {
                     1.
@@ -391,8 +391,8 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         "ice"=>Some((4.0,true)),"grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((4.0f32, true)),
-        "oak_log" => Some((1.0f32, true)),
-        "oak_leaves" => Some((1.0f32, true)),
+        "oak_log"|"birch_log" => Some((1.0f32, true)),
+        "oak_leaves"|"birch_leaves" => Some((1.0f32, true)),
         "sand" => Some((1.0f32, true)),
         "oak_planks" => Some((1.0f32, true)),
         "bedrock" => Some((1.0f32, true)),

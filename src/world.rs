@@ -128,6 +128,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::decorators::is_decorator(b)
         || crate::hive::profile(b).is_some()
         || b == crate::oak_sapling::POPPY
+        || crate::birch_tree::log(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -151,6 +152,8 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain(crate::decorators::VINE_START..=crate::decorators::VINE_END)
         .chain(crate::hive::START..=crate::hive::END)
         .chain([crate::oak_sapling::POPPY])
+        .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
+        .chain(crate::birch_tree::LEAF_START..=crate::birch_tree::LEAF_END)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -327,6 +330,15 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
     FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
+    if crate::birch_tree::leaf_profile(b).is_some() {
+        return Some("cube/birch_leaves".into());
+    }
+    if crate::birch_tree::log(b) {
+        return Some(format!(
+            "cube/birch_log/axis={}",
+            ["x", "y", "z"][(b - crate::birch_tree::LOG_X) as usize]
+        ));
+    }
     match b {
         crate::ice_block::BLOCK | crate::ice_block::ITEM => Some("cube/ice".into()),
         crate::dripstone::BLOCK | crate::dripstone::ITEM => Some("cube/dripstone_block".into()),
@@ -426,7 +438,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 138] = [
+pub const CATALOG: [NativeId; 141] = [
     GRASS,
     DIRT,
     STONE,
@@ -565,6 +577,9 @@ pub const CATALOG: [NativeId; 138] = [
     crate::decorators::BROWN_ITEM,
     crate::decorators::RED_ITEM,
     crate::oak_sapling::POPPY_ITEM,
+    crate::birch_tree::LOG_Y,
+    crate::birch_tree::LEAF_END,
+    crate::birch_tree::SAPLING_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -1697,7 +1712,8 @@ impl World {
             }
         }
         for p in requests {
-            self.leaf_queue.schedule(p);
+            let b = self.get(p.0, p.1, p.2);
+            self.leaf_queue.schedule_for(p, b);
         }
         if let Some(h) = hive {
             assert!(self.generated_hives.insert(&h));
@@ -1775,7 +1791,7 @@ impl World {
             let id = self.get(v.0, v.1, v.2);
             if let Some(leaf) = crate::oak_leaves::profile(id) {
                 if crate::oak_leaves::needs_tick(leaf, crate::oak_leaves::neighbor_distance(b)) {
-                    self.leaf_queue.schedule(v);
+                    self.leaf_queue.schedule_for(v, id);
                 }
                 if leaf.wet {
                     self.schedule_fluid(v, crate::fluid::FluidKind::Water);
@@ -2811,7 +2827,9 @@ impl World {
                         || item >= 200
                             && !matches!(
                                 item,
-                                OAK_SAPLING_ITEM
+                                crate::birch_tree::LOG_Y
+                                    | crate::birch_tree::LEAF_END
+                                    | OAK_SAPLING_ITEM
                                     | ICE_CRYSTAL_ITEM
                                     | crate::lichen::LICHEN_ITEM
                                     | crate::dripstone::ITEM
@@ -3011,8 +3029,8 @@ impl World {
         if crate::decorators::item(held) {
             return crate::decorators::place(self, p, h.block, h.face, held);
         }
-        if held == LEAVES {
-            return crate::oak_leaves::place(self, h.block, h.face);
+        if held == LEAVES || held == crate::birch_tree::LEAF_END {
+            return crate::oak_leaves::place_species(self, h.block, h.face, held);
         }
         if held == crate::ice_block::ITEM {
             return crate::ice_block::place(self, p, h.block, h.face);
@@ -3085,6 +3103,15 @@ impl World {
                     target = SLAB_TOP;
                 }
             }
+        }
+        if held == crate::birch_tree::LOG_Y {
+            target = if h.face.0 != 0 {
+                crate::birch_tree::LOG_X
+            } else if h.face.2 != 0 {
+                crate::birch_tree::LOG_Z
+            } else {
+                crate::birch_tree::LOG_Y
+            };
         }
         if held == LOG {
             target = if h.face.0 != 0 {
@@ -3187,6 +3214,22 @@ impl World {
         });
         crate::farm::wheat_roll(b, rng)
     }
+    pub fn leaf_loot_for(&mut self, b: NativeId) -> Vec<ItemStack> {
+        if crate::birch_tree::leaf_profile(b).is_some() {
+            let seed = self.seed;
+            let rng = self
+                .random_loot
+                .entry(crate::birch_tree::LEAF_END)
+                .or_insert_with(|| {
+                    crate::worldgen::Xoroshiro::keyed_sequence(
+                        seed,
+                        "minecraft:blocks/birch_leaves",
+                    )
+                });
+            return crate::birch_tree::loot_roll(rng);
+        }
+        self.leaf_loot()
+    }
     pub fn leaf_loot(&mut self) -> Vec<ItemStack> {
         let seed = self.seed;
         let rng = self.random_loot.entry(LEAVES).or_insert_with(|| {
@@ -3271,9 +3314,12 @@ impl World {
         }
         let ready = self
             .leaf_queue
-            .begin_tick(|p| self.chunks.contains_key(&Self::key(p.0, p.2)));
-        for p in ready {
+            .begin_tick_species(|p| self.chunks.contains_key(&Self::key(p.0, p.2)));
+        for (p, kind) in ready {
             let b = self.get(p.0, p.1, p.2);
+            if crate::oak_leaves::species(b) != Some(kind) {
+                continue;
+            }
             if let Some(s) = crate::oak_leaves::profile(b) {
                 let next = crate::oak_leaves::source_distance(
                     s,
@@ -3281,18 +3327,19 @@ impl World {
                         crate::oak_leaves::neighbor_distance(self.get(p.0 + x, p.1 + y, p.2 + z))
                     }),
                 );
-                self.set(p, crate::oak_leaves::id(next));
+                self.set(p, crate::oak_leaves::id_for(b, next));
             }
         }
     }
     pub fn decay_leaf_at(&mut self, p: Pos) -> bool {
-        let Some(s) = crate::oak_leaves::profile(self.get(p.0, p.1, p.2)) else {
+        let old = self.get(p.0, p.1, p.2);
+        let Some(s) = crate::oak_leaves::profile(old) else {
             return false;
         };
         if !crate::oak_leaves::decaying(s) {
             return false;
         }
-        let items = self.leaf_loot();
+        let items = self.leaf_loot_for(old);
         if self.set(p, crate::oak_leaves::removal(s)) {
             for i in items {
                 self.spawn_drop(p, i);
@@ -5692,7 +5739,7 @@ impl World {
                     .ok_or_else(invalid)?
                     .split_whitespace()
                     .collect::<Vec<_>>();
-                if v.len() != 6 || v[0] != "leaf_tick" {
+                if !(v.len() == 6 || v.len() == 7) || v[0] != "leaf_tick" {
                     return Err(invalid());
                 }
                 let p = (
@@ -5702,10 +5749,15 @@ impl World {
                 );
                 let due = v[4].parse().map_err(|_| invalid())?;
                 let seq = v[5].parse().map_err(|_| invalid())?;
+                let kind = if v.len() == 7 {
+                    v[6].parse().map_err(|_| invalid())?
+                } else {
+                    LEAVES
+                };
                 if p.0.unsigned_abs() > 30_000_000
                     || p.2.unsigned_abs() > 30_000_000
                     || !(w.min_y()..w.max_y()).contains(&p.1)
-                    || !w.leaf_queue.insert_loaded(p, due, seq)
+                    || !w.leaf_queue.insert_loaded_species(p, due, seq, kind)
                 {
                     return Err(invalid());
                 }
@@ -9609,5 +9661,214 @@ fn source_plains_tree_world_runtime_when_supplied() {
         "source_v24_natural_tree_changed_states={delta} v23_border_preserved_cells={cells} pending_leaf_requests_dedup={} leaf_tracking={} pending_and_scheduled_save_reopen_exact=true",
         queue.seq,
         queue.tracked.len()
+    );
+}
+#[test]
+fn source_birch_native_lifecycle_when_supplied() {
+    let Ok(_) = std::env::var("XYO_BIRCH_REFERENCE") else {
+        return;
+    };
+    use crate::{birch_tree as birch, oak_leaves as leaf};
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let loot = crate::mining::Loot::load(&mut r);
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    let dry = (15, 111, 8);
+    let wet = (16, 111, 8);
+    let log = (14, 111, 8);
+    assert!(w.set(dry, birch::LEAF_END));
+    assert!(w.set(
+        wet,
+        birch::leaf_id(leaf::Leaf {
+            distance: 7,
+            persistent: false,
+            wet: true
+        })
+    ));
+    assert!(w.set(log, birch::LOG_Y));
+    let p = w.spawn();
+    let path =
+        std::env::temp_dir().join(format!("source-birch-leaf-seam-{}.xyo", std::process::id()));
+    w.save(&path, &p).unwrap();
+    let (mut w, mut p) = World::restore(&path).unwrap();
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    w.advance_leaf_tick();
+    assert_eq!(
+        birch::leaf_profile(w.get(dry.0, dry.1, dry.2))
+            .unwrap()
+            .distance,
+        1
+    );
+    w.advance_leaf_tick();
+    assert_eq!(
+        birch::leaf_profile(w.get(wet.0, wet.1, wet.2)).unwrap(),
+        leaf::Leaf {
+            distance: 2,
+            persistent: false,
+            wet: true
+        }
+    );
+    assert!(w.set(log, AIR));
+    for _ in 0..20 {
+        w.advance_leaf_tick()
+    }
+    assert!(w.decay_leaf_at(dry));
+    assert!(w.decay_leaf_at(wet));
+    assert_eq!(w.get(dry.0, dry.1, dry.2), AIR);
+    assert_eq!(w.get(wet.0, wet.1, wet.2), WATER_START);
+    let before = w.random_loot.get(&birch::LEAF_END).unwrap().words();
+    assert!(!w.random_loot.contains_key(&LEAVES));
+    w.save(&path, &p).unwrap();
+    let (mut w, mut p) = World::restore(&path).unwrap();
+    assert_eq!(w.random_loot.get(&birch::LEAF_END).unwrap().words(), before);
+    w.load_chunk((0, 0));
+    let pick = (8, 111, 8);
+    w.set((8, 110, 8), STONE);
+    w.set((9, 111, 8), birch::LOG_Y);
+    p.selected = 0;
+    p.hotbar[0] = birch::LEAF_END;
+    p.hotbar_counts[0] = 2;
+    p.x = 8.5;
+    p.y = 113.;
+    p.z = 8.5;
+    p.yaw = 0.;
+    p.pitch = -89.;
+    assert!(
+        w.interact_item(&mut p, true),
+        "Actual birch leaf right click"
+    );
+    assert_eq!(p.hotbar_counts[0], 1);
+    assert_eq!(
+        birch::leaf_profile(w.get(8, 111, 8)).unwrap(),
+        leaf::Leaf {
+            distance: 1,
+            persistent: true,
+            wet: false
+        }
+    );
+    w.set((9, 111, 8), AIR);
+    w.advance_leaf_tick();
+    assert!(!w.decay_leaf_at(pick));
+    w.drops.clear();
+    p.x = 8.5;
+    p.y = 111.5 - 1.62;
+    p.z = 12.;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    p.grounded = true;
+    p.set_inventory_stack(27, ItemStack::new(crate::lichen::SHEARS, 1));
+    let mut mining = crate::mining::Controller::default();
+    assert!(mining.tick(&mut w, &mut p, true, &loot));
+    assert_eq!(p.inventory_stack(27).damage, 1);
+    assert_eq!(
+        w.drops
+            .iter()
+            .map(|d| {
+                assert_eq!(d.stack.id, birch::LEAF_END);
+                d.stack.count as usize
+            })
+            .sum::<usize>(),
+        1
+    );
+    assert_eq!(w.random_loot.get(&birch::LEAF_END).unwrap().words(), before);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "birch_native_cross_chunk_leaf_queue=true dry_decay_air=true wet_decay_water=true species_separate_loot_rng=true save_reopen_exact=true right_click_persistent=true shears_yield_birch=true shears_damage=1 no_loot_rng_consumption=true"
+    );
+}
+#[test]
+fn source_birch_mixed_leaf_tick_species_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_BIRCH_REFERENCE") else {
+        return;
+    };
+    use crate::{birch_tree as birch, oak_leaves as leaf};
+    let parse = |s: &str| {
+        if s.contains("birch_leaves") {
+            Some(birch::leaf_id(leaf::parse_key(
+                &s.replace("birch_leaves", "oak_leaves"),
+            )?))
+        } else {
+            leaf::parse_key(s).map(leaf::id)
+        }
+    };
+    let mut count = 0;
+    let target = (8, 111, 8);
+    let neighbor = (7, 111, 8);
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    for l in std::fs::read_to_string(std::path::Path::new(&dir).join("source-mixed-leaf-tick.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        let a = parse(v[1]).unwrap();
+        let b = if v[3].contains("birch_log") {
+            birch::LOG_Y
+        } else if v[3].contains("oak_log") {
+            LOG
+        } else {
+            parse(v[3]).unwrap()
+        };
+        let current = if v[2].contains("birch") {
+            birch::LEAF_END
+        } else {
+            LEAVES
+        };
+        w.set(neighbor, b);
+        w.set(target, a);
+        w.leaf_queue = Default::default();
+        w.leaf_queue.schedule_for(target, current);
+        w.advance_leaf_tick();
+        assert_eq!(
+            w.get(target.0, target.1, target.2),
+            parse(v[4]).unwrap(),
+            "{l}"
+        );
+        count += 1;
+    }
+    assert_eq!(count, 16);
+    w.set(neighbor, LOG);
+    w.set(target, birch::LEAF_END);
+    w.leaf_queue = Default::default();
+    w.leaf_queue.track(target, birch::LEAF_END);
+    w.leaf_queue.schedule_for(target, LEAVES);
+    w.leaf_queue.schedule_for(target, birch::LEAF_END);
+    w.leaf_queue.schedule_for(target, birch::LEAF_END);
+    assert_eq!(w.leaf_queue.seq, 2);
+    let before = w.leaf_queue.clone();
+    let path = std::env::temp_dir().join(format!("mixed-leaf-{}.xyo", std::process::id()));
+    let p = w.spawn();
+    w.save(&path, &p).unwrap();
+    let (mut r, _) = World::restore(&path).unwrap();
+    r.load_chunk((0, 0));
+    assert_eq!(r.leaf_queue, before);
+    r.advance_leaf_tick();
+    assert_eq!(
+        birch::leaf_profile(r.get(target.0, target.1, target.2))
+            .unwrap()
+            .distance,
+        1
+    );
+    assert!(r.leaf_queue.is_empty());
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_mixed_leaf_tick_cases={count} stale_other_species_noop=true same_position_distinct_species_ticks=true save_reopen_species_exact=true old_oak_tick_format_unchanged=true"
     );
 }
