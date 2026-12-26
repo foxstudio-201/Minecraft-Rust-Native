@@ -1010,6 +1010,7 @@ impl PlayerPose {
 pub struct Player {
     pub death_view: crate::death_camera::DeathView,
     pub death_camera_previous_position: Option<[f64;3]>,
+    pub void_damage: crate::void_source::IsolatedVoidCooldown,
     pub death_cause: crate::death_rule::Cause,
     pub motion_position: Option<[f64; 3]>,
     pub motion_velocity: Option<[f64; 3]>,
@@ -2306,6 +2307,7 @@ impl World {
                         return Player {
                             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                             death_cause: crate::death_rule::Cause::Unknown,
+                            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                             motion_position: None,
                             motion_velocity: None,
                             jump_delay: 0,
@@ -2345,6 +2347,7 @@ impl World {
         Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -2721,11 +2724,27 @@ impl World {
         shift: bool,
         authoritative: bool,
     ) {
+        self.travel_tick_controls_with_regen(p,forward,side,jump,sprint,shift,authoritative,true);
+    }
+    pub fn travel_tick_controls_with_regen(
+        &self,
+        p: &mut Player,
+        forward: f32,
+        side: f32,
+        jump: bool,
+        sprint: bool,
+        shift: bool,
+        authoritative: bool,
+        regen: bool,
+    ) {
         if p.health <= 0. {
             return;
         }
         let sprint = sprint && p.food > 6;
         let pos = p.physical_position();
+        if authoritative {let prior_hurt=p.void_damage.hurt;let hit=p.void_damage.observe_server_tick(self.min_y(),pos[1],&mut p.health);if hit{p.death_view.hurt_duration=10;p.death_view.hurt_dir=0.;}if hit||prior_hurt>0{p.death_view.hurt_time=p.void_damage.hurt as u8;}if hit&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Void;p.death_view.death_time=1;p.death_camera_previous_position=Some(pos);}}
+        // Source LivingEntity.aiStep isImmobile zeros movement axes and jump on the same lethal pre-tick.
+        let (forward,side,jump)=if p.health<=0.{(0.,0.,false)}else{(forward,side,jump)};
         let mut state = crate::travel::Travel {
             pos,
             velocity: p.motion_velocity.unwrap_or([0.; 3]),
@@ -2863,15 +2882,13 @@ impl World {
             timer: p.food_timer,
             health: p.health,
         };
-        food.tick("NORMAL");
+        food.tick_with_regen("NORMAL",regen);
         p.food = food.food;
         p.saturation = food.saturation;
         p.exhaustion = food.exhaustion;
         p.food_timer = food.timer;
         let hp=p.health;p.health = food.health;if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Starve;}
-        if p.y < self.min_y() as f32 - 5. {
-            *p = self.spawn();
-        }
+        // Source Entity.checkBelowWorld pre-movement no teleport.
     }
     // Actual original LivingEntity.aiStep suppresses dead player input but still
     // travels on the authoritative client. ServerPlayer.die does not use the
@@ -2879,7 +2896,7 @@ impl World {
     pub fn tick_dead_player(&self, p: &mut Player) {
         assert!(p.health <= 0.);
         p.death_view.tick_dead();
-        let pos=p.physical_position();p.death_camera_previous_position=Some(pos);
+        let pos=p.physical_position();p.death_camera_previous_position=Some(pos);if p.death_cause==crate::death_rule::Cause::Void||crate::void_source::IsolatedVoidDamage::below(self.min_y(),pos[1]){assert!(!p.void_damage.observe_server_tick(self.min_y(),pos[1],&mut p.health));}
         let mut state=crate::travel::Travel{pos,velocity:p.motion_velocity.unwrap_or([0.;3]),grounded:p.grounded,pose:p.pose,swimming:p.swimming,fall_distance:p.fall_distance,snow:p.snow};
         let pre=crate::travel::immersion_pose(self,pos,state.velocity,p.pose);
         state.swimming=crate::travel::swim_transition(self,pos,pre,p.swimming,false);
@@ -4194,7 +4211,6 @@ impl World {
             if item.health > 0
                 && item.stack.id != AIR
                 && item.body.age < 6000
-                && item.body.pos[1] >= self.min_y() as f64 - 64.
             {
                 self.drops.push(item);
             }
@@ -4225,7 +4241,8 @@ impl World {
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
         let with_death_cause=p.death_cause!=crate::death_rule::Cause::Unknown||p.death_view.death_time>0||p.death_view.hurt_time>0;
-        let with_source_drop_runtime=!self.drops.is_empty()||self.death_rule.is_some()||with_death_cause;
+        let y=p.physical_position()[1];let with_void_state=p.void_damage.hurt>0||y<self.min_y() as f64-5.||y>self.max_y() as f64+64.;
+        let with_source_drop_runtime=with_void_state||!self.drops.is_empty()||self.death_rule.is_some()||with_death_cause;
         let with_farmland = with_source_drop_runtime || self.leaf_queue.has_farmland_pending();
         let with_hive = with_farmland || !self.generated_hives.nests.is_empty();
         let with_leaf = with_hive || self.leaf_queue.active();
@@ -4290,7 +4307,7 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if self.death_rule.is_some()||with_death_cause{if self.flat.is_some(){89}else{88}} else if with_source_drop_runtime {
+            if with_void_state{if self.flat.is_some(){91}else{90}} else if self.death_rule.is_some()||with_death_cause{if self.flat.is_some(){89}else{88}} else if with_source_drop_runtime {
                 if self.flat.is_some() {87}else{86}
             } else if with_farmland {
                 if self.flat.is_some() { 85 } else { 84 }
@@ -4345,7 +4362,8 @@ impl World {
             },
             self.seed
         );
-        if let Some(rule)=self.death_rule {s.push_str(rule.encode().trim_end());s.push_str(&format!(" {} {} {}\n",p.death_cause.token(),p.death_view.death_time,p.death_view.hurt_time));}else if with_death_cause{s.push_str(&format!("death_rule none {} {} {}\n",p.death_cause.token(),p.death_view.death_time,p.death_view.hurt_time));}
+        if let Some(rule)=self.death_rule {s.push_str(rule.encode().trim_end());s.push_str(&format!(" {} {} {}\n",p.death_cause.token(),p.death_view.death_time,p.death_view.hurt_time));}else if with_death_cause||with_void_state{s.push_str(&format!("death_rule none {} {} {}\n",p.death_cause.token(),p.death_view.death_time,p.death_view.hurt_time));}
+        if with_void_state{s.push_str(&format!("void_hurt {}\n",p.void_damage.hurt));}
         if let Some(flat) = self.flat.as_ref() {
             s.push_str(&format!(
                 "generator {}\n",
@@ -4593,7 +4611,8 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_death_rule=matches!(raw_header,Some("XYO_VOXEL_WORLD 88")|Some("XYO_VOXEL_WORLD 89"));
+        let with_void_state=matches!(raw_header,Some("XYO_VOXEL_WORLD 90")|Some("XYO_VOXEL_WORLD 91"));
+        let with_death_rule=with_void_state||matches!(raw_header,Some("XYO_VOXEL_WORLD 88")|Some("XYO_VOXEL_WORLD 89"));
         let with_source_drop_runtime=with_death_rule||matches!(raw_header,Some("XYO_VOXEL_WORLD 86")|Some("XYO_VOXEL_WORLD 87"));
         let with_farmland = with_death_rule||matches!(
             raw_header,
@@ -4708,7 +4727,7 @@ impl World {
             | Some("XYO_VOXEL_WORLD 78")
             | Some("XYO_VOXEL_WORLD 80")
             | Some("XYO_VOXEL_WORLD 82")
-            | Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 88") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 88") | Some("XYO_VOXEL_WORLD 90") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -4730,7 +4749,7 @@ impl World {
             | Some("XYO_VOXEL_WORLD 79")
             | Some("XYO_VOXEL_WORLD 81")
             | Some("XYO_VOXEL_WORLD 83")
-            | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 87") | Some("XYO_VOXEL_WORLD 89") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 87") | Some("XYO_VOXEL_WORLD 89") | Some("XYO_VOXEL_WORLD 91") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -4836,6 +4855,7 @@ impl World {
             // Java NBT persists DeathTime and HurtTime; the animation direction/duration are transient.
             (rule,cause,crate::death_camera::DeathView::from_persisted(dt,ht))
         }else{(None,crate::death_rule::Cause::Unknown,crate::death_camera::DeathView::default())};
+        let void_hurt=if with_void_state{let n=it.next().ok_or_else(invalid)?.strip_prefix("void_hurt ").ok_or_else(invalid)?.parse::<u32>().map_err(|_|invalid())?;if n>10{return Err(invalid())}n}else{0};
         let mut w = if matches!(
             header,
             Some("XYO_VOXEL_WORLD 7")
@@ -5612,12 +5632,12 @@ impl World {
         if selected >= HOTBAR.len()
             || vals[0].abs() > 30_000_000.0
             || vals[2].abs() > 30_000_000.0
-            || vals[1] < w.min_y() as f64 - 5.0
-            || vals[1] > w.max_y() as f64 + 64.0
+            || (!with_void_state&&(vals[1] < w.min_y() as f64 - 5.0 || vals[1] > w.max_y() as f64 + 64.0))
             || vals[4].abs() > 89.0
         {
             return Err(invalid());
         }
+        if with_void_state{vals[1]=crate::void_source::source_loaded_y(vals[1]);}
         let (mut motion_velocity, mut grounded, mut jump_delay) = (None, false, 0u8);
         let mut pose = PlayerPose::Standing;
         let mut swimming = false;
@@ -6705,6 +6725,7 @@ impl World {
             Player {
                 death_view, death_camera_previous_position: None,
                 death_cause,
+                void_damage: crate::void_source::IsolatedVoidCooldown::load_hurt_only(void_hurt),
                 motion_position: Some([vals[0], vals[1], vals[2]]),
                 motion_velocity,
                 jump_delay,
@@ -6805,6 +6826,7 @@ mod tests {
         let p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -6872,6 +6894,7 @@ mod tests {
         let mut p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -6952,6 +6975,7 @@ mod tests {
         let mut p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7057,6 +7081,7 @@ mod tests {
         let mut p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7150,6 +7175,7 @@ mod tests {
                 let actor = Player {
                     death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                     death_cause: crate::death_rule::Cause::Unknown,
+                    void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                     motion_position: None,
                     motion_velocity: None,
                     jump_delay: 0,
@@ -7360,6 +7386,7 @@ mod tests {
         let mut p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,

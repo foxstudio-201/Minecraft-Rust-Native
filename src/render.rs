@@ -1812,7 +1812,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             // Source dry death FOV default effect strength=1; source Camera fluid classification and
             // configurable accessibility settings are distinct, not guessed from gameplay immersion.
             let effective_fov=if dead{crate::death_camera::source_fov(self.fov as f32,true,p.death_view.death_time,partial,1.,false)}else{self.fov as f32};
-            let camera_effect=if dead{crate::death_camera::effect(true,p.death_view.death_time,p.death_view.hurt_time,p.death_view.hurt_duration,p.death_view.hurt_dir,partial,1.)}else{crate::death_camera::IDENTITY};
+            let source_void_hurt=!dead&&p.void_damage.hurt>0&&p.death_view.hurt_time>0;let camera_effect=if dead||source_void_hurt{crate::death_camera::effect(dead,p.death_view.death_time,p.death_view.hurt_time,p.death_view.hurt_duration,p.death_view.hurt_dir,partial,1.)}else{crate::death_camera::IDENTITY};
             let effect_active=camera_effect!=crate::death_camera::IDENTITY;
             let top = 0.1 * ((if dead{effective_fov as f64}else{self.fov}).to_radians() / 2.0).tan();
             let right = top * width as f64 / height as f64;
@@ -1832,11 +1832,11 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             }
             // Source GameRenderer projection P.mul(bobHurtPose), before the view rotation.
             // Keep the old living path byte-for-byte: no effect matrix multiply when inactive.
-            if dead{
+            if dead||source_void_hurt{
                 let mut base=[0.;16];glGetFloatv(GL_PROJECTION_MATRIX,base.as_mut_ptr());
                 if effect_active{glMultMatrixf(camera_effect.as_ptr());}
                 let mut actual=[0.;16];glGetFloatv(GL_PROJECTION_MATRIX,actual.as_mut_ptr());
-                self.death_projection.set(Some(crate::death_camera::ProjectionProof{death_time:p.death_view.death_time,hurt_time:p.death_view.hurt_time,partial,effective_fov,roll:crate::death_camera::death_roll(true,p.death_view.death_time,partial),base,effect:camera_effect,actual,eye:p.eye()}));
+                self.death_projection.set(Some(crate::death_camera::ProjectionProof{death_time:p.death_view.death_time,hurt_time:p.death_view.hurt_time,partial,effective_fov,roll:crate::death_camera::death_roll(dead,p.death_view.death_time,partial),base,effect:camera_effect,actual,eye:p.eye()}));
             }else{self.death_projection.set(None);}
             glMatrixMode(GL_MODELVIEW);
             glLoadIdentity();

@@ -3396,5 +3396,28 @@
     "limitations": [
       "Scope supported inventory/hotbar/offhand and menu cursor/input drops, ordinary death and respawn. Complete armor/curse/XP/combat-assisted messages/Game Rules GUI, multiplayer identity and void separate. Dry grounded ordinary fall camera FOV/roll/hurt/eye interpolation and source dead movement only. Full living hurt, fluid, combat death, accessibility, network client and full Java GUI/raster parity not claimed. Diagnostic Normal room."
     ]
+  },
+  "sourceVoidDamageRuntime": {
+    "checkpoint": "18.5.2-dev",
+    "verifiedExeSha256": "9FC243CF36D83DEDD90AA8BEEC3F74A2C01B661DC0BDA33B2ED349D60AFE0730",
+    "nativeTests": 353,
+    "sourceBlockProfiles": 862,
+    "sourceGroundModels": 164,
+    "sourcePlayerBoundaryCases": 27,
+    "actualNativeSurvivalBoundaryTicks": 54,
+    "actualNativeSaveReopenTicks": 1140,
+    "actualNativeSourceLoads": 12,
+    "sourceServerPlayerDefaultFatalTick": 51,
+    "sourceExplicitRegenDisabledFatalTick": 41,
+    "sourceCameraActualCases": 3,
+    "actualSourceItemBoundaryTicks": 104,
+    "actualRemovedItems": 40,
+    "actualSurvivingItems": 64,
+    "sourceDamage": 4,
+    "sourceThreshold": "y < minY - 64 before movement",
+    "runtimeProof": "normal_source_world=true terrain_unmodified=true actual_server_player_source_default_regen52_ticks_damage4_t1_11_21_31_41_51_fatal51=true max_movement=0.0000000000004984901380566953 true_default_food20_saturation5=true source_void_living_hurt_and_death_projection_actual3=true no_instant_teleport=true midfall_save_reopen_hurt_only=true death_ui_click_respawn=true explicit_keep_rule_diagnostic=true supported_inventory_preserved=true shared_damage_sources_deferred=true actual_fresh_default_false_two_source_drops_discarded_next_tick_after_dead_save_reopen=true actual_empty_respawn_save_reopen=true",
+    "limitations": [
+      "Source actual ServerPlayer Survival void movement, default regeneration and separate explicit disabled control, equal-damage cooldown, source camera projection, below-world item discard and explicit/legacy keep behavior. No other simultaneous damage/lastHurt dominance, spectator/creative full runtime, complete Java NBT/GUI/client parity. Actual Normal diagnostic positions only."
+    ]
   }
 }

@@ -934,6 +934,7 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
             player = Player {
                 death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                 death_cause: crate::death_rule::Cause::Unknown,
+                void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                 motion_position: Some([0.5, 101., 0.5]),
                 motion_velocity: Some([0., -0.08 * (0.98f32 as f64), 0.]),
                 jump_delay: 0,
@@ -1097,6 +1098,7 @@ pub fn verify_pose_travel(dir: &Path) -> Result<String, String> {
                 z: 0.5,
                 death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                 death_cause: crate::death_rule::Cause::Unknown,
+                void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                 motion_position: None,
                 motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                 yaw: 0.,
@@ -1267,7 +1269,8 @@ pub struct FoodState {
     pub health: f32,
 }
 impl FoodState {
-    pub fn tick(&mut self, difficulty: &str) -> f32 {
+    pub fn tick(&mut self, difficulty: &str) -> f32 {self.tick_with_regen(difficulty,true)}
+    pub fn tick_with_regen(&mut self,difficulty:&str,regen:bool)->f32 {
         if self.exhaustion > 4. {
             self.exhaustion -= 4.;
             if self.saturation > 0. {
@@ -1277,7 +1280,7 @@ impl FoodState {
             }
         }
         let can_heal = self.health > 0. && self.health < 20.;
-        if self.saturation > 0. && can_heal && self.food >= 20 {
+        if regen && self.saturation > 0. && can_heal && self.food >= 20 {
             self.timer += 1;
             if self.timer >= 10 {
                 let amount = self.saturation.min(6.);
@@ -1285,7 +1288,7 @@ impl FoodState {
                 self.exhaustion = (self.exhaustion + amount).min(40.);
                 self.timer = 0;
             }
-        } else if self.food >= 18 && can_heal {
+        } else if regen && self.food >= 18 && can_heal {
             self.timer += 1;
             if self.timer >= 80 {
                 self.health = (self.health + 1.).min(20.);

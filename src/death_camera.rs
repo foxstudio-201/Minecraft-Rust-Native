@@ -99,3 +99,25 @@ fn original_death_camera_nbt_transient_duration_and_loaded_matrix_when_supplied(
  "N"=>{assert!(v[2].contains(&format!("DeathTime:{at}s")));n+=1;},_=>panic!("Unexpected original camera reopen row {l}")}}
  assert_eq!((s,m,n),(10,20,5));assert!(max<0.000002,"Original loaded camera duration0 matrix mismatch {max}");println!("source_death_camera_nbt10_states20_loaded_matrices5_tags_transient_duration0_exact=true max_matrix={max}");
 }
+
+#[test]
+fn actual_native_dead_local_player_residual_travel_when_supplied(){
+ use crate::world::*;use sha2::{Sha256,Digest};
+ let Ok(path)=std::env::var("XYO_LOCAL_PLAYER_DEATH_TRAVEL_REFERENCE")else{return};let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"BF6295C91E80D0F32B64633D3C888E93E477A4497A3263F065B41C45E3A6F163");
+  let combined_raw=std::fs::read(std::env::var("XYO_LOCAL_PLAYER_DEATH_TRAVEL_CAMERA_REFERENCE").expect("Actual source LocalPlayer Camera align required")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&combined_raw)),"72667953F72C23F75B0D5EC44F54A4BFE52DCC9611B7D43196ED14F5CC17F860");let combined_text=std::str::from_utf8(&combined_raw).unwrap();let mut local_camera=std::collections::BTreeMap::new();let mut source_t=Vec::new();
+ for row in combined_text.lines(){let v=row.split('\t').collect::<Vec<_>>();if v[0]=="T"{source_t.push(row);continue;}assert_eq!(v[0],"C");let t=v[2].parse::<u32>().unwrap();let k=v[3].parse::<f32>().unwrap().to_bits();assert!(local_camera.insert((v[1],t,k),v).is_none());}assert_eq!(source_t,std::str::from_utf8(&raw).unwrap().lines().collect::<Vec<_>>());assert_eq!(local_camera.len(),81);let mut actual_camera=0;
+let w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;175]});let mut p=w.spawn_survival();let mut rows=0;let mut source_control=0;let mut travel=0;let mut max_pos=0f64;let mut max_vel=0f64;let mut max_eye=0f64;let mut expected_zero=[0.;6];let mut last=[0.;3];
+ for line in std::str::from_utf8(&raw).unwrap().lines(){let v=line.split('\t').collect::<Vec<_>>();assert_eq!(v[0],"T");let f=|i:usize|v[i].parse::<f64>().unwrap();let sp:[f64;3]=std::array::from_fn(|i|f(4+i));let sv:[f64;3]=std::array::from_fn(|i|f(7+i));let t=v[3].parse::<u32>().unwrap();
+  match v[2]{
+   "before"=>{expected_zero=[sp[0],sp[1],sp[2],sv[0],sv[1],sv[2]];assert_eq!(f(10),1.);source_control+=1;},
+   "damage_event"|"hp_zero"=>{assert_eq!([sp[0],sp[1],sp[2],sv[0],sv[1],sv[2]],expected_zero);assert_eq!((v[12],v[13]),("10","10"));source_control+=1;},
+   "event3"=>{assert_eq!([sp[0],sp[1],sp[2],sv[0],sv[1],sv[2]],expected_zero);assert_eq!(f(10),0.);p=w.spawn_survival();p.health=0.;p.death_view.mark_lethal_fall();p.x=sp[0] as f32;p.y=sp[1] as f32;p.z=sp[2] as f32;p.motion_position=Some(sp);p.motion_velocity=Some(sv);p.grounded=v[19]=="true";last=sp;},
+   "travel"=>{w.tick_dead_player(&mut p);assert_eq!(p.death_view.death_time,t);assert_eq!(p.death_view.hurt_time,10-t as u8);travel+=1;},
+   _=>panic!("unrecognized source LocalPlayer phase"),
+  }
+  if matches!(v[2],"event3"|"travel"){assert_eq!(p.health,0.);// Actual isolated source LocalPlayer uses ServerLevel, hence source move authority=false. Original authoritative client recalculates ground on exactly zero Y. Native true clears first ground once, then re-clips.
+assert_eq!(p.grounded,if v[1]=="ground"&&v[2]=="travel"&&t==1{false}else{v[19]=="true"});assert_eq!(p.pose,PlayerPose::Standing);assert_eq!(p.pose.eye(),f(18) as f32);for i in 0..3{max_pos=max_pos.max((p.physical_position()[i]-sp[i]).abs());max_vel=max_vel.max((p.motion_velocity.unwrap()[i]-sv[i]).abs());let old=last[i];let expect=old+0.5*(sp[i]-old)+if i==1{p.pose.eye() as f64}else{0.};max_eye=max_eye.max((p.death_camera_eye(0.5)[i]-expect).abs());}for partial in [0f32,0.5,1.]{let row=&local_camera[&(v[1],t,partial.to_bits())];let eye=p.death_camera_eye(partial);for i in 0..3{max_eye=max_eye.max((eye[i]-row[4+i].parse::<f64>().unwrap()).abs());}actual_camera+=1;}last=sp;}
+  rows+=1;
+ }
+ assert_eq!((rows,source_control,travel,actual_camera),(36,9,24,81));assert!(max_pos<5e-11&&max_vel<5e-11&&max_eye<5e-11,"Original actual LocalPlayer direct residual travel source mismatch pos={max_pos} vel={max_vel} eye={max_eye}");println!("source_actual_LocalPlayer_death_event3_3_ground_air_horizontal_cases24_direct_travel_ticks_exact_positions_velocities_max={max_pos}_{max_vel} camera_midpoint_max={max_eye} no_full_client_network_tick_claim=true");
+}

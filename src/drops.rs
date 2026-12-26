@@ -976,6 +976,9 @@ pub fn tick_entities(world: &World, list: &mut [DropEntity]) {
         if list[i].stack.id == AIR || list[i].health <= 0 {
             continue;
         }
+        // Original Entity.baseTick checks below-world at the pre-movement position and discards ItemEntity.
+        // Mark this entity absent for later source-order merge queries; a crossing after movement survives this tick.
+        if list[i].body.pos[1] < world.min_y() as f64-64. {list[i].health=0;list[i].stack=ItemStack::EMPTY;continue;}
         let old = list[i].body.pos.map(f64::floor);
         list[i].life_tick(world, false);
         if list[i].health <= 0 {

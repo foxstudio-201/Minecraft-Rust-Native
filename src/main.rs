@@ -16,6 +16,7 @@ mod drops;
 mod death_source;
 mod death_rule;
 mod death_camera;
+mod void_source;
 mod environment;
 mod falling;
 mod farm;
@@ -1393,6 +1394,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             fs::write(dir.join("drop-fall-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
         }
         // Private isolated diagnostic only. Real gameplay death dispatch/rule creation unchanged.
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_VOID_ONLY_QA").is_some()){
+            let ui=startup_ui.as_ref().ok_or("Source death UI unavailable")?;let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            source_void_live_proof(&cfg,&mut renderer,dir,ui,env,sky,moon)?;fs::write(dir.join("void-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_DEATH_RULE_ONLY_QA").is_some()){
             let ui=startup_ui.as_ref().ok_or("Source death UI unavailable")?;let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             death_rule_live_proof(&cfg,&mut renderer,dir,ui,env,sky,moon)?;fs::write(dir.join("death-rule-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
@@ -6050,6 +6055,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6138,6 +6144,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 16.,
@@ -6238,6 +6245,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6315,6 +6323,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6390,6 +6399,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 90.,
@@ -6489,6 +6499,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 1.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         pitch: 0.,
@@ -6537,6 +6548,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 1.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -6598,6 +6610,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 1.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -6676,6 +6689,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 3.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -7695,6 +7709,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let camera = Player {
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -7771,6 +7786,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut actor = Player {
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -7873,6 +7889,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut actor = Player {
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
+                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -9434,7 +9451,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         return Err(e);
                     }
                     renderer.prepare_weather(&w, &render_player, t as f32)?;
-                    renderer.set_spore_partial(t as f32);
+                    renderer.set_spore_partial(t as f32);renderer.set_death_partial(t as f32);
                     renderer.draw(&w, &render_player, width, height);
                     if let Some(e) = renderer.source_oit_error() {
                         return Err(e);
@@ -20176,3 +20193,31 @@ unsafe fn death_rule_live_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::pat
 }}
 
 
+
+// Original source isolated below-world threshold/health trace on actual Normal terrain.
+// No terrain edit, no claim of a complete shared damage system or Java client raster.
+unsafe fn source_void_live_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,ui:&startup::StartupUi,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use sha2::{Sha256,Digest};use crate::death_rule::{Menu,Phase};
+ let raw=fs::read(std::env::var("XYO_SERVER_PLAYER_FULL_VOID_REFERENCE").map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&raw)),"59E4837932ED2DEC6C4CC27239369454C851A9308EEDAC85759312B32890E0F7");
+ let mut expected=std::collections::BTreeMap::new();for line in std::str::from_utf8(&raw).map_err(|e|e.to_string())?.lines(){let v=line.split('\t').collect::<Vec<_>>();if v[1]=="regen_default"{let t=v[2].parse::<u32>().unwrap();if t<=51{assert!(expected.insert(t,v).is_none());}}}assert_eq!(expected.len(),52);
+ let verify=|p:&Player,t:u32|->f64{let v=&expected[&t];let f=|i:usize|v[i].parse::<f64>().unwrap();assert_eq!((p.health,p.food,p.saturation,p.void_damage.attempts,p.void_damage.cooldown,p.death_view.death_time,p.death_view.hurt_time,p.death_view.hurt_duration,p.death_view.hurt_dir),(f(9) as f32,v[10].parse().unwrap(),f(11) as f32,v[17].parse().unwrap(),v[16].parse().unwrap(),v[12].parse().unwrap(),v[13].parse().unwrap(),v[14].parse().unwrap(),f(15) as f32),"Actual source default void t{t}");(p.physical_position()[1]-f(4)).abs().max((p.motion_velocity.unwrap()[1]-f(7)).abs())};
+ let(mut w,mut p)=new_native_play_world(cfg,2641,None)?;assert_eq!(w.min_y(),-64);w.death_rule.as_mut().unwrap().keep=true;let source_rule=w.death_rule;p.set_inventory_stack(27,ItemStack::new(DIRT,3));p.selected=2;
+ p.x=8.5;p.y=-129.;p.z=8.5;p.motion_position=Some([8.5,-129.,8.5]);p.motion_velocity=Some([0.;3]);p.grounded=false;p.food=20;p.saturation=5.;p.yaw=0.;p.pitch=45.;w.stream(p.x,p.z,2);w.clock.total=6000;
+ renderer.set_improved_transparency(false);let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut flow=startup::DeathFlow::default();let mut log=Vec::new();let mut camera_rows=Vec::new();let mut max_error=0f64;
+ for t in 0..=51{if t!=0{w.travel_tick_controls(&mut p,0.,0.,false,false,false,true);}max_error=max_error.max(verify(&p,t));assert_eq!(p.inventory_stack(27),ItemStack::new(DIRT,3));log.push(format!("{t}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",p.physical_position()[1],p.motion_velocity.unwrap()[1],p.health,p.food,p.saturation,p.void_damage.hurt,p.void_damage.cooldown,p.death_view.death_time,p.death_view.hurt_time));
+  if t==5{let path=dir.join("native-void-midfall-isolated.xyo");w.save(&path,&p).map_err(|e|e.to_string())?;let(rw,rp)=World::restore_with_source(&path,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert_eq!(rw.death_rule,source_rule);assert_eq!(rp.physical_position(),p.physical_position());assert_eq!(rp.motion_velocity,p.motion_velocity);assert_eq!(rp.health,p.health);assert_eq!(rp.void_damage,crate::void_source::IsolatedVoidCooldown::load_hurt_only(p.void_damage.hurt));assert_eq!(rp.death_view,crate::death_camera::DeathView::from_persisted(0,p.death_view.hurt_time));assert_eq!(rp.inventory_stack(27),ItemStack::new(DIRT,3));}
+  if t==51{assert_eq!(p.death_cause,crate::death_rule::Cause::Void);assert_eq!(p.death_view,crate::death_camera::DeathView{death_time:1,hurt_time:9,hurt_duration:10,hurt_dir:0.});assert!(w.process_player_death(&mut p,Menu::None)?);assert_eq!(w.death_rule.unwrap().phase,Phase::DeadEquipmentProcessed);assert!(w.drops.is_empty());}
+  if [0,1,21,51].contains(&t){renderer.set_death_partial(0.);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);if t!=0{let proof=renderer.death_projection_proof().ok_or("Source void hurt/death actual matrix missing")?;assert!(proof.max_matrix_error()<0.00001);assert_eq!(proof.hurt_time,p.death_view.hurt_time);assert_eq!(proof.roll,crate::death_camera::death_roll(p.health<=0.,p.death_view.death_time,0.));camera_rows.push(format!("{t}\t{}\t{}\t{}\t{}\t{:?}\t{:?}\t{:?}\t{}",proof.death_time,proof.hurt_time,proof.effective_fov,proof.roll,proof.base,proof.effect,proof.actual,proof.max_matrix_error()));}if t==51{ui.draw_death(1280,720,(0,0),flow,p.death_cause,&cfg.player_name);}Renderer::capture(&dir.join(format!("native-void-source-t{t}.bmp")),1280,720).map_err(|e|e.to_string())?;}
+ }
+ assert!(max_error<5e-11,"Actual source default void movement {max_error}");assert_eq!(p.health,0.);for _ in 0..20{flow.tick();w.tick_dead_player(&mut p);assert!(!w.process_player_death(&mut p,Menu::None)?);}
+ let(_,gh)=render::gui_dimensions(1280,720);let action=flow.click(1280,720,640,(gh/4+82)*720/gh);assert_eq!(action,startup::DeathAction::Respawn);assert!(w.respawn_player_runtime(&mut p)?);assert_eq!(p.health,20.);assert_eq!(p.inventory_stack(27),ItemStack::new(DIRT,3));assert!(p.y>=w.min_y() as f32);assert_eq!(p.void_damage,crate::void_source::IsolatedVoidCooldown::default());
+ live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-void-source-respawn.bmp"),1280,720).map_err(|e|e.to_string())?;
+ let(mut loss_world,mut loss_player)=new_native_play_world(cfg,2641,None)?;assert!(!loss_world.death_rule.unwrap().keep);loss_player.x=8.5;loss_player.y=-129.;loss_player.z=8.5;loss_player.motion_position=Some([8.5,-129.,8.5]);loss_player.motion_velocity=Some([0.;3]);loss_player.grounded=false;loss_player.food=20;loss_player.saturation=5.;loss_player.yaw=0.;loss_player.pitch=45.;loss_player.selected=2;loss_player.set_inventory_stack(27,ItemStack::new(DIRT,3));loss_player.set_inventory_stack(28,ItemStack::new(WOODEN_PICKAXE,1).with_damage(7));loss_world.stream(loss_player.x,loss_player.z,2);loss_world.clock.total=6000;
+ for t in 1..=51{loss_world.travel_tick_controls(&mut loss_player,0.,0.,false,false,false,true);max_error=max_error.max(verify(&loss_player,t));}
+ assert_eq!(loss_player.death_cause,crate::death_rule::Cause::Void);assert!(loss_world.process_player_death(&mut loss_player,Menu::None)?);assert_eq!(loss_world.drops.len(),2);assert!(loss_world.drops.iter().all(|d|d.body.pos[1]< -128.));assert_eq!(loss_player.inventory_stack(27),ItemStack::EMPTY);assert_eq!(loss_player.inventory_stack(28),ItemStack::EMPTY);
+ let loss_save=dir.join("native-void-default-loss-isolated.xyo");loss_world.save(&loss_save,&loss_player).map_err(|e|e.to_string())?;let(mut loss_world,mut loss_player)=World::restore_with_source(&loss_save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert_eq!(loss_world.drops.len(),2);assert_eq!(loss_player.death_cause,crate::death_rule::Cause::Void);assert!(!loss_world.process_player_death(&mut loss_player,Menu::None)?);loss_world.tick_drops(&mut loss_player);assert!(loss_world.drops.is_empty());
+ let mut loss_flow=startup::DeathFlow::default();for _ in 0..20{loss_flow.tick();loss_world.tick_dead_player(&mut loss_player);assert!(!loss_world.process_player_death(&mut loss_player,Menu::None)?);}renderer.reset_spore_particles(2641);live.refresh(renderer,&mut loss_world,&loss_player,env,sky,moon)?;renderer.sync(&mut loss_world,&loss_player);renderer.draw(&loss_world,&loss_player,1280,720);ui.draw_death(1280,720,(0,0),loss_flow,loss_player.death_cause,&cfg.player_name);Renderer::capture(&dir.join("native-void-default-loss-death.bmp"),1280,720).map_err(|e|e.to_string())?;
+ assert_eq!(loss_flow.click(1280,720,640,(gh/4+82)*720/gh),startup::DeathAction::Respawn);assert!(loss_world.respawn_player_runtime(&mut loss_player)?);assert_eq!(loss_player.health,20.);assert!(loss_world.drops.is_empty());assert_eq!(loss_player.inventory_stack(27),ItemStack::EMPTY);assert_eq!(loss_player.inventory_stack(28),ItemStack::EMPTY);
+ loss_world.save(&loss_save,&loss_player).map_err(|e|e.to_string())?;let(mut loss_world,loss_player)=World::restore_with_source(&loss_save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert!(loss_world.drops.is_empty());assert_eq!(loss_player.inventory_stack(27),ItemStack::EMPTY);live.refresh(renderer,&mut loss_world,&loss_player,env,sky,moon)?;renderer.sync(&mut loss_world,&loss_player);renderer.draw(&loss_world,&loss_player,1280,720);Renderer::capture(&dir.join("native-void-default-loss-respawn.bmp"),1280,720).map_err(|e|e.to_string())?;
+ assert_eq!(camera_rows.len(),3);assert!(max_error<5e-11);fs::write(dir.join("native-void-source-trace.tsv"),log.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-void-camera-projection-proof.tsv"),camera_rows.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-void-runtime-proof.txt"),format!("normal_source_world=true terrain_unmodified=true actual_server_player_source_default_regen52_ticks_damage4_t1_11_21_31_41_51_fatal51=true max_movement={max_error} true_default_food20_saturation5=true source_void_living_hurt_and_death_projection_actual3=true no_instant_teleport=true midfall_save_reopen_hurt_only=true death_ui_click_respawn=true explicit_keep_rule_diagnostic=true supported_inventory_preserved=true shared_damage_sources_deferred=true actual_fresh_default_false_two_source_drops_discarded_next_tick_after_dead_save_reopen=true actual_empty_respawn_save_reopen=true")).map_err(|e|e.to_string())?;Ok(())
+}}
