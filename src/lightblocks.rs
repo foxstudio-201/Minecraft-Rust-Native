@@ -1500,7 +1500,7 @@ fn original_runtime_light_profiles_if_supplied() {
     w.set(p, world::REDSTONE_ORE);
     let mut light = ProofLighting::build(&w, &dir, [[0; 3]; 256], Some(&dir), (0, 0)).unwrap();
     assert_eq!(light.levels((16, -16, 8)).0, 0);
-    let oracle = std::fs::read_to_string(dir.join("source-negative-redstone-light.tsv")).unwrap();
+    let negative_dir=std::path::PathBuf::from(std::env::var("XYO_NEGATIVE_REDSTONE_LIGHT_DIR").expect("Exact original negative redstone source directory"));let oracle = std::fs::read_to_string(negative_dir.join("source-negative-redstone-light.tsv")).unwrap();
     let check = |stage: i32, light: &ProofLighting| {
         let mut rows = 0;
         for l in oracle.lines() {
@@ -1547,11 +1547,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "d4949b702ba7bf9826061b521993ff1acae8078f3f447fe9880c99ff47307488",
+            "affa0f6e1b77866bb71a3ad24366805716c60871e40bfe38fcb6f852b4a21bb7",
         ),
         (
             "ao-states.tsv",
-            "2f8dbc713c20ea7d944e694ca88d694c4857f96680d49bf897da918ecc19a534",
+            "95c07d3a9ffe4b8d04a2e0ac233e7c392433ba0a6dce099f12a568c36f462499",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
@@ -1576,7 +1576,7 @@ impl LocalBlockLight {
         use sha2::{Digest, Sha256};
         let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "d4949b702ba7bf9826061b521993ff1acae8078f3f447fe9880c99ff47307488"
+            != "affa0f6e1b77866bb71a3ad24366805716c60871e40bfe38fcb6f852b4a21bb7"
         {
             return Err("Source local block-light profile hash".into());
         }
@@ -1906,7 +1906,7 @@ fn source_local_sky_light_when_supplied() {
     );
 }
 /// Shared production startup and CPU preflight: require all newly expanded installed data.
-const SOURCE_RUNTIME_LIGHT_ROWS: usize = 978;
+const SOURCE_RUNTIME_LIGHT_ROWS: usize = 994;
 pub fn preflight_installed_runtime_profiles() -> Result<std::path::PathBuf> {
     let path = installed_profiles()?;
     let states =
@@ -1960,7 +1960,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         (SOURCE_RUNTIME_LIGHT_ROWS, SOURCE_RUNTIME_LIGHT_ROWS)
     );
     println!(
-        "actual_production_precipitation_motion_and_support_profiles=978,978 original_subsets_861_retained=true"
+        "actual_production_precipitation_motion_and_support_profiles=994,994 original_subsets_861_retained=true"
     );
     let moss = crate::moss_feature::MossGen::load(&mut reference)
         .unwrap()
@@ -1968,7 +1968,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         .unwrap();
     assert!(moss.ceiling_enabled());
     println!("actual_production_ceiling_source_config_enabled=true");
-    let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),978);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=978 original_catalog_models={} exact=true",ground.len());
+    let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),994);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=994 original_catalog_models={} exact=true",ground.len());
     let original = std::env::current_exe()
         .unwrap()
         .parent()
@@ -1989,3 +1989,4 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         "actual_production_installed_runtime_light_local_decorator_lichen_ice_weather_profiles_exact=true states={n}"
     );
 }
+

@@ -10,11 +10,11 @@ struct State {
     liquid: bool,
     skip: [bool; 6],
 }
-const SOURCE_ICE_PROFILE_ROWS: usize = 986;
+const SOURCE_ICE_PROFILE_ROWS: usize = 1002;
 static TABLE: OnceLock<Result<BTreeMap<String, State>, String>> = OnceLock::new();
 fn load() -> Result<BTreeMap<String, State>, String> {
     #[cfg(test)]
-    let dir = std::env::var("XYO_DRIPLEAF_POWER_REFERENCE").or_else(|_|std::env::var("XYO_BIG_DRIPLEAF_REFERENCE")).or_else(|_|std::env::var("XYO_HANGING_ROOTS_REFERENCE")).or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE"))
+    let dir = std::env::var("XYO_SUGAR_CANE_REFERENCE").or_else(|_|std::env::var("XYO_DRIPLEAF_POWER_REFERENCE")).or_else(|_|std::env::var("XYO_BIG_DRIPLEAF_REFERENCE")).or_else(|_|std::env::var("XYO_HANGING_ROOTS_REFERENCE")).or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE"))
         .or_else(|_| std::env::var("XYO_CAVE_VINES_REFERENCE"))
         .or_else(|_| std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE"))
         .or_else(|_| std::env::var("XYO_MOSS_VEGETATION_REFERENCE"))
@@ -43,7 +43,7 @@ fn load() -> Result<BTreeMap<String, State>, String> {
     };
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&bytes))
-        != "2f680c5e9659e10213ae1ef9069dde94dabdf6f7f9bb2dc1312596b5f5f53be9"
+        != "0532cfbad835157c46704e1c08fe02faff5fcd55cf73ff5e72a2efa650141b6e"
     {
         return Err("Source ice profile hash".into());
     }

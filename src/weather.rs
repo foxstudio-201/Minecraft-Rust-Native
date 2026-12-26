@@ -255,7 +255,7 @@ impl LegacyWeatherRng {
     fn next_float(&mut self) -> f32 {
         self.bits(24) as f32 * (1. / 16777216.)
     }
-    fn next_double(&mut self) -> f64 {
+    pub(crate) fn next_double(&mut self) -> f64 {
         (((self.bits(26) as u64) << 27) + self.bits(27) as u64) as f64 * (1. / 9007199254740992.)
     }
     fn gaussian_pair(&mut self) -> (f64, f64) {
@@ -470,7 +470,7 @@ impl WeatherAssets {
             .join("source-weather-height-states.tsv");
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "700fe3cfbd1e1f9c918c6bd82ffbad461b2545e819364a8ef5aeeff0888daec4"
+            != "4c9ee30ff88794a1f3ce6e648781d8d1966027c967c440fc68ddc8540877a399"
         {
             return Err("Source weather motion-blocking cache hash mismatch".into());
         }
@@ -494,7 +494,7 @@ impl WeatherAssets {
                 return Err("Duplicate weather height profile".into());
             }
         }
-        if profiles.len() != 321 && profiles.len() != 449 && profiles.len() !=978 {
+        if profiles.len() != 321 && profiles.len() != 449 && profiles.len() !=994 {
             return Err(format!(
                 "Incomplete 26.4.1 weather height profiles: {}",
                 profiles.len()
@@ -788,6 +788,7 @@ fn source_weather_prepare_when_supplied() {
     }
     assert_eq!(n, 4);
 }
+
 
 
 

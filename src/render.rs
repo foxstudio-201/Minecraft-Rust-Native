@@ -122,6 +122,7 @@ pub(crate) fn prototype_atlas() -> Atlas {
     }
     Atlas {
         leaf_colors: crate::leaf_visual::Colors::default(),
+        grass_colors: None,
         leaf_mips: Vec::new(),
         leaf_mip_tiles: Vec::new(),
         mip_layout: assets::PaddedMipLayout::default(),
@@ -205,6 +206,7 @@ fn mesh(
     lights: Option<&crate::lightblocks::ProofLighting>,
     translucent_tiles: &[bool],
     leaf_colors: &crate::leaf_visual::Colors,
+    grass_colors: &Option<crate::grass_visual::Colors>,
     leaf_mip_tiles: &[bool],
     mip_layout: assets::PaddedMipLayout,
     ambient_occlusion: bool,
@@ -212,6 +214,7 @@ fn mesh(
     let mut out = Vec::new();
     let mut ice_mesh = Vec::new();
     let mut leaf_cache = HashMap::new();
+    let mut grass_cache=HashMap::new();
     let mut leaf_mesh = Vec::new();
     let mut ranges=Vec::new();
     for sy in w.mesh_min_y().div_euclid(16)..=(w.max_y()-1).div_euclid(16){
@@ -286,7 +289,7 @@ fn mesh(
                             } else {
                                 &mut out
                             };
-                            let tint = if (crate::oak_leaves::is_leaf(b)
+                            let tint = if crate::sugar_cane::is(b)&&q.tint_index==Some(0){grass_colors.as_ref().expect("Original source grass tint required").world(w,(x,y,z),&mut grass_cache)}else if (crate::oak_leaves::is_leaf(b)
                                 || crate::decorators::vine(b).is_some())
                                 && q.tint_index == Some(0)
                             {
@@ -578,6 +581,7 @@ pub struct Renderer {
     death_partial: std::cell::Cell<f32>,
     death_projection: std::cell::Cell<Option<crate::death_camera::ProjectionProof>>,
     leaf_colors: crate::leaf_visual::Colors,
+    grass_colors: Option<crate::grass_visual::Colors>,
     leaf_tex: u32,
     leaf_pixel_size: [f32; 2],
     leaf_mip_tiles: Vec<bool>,
@@ -755,6 +759,7 @@ impl Renderer {
                 qa_atlas_tick: std::cell::Cell::new(None),
                 hud,
                 leaf_colors: atlas.leaf_colors,
+                grass_colors: atlas.grass_colors,
                 leaf_tex,
                 leaf_pixel_size: [
                     1. / atlas.mip_layout.width.max(1) as f32,
@@ -1436,6 +1441,7 @@ impl Renderer {
                         self.proof_lighting.as_ref(),
                         &self.translucent_tiles,
                         &self.leaf_colors,
+                        &self.grass_colors,
                         &self.leaf_mip_tiles,
                         self.mip_layout,
                         self.ambient_occlusion,

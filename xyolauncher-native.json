@@ -3612,5 +3612,22 @@
     "limitations": [
       "Original stage9 lush clay/dripleaf index32, selected two natural Normal source scenes and exact v36 migration. Optional offscreen inspection separately labeled after natural saves. Source exact 567 Big and1507 Small cells. Small same-view reopen exact; Big original fluid animation phase differs, independent actual saved-water geometry and separate fixed-phase causal control reviewed. No whole Java frame/full worldgen/circuit parity. Private causal derivative never canonical."
     ]
+  },
+  "sourceSugarCaneDirect": {
+    "checkpoint": "19.3-dev",
+    "verifiedExeSha256": "E76416F92B6712E11882984D8ADE7584BF74B4C4C0B89BCDD5E47487DCBE10CB",
+    "nativeTests": 417,
+    "sourceBlockProfiles": 994,
+    "sourceGroundModels": 172,
+    "sourceCaneAgeStates": 16,
+    "sourceCanePlacementCases": 420,
+    "sourceCaneRandomTickCases": 384,
+    "sourceCaneRuntimeTickRows": 105,
+    "sourceCanePendingCases": 4,
+    "sourceCanePendingTicks": 24,
+    "runtimeProof": "normal_source_diagnostic_platform=true six_genuine_right_click_placements_count7_to1=true diagonal_water_loss_schedule0=true direct_adjacent_update_delay1=true blocked_stone_no_mutation_then_clear_actual_click2=true left_three_drop_cascade_right_restored_before_tick_cancel=true source24_queue_states_and_counts_scope12_actual_source_world_rng_exact=true original_level_rng_drop_xyz3_translated_exact=true actual_pending_save_reopen_and_resolved_save_reopen=true separate_generated_item_icon=true no_natural_or_frosted_ice_claim=true",
+    "limitations": [
+      "Diagnostic Normal source platform direct sugar cane only, no natural cane or Frosted Ice runtime claim. Six original right-click placements, diagonal water loss alone leaves cane until actual adjacent block update, delayed support cascade, obstructed ordinary stone pre-mutation negative and clear positive, restore water before check retains cane. Original Level RNG item XYZ exact, independent ItemEntity constructor seed not claimed identical; actual generated source item pose/material/shadow and ordinary transparency scoped. Same pending reopen exact, resolved small water animation ROI varies. No full Java client/render/world generation parity."
+    ]
   }
 }

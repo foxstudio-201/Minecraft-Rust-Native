@@ -27,7 +27,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "big_dripleaf"|"big_dripleaf_stem"=>Some((0.1,true)),
-        "small_dripleaf"|"hanging_roots" | "spore_blossom" | "cave_vines" | "cave_vines_plant" => Some((0., true)),
+        "sugar_cane"|"small_dripleaf"|"hanging_roots" | "spore_blossom" | "cave_vines" | "cave_vines_plant" => Some((0., true)),
         "rooted_dirt"=>Some((0.5,true)),
         "moss_block" | "pale_moss_block" | "moss_carpet" | "pale_moss_carpet" => Some((0.1, true)),
         "azalea" | "flowering_azalea" => Some((0., true)),
@@ -152,6 +152,7 @@ pub struct Loot {
     spore_blossom: bool,
     hanging_roots:bool,
     dripleaf:bool,
+    sugar_cane:bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
     by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
@@ -639,6 +640,7 @@ impl Loot {
             spore_blossom: crate::spore_blossom::verify_loot(r),
             hanging_roots:crate::hanging_roots::verify_loot(r),
             dripleaf:crate::dripleaf_runtime::verify(r),
+            sugar_cane:crate::sugar_cane::verify(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
@@ -950,6 +952,7 @@ impl Controller {
             self.abort();
             return false;
         };
+        let cane=crate::sugar_cane::is(state);if cane&&!loot.sugar_cane{self.abort();return false}
         let dripleaf=crate::dripleaf_runtime::is(state);if dripleaf&&!loot.dripleaf{self.abort();return false}let roots=crate::hanging_roots::is_root(state)||state==crate::hanging_roots::DIRT;if roots&&!loot.hanging_roots{self.abort();return false}
         let spore = state == crate::spore_blossom::BLOCK;
         if spore && !loot.spore_blossom {
@@ -1008,7 +1011,7 @@ impl Controller {
             } else {
                 state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
             });
-        let Some(items) = (if dripleaf || roots || spore
+        let Some(items) = (if cane || dripleaf || roots || spore
             || vine
             || flower
             || tall
@@ -1093,6 +1096,7 @@ impl Controller {
             if short_sheared {
                 w.spawn_drop(pos, ItemStack::new(SHORT_GRASS, 1));
             }
+            if cane{w.spawn_drop(pos,ItemStack::new(crate::sugar_cane::ITEM,1));}
             if dripleaf{let drop=crate::dripleaf_runtime::loot(state,selected.id==crate::lichen::SHEARS);if drop.id!=AIR{w.spawn_drop(pos,drop);}}
             if roots{let drop=if state==crate::hanging_roots::DIRT{ItemStack::new(state,1)}else{crate::hanging_roots::loot(state,selected.id==crate::lichen::SHEARS)};if drop.id!=AIR{w.spawn_drop(pos,drop);}}
             if spore {
