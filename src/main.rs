@@ -1417,6 +1417,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             hanging_roots_visual_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
             fs::write(dir.join("hanging-roots-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_AZALEA_MEAL_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;
+            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            azalea_meal_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            fs::write(dir.join("azalea-meal-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_AZALEA_SPECIES_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;
             let sky=sky_source.as_ref().ok_or("Source sky missing")?;
@@ -16663,6 +16670,7 @@ mod flower_gen;
 mod cave_vines;
 mod spore_blossom;
 mod azalea_leaf;
+mod azalea_tree;
 mod hanging_roots;
 mod spore_particle;
 
@@ -20527,6 +20535,35 @@ unsafe fn azalea_species_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&st
  fs::write(dir.join("native-five-leaf-species-proof.txt"),format!("normal_source_world=true diagnostic_isolated_species=true positions={positions:?} state_ids={ids:?} source_azalea_untinted=true close_camera_distance=7.5 far_camera_distance=38.5 fov=70 save_reopen_exact=true source_block_item_registry=true\n")).map_err(|e|e.to_string())?;Ok(())
 }}
 
+
+unsafe fn azalea_meal_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use crate::ore_feature::OreRandom;use sha2::{Digest,Sha256};use std::collections::BTreeMap;
+ let path=std::env::var("XYO_AZALEA_MEAL_REFERENCE").map_err(|_|"Original source azalea meal reference missing")?;let raw=fs::read(path).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&raw)),"3D5ED73D56172BAFBDF6723C01CE0A0B3C6CF4635CB6ABAC2A1F1F7E7526896A");
+ let mut proof=String::new();
+ for flower in [false,true]{
+ let name=if flower{"flowering"}else{"regular"};let bush=if flower{crate::moss_veg::FLOWERING}else{crate::moss_veg::AZALEA};let mut expected=BTreeMap::new();let mut active=false;let mut found=0;for l in std::str::from_utf8(&raw).map_err(|e|e.to_string())?.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="F"{active=v[1]==if flower{"true"}else{"false"}&&v[2]=="0"&&v[3]=="111"&&v[4]=="-31";if active{found+=1;assert_eq!((v[9],v[10],v[11],v[12]),("true","4","6322500263869243302","113"));}}else if v[0]=="B"&&active{let state=crate::lightblocks::parse_state(&v[4].strip_prefix("Block{").unwrap().replace('}',"")).unwrap();let b=crate::palette::gameplay(&state).unwrap_or_else(||crate::source_catalog::installed().unwrap().source_block_id(&state).unwrap());assert!(expected.insert((v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap()),b).is_none());}}
+ assert_eq!((found,expected.len()),(1,113));
+ let mut w=World::new_source(open_source_terrain(cfg,2641)?.enable_v35()?);let(x,y,z)=(-381*16+15,111,-93*16+8);let mut p=w.spawn();p.x=x as f32+0.5;p.y=y as f32;p.z=z as f32+3.5;p.yaw=0.;p.pitch=((y as f32+0.75-(p.y+1.62))/3.).atan().to_degrees();p.motion_position=None;p.motion_velocity=None;p.grounded=true;p.selected=0;
+ w.stream(p.x,p.z,2);for dx in -8..=8{for dz in -8..=10{for dy in -1..=20{let b=if dy==-1{GRASS}else{AIR};let q=(x+dx,y+dy,z+dz);if w.get(q.0,q.1,q.2)!=b{assert!(w.set(q,b));}}}}
+ assert!(w.set((x,y,z),bush));p.set_inventory_stack(27,ItemStack::new(crate::lichen_interactions::BONE_MEAL,5));p.set_inventory_stack(28,ItemStack::new(bush,1));w.farm_random=Some(crate::farm::FarmRandom::new(-31i64 as u64));
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+ let mut shoot=|w:&mut World,p:&Player,label:&str|->Result<(),String>{live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);renderer.draw(w,p,1280,720);Renderer::capture(&dir.join(format!("native-azalea-meal-{name}-{label}.bmp")),1280,720).map_err(|e|e.to_string())};
+ assert_eq!(w.hit(p.eye(),p.direction(),4.5).map(|h|h.block),Some((x,y,z)));shoot(&mut w,&p,"before")?;assert!(w.interact_item(&mut p,true));assert_eq!(p.inventory_stack(27).count,4);assert_eq!(w.farm_random.unwrap().next_long()as i64,6322500263869243302);
+ let mut actual=BTreeMap::new();for dx in -7..=7{for dz in -7..=7{for dy in -1..=20{let initial=if dy==-1{GRASS}else if(dx,dy,dz)==(0,0,0){bush}else{AIR};let b=w.get(x+dx,y+dy,z+dz);if b!=initial{actual.insert((dx,dy,dz),b);}}}}assert_eq!(actual,expected);assert_eq!(w.get(x,y-1,z),crate::hanging_roots::DIRT);assert!(w.drops.is_empty());
+ p.x=x as f32-4.0;p.y=112.0;p.z=z as f32+10.;p.grounded=false;
+ // Camera only: aim at the center of the complete original source tree, never at its base.
+ let eye=p.eye();let target=[x as f32+0.5,y as f32+3.5,z as f32-1.5];let d=[target[0]-eye[0],target[1]-eye[1],target[2]-eye[2]];p.yaw=d[0].atan2(-d[2]).to_degrees();p.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();assert_eq!(w.get(eye[0].floor() as i32,eye[1].floor() as i32,eye[2].floor() as i32),AIR);
+ // Original 113 source changed cells: prove all eight corners of every full source cube
+ // project inside the selected camera with sky and HUD margin, not just its trunk.
+ let(sy,cy)=(p.yaw as f64).to_radians().sin_cos();let(sp,cp)=(p.pitch as f64).to_radians().sin_cos();let right=[cy,0.,sy];let up=[-sy*sp,cp,cy*sp];let forward=[sy*cp,sp,-cy*cp];let scale=360./(35f64.to_radians().tan());let mut rect=[f64::INFINITY,f64::INFINITY,f64::NEG_INFINITY,f64::NEG_INFINITY];
+ for &(dx,dy,dz) in expected.keys(){for a in [0,1]{for b in [0,1]{for c in [0,1]{let r=[(x+dx+a)as f64-eye[0]as f64,(y+dy+b)as f64-eye[1]as f64,(z+dz+c)as f64-eye[2]as f64];let dot=|v:[f64;3]|r[0]*v[0]+r[1]*v[1]+r[2]*v[2];let depth=dot(forward);assert!(depth>0.1);let sx=640.+scale*dot(right)/depth;let sy=360.-scale*dot(up)/depth;rect[0]=rect[0].min(sx);rect[1]=rect[1].min(sy);rect[2]=rect[2].max(sx);rect[3]=rect[3].max(sy);}}}}
+ assert!(rect[0]>=60.&&rect[1]>=50.&&rect[2]<=1220.&&rect[3]<=620.,"Full tree source projection lacks margin {rect:?}");proof+=&format!("species={name} actual_camera_yaw={} pitch={} eye={eye:?} all_source_cube_projections1280x720={rect:?} margin_verified=true\n",p.yaw,p.pitch);
+ shoot(&mut w,&p,"grown")?;
+ let save=dir.join(format!("azalea-meal-{name}-isolated.xyo"));w.save(&save,&p).map_err(|e|e.to_string())?;let(mut restored,rp)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;restored.stream(rp.x,rp.z,2);for(&(dx,dy,dz),&b)in &expected{assert_eq!(restored.get(x+dx,y+dy,z+dz),b);}assert_eq!(rp.inventory_stack(27),p.inventory_stack(27));assert_eq!(restored.farm_random,w.farm_random);assert_eq!(restored.leaf_queue,w.leaf_queue);shoot(&mut restored,&rp,"reopened")?;
+ proof+=&format!("species={name} original_source_scene0_seed-31_cells113_exact=true actual_right_click_ray=true count5_to4 rooted_dirt=true saved_source_cells_rng_and_queue_exact=true diagnostic_normal_platform=true\n");
+ }
+ fs::write(dir.join("azalea-meal-proof.txt"),proof).map_err(|e|e.to_string())?;Ok(())
+}}
 
 unsafe fn hanging_roots_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline,loot:&mining::Loot)->Result<(),String>{unsafe{
  use crate::hanging_roots as roots;

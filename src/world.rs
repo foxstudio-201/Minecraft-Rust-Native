@@ -1822,6 +1822,9 @@ impl World {
         }
         ok
     }
+    pub fn apply_azalea_feature(&mut self,cells:std::collections::BTreeMap<Pos,NativeId>,water:Vec<Pos>)->bool{
+        if !self.apply_oak_feature(cells,None){return false}if !water.is_empty(){if !self.water_running{self.begin_water_clock();}for p in water{self.schedule_fluid(p,crate::fluid::FluidKind::Water);}}true
+    }
     pub fn apply_oak_feature(
         &mut self,
         cells: std::collections::BTreeMap<Pos, NativeId>,
@@ -3293,6 +3296,8 @@ impl World {
                 if !self.fertilize_oak_sapling(h.block) {
                     return false;
                 }
+            } else if crate::azalea_tree::is_bush(target) {
+                if !crate::azalea_tree::fertilize(self, h.block) { return false; }
             } else if target == crate::hanging_roots::DIRT {
                 if !crate::hanging_roots::fertilize(self, h.block) {
                     return false;
@@ -4325,7 +4330,9 @@ impl World {
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
         let with_death_cause=p.death_cause!=crate::death_rule::Cause::Unknown||p.death_view.death_time>0||p.death_view.hurt_time>0;
-        let y=p.physical_position()[1];let with_void_state=p.void_damage.hurt>0||y<self.min_y() as f64-5.||y>self.max_y() as f64+64.;
+        // An explicitly active, cleared initial fluid scheduler is a valid source state even at time zero.
+        let explicit_empty_initial_fluid=self.water_running&&self.water_tick==0&&self.water_queue.sequence==0&&self.lava_queue.sequence==0&&self.water_queue.pending.is_empty()&&self.lava_queue.pending.is_empty()&&self.edits.values().any(|&b|contained_fluid(b).is_some());
+        let y=p.physical_position()[1];let with_void_state=explicit_empty_initial_fluid||p.void_damage.hurt>0||y<self.min_y() as f64-5.||y>self.max_y() as f64+64.;
         let with_source_drop_runtime=with_void_state||!self.drops.is_empty()||self.death_rule.is_some()||with_death_cause;
         let with_farmland = with_source_drop_runtime || self.leaf_queue.has_farmland_pending();
         let with_hive = with_farmland || !self.generated_hives.nests.is_empty();
@@ -4391,7 +4398,7 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_void_state{if self.flat.is_some(){91}else{90}} else if self.death_rule.is_some()||with_death_cause{if self.flat.is_some(){89}else{88}} else if with_source_drop_runtime {
+            if explicit_empty_initial_fluid{if self.flat.is_some(){93}else{92}} else if with_void_state{if self.flat.is_some(){91}else{90}} else if self.death_rule.is_some()||with_death_cause{if self.flat.is_some(){89}else{88}} else if with_source_drop_runtime {
                 if self.flat.is_some() {87}else{86}
             } else if with_farmland {
                 if self.flat.is_some() { 85 } else { 84 }
@@ -4695,7 +4702,8 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_void_state=matches!(raw_header,Some("XYO_VOXEL_WORLD 90")|Some("XYO_VOXEL_WORLD 91"));
+        let explicit_empty_initial_fluid=matches!(raw_header,Some("XYO_VOXEL_WORLD 92")|Some("XYO_VOXEL_WORLD 93"));
+        let with_void_state=explicit_empty_initial_fluid||matches!(raw_header,Some("XYO_VOXEL_WORLD 90")|Some("XYO_VOXEL_WORLD 91"));
         let with_death_rule=with_void_state||matches!(raw_header,Some("XYO_VOXEL_WORLD 88")|Some("XYO_VOXEL_WORLD 89"));
         let with_source_drop_runtime=with_death_rule||matches!(raw_header,Some("XYO_VOXEL_WORLD 86")|Some("XYO_VOXEL_WORLD 87"));
         let with_farmland = with_death_rule||matches!(
@@ -4811,7 +4819,7 @@ impl World {
             | Some("XYO_VOXEL_WORLD 78")
             | Some("XYO_VOXEL_WORLD 80")
             | Some("XYO_VOXEL_WORLD 82")
-            | Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 88") | Some("XYO_VOXEL_WORLD 90") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 88") | Some("XYO_VOXEL_WORLD 90") | Some("XYO_VOXEL_WORLD 92") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -4833,7 +4841,7 @@ impl World {
             | Some("XYO_VOXEL_WORLD 79")
             | Some("XYO_VOXEL_WORLD 81")
             | Some("XYO_VOXEL_WORLD 83")
-            | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 87") | Some("XYO_VOXEL_WORLD 89") | Some("XYO_VOXEL_WORLD 91") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 87") | Some("XYO_VOXEL_WORLD 89") | Some("XYO_VOXEL_WORLD 91") | Some("XYO_VOXEL_WORLD 93") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -6800,7 +6808,8 @@ impl World {
         }
         // A save can be written before the first simulation frame. Its empty initial queues
         // must not suppress source fluid scheduling after reopening.
-        if w.water_running
+        if explicit_empty_initial_fluid&&(!w.water_running||w.water_tick!=0||w.water_queue.sequence!=0||w.lava_queue.sequence!=0||!w.water_queue.pending.is_empty()||!w.lava_queue.pending.is_empty()||!w.edits.values().any(|&b|contained_fluid(b).is_some())){return Err(invalid());}
+        if !explicit_empty_initial_fluid && w.water_running
             && w.water_tick == 0
             && w.water_queue.sequence == 0
             && w.lava_queue.sequence == 0
@@ -12756,6 +12765,16 @@ fn source_actual_azalea_save_restore_original_one_mib_stack_when_supplied(){
     let (w,actor)=std::thread::Builder::new().name("source-restore-original-1MiB".into()).stack_size(1024*1024).spawn(move||restore_under_caller_pressure(&p,&jar,&table)).unwrap().join().unwrap();
     let ids=[LEAVES,crate::birch_tree::LEAF_END,crate::spruce_tree::LEAF_END,crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END,PLANK];for(i,b) in ids.into_iter().enumerate(){assert_eq!(w.get(-6077+i as i32*2,150,-1480),b);}
     let out=std::env::temp_dir().join(format!("azalea-stack-exact-{}-isolated.xyo",std::process::id()));w.save(&out,&actor).unwrap();let before=std::str::from_utf8(&bytes).unwrap();let after=std::fs::read_to_string(&out).unwrap();let selected=|s:&str|s.lines().filter(|l|l.starts_with("source_")||l.starts_with("generator ")||l.starts_with("block ")||l.starts_with("palette ")).map(str::to_owned).collect::<Vec<_>>();let old=selected(before);let new=selected(&after);assert!(old.len()>100_000);assert_eq!(old,new,"source save cells and source order unchanged");std::fs::remove_file(out).unwrap();println!("source_actual_azalea_save_original1048576_stack_caller_pressure655360_preserved_order_cells={} exact=true",old.len());
+}
+#[test]fn source_explicit_active_empty_initial_fluid_roundtrip_92_93_when_supplied(){
+    let Ok(dir)=std::env::var("XYO_AZALEA_EMPTY_QUEUE_REFERENCE")else{return};let dir=std::path::PathBuf::from(dir);use sha2::{Digest,Sha256};let source=std::fs::read(dir.join("source-azalea-empty-queue.tsv")).unwrap();assert_eq!(format!("{:x}",Sha256::digest(&source)),"cb641cbf20f475306ef56441ee2a472e4ae46446406cbbc5ab8bbbb74a83fd4f");let rows=std::str::from_utf8(&source).unwrap();assert_eq!(rows.lines().filter(|l|l.starts_with("F\t")).count(),3);assert_eq!(rows.lines().filter(|l|l.starts_with("Q\t")&&l.contains("\ttrue\t0\t0\t0\t0\tfalse\tBlock{minecraft:water}[level=0]")).count(),2);assert!(rows.starts_with("G\tinit\t0\t0"));
+    let old=std::path::PathBuf::from(std::env::var("XYO_AZALEA_OLD_EMPTY_NATIVE_REFERENCE").unwrap()).join("azalea-retry-8-isolated.xyo");let raw=std::fs::read(&old).unwrap();assert_eq!(format!("{:x}",Sha256::digest(&raw)),"f280c46ea4a8f294193b6c9e447333abd6bb7f4e0884c4b0ff56b15f6865be54");let(legacy,_)=World::restore(&old).unwrap();assert_eq!(legacy.water_queue.positions.iter().copied().collect::<std::collections::BTreeSet<_>>(),[(15,112,8),(16,115,8)].into_iter().collect());
+    let path=std::env::temp_dir().join(format!("source-empty-fluid-v92-v93-{}-isolated.xyo",std::process::id()));for flat in [false,true]{let mut w=if flat{World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]})}else{World::new(2641)};let mut p=w.spawn();p.motion_velocity=Some([0.,0.,0.]);let cells=if flat{[(15,112,8),(16,115,8)]}else{[(15,52,8),(16,55,8)]};for q in cells{assert!(q.1>w.min_y()&&q.1<w.max_y());assert_ne!(w.get(q.0,q.1,q.2),WATER_START);assert!(w.set(q,WATER_START));}w.water_running=true;w.water_tick=0;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();
+    w.save(&path,&p).unwrap();let text=std::fs::read_to_string(&path).unwrap();assert!(text.starts_with(if flat{"XYO_VOXEL_WORLD 93\n"}else{"XYO_VOXEL_WORLD 92\n"}));assert!(text.contains("water_clock 0 0 0\n"));let(r,rp)=World::restore(&path).unwrap();assert!(r.water_running);assert_eq!(r.water_tick,0);assert_eq!(r.water_queue.sequence,0);assert!(r.water_queue.pending.is_empty()&&r.lava_queue.pending.is_empty());for q in cells{assert_eq!(r.get(q.0,q.1,q.2),WATER_START);}assert_eq!(r.edits,w.edits);assert_eq!(rp.inventory_stack(27),p.inventory_stack(27));
+    let forged=text.replacen("water_clock 0 0 0\n","water_clock 1 0 0\n",1);std::fs::write(&path,forged).unwrap();assert!(World::restore(&path).is_err());
+    w.water_running=false;w.save(&path,&p).unwrap();let old=std::fs::read_to_string(&path).unwrap();assert!(!old.starts_with("XYO_VOXEL_WORLD 92\n")&&!old.starts_with("XYO_VOXEL_WORLD 93\n"));let(restored,_)=World::restore(&path).unwrap();assert_eq!(restored.water_queue.positions.iter().copied().collect::<std::collections::BTreeSet<_>>(),cells.into_iter().collect());
+    w.water_running=true;w.water_queue.schedule(cells[0],5);w.save(&path,&p).unwrap();let(nonempty,_)=World::restore(&path).unwrap();assert_eq!(nonempty.water_queue.pending,w.water_queue.pending);assert_eq!(nonempty.water_queue.sequence,w.water_queue.sequence);assert_eq!(nonempty.edits,w.edits);
+    }std::fs::remove_file(path).unwrap();println!("source_explicit_empty_active_time0_normal92_flat93_legacy79_and_inactive_init_preserved_nonempty_no_duplicate_malformed_rejected=true");
 }
 #[test]
 fn source_actual_weather_frozen_fresh_and_restore_original_one_mib_when_supplied(){

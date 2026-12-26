@@ -3534,5 +3534,31 @@
     "limitations": [
       "Direct dry and wet hanging roots support, placement, rooted dirt bone meal, shears and save/reopen. Original four weighted rooted dirt cube rotations and generated hanging-root icon. Diagnostic Normal inspection room, not natural root-system generation. Ordinary source-derived ground models, not full Java client parity."
     ]
+  },
+  "sourceAzaleaTreeMealRuntime": {
+    "checkpoint": "18.9-dev",
+    "verifiedExeSha256": "B92914436459E9229C94399B8C82ED7A62AB5E26200857F7C72DEAD520A91DAD",
+    "nativeTests": 392,
+    "sourceGroundModels": 168,
+    "sourceBlockProfiles": 921,
+    "sourceDirectTrees": 432,
+    "sourceDirectTreeCells": 23593,
+    "sourceMealCases": 576,
+    "sourceMealAccepted432": 432,
+    "sourceChance198": 198,
+    "sourceMealCells": 14910,
+    "sourceContainedFluidCases": 96,
+    "sourceRetrySequences": 24,
+    "sourceRetryClicks": 114,
+    "sourceRetryCells": 2450,
+    "sourceRetryQueueRows": 1960,
+    "sourceExplicitEmptyFluidSaveVersions": [
+      92,
+      93
+    ],
+    "runtimeProof": "species=regular actual_camera_yaw=21.370623 pitch=4.0760126 eye=[-6085.0, 113.62, -1470.0] all_source_cube_projections1280x720=[521.4094847685101, 71.94171720230628, 861.364197016822, 591.8829743144017] margin_verified=true\nspecies=regular original_source_scene0_seed-31_cells113_exact=true actual_right_click_ray=true count5_to4 rooted_dirt=true saved_source_cells_rng_and_queue_exact=true diagnostic_normal_platform=true\nspecies=flowering actual_camera_yaw=21.370623 pitch=4.0760126 eye=[-6085.0, 113.62, -1470.0] all_source_cube_projections1280x720=[521.4094847685101, 71.94171720230628, 861.364197016822, 591.8829743144017] margin_verified=true\nspecies=flowering original_source_scene0_seed-31_cells113_exact=true actual_right_click_ray=true count5_to4 rooted_dirt=true saved_source_cells_rng_and_queue_exact=true diagnostic_normal_platform=true\n",
+    "limitations": [
+      "Direct actual regular/flowering azalea bone meal, source tree states/RNG and edge tick order with retry, source waterlogged behavior, explicit active-empty save marker with old <=91 behavior preserved. Diagnostic Normal platform, not natural rooted azalea trees. Blue-ice conversion requires separate original brittle-ice support."
+    ]
   }
 }
