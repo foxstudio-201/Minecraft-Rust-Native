@@ -4412,7 +4412,7 @@ impl World {
                         | "overworld_source_forest_flowers_v29"
                         | "overworld_source_noise_flowers_v30"
                         | "overworld_source_moss_v31"
-                        | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                        | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                 )
             })
             || self
@@ -5062,7 +5062,7 @@ impl World {
                     | "overworld_source_forest_flowers_v29"
                     | "overworld_source_noise_flowers_v30"
                     | "overworld_source_moss_v31"
-                    | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                    | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -5098,7 +5098,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5132,7 +5132,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5165,7 +5165,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5197,7 +5197,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5228,7 +5228,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5258,7 +5258,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5287,7 +5287,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5315,7 +5315,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5342,7 +5342,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5368,7 +5368,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5393,7 +5393,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5417,7 +5417,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5440,7 +5440,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ))
                     })
                     .and_then(|t| {
@@ -5462,7 +5462,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_lichen()
                         } else {
@@ -5487,7 +5487,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_large()
                         } else {
@@ -5511,7 +5511,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_cluster()
                         } else {
@@ -5534,7 +5534,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_pointed()
                         } else {
@@ -5556,7 +5556,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_freeze()
                         } else {
@@ -5577,7 +5577,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_grass()
                         } else {
@@ -5597,7 +5597,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_tall_grass()
                         } else {
@@ -5616,7 +5616,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_fern_gen()
                         } else {
@@ -5634,7 +5634,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_plains_trees()
                         } else {
@@ -5651,7 +5651,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_birch_trees()
                         } else {
@@ -5667,7 +5667,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_spruce_trees()
                         } else {
@@ -5682,7 +5682,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_windswept_trees()
                         } else {
@@ -5696,7 +5696,7 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_flower_forest_trees()
                         } else {
@@ -5709,7 +5709,7 @@ impl World {
                             "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_forest_flowers()
                         } else {
@@ -5721,7 +5721,7 @@ impl World {
                             g,
                             "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_noise_flowers()
                         } else {
@@ -5731,7 +5731,7 @@ impl World {
                     .and_then(|t| {
                         if matches!(
                             g,
-                            "overworld_source_moss_v31" | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"
+                            "overworld_source_moss_v31" | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"
                         ) {
                             t.enable_moss()
                         } else {
@@ -5739,17 +5739,18 @@ impl World {
                         }
                     })
                     .and_then(|t| {
-                        if matches!(g,"overworld_source_ceiling_moss_v32"|"overworld_source_spore_blossom_v33"|"overworld_source_standalone_vines_v34"|"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37") {
+                        if matches!(g,"overworld_source_ceiling_moss_v32"|"overworld_source_spore_blossom_v33"|"overworld_source_standalone_vines_v34"|"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38") {
                             t.enable_ceiling_moss()
                         } else {
                             Ok(t)
                         }
                     })
-                    .and_then(|t|if matches!(g,"overworld_source_spore_blossom_v33"|"overworld_source_standalone_vines_v34"|"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"){t.enable_spore_blossom()}else{Ok(t)})
-                    .and_then(|t|if matches!(g,"overworld_source_standalone_vines_v34"|"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"){t.enable_standalone_vines()}else{Ok(t)})
-                    .and_then(|t|if matches!(g,"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"){t.enable_classic_vines()}else{Ok(t)})
-                    .and_then(|t|if matches!(g,"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"){t.enable_rooted_azalea()}else{Ok(t)})
-                    .and_then(|t|if g=="overworld_source_lush_clay_v37"{t.enable_lush_clay()}else{Ok(t)})
+                    .and_then(|t|if matches!(g,"overworld_source_spore_blossom_v33"|"overworld_source_standalone_vines_v34"|"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"){t.enable_spore_blossom()}else{Ok(t)})
+                    .and_then(|t|if matches!(g,"overworld_source_standalone_vines_v34"|"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"){t.enable_standalone_vines()}else{Ok(t)})
+                    .and_then(|t|if matches!(g,"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"){t.enable_classic_vines()}else{Ok(t)})
+                    .and_then(|t|if matches!(g,"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"){t.enable_rooted_azalea()}else{Ok(t)})
+                    .and_then(|t|if matches!(g,"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"){t.enable_lush_clay()}else{Ok(t)})
+                    .and_then(|t|if g=="overworld_source_sugar_cane_v38"{t.enable_sugar_cane()}else{Ok(t)})
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)
@@ -12862,4 +12863,12 @@ fn source_actual_weather_frozen_fresh_and_restore_original_one_mib_when_supplied
 }
 
 
+
+#[test]fn source_sugar_cane_v38_migration_when_supplied(){
+ let Ok(dir)=std::env::var("XYO_SUGAR_CANE_WORLDGEN_REFERENCE")else{return};let root=std::path::PathBuf::from(&dir);let table=root.with_file_name("milestone-39dev-biome-reference");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let open=|seed|crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
+ let a=(-384,-101);let b=(-383,-101);let expected=std::fs::read_to_string(root.join("source-sugar-cane-positive-v2--384--101-forward.tsv")).unwrap().lines().filter_map(|l|{let v=l.split('\t').collect::<Vec<_>>();if v[0]=="B"&&v[5]=="Block{minecraft:sugar_cane}[age=0]"{Some((v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap()))}else{None}}).collect::<Vec<_>>();assert_eq!(expected.len(),5);
+ let mut new=World::new_source(open(2641).unwrap().enable_v38().unwrap());new.load_chunk(a);new.load_chunk(b);assert_eq!(new.source_generator_marker(),Some("overworld_source_sugar_cane_v38"));for &(x,y,z) in &expected{assert_eq!(new.get(x,y,z),crate::sugar_cane::START,"Natural original cane coordinate {x},{y},{z}");}let mut actual=std::collections::BTreeMap::new();for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=new.get(x,y,z);if crate::sugar_cane::is(id){actual.insert((x,y,z),id);}}}}}assert!(actual.len()>=5);
+ let queue=new.leaf_queue.encode();let path=std::env::temp_dir().join(format!("sugar-v38-{}-isolated.xyo",std::process::id()));let p=new.spawn();new.save(&path,&p).unwrap();let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);assert_eq!(reopened.source_generator_marker(),Some("overworld_source_sugar_cane_v38"));assert_eq!(reopened.leaf_queue.encode(),queue);for (&(x,y,z),&id)in &actual{assert_eq!(reopened.get(x,y,z),id);}
+ let mut old=World::new_source(open(2641).unwrap().enable_v37().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_lush_clay_v37"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);let mut compared=0;for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(restored.get(x,y,z),id,"Old v37 generator border");compared+=1;}}}}assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);for &(x,y,z)in &expected{assert!(!crate::sugar_cane::is(restored.get(x,y,z)));}std::fs::remove_file(path).unwrap();println!("source_v38_natural_cane_source_coordinates={} actual_sample={} old_v37_border_cells_preserved={compared} save_reopen_and_queue_exact=true",expected.len(),actual.len());
+}
 

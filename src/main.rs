@@ -1417,6 +1417,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             hanging_roots_visual_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
             fs::write(dir.join("hanging-roots-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_SUGAR_CANE_NATURAL_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            natural_sugar_cane_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            fs::write(dir.join("sugar-cane-natural-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_SUGAR_CANE_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;
             let sky=sky_source.as_ref().ok_or("Source sky missing")?;
@@ -20760,6 +20765,7 @@ unsafe fn natural_lush_clay_dripleaf_proof(cfg:&Launch,renderer:&mut Renderer,di
  fs::write(dir.join("native-lush-clay-natural-proof.txt"),proof).map_err(|e|e.to_string())?;Ok(())
 }}
 mod sugar_cane;
+mod sugar_cane_feature;
 
 mod grass_visual;
 
@@ -20794,4 +20800,28 @@ unsafe fn sugar_cane_runtime_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir
  assert_eq!({let mut rng=w.weather_rng;rng.next_long()},69262903955598751);let actual_drops=w.drops.iter().filter(|d|d.stack.id==cane::ITEM).collect::<Vec<_>>();assert_eq!(actual_drops.len(),3);for(d,row)in actual_drops.into_iter().zip(drop_expected){let shift=[(bases[0].0-15)as f64,0.,(bases[0].2-8)as f64];for j in 0..3{assert!((d.body.pos[j]-(row[j+3].parse::<f64>().unwrap()+shift[j])).abs()<2e-12,"Original translated source block drop position");}assert_eq!((d.body.age,d.body.delay,d.health),(0,10,5));}let save=dir.join("sugar-cane-resolved-isolated.xyo");w.save(&save,&camera).map_err(|e|e.to_string())?;let(mut after,rp)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;after.stream(rp.x,rp.z,2);assert_eq!(after.leaf_queue.encode(),w.leaf_queue.encode());assert_eq!(after.drops.iter().map(|d|d.stack.count as u32).sum::<u32>(),3);for y in 0..3{assert_eq!(after.get(bases[1].0,111+y,z),cane::START+10+y as u32);}shoot(&mut after,&rp,"resolved-reopened",&mut live,renderer)?;
  fs::write(dir.join("native-sugar-cane-trace.tsv"),trace.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-sugar-cane-proof.txt"),"normal_source_diagnostic_platform=true six_genuine_right_click_placements_count7_to1=true diagonal_water_loss_schedule0=true direct_adjacent_update_delay1=true blocked_stone_no_mutation_then_clear_actual_click2=true left_three_drop_cascade_right_restored_before_tick_cancel=true source24_queue_states_and_counts_scope12_actual_source_world_rng_exact=true original_level_rng_drop_xyz3_translated_exact=true actual_pending_save_reopen_and_resolved_save_reopen=true separate_generated_item_icon=true no_natural_or_frosted_ice_claim=true").map_err(|e|e.to_string())?;Ok(())
 }}
+
+
+unsafe fn natural_sugar_cane_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use crate::sugar_cane as cane;use sha2::{Digest,Sha256};use std::collections::BTreeSet;
+ let root=std::env::var("XYO_SUGAR_CANE_WORLDGEN_REFERENCE").map_err(|e|e.to_string())?;
+ let mut sets=Vec::new();for(file,sha)in [("source-sugar-cane-positive-v2--384--101-forward.tsv","04B5333388887CF133F2BDD8A6202364439E308B4B7E2F30D8AEBB815ABD871B"),("source-sugar-cane-positive-v2--384--101-reverse.tsv","2B99DBF5C4EDD3D65F26AC5AA502AFE95919D72CC22FED89FDC3B9B268EDAA26")]{
+ let bytes=fs::read(std::path::Path::new(&root).join(file)).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&bytes)),sha);let rows=std::str::from_utf8(&bytes).map_err(|e|e.to_string())?.lines().filter_map(|l|{let v=l.split('\t').collect::<Vec<_>>();(v[0]=="B"&&v[5]=="Block{minecraft:sugar_cane}[age=0]").then(||(v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap()))}).collect::<BTreeSet<_>>();assert_eq!(rows.len(),5);sets.push(rows);}
+ assert_eq!(sets[0],sets[1]);let targets=&sets[0];let bases=[(-6137,63,-1607),(-6135,63,-1605)];assert_eq!(targets,&[(-6137,63,-1607),(-6137,64,-1607),(-6137,65,-1607),(-6135,63,-1605),(-6135,64,-1605)].into_iter().collect::<BTreeSet<_>>());
+ let mut w=World::new_source(open_source_terrain(cfg,2641)?.enable_v38()?);w.load_chunk((-384,-101));w.load_chunk((-383,-101));for &p in targets{assert_eq!(w.get(p.0,p.1,p.2),cane::START);}let aim=[-6135.5,64.35,-1605.5];w.stream(aim[0],aim[2],2);w.clock.total=6000;
+ let mut supports=Vec::new();let mut adjacent_water=BTreeSet::new();for p in bases{assert!(cane::survives(&w,p),"Actual natural cane supported");let soil=(p.0,p.1-1,p.2);supports.push((soil,w.get(soil.0,soil.1,soil.2)));for(dx,dz)in DIRECTIONS{let q=(soil.0+dx,soil.1,soil.2+dz);let b=w.get(q.0,q.1,q.2);let name=if b>=crate::source_catalog::BLOCK_BASE{crate::source_catalog::installed().unwrap().source_block(b).unwrap().name.as_str()}else{crate::palette::game_state(b).name.as_str()};if name=="minecraft:water"{adjacent_water.insert(q);}}}assert!(!adjacent_water.is_empty(),"Actual adjacent water witness");
+ let dirlen=|t:[f32;3],e:[f32;3]|{let d=std::array::from_fn::<_,3,_>(|i|t[i]-e[i]);let l=d.iter().map(|v|v*v).sum::<f32>().sqrt();(d.map(|v|v/l),l)};
+ let center=|p:Pos|[p.0 as f32+0.5,p.1 as f32+0.5,p.2 as f32+0.5];
+ let clear=|e:[f32;3]|{for dx in [-0.25,0.,0.25]{for dy in [-0.25,0.,0.25]{for dz in [-0.25,0.,0.25]{let p=((e[0]+dx).floor()as i32,(e[1]+dy).floor()as i32,(e[2]+dz).floor()as i32);if !w.chunks.contains_key(&World::key(p.0,p.2))||w.get(p.0,p.1,p.2)!=AIR{return false}}}}true};
+ let mut best=None;for radius in [4.5f32,5.5,6.5,7.5,8.5]{for k in 0..48{let ang=k as f32*std::f32::consts::TAU/48.;for y in [64.5,65.,65.5,66.,66.5]{let e=[aim[0]+radius*ang.sin(),y,aim[2]+radius*ang.cos()];if !clear(e){continue}let(f,_)=dirlen(aim,e);let right=[-f[2],0.,f[0]];let n=(right[0]*right[0]+right[2]*right[2]).sqrt();let right=right.map(|v|v/n);let up=[right[2]*f[1],right[0]*f[2]-right[2]*f[0],-right[0]*f[1]].map(|v|-v);
+ let mut bounds=[1280.0f32,720.0,0.,0.];let mut ok=true;for &p in targets{for dx in [0.,1.]{for dy in [0.,1.]{for dz in [0.,1.]{let v=[p.0 as f32+dx-e[0],p.1 as f32+dy-e[1],p.2 as f32+dz-e[2]];let dot=|a:[f32;3]|v.iter().zip(a).map(|(x,y)|x*y).sum::<f32>();let z=dot(f);if z<=0.{ok=false;continue}let scale=360./(35f32.to_radians().tan()*z);let x=640.+dot(right)*scale;let y=360.-dot(up)*scale;bounds[0]=bounds[0].min(x);bounds[1]=bounds[1].min(y);bounds[2]=bounds[2].max(x);bounds[3]=bounds[3].max(y);}}}}if !ok||bounds[0]<110.||bounds[1]<45.||bounds[2]>1170.||bounds[3]>605.{continue}
+ let visible=|p:Pos|{let(d,l)=dirlen(center(p),e);w.hit(e,d,l+0.1).is_some_and(|h|h.block==p)};let rays=targets.iter().filter(|&&p|visible(p)).count();if rays<5{continue}
+ let water=adjacent_water.iter().filter(|&&p|{let(d,l)=dirlen([p.0 as f32+0.5,p.1 as f32+0.8,p.2 as f32+0.5],e);w.hit_with_sources(e,d,l+0.3,true).is_some_and(|h|h.block==p)}).count();if water==0{continue}let soil=supports.iter().filter(|&&(p,_)|{let(d,l)=dirlen([p.0 as f32+0.5,p.1 as f32+0.97,p.2 as f32+0.5],e);w.hit(e,d,l+0.1).is_some_and(|h|h.block==p)}).count();
+ let score=water*20+soil*40;if best.as_ref().is_none_or(|(s,_,_,_,_,_)|score>*s){best=Some((score,e,f,bounds,water,soil));}}}}
+ let(_,e,f,bounds,water,soil)=best.ok_or("No source-safe natural cane camera showing both full stands and adjacent water")?;let mut p=w.spawn_survival();p.x=e[0];p.y=e[1]-1.62;p.z=e[2];p.yaw=f[0].atan2(-f[2]).to_degrees();p.pitch=f[1].atan2((f[0]*f[0]+f[2]*f[2]).sqrt()).to_degrees();p.motion_position=None;p.motion_velocity=None;p.grounded=false;
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let shoot=|w:&mut World,p:&Player,label:&str,live:&mut LiveEnvironment,renderer:&mut Renderer|->Result<(),String>{live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);renderer.draw(w,p,1280,720);Renderer::capture(&dir.join(format!("native-sugar-cane-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;Ok(())};
+ shoot(&mut w,&p,"natural",&mut live,renderer)?;let path=dir.join("sugar-cane-v38-natural-isolated.xyo");w.save(&path,&p).map_err(|e|e.to_string())?;let(mut reopened,rp)=World::restore_with_source(&path,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;reopened.stream(rp.x,rp.z,2);assert_eq!(reopened.leaf_queue,w.leaf_queue);for &q in targets{assert_eq!(reopened.get(q.0,q.1,q.2),cane::START);}for &(q,b)in &supports{assert_eq!(reopened.get(q.0,q.1,q.2),b);}for &q in &adjacent_water{assert_eq!(reopened.get(q.0,q.1,q.2),w.get(q.0,q.1,q.2));}shoot(&mut reopened,&rp,"natural-reopened",&mut live,renderer)?;
+ fs::write(dir.join("native-sugar-cane-natural-proof.txt"),format!("source_normal_v38_seed2641_forward_reverse5_age0_cells_exact=true natural_3_high_and_2_high_stands_native_support={supports:?} adjacent_water={adjacent_water:?} all5_source_state_rays camera={e:?} projected_cube_bounds={bounds:?} visible_water_rays={water} visible_soil_rays={soil} no_terrain_edits=true source_5_direct_cells_native_support_separate=true saved_reopen_exact=true\n")).map_err(|e|e.to_string())?;Ok(())
+}}
+
 

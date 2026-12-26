@@ -3629,5 +3629,19 @@
     "limitations": [
       "Diagnostic Normal source platform direct sugar cane only, no natural cane or Frosted Ice runtime claim. Six original right-click placements, diagonal water loss alone leaves cane until actual adjacent block update, delayed support cascade, obstructed ordinary stone pre-mutation negative and clear positive, restore water before check retains cane. Original Level RNG item XYZ exact, independent ItemEntity constructor seed not claimed identical; actual generated source item pose/material/shadow and ordinary transparency scoped. Same pending reopen exact, resolved small water animation ROI varies. No full Java client/render/world generation parity."
     ]
+  },
+  "sourceSugarCaneNatural": {
+    "checkpoint": "19.4-dev",
+    "verifiedExeSha256": "AA6819E4DBCD6E3E155E3730330030F4531ABE81E8E94B3D59F774B49EDA0742",
+    "nativeTests": 421,
+    "sourceBlockProfiles": 994,
+    "sourceGroundModels": 172,
+    "sourceGeneratorVersion": 38,
+    "sourceNaturalCaneCells": 5,
+    "oldV37BorderCells": 196608,
+    "runtimeProof": "source_normal_v38_seed2641_forward_reverse5_age0_cells_exact=true natural_3_high_and_2_high_stands_native_support=[((-6137, 62, -1607), 1), ((-6135, 62, -1605), 1)] adjacent_water={(-6138, 62, -1607), (-6137, 62, -1606), (-6136, 62, -1605)} all5_source_state_rays camera=[-6135.5, 64.5, -1601.0] projected_cube_bounds=[484.11548, 186.89099, 898.64636, 595.99536] visible_water_rays=3 visible_soil_rays=0 no_terrain_edits=true source_5_direct_cells_native_support_separate=true saved_reopen_exact=true\n",
+    "limitations": [
+      "Natural seed2641 scoped two cane stands, five original corresponding states, no terrain edits. Normal variable water frame differs; separate QA-only fixed identical phase whole frame exact. No full world generation/client parity."
+    ]
   }
 }
