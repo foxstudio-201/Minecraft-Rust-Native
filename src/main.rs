@@ -1417,6 +1417,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             hanging_roots_visual_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
             fs::write(dir.join("hanging-roots-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_ROOTED_AZALEA_NATURAL_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;
+            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            natural_rooted_azalea_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            fs::write(dir.join("rooted-azalea-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_AZALEA_MEAL_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;
             let sky=sky_source.as_ref().ok_or("Source sky missing")?;
@@ -16671,6 +16678,7 @@ mod cave_vines;
 mod spore_blossom;
 mod azalea_leaf;
 mod azalea_tree;
+mod rooted_azalea;
 mod hanging_roots;
 mod spore_particle;
 
@@ -20535,6 +20543,32 @@ unsafe fn azalea_species_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&st
  fs::write(dir.join("native-five-leaf-species-proof.txt"),format!("normal_source_world=true diagnostic_isolated_species=true positions={positions:?} state_ids={ids:?} source_azalea_untinted=true close_camera_distance=7.5 far_camera_distance=38.5 fov=70 save_reopen_exact=true source_block_item_registry=true\n")).map_err(|e|e.to_string())?;Ok(())
 }}
 
+
+unsafe fn natural_rooted_azalea_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use std::collections::BTreeMap;use sha2::{Digest,Sha256};use crate::ore_feature::Pos;
+ let root=std::env::var("XYO_ROOTED_AZALEA_WORLDGEN_REFERENCE").map_err(|_|"Missing original rooted azalea region")?;let raw=fs::read(std::path::Path::new(&root).join("source-rooted-azalea-positive--1420-995-forward.tsv")).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&raw)),"57556A24BE9DE9BFE7CD49B3D92490BA25A1A607109A85E847F2A9D7F57A60A1");
+ let mut expected=BTreeMap::<Pos,NativeId>::new();let mut leafs=Vec::new();let mut logs=Vec::new();let mut roots=Vec::new();let mut dirt=0;
+ for line in std::str::from_utf8(&raw).map_err(|e|e.to_string())?.lines(){let v=line.split('\t').collect::<Vec<_>>();if v[0]!="B"{continue}let p=(v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap());if !(-22708..=-22701).contains(&p.0)||!(15928..=15932).contains(&p.2)||!(43..=86).contains(&p.1){continue}
+ let b=if v[5]=="rooted_dirt"{dirt+=1;crate::hanging_roots::DIRT}else if v[5].starts_with("Block{minecraft:azalea_leaves}")||v[5].starts_with("Block{minecraft:flowering_azalea_leaves}")||v[5].starts_with("Block{minecraft:oak_log}")||v[5].starts_with("Block{minecraft:hanging_roots}"){let s=crate::lightblocks::parse_state(&v[5].strip_prefix("Block{").unwrap().replace('}',"")).unwrap();crate::palette::gameplay(&s).unwrap_or_else(||crate::source_catalog::installed().unwrap().source_block_id(&s).unwrap())}else{continue};
+ if crate::azalea_leaf::species(b).is_some(){leafs.push((p,b));}else if crate::hanging_roots::is_root(b){roots.push(p);}else if matches!(b,LOG|LOG_X|LOG_Z){logs.push(p);}assert!(expected.insert(p,b).is_none());
+ }
+ assert_eq!((leafs.len(),roots.len(),dirt,logs.len()),(99,5,452,8));let mut w=World::new_source(open_source_terrain(cfg,2641)?.enable_v36()?);w.load_chunk((-1420,995));w.load_chunk((-1419,995));for(&p,&b)in &expected{assert_eq!(w.get(p.0,p.1,p.2),b,"Original ordered two-chunk natural source");}w.stream(-22703.5,15930.5,2);for(&p,&b)in &expected{assert_eq!(w.get(p.0,p.1,p.2),b,"Actual natural source state {p:?}");}for &p in &roots{assert!(crate::hanging_roots::support(w.get(p.0,p.1+1,p.2))?);}
+ let clear=|w:&mut World,e:[f32;3]|{for dx in [-0.24,0.0,0.24]{for dz in [-0.24,0.0,0.24]{for dy in [-0.24,0.0,0.24]{if w.get((e[0]+dx).floor()as i32,(e[1]+dy).floor()as i32,(e[2]+dz).floor()as i32)!=AIR{return false}}}}true};
+ let direction=|a:[f32;3],e:[f32;3]|{let d=std::array::from_fn::<_,3,_>(|i|a[i]-e[i]);let l=d.iter().map(|v|v*v).sum::<f32>().sqrt();(d.map(|v|v/l),l)};
+ let ray=|w:&mut World,e:[f32;3],f:[f32;3],p:Pos,dy:f32|{let aim=[p.0 as f32+0.5,p.1 as f32+dy,p.2 as f32+0.5];let(d,l)=direction(aim,e);d.iter().zip(f).map(|(x,y)|x*y).sum::<f32>()>0.88&&w.hit(e,d,l+0.1).is_some_and(|h|h.block==p)};
+ let mut surface=None;let aim=[-22704.5,83.0,15930.5];for radius in [9.,11.,13.,7.] {for a in 0..32{let angle=a as f32*std::f32::consts::TAU/32.;for y in [80.8,82.3,84.0,86.0]{let eye=[aim[0]+radius*angle.sin(),y,aim[2]+radius*angle.cos()];if !clear(&mut w,eye){continue}let(f,_)=direction(aim,eye);let trunk=logs.iter().filter(|&&p|p.1<=83&&ray(&mut w,eye,f,p,0.5)).count();if trunk<2{continue}let mut regular=0;let mut flower=0;for &(p,b)in &leafs{if ray(&mut w,eye,f,p,0.5){if crate::azalea_leaf::species(b)==Some(true){flower+=1}else{regular+=1}}}if flower==0||regular+flower<10{continue}let score=100*trunk+regular+2*flower;if surface.as_ref().is_none_or(|(s,_,_,_,_,_)|score>*s){surface=Some((score,eye,f,trunk,regular,flower));}}}}
+ let(_,se,sf,st,sr,sw)=surface.ok_or("No safe natural surface camera with trunk and both source leaf species")?;
+ let mut cave=None;let aim=[-22702.5,43.7,15930.5];for radius in [2.5,3.5,4.5,5.5]{for a in 0..32{let angle=a as f32*std::f32::consts::TAU/32.;for y in [41.2,41.8,42.2,40.8]{let eye=[aim[0]+radius*angle.sin(),y,aim[2]+radius*angle.cos()];if !clear(&mut w,eye){continue}let(f,_)=direction(aim,eye);let visible=roots.iter().filter(|&&p|ray(&mut w,eye,f,p,0.82)).count();if visible<2{continue}if cave.as_ref().is_none_or(|(count,_,_)|visible>*count){cave=Some((visible,eye,f));}}}}
+ let(cr,ce,cf)=cave.ok_or("No safe natural cave camera with multiple source hanging roots")?;
+ let template=w.spawn();let player_at=|_w:&mut World,e:[f32;3],d:[f32;3]|{let mut p=template.clone();p.x=e[0];p.y=e[1]-1.62;p.z=e[2];p.yaw=d[0].atan2(-d[2]).to_degrees();p.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();p.motion_position=None;p.motion_velocity=None;p.grounded=false;p};
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+ let mut shoot=|w:&mut World,p:&Player,label:&str|->Result<(),String>{live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);renderer.draw(w,p,1280,720);Renderer::capture(&dir.join(format!("native-rooted-azalea-{label}.bmp")),1280,720).map_err(|e|e.to_string())};
+ for(label,e,f)in [("root-natural",ce,cf),("surface-natural",se,sf)]{let p=player_at(&mut w,e,f);w.stream(p.x,p.z,2);shoot(&mut w,&p,label)?;let save=dir.join(format!("rooted-azalea-v36-{label}-isolated.xyo"));w.save(&save,&p).map_err(|e|e.to_string())?;let(mut reopened,rp)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;reopened.stream(rp.x,rp.z,2);for(&q,&b)in &expected{assert_eq!(reopened.get(q.0,q.1,q.2),b);}assert_eq!(reopened.leaf_queue,w.leaf_queue);shoot(&mut reopened,&rp,&format!("{label}-reopened"))?;w=reopened;}
+ // Natural saves remain untouched. If a source-safe off-camera AIR light position exists, use it only in a separate labelled diagnostic.
+ let mut inspection=None;for dx in -5..=5{for dy in -4..=1{for dz in -5..=5{let p=(-22703+dx,43+dy,15930+dz);if expected.contains_key(&p)||w.get(p.0,p.1,p.2)!=AIR{continue}let(d,l)=direction([p.0 as f32+0.5,p.1 as f32+0.5,p.2 as f32+0.5],ce);if l>1.5&&d.iter().zip(cf).map(|(x,y)|x*y).sum::<f32>()<0.4&&dx*dx+dy*dy+dz*dz<=25{inspection=Some(p);break}}if inspection.is_some(){break}}if inspection.is_some(){break}}
+ if let Some(q)=inspection{assert!(w.set(q,GLOWSTONE));let p=player_at(&mut w,ce,cf);shoot(&mut w,&p,"root-inspection-lit")?;assert!(w.set(q,AIR));for(&q,&b)in &expected{assert_eq!(w.get(q.0,q.1,q.2),b);}}
+ fs::write(dir.join("native-rooted-azalea-natural-proof.txt"),format!("source_normal_v36_seed2641_index34_expected_cells={} roots5_azalea_leaves99_rooted_dirt452_logs8_exact=true surface_eye={se:?} trunk_visible={st} regular_visible={sr} flowering_visible={sw} cave_eye={ce:?} roots_visible={cr} both_natural_saved_before_inspection=true inspection_offscreen_glowstone={inspection:?}\n",expected.len())).map_err(|e|e.to_string())?;Ok(())
+}}
 
 unsafe fn azalea_meal_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
  use crate::ore_feature::OreRandom;use sha2::{Digest,Sha256};use std::collections::BTreeMap;

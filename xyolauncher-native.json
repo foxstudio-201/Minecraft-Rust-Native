@@ -3560,5 +3560,22 @@
     "limitations": [
       "Direct actual regular/flowering azalea bone meal, source tree states/RNG and edge tick order with retry, source waterlogged behavior, explicit active-empty save marker with old <=91 behavior preserved. Diagnostic Normal platform, not natural rooted azalea trees. Blue-ice conversion requires separate original brittle-ice support."
     ]
+  },
+  "sourceRootedAzaleaNatural": {
+    "checkpoint": "19.0-dev",
+    "verifiedExeSha256": "5C7D04D653D8AB23FA4672B5E03A338CF917564FDBB115C7FCE113D31FBCA2D5",
+    "nativeTests": 396,
+    "sourceGroundModels": 168,
+    "sourceBlockProfiles": 921,
+    "sourceFeatureCases": 192,
+    "sourceFeatureCells": 16094,
+    "sourcePlacedCases": 640,
+    "sourceWorldgenCombinedCells": 119417,
+    "sourceMigrationOldV35Cells196608": 196608,
+    "generator": "overworld_source_rooted_azalea_v36",
+    "runtimeProof": "source_normal_v36_seed2641_index34_expected_cells=564 roots5_azalea_leaves99_rooted_dirt452_logs8_exact=true surface_eye=[-22704.5, 84.0, 15943.5] trunk_visible=2 regular_visible=25 flowering_visible=6 cave_eye=[-22700.025, 40.8, 15932.975] roots_visible=5 both_natural_saved_before_inspection=true inspection_offscreen_glowstone=Some((-22705, 39, 15932))\n",
+    "limitations": [
+      "Original stage9 rooted azalea index34, selected natural Normal source tree and cave roots, source exact old v35 migration. Any optional lit inspection is separately labeled, after untouched natural saves. Cave natural/reopen RGB exact. Surface source same-tick camera cache color differs by at most one RGB channel level; all 564 source states exact. No whole Java frame, full world-generation/graphics parity."
+    ]
   }
 }

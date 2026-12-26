@@ -963,6 +963,7 @@ pub struct MossGen {
     spore: bool,
     standalone: bool,
     classic: bool,
+    rooted: Option<crate::rooted_azalea::RootSpec>,
 }
 impl MossGen {
     pub fn load(reference: &mut crate::assets::Reference) -> Result<Self, String> {
@@ -1034,6 +1035,7 @@ impl MossGen {
             spore: false,
             standalone: false,
             classic: false,
+            rooted: None,
         })
     }
     #[cfg(test)]
@@ -1057,6 +1059,9 @@ impl MossGen {
  pub fn standalone_enabled(&self)->bool{self.standalone}
  pub fn enable_classic(mut self,reference:&mut crate::assets::Reference)->Result<Self,String>{if !self.standalone_enabled(){return Err("Classic vines need v34".into())}validate_classic_vines(reference)?;self.classic=true;Ok(self)}
  pub fn classic_enabled(&self)->bool{self.classic}
+ pub fn enable_rooted(mut self,reference:&mut crate::assets::Reference)->Result<Self,String>{if !self.classic_enabled(){return Err("Rooted azalea needs v35".into())}crate::rooted_azalea::RootSpec::validate_placed(reference)?;self.rooted=Some(crate::rooted_azalea::RootSpec::load(reference)?);Ok(self)}
+ pub fn rooted_enabled(&self)->bool{self.rooted.is_some()}
+ pub fn rooted_placed(&self,k:Key,r:&mut impl OreRandom,base:&impl Fn(Pos)->NativeId,mut biome:impl FnMut(Pos)->bool)->Result<(bool,BTreeMap<Pos,NativeId>,Vec<(Pos,NativeId)>),String>{let spec=self.rooted.as_ref().ok_or("Rooted azalea not enabled")?;let missing=std::cell::RefCell::new(None);let solid=|b|if let Some(v)=self.profiles.get(&b){v.0}else{*missing.borrow_mut()=Some(b);false};let(ok,mut cells,mut ticks)=spec.placed_edges((k.0*16,k.1*16),r,base,&solid,&mut biome,-64,320,true)?;if let Some(b)=missing.into_inner(){return Err(format!("Original rooted azalea solid profile missing {b}"))}let owned=|p:Pos|(-64..320).contains(&p.1)&&(p.0.div_euclid(16)-k.0).abs()<=1&&(p.2.div_euclid(16)-k.1).abs()<=1;cells.retain(|p,_|owned(*p));ticks.retain(|(p,_)|owned(*p));Ok((ok,cells,ticks))}
  pub fn spore_placed(&self,k:Key,r:&mut impl OreRandom,base:&impl Fn(Pos)->NativeId,mut biome:impl FnMut(Pos)->bool)->Result<(bool,BTreeMap<Pos,NativeId>),String>{if !self.spore{return Err("Spore feature not enabled".into())}spore_placed((k.0*16,k.1*16),r,base,&|b|self.profiles.get(&b).map(|v|v.0),&mut biome)}
     pub fn ceiling_placed(
         &self,
