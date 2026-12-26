@@ -1417,6 +1417,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             hanging_roots_visual_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
             fs::write(dir.join("hanging-roots-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_DRIPLEAF_POWER_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;
+            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            dripleaf_power_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            fs::write(dir.join("dripleaf-power-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_ROOTED_AZALEA_NATURAL_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;
             let sky=sky_source.as_ref().ok_or("Source sky missing")?;
@@ -9454,6 +9461,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             } else {
                                 w.advance_farm_tick();
                             }
+                            dripleaf_runtime::contact(&mut w,&p);
                             w.advance_leaf_tick();
                             w.advance_falling_tick();
                             renderer.tick_spore_particles(&w, &p)?;
@@ -16679,6 +16687,10 @@ mod spore_blossom;
 mod azalea_leaf;
 mod azalea_tree;
 mod rooted_azalea;
+mod small_dripleaf;
+mod big_dripleaf;
+mod dripleaf_runtime;
+mod redstone_power;
 mod hanging_roots;
 mod spore_particle;
 
@@ -20179,7 +20191,7 @@ unsafe fn source_drop_fall_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:
 unsafe fn ground_catalog_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
  renderer.set_improved_transparency(false);
  let (cx,cz)=(-6072,-1480);let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.health=20.;p.motion_position=None;p.motion_velocity=None;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;w.stream(p.x,p.z,2);for dx in -20..=20{for dz in -20..=20{for y in 111..=118{w.set((cx+dx,y,cz+dz),AIR);}w.set((cx+dx,110,cz+dz),STONE);}}w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);assert_eq!(renderer.source_ground_model_count(),CATALOG.len());let mut rows=Vec::new();let mut recovered=0;let mut first=true;
- let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let berry_scope=std::env::var_os("XYO_GROUND_GLOW_BERRY_ONLY_QA").is_some();let spore_scope=std::env::var_os("XYO_GROUND_SPORE_ONLY_QA").is_some();let azalea_scope=std::env::var_os("XYO_GROUND_AZALEA_ONLY_QA").is_some();let roots_scope=std::env::var_os("XYO_GROUND_ROOTS_ONLY_QA").is_some();assert!((pack_scope as u8+berry_scope as u8+spore_scope as u8+azalea_scope as u8+roots_scope as u8)<=1);let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else if berry_scope{vec![crate::cave_vines::BERRY_ITEM]}else if spore_scope{vec![crate::spore_blossom::ITEM]}else if azalea_scope{vec![crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END]}else if roots_scope{vec![crate::hanging_roots::DIRT,crate::hanging_roots::ITEM]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
+ let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let berry_scope=std::env::var_os("XYO_GROUND_GLOW_BERRY_ONLY_QA").is_some();let spore_scope=std::env::var_os("XYO_GROUND_SPORE_ONLY_QA").is_some();let azalea_scope=std::env::var_os("XYO_GROUND_AZALEA_ONLY_QA").is_some();let roots_scope=std::env::var_os("XYO_GROUND_ROOTS_ONLY_QA").is_some();let dripleaf_scope=std::env::var_os("XYO_GROUND_DRIPLEAF_ONLY_QA").is_some();assert!((pack_scope as u8+berry_scope as u8+spore_scope as u8+azalea_scope as u8+roots_scope as u8+dripleaf_scope as u8)<=1);let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else if berry_scope{vec![crate::cave_vines::BERRY_ITEM]}else if spore_scope{vec![crate::spore_blossom::ITEM]}else if azalea_scope{vec![crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END]}else if roots_scope{vec![crate::hanging_roots::DIRT,crate::hanging_roots::ITEM]}else if dripleaf_scope{vec![crate::redstone_power::BLOCK,crate::big_dripleaf::ITEM,crate::small_dripleaf::ITEM]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
  renderer.set_ground_shadows(false);
  let mut camera=p;camera.motion_position=None;camera.camera_eye_override=Some(0.85);camera.x=body.pos[0]as f32+0.7;camera.y=body.pos[1]as f32;camera.z=body.pos[2]as f32+1.65;let eye=camera.eye();let target=[body.pos[0]as f32,body.pos[1]as f32+0.24,body.pos[2]as f32];let d=[target[0]-eye[0],target[1]-eye[1],target[2]-eye[2]];camera.yaw=d[0].atan2(-d[2]).to_degrees();camera.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();assert_eq!(w.get(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32),AIR);live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);let((block_light,sky_light),rgb)=renderer.source_ground_probe(&w.drops[0]).ok_or("Missing actual ground lighting")?;
  // Actual gameplay throw/settled entity, not an icon pasted into scene. Diagnostic fixed animation sample uses original source age/bob, separately recorded from actual throw age.
@@ -20623,4 +20635,77 @@ unsafe fn hanging_roots_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std
  let before=w.drops.len();assert!(w.set((x+3,114,z),AIR));assert_eq!(w.get(x+3,113,z),WATER_START);assert_eq!(w.drops.len(),before);
  (p.x,p.y,p.z,p.pitch,p.yaw)=eye;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-hanging-roots-shear-support-removal.bmp"),1280,720).map_err(|e|e.to_string())?;
  fs::write(dir.join("native-hanging-roots-proof.txt"),"normal_source_world=true diagnostic_inspection_room=true actual_right_click_dry_and_wet=true source_rooted_dirt_bonemeal_actual=true blocked_no_overwrite_no_consumption_clear_retry=true item_count_5_to_3=true bone_meal_5_to_4=true save_reopen_exact=true actual_shears_loot_and_wear_1=true wet_support_loss_water_no_drop=true inspection_glowstone=true\n").map_err(|e|e.to_string())?;Ok(())
+}}
+
+unsafe fn dripleaf_power_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use crate::{big_dripleaf::{self as big,Big,Tilt},small_dripleaf::{self as small,Small},redstone_power as red};
+ use sha2::{Digest,Sha256};
+ let source=std::env::var("XYO_DRIPLEAF_STEM_POWER_REFERENCE").map_err(|e|e.to_string())?;let bytes=fs::read(source).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&bytes)),"BB090A0D5C998D3E979C50A29A0E3567E259CCFCDEF681A9AF5802AB3261B85A");
+ let expected=std::str::from_utf8(&bytes).map_err(|e|e.to_string())?.lines().filter(|l|l.starts_with("T\t")).map(|l|{let v=l.split('\t').collect::<Vec<_>>();((v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap()),v)}).collect::<std::collections::BTreeMap<_,_>>();assert_eq!(expected.len(),2820);
+ let mut w=World::new_source(open_source_terrain(cfg,2641)?.enable_v36()?);let(x,z)=(-6081,-1480);let mut actor=w.spawn_survival();actor.x=x as f32+0.5;actor.z=z as f32+0.5;actor.motion_position=None;actor.motion_velocity=None;actor.grounded=false;w.stream(actor.x,actor.z,2);
+ // Explicit diagnostic Normal room, no natural-generation or redstone-network claim.
+ for dx in -7i32..=10{for dz in -5i32..=10{for y in 110..=119{let wall=dx==-7||dx==10||dz==-5||dz==10||y==110||y==119;w.set((x+dx,y,z+dz),if wall{STONE}else{AIR});}}}
+ for dx in [-5,7]{w.set((x+dx,117,z+2),GLOWSTONE);}
+ let smalls=[(x-5,111,z),(x+7,111,z)];let heads=[(x,112,z),(x+4,112,z)];let powers=[(x+1,112,z),(x+5,111,z)];
+ actor.set_inventory_stack(27,ItemStack::new(small::ITEM,3));actor.set_inventory_stack(28,ItemStack::new(big::ITEM,5));actor.set_inventory_stack(29,ItemStack::new(red::BLOCK,3));
+ let aim_down=|p:&mut Player,q:Pos|{p.x=q.0 as f32+0.5;p.z=q.2 as f32+0.5;p.y=q.1 as f32+1.35;p.yaw=180.;p.pitch=-89.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;};
+ for(i,q)in smalls.into_iter().enumerate(){w.set((q.0,q.1-1,q.2),CLAY);if i==1{w.set(q,WATER_START);w.set((q.0,q.1+1,q.2),WATER_START);}actor.selected=0;aim_down(&mut actor,(q.0,q.1-1,q.2));assert_eq!(w.hit(actor.eye(),actor.direction(),4.5).unwrap().block,(q.0,q.1-1,q.2));assert!(w.interact_item(&mut actor,true));assert_eq!(w.get(q.0,q.1,q.2),Small{facing:0,upper:false,wet:i==1}.encode());assert_eq!(w.get(q.0,q.1+1,q.2),Small{facing:0,upper:true,wet:i==1}.encode());}
+ assert_eq!(actor.inventory_stack(27).count,1);
+ for q in heads{w.set((q.0,110,q.2),CLAY);actor.selected=1;for support in [(q.0,110,q.2),(q.0,111,q.2)]{let target=(support.0,support.1+1,support.2);aim_down(&mut actor,support);assert_eq!(w.hit(actor.eye(),actor.direction(),4.5).unwrap().block,support);let before=actor.inventory_stack(28);let lower=w.get(support.0,support.1,support.2);let rng=w.weather_rng;let queue=w.leaf_queue.encode();assert!(!w.interact_item(&mut actor,true),"Original big head placement collider rejects obstructing actor");assert_eq!(actor.inventory_stack(28),before);assert_eq!(w.get(target.0,target.1,target.2),AIR);assert_eq!(w.get(support.0,support.1,support.2),lower);assert_eq!(w.weather_rng,rng);assert_eq!(w.leaf_queue.encode(),queue);actor.y=support.1 as f32+2.1;assert_eq!(w.hit(actor.eye(),actor.direction(),4.5).unwrap().block,support);assert!(w.interact_item(&mut actor,true));assert_eq!(actor.inventory_stack(28).count,before.count-1);}assert_eq!(w.get(q.0,111,q.2),Big{facing:0,tilt:None,wet:false}.encode());assert_eq!(w.get(q.0,112,q.2),Big{facing:0,tilt:Some(Tilt::None),wet:false}.encode());}
+ assert_eq!(actor.inventory_stack(28).count,1);
+ // Direct head-side positive and adjacent stem-side negative. Placement uses the actual right click path.
+ w.set((powers[0].0,111,z),STONE);for q in powers{actor.selected=2;let support=(q.0,q.1-1,q.2);aim_down(&mut actor,support);assert_eq!(w.hit(actor.eye(),actor.direction(),4.5).unwrap().block,support);let before=actor.inventory_stack(29);assert!(!w.interact_item(&mut actor,true),"Original full block placement obstructed by actor must reject");assert_eq!(actor.inventory_stack(29),before);assert_eq!(w.get(q.0,q.1,q.2),AIR);actor.y=support.1 as f32+2.1;assert_eq!(w.hit(actor.eye(),actor.direction(),4.5).unwrap().block,support);assert!(w.interact_item(&mut actor,true),"Unobstructed original block right click");assert_eq!(actor.inventory_stack(29).count,before.count-1);assert_eq!(w.get(q.0,q.1,q.2),red::BLOCK);}assert_eq!(actor.inventory_stack(29).count,1);
+ assert!(red::powered(&w,heads[0]));assert!(!red::powered(&w,heads[1]));assert!(red::powered(&w,(heads[1].0,111,z)));
+ w.leaf_queue=Default::default();w.weather_rng=crate::weather::LegacyWeatherRng::seeded(2641);
+ let mut camera=actor.clone();camera.x=x as f32+2.5;camera.z=z as f32+7.5;camera.y=111.1;camera.yaw=0.;camera.pitch=-2.;camera.grounded=true;camera.motion_position=None;camera.motion_velocity=None;camera.selected=1;
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+ let capture=|name:&str,w:&mut World,p:&Player,live:&mut LiveEnvironment,renderer:&mut Renderer|->Result<(),String>{live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);renderer.draw(w,p,1280,720);Renderer::capture(&dir.join(name),1280,720).map_err(|e|e.to_string())?;Ok(())};
+ // Supplementary inspection cameras use genuine source blocks on a separately
+ // restored disposable snapshot, not the source interaction World. Original
+ // dark/front captures remain unmodified. All source-state and RNG/queue checks
+ // below bind the inspection to the same real gameplay fixture.
+ let view=|eye:[f32;3],target:[f32;3]|{let mut p=camera.clone();p.x=eye[0];p.y=eye[1]-1.62;p.z=eye[2];let d=std::array::from_fn::<_,3,_>(|i|target[i]-eye[i]);p.yaw=d[0].atan2(-d[2]).to_degrees();p.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();p.motion_position=None;p.motion_velocity=None;p.grounded=false;p};
+ let elevated=view([x as f32-1.0,115.2,z as f32+6.5],[x as f32+2.0,112.3,z as f32+0.3]);
+ let dry_close=view([smalls[0].0 as f32-0.8,114.6,z as f32+3.8],[smalls[0].0 as f32+0.5,112.0,z as f32+0.5]);
+ let wet_close=view([smalls[1].0 as f32-1.8,114.6,z as f32+3.8],[smalls[1].0 as f32+0.5,112.0,z as f32+0.5]);
+ let lights=[(x-5,118,z),(x+1,118,z),(x+7,118,z+2)];
+ let mut witness:Vec<Pos>=Vec::new();for q in smalls{witness.extend([(q.0,q.1-1,q.2),q,(q.0,q.1+1,q.2)])}for q in heads{witness.extend([(q.0,q.1-2,q.2),(q.0,q.1-1,q.2),q])}for q in powers{witness.extend([(q.0,q.1-1,q.2),q])}
+ let mut inspection_rows=Vec::new();
+ capture("native-dripleaf-placed.bmp",&mut w,&camera,&mut live,renderer)?;
+ dripleaf_inspection_copy(cfg,renderer,dir,env,sky,moon,&w,&camera,"placed",&witness,&lights,&[("native-dripleaf-inspection-placed.bmp",&elevated),("native-dripleaf-inspection-small-dry.bmp",&dry_close),("native-dripleaf-inspection-small-wet.bmp",&wet_close)],&mut inspection_rows)?;live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+ let contact=|w:&mut World,q:Pos,p:&Player|{let mut a=p.clone();a.x=q.0 as f32+0.5;a.y=q.1 as f32+1.2;a.z=q.2 as f32+0.5;a.motion_position=Some([q.0 as f64+0.5,q.1 as f64+1.2,q.2 as f64+0.5]);a.motion_velocity=Some([0.,-0.5,0.]);a.grounded=false;w.travel_tick(&mut a,0.,0.,false,false);assert!(a.grounded);assert!((a.physical_position()[1]-(q.1 as f64+0.9375)).abs()<0.000002);crate::dripleaf_runtime::contact(w,&a);};
+ for q in heads{contact(&mut w,q,&actor);}
+ let mut trace=Vec::new();for t in 0..=140{if t==8{for q in powers{assert!(w.set(q,AIR));}for q in heads{contact(&mut w,q,&actor);}}if t>0{w.advance_leaf_tick();}
+ for(i,q)in heads.iter().copied().enumerate(){let v=&expected[&((i+1)as i32,t)];let b=w.get(q.0,q.1,q.2);let st=w.get(q.0,q.1-1,q.2);assert_eq!(b,crate::source_catalog::BLOCK_BASE+v[7].parse::<u32>().unwrap(),"scene {i}, tick {t}");assert_eq!(st,crate::source_catalog::BLOCK_BASE+v[8].parse::<u32>().unwrap());assert_eq!(red::powered(&w,q),v[3]=="true");assert_eq!(red::powered(&w,(q.0,q.1-1,q.2)),v[4]=="true");
+ let prefix=format!("leaf_tick {} {} {} ",q.0,q.1,q.2);let pending=w.leaf_queue.encode().lines().any(|l|l.starts_with(&prefix)&&l.ends_with(&format!(" {}",big::HEAD)));assert_eq!(pending,v[6]=="true");
+ let mut a=actor.clone();a.x=q.0 as f32+0.5;a.y=q.1 as f32+1.2;a.z=q.2 as f32+0.5;a.motion_position=Some([q.0 as f64+0.5,q.1 as f64+1.2,q.2 as f64+0.5]);a.motion_velocity=Some([0.,-0.5,0.]);a.grounded=false;w.travel_tick(&mut a,0.,0.,false,false);let expected_y=match v[9]{"empty"=>q.1 as f64+0.7,"AABB[0.0, 0.6875, 0.0] -> [1.0, 0.9375, 1.0]"=>q.1 as f64+0.9375,"AABB[0.0, 0.6875, 0.0] -> [1.0, 0.8125, 1.0]"=>q.1 as f64+0.8125,_=>panic!("unknown source box")};assert!((a.physical_position()[1]-expected_y).abs()<0.000002,"scene {i} tick {t} actual collision");assert_eq!(a.grounded,v[9]!="empty");trace.push(format!("{i}\t{t}\t{b}\t{st}\t{}\t{}\t{pending}\t{:.12}\t{}",v[3],v[4],a.physical_position()[1],a.grounded));}
+ if t==6{capture("native-dripleaf-powered-pending.bmp",&mut w,&camera,&mut live,renderer)?;dripleaf_inspection_copy(cfg,renderer,dir,env,sky,moon,&w,&camera,"powered-pending",&witness,&lights,&[("native-dripleaf-inspection-powered-pending.bmp",&elevated)],&mut inspection_rows)?;live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let save=dir.join("dripleaf-power-pending-isolated.xyo");let before=w.leaf_queue.encode();w.save(&save,&camera).map_err(|e|e.to_string())?;let(mut opened,_)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert_eq!(opened.leaf_queue.encode(),before);opened.stream(camera.x,camera.z,2);w=opened;capture("native-dripleaf-powered-pending-reopened.bmp",&mut w,&camera,&mut live,renderer)?;dripleaf_inspection_copy(cfg,renderer,dir,env,sky,moon,&w,&camera,"powered-pending-reopened",&witness,&lights,&[("native-dripleaf-inspection-powered-pending-reopened.bmp",&elevated)],&mut inspection_rows)?;live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);}
+ if [10,20,27,127].contains(&t){capture(&format!("native-dripleaf-tilt-t{t}.bmp"),&mut w,&camera,&mut live,renderer)?;}if [10,20].contains(&t){let label=format!("tilt-t{t}");let frame=format!("native-dripleaf-inspection-tilt-t{t}.bmp");dripleaf_inspection_copy(cfg,renderer,dir,env,sky,moon,&w,&camera,&label,&witness,&lights,&[(&frame,&elevated)],&mut inspection_rows)?;live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);}
+ }
+ assert_eq!(inspection_rows.len(),7);fs::write(dir.join("native-dripleaf-inspection-source-metadata.tsv"),inspection_rows.join("\n")).map_err(|e|e.to_string())?;assert_eq!(trace.len(),282);fs::write(dir.join("native-dripleaf-power-trace.tsv"),trace.join("\n")).map_err(|e|e.to_string())?;w.save(&dir.join("dripleaf-power-resolved-isolated.xyo"),&camera).map_err(|e|e.to_string())?;fs::write(dir.join("native-dripleaf-power-proof.txt"),"normal_source_world=true diagnostic_inspection_room=true actual_right_click_small_dry_wet_and_two_big_columns=true big_obstruction_no_mutation_then_clear_click4_exact=true actual_head_and_stem_side_redstone_placement=true obstructed_full_cube_no_consume_then_clear_actual_click2=true source_cases1_2_ticks282_actual_movement_collision_queue_exact=true pending_save_reopen_then_clear_power=true inspection_copy_source_light_only_offcamera_original_state_queue_rng_unchanged_7_frames=true inspection_exact_original_loaded_chunk_keys_no_extra_generation=true direct_power_only_no_circuit_claim=true no_natural_generation_claim=true").map_err(|e|e.to_string())?;Ok(())
+}}
+/// Supplemental original-source lighting and elevated camera on an isolated
+/// COPY of the exact gameplay save. Never mutate the interaction World.
+#[inline(never)]
+unsafe fn dripleaf_inspection_copy(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline,original:&World,base:&Player,label:&str,witness:&[Pos],lights:&[Pos],views:&[(&str,&Player)],rows:&mut Vec<String>)->Result<(),String>{unsafe{
+ let expected=witness.iter().map(|&p|(p,original.get(p.0,p.1,p.2))).collect::<Vec<_>>();let queue=original.leaf_queue.encode();let rng=original.weather_rng;
+ let snapshot=dir.join(format!("dripleaf-inspection-source-{label}-isolated.xyo"));original.save(&snapshot,base).map_err(|e|e.to_string())?;
+ let(mut copy,_)=World::restore_with_source(&snapshot,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;let loaded=original.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>();assert!(copy.chunks.keys().all(|k|loaded.contains(k)),"Inspection restore must not introduce outside loaded chunks");for &key in &loaded{copy.load_chunk(key);}assert_eq!(copy.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>(),loaded,"Inspection copy must match exact gameplay loaded-region keys");
+ assert_eq!(copy.leaf_queue.encode(),queue);assert_eq!(copy.weather_rng,rng);
+ for &(p,id) in &expected{assert_eq!(copy.get(p.0,p.1,p.2),id);}
+ // FOV70 actual camera. Verify every light box lies outside the view frustum
+ // (all eight vertices outside at least one common frustum plane).
+ for &light in lights{
+   assert_eq!(original.get(light.0,light.1,light.2),AIR);assert_eq!(copy.get(light.0,light.1,light.2),AIR);assert!(!witness.contains(&light));
+   for &(name,p) in views{let e=p.eye();let f=p.direction();let l=(f[0]*f[0]+f[2]*f[2]).sqrt();let right=[-f[2]/l,0.,f[0]/l];let up=[right[1]*f[2]-right[2]*f[1],right[2]*f[0]-right[0]*f[2],right[0]*f[1]-right[1]*f[0]];let up=up.map(|v|-v);let tangent=35f32.to_radians().tan();let mut outside=[true;5];
+     for dx in [0.,1.]{for dy in [0.,1.]{for dz in [0.,1.]{let d=[light.0 as f32+dx-e[0],light.1 as f32+dy-e[1],light.2 as f32+dz-e[2]];let dot=|a:[f32;3]|d.iter().zip(a).map(|(x,y)|x*y).sum::<f32>();let z=dot(f);let x=dot(right);let y=dot(up);let tests=[z<=0.,x< -z*tangent*(1280./720.),x>z*tangent*(1280./720.),y< -z*tangent,y>z*tangent];for i in 0..5{outside[i]&=tests[i];}}}}
+     assert!(outside.iter().any(|v|*v),"Source inspection light must be outside {name} view light={light:?} eye={e:?}");
+   }
+   assert!(copy.set(light,GLOWSTONE));
+ }
+ assert_eq!(copy.leaf_queue.encode(),queue,"Inspection light cannot change pending source ticks");assert_eq!(copy.weather_rng,rng,"Inspection light cannot consume source gameplay RNG");
+ for &(p,id)in &expected{assert_eq!(copy.get(p.0,p.1,p.2),id);}
+ for &(name,p) in views{let e=p.eye();assert_eq!(copy.get(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32),AIR,"Inspection camera must be in real air");let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);live.refresh(renderer,&mut copy,p,env,sky,moon)?;renderer.sync(&mut copy,p);renderer.draw(&copy,p,1280,720);Renderer::capture(&dir.join(name),1280,720).map_err(|e|e.to_string())?;rows.push(format!("{label}\t{name}\teye={:?}\tyaw={}\tpitch={}\tlight={lights:?}\tsource_snapshot={}\tloaded_keys={}\tqueue_unchanged=true\trng_unchanged=true\twitness={expected:?}",p.eye(),p.yaw,p.pitch,snapshot.file_name().unwrap().to_string_lossy(),loaded.len()));}
+ assert_eq!(original.leaf_queue.encode(),queue);assert_eq!(original.weather_rng,rng);for &(p,id)in &expected{assert_eq!(original.get(p.0,p.1,p.2),id);}for &p in lights{assert_eq!(original.get(p.0,p.1,p.2),AIR);}
+ Ok(())
 }}

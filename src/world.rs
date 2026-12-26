@@ -139,6 +139,8 @@ pub fn block_valid(b: NativeId) -> bool {
         || b == crate::spore_blossom::BLOCK
         || crate::hanging_roots::is_root(b)
         || b == crate::hanging_roots::DIRT
+        || crate::dripleaf_runtime::is(b)
+        || b == crate::redstone_power::BLOCK
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -179,6 +181,8 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
             crate::hanging_roots::DRY,
             crate::hanging_roots::DIRT,
         ])
+        .chain(crate::big_dripleaf::HEAD..=crate::small_dripleaf::END)
+        .chain([crate::redstone_power::BLOCK])
         .chain(crate::azalea_leaf::START..=crate::azalea_leaf::FLOWER_END)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
@@ -322,6 +326,7 @@ pub fn contained_fluid(b: NativeId) -> Option<(crate::fluid::FluidKind, u8)> {
         || crate::pointed::profile(b).is_some_and(|p| p.wet)
         || crate::oak_leaves::profile(b).is_some_and(|p| p.wet)
         || crate::hanging_roots::wet(b)
+        || crate::dripleaf_runtime::wet(b)
     {
         Some((crate::fluid::FluidKind::Water, 0))
     } else {
@@ -357,6 +362,11 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
     FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
+    if b==crate::redstone_power::BLOCK{return Some("cube/redstone_block".into())}
+    if crate::dripleaf_runtime::is(b){return Some(format!("cube/dripleaf/{b}"))}
+    if b==crate::small_dripleaf::ITEM{return Some(format!("cube/dripleaf/{}",crate::small_dripleaf::Small{facing:0,upper:true,wet:false}.encode()))}
+    if b==crate::big_dripleaf::ITEM{return Some(format!("cube/dripleaf/{}",crate::big_dripleaf::Big{facing:0,tilt:Some(crate::big_dripleaf::Tilt::None),wet:false}.encode()))}
+
     if crate::hanging_roots::is_root(b) || b == crate::hanging_roots::ITEM {
         return Some("cube/hanging_roots".into());
     }
@@ -502,7 +512,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 168] = [
+pub const CATALOG: [NativeId; 171] = [
     GRASS,
     DIRT,
     STONE,
@@ -671,6 +681,7 @@ pub const CATALOG: [NativeId; 168] = [
     crate::azalea_leaf::FLOWER_END,
     crate::hanging_roots::ITEM,
     crate::hanging_roots::DIRT,
+    crate::small_dripleaf::ITEM,crate::big_dripleaf::ITEM,crate::redstone_power::BLOCK,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -837,6 +848,10 @@ pub fn slab_model(b: NativeId) -> Option<&'static str> {
     }
 }
 pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
+    if b==crate::redstone_power::BLOCK{return Some(([0.;3],[1.;3]))}
+    if crate::small_dripleaf::Small::decode(b).is_some(){return Some(crate::small_dripleaf::selection())}
+    if let Some(s)=crate::big_dripleaf::Big::decode(b){let boxes=s.shapes().0;let mut a=boxes[0];for b in boxes{for i in 0..3{a.0[i]=a.0[i].min(b.0[i]);a.1[i]=a.1[i].max(b.1[i]);}}return Some(a)}
+
     match b {
         crate::spore_blossom::BLOCK => Some(crate::spore_blossom::selection()),
         crate::hanging_roots::DRY | crate::hanging_roots::WET => {
@@ -861,7 +876,7 @@ pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
     }
 }
 pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
-    if b == crate::spore_blossom::BLOCK || crate::hanging_roots::is_root(b) {
+    if b == crate::spore_blossom::BLOCK || crate::hanging_roots::is_root(b)||crate::dripleaf_runtime::is(b) {
         return false;
     }
     if crate::cave_vines::decode(b).is_some() {
@@ -2008,6 +2023,7 @@ impl World {
                     self.spawn_drop(v, ItemStack::new(crate::pale_carpet::START, 1));
                 }
             }
+            if crate::dripleaf_runtime::is(id){crate::dripleaf_runtime::neighbor(self,v,id,p);}
             if crate::hanging_roots::is_root(id) {
                 if let Ok((next, tick)) =
                     crate::hanging_roots::update(id, self.get(v.0, v.1 + 1, v.2), dy == -1)
@@ -2164,7 +2180,7 @@ impl World {
             false
         }
     }
-    fn schedule_fluid(&mut self, p: Pos, k: crate::fluid::FluidKind) {
+    pub(crate) fn schedule_fluid(&mut self, p: Pos, k: crate::fluid::FluidKind) {
         let (d, _) = crate::fluid::delay_and_drop(k, self.fast_lava);
         let due = self.water_tick + d as u64;
         if k == crate::fluid::FluidKind::Water {
@@ -2473,7 +2489,7 @@ impl World {
                     && !crate::oak_leaves::is_leaf(b)
                     && !plant(b)
                     && b != crate::spore_blossom::BLOCK
-                    && !crate::hanging_roots::is_root(b)
+                    && !crate::hanging_roots::is_root(b) && !crate::dripleaf_runtime::is(b)
                     && crate::cave_vines::decode(b).is_none()
                     && !crate::lichen::is_lichen(b)
                     && crate::pointed::profile(b).is_none()
@@ -2578,6 +2594,7 @@ impl World {
     pub fn boxes(&self,p:Pos)->[Option<Box3>;8]{self.boxes_query(p,|q|self.get(q.0,q.1,q.2))}
     fn boxes_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->[Option<Box3>;8]{
         let b=read(p);
+        if crate::small_dripleaf::Small::decode(b).is_some(){let mut out=[None;8];out[0]=Some(crate::small_dripleaf::selection());return out;}if let Some(s)=crate::big_dripleaf::Big::decode(b){let mut out=[None;8];for(i,b)in s.shapes().0.into_iter().enumerate(){out[i]=Some(b);}return out;}
         if crate::hanging_roots::is_root(b){let mut out=[None;8];out[0]=Some(crate::hanging_roots::selection());return out;}
         if b == crate::spore_blossom::BLOCK {
             let mut out = [None; 8];
@@ -2660,6 +2677,7 @@ impl World {
     pub fn client_collision_boxes(&self,p:Pos)->[Option<Box3>;8]{self.collision_boxes_query(p,|q|self.client_render_get(q.0,q.1,q.2))}
     fn collision_boxes_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->[Option<Box3>;8]{
         let b=read(p);
+        if crate::small_dripleaf::Small::decode(b).is_some(){return [None;8]}if let Some(s)=crate::big_dripleaf::Big::decode(b){let mut out=[None;8];for(i,b)in s.shapes().1.into_iter().enumerate(){out[i]=Some(b);}return out;}
         if b == crate::spore_blossom::BLOCK || crate::hanging_roots::is_root(b) {
             return [None; 8];
         }
@@ -3298,7 +3316,7 @@ impl World {
                 }
             } else if crate::azalea_tree::is_bush(target) {
                 if !crate::azalea_tree::fertilize(self, h.block) { return false; }
-            } else if target == crate::hanging_roots::DIRT {
+            } else if crate::dripleaf_runtime::is(target){if !crate::dripleaf_runtime::fertilize(self,h.block){return false}} else if target == crate::hanging_roots::DIRT {
                 if !crate::hanging_roots::fertilize(self, h.block) {
                     return false;
                 }
@@ -3364,7 +3382,7 @@ impl World {
                 } else if let Some(s) = crate::pointed::profile(b) {
                     crate::pointed::pickup_water(b, crate::pointed::supported(self, h.block, s.up))
                         .unwrap_or(b)
-                } else if crate::hanging_roots::is_root(b) {
+                } else if crate::dripleaf_runtime::is(b){crate::dripleaf_runtime::with_water(b,false).unwrap()} else if crate::hanging_roots::is_root(b) {
                     crate::hanging_roots::DRY
                 } else if crate::oak_leaves::is_leaf(b) {
                     crate::oak_leaves::with_water(b, false).unwrap()
@@ -3387,7 +3405,7 @@ impl World {
                 || crate::lichen::is_lichen(self.get(h.block.0, h.block.1, h.block.2))
                 || crate::pointed::profile(self.get(h.block.0, h.block.1, h.block.2)).is_some()
                 || crate::oak_leaves::is_leaf(self.get(h.block.0, h.block.1, h.block.2))
-                || crate::hanging_roots::is_root(self.get(h.block.0, h.block.1, h.block.2)))
+                || crate::hanging_roots::is_root(self.get(h.block.0, h.block.1, h.block.2))||crate::dripleaf_runtime::is(self.get(h.block.0,h.block.1,h.block.2)))
         {
             q = h.block;
         }
@@ -3425,7 +3443,7 @@ impl World {
                         .is_some_and(|p| p.wet)
                     || crate::oak_leaves::profile(self.get(h.block.0, h.block.1, h.block.2))
                         .is_some_and(|p| p.wet)
-                    || crate::hanging_roots::wet(self.get(h.block.0, h.block.1, h.block.2))
+                    || crate::hanging_roots::wet(self.get(h.block.0, h.block.1, h.block.2))||crate::dripleaf_runtime::wet(self.get(h.block.0,h.block.1,h.block.2))
                 {
                     WATER_START
                 } else {
@@ -3434,6 +3452,7 @@ impl World {
             );
         }
         let held = p.hotbar[p.selected];
+        if held==crate::small_dripleaf::ITEM||held==crate::big_dripleaf::ITEM{return crate::dripleaf_runtime::place(self,p,h.block,h.face,held==crate::small_dripleaf::ITEM)}
         if held == crate::hanging_roots::ITEM {
             return crate::hanging_roots::place(self, h.block, h.face);
         }
@@ -3617,6 +3636,14 @@ impl World {
             && !(held == SLAB_BOTTOM && fluid_state(before).is_some())
             && !(target == SLAB_DOUBLE && (slab_shape(before) != 0))
         {
+            return false;
+        }
+        // Original BlockItem.canPlace rejects an obstructed placement before
+        // placeBlock/Level.setBlock (flags11): do not transiently power and
+        // reset adjacent tilted dripleaf, consume sound RNG, or notify ticks.
+        // Narrow verified full redstone block route; no broad placement change.
+        if target==crate::redstone_power::BLOCK &&
+            !crate::collision::full_block_placement_unobstructed(p.physical_position(),p.pose,neighbor){
             return false;
         }
         if !self.set(
@@ -3803,6 +3830,7 @@ impl World {
             .begin_tick_species(|p| self.chunks.contains_key(&Self::key(p.0, p.2)));
         for (p, kind) in ready {
             let b = self.get(p.0, p.1, p.2);
+            if kind==crate::big_dripleaf::STEM||kind==crate::big_dripleaf::HEAD{crate::dripleaf_runtime::tick(self,p,kind);continue;}
             if crate::cave_vines::kind(b) == Some(kind) {
                 if !crate::cave_vines::support(self.get(p.0, p.1 + 1, p.2))
                     .expect("Original vine support")

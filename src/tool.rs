@@ -169,7 +169,7 @@ pub fn bar(damage: u16) -> (bool, u8, u32) {
 /// Source-backed state-dependent wear for implemented blocks. Preserve ordinary
 /// zero-hardness non-shears behavior and the previously verified plant cases.
 pub fn after_mining_for_block(stack:ItemStack,block:NativeId,hardness:f32)->ItemStack {
-    let shear_plant=stack.id==crate::lichen::SHEARS&&(crate::tall_grass::is_tall(block)||crate::fern::is_large(block)||block==crate::fern::FERN||block==SHORT_GRASS||crate::hanging_roots::is_root(block));
+    let shear_plant=stack.id==crate::lichen::SHEARS&&(crate::tall_grass::is_tall(block)||crate::fern::is_large(block)||block==crate::fern::FERN||block==SHORT_GRASS||crate::hanging_roots::is_root(block)||crate::small_dripleaf::Small::decode(block).is_some());
     after_mining(stack,if shear_plant{1.}else{hardness})
 }
 pub fn after_mining(stack: ItemStack, hardness: f32) -> ItemStack {
@@ -306,7 +306,7 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         return Some((1., false));
     }
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
-    if local=="hanging_roots"{return Some((1.,true))}if local=="rooted_dirt"&&!shovel(id){return Some((1.,true))}
+    if local=="redstone_block"{return Some(match id{WOODEN_PICKAXE=>(2.,true),STONE_PICKAXE=>(4.,true),IRON_PICKAXE=>(6.,true),_=>(1.,false)})}if matches!(local,"small_dripleaf"|"big_dripleaf"|"big_dripleaf_stem"|"hanging_roots"){return Some((1.,true))}if local=="rooted_dirt"&&!shovel(id){return Some((1.,true))}
     if matches!(local, "cave_vines" | "cave_vines_plant") {
         return Some((1., true));
     }

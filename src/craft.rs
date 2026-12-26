@@ -30,7 +30,7 @@ pub(crate) fn item_id(name: &str) -> Option<NativeId> {
         "charcoal" => Some(CHARCOAL),
         "raw_iron" => Some(RAW_IRON),
         "raw_gold" => Some(RAW_GOLD),
-        "redstone" => Some(REDSTONE_DUST),
+        "redstone" => Some(REDSTONE_DUST),"redstone_block"=>Some(crate::redstone_power::BLOCK),"small_dripleaf"=>Some(crate::small_dripleaf::ITEM),"big_dripleaf"=>Some(crate::big_dripleaf::ITEM),
         "diamond" => Some(DIAMOND),
         "lapis_lazuli" => Some(LAPIS_LAZULI),
         "clay_ball" => Some(CLAY_BALL),
@@ -101,7 +101,7 @@ impl Recipes {
             "raw_iron_block",
             "iron_ingot_from_iron_block",
             "iron_block",
-            "iron_pickaxe",
+            "iron_pickaxe","redstone_block","redstone",
             "clay","wooden_shovel","stone_shovel","iron_shovel","diamond_shovel","snow_block","snow","shears",
         ] {
             let data: Value =

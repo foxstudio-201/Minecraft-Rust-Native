@@ -1547,11 +1547,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "9a6acd496ca5a07b2036a7314a9ac06dc1d14bb2e88ef28ed119e96084f5a0f4",
+            "d4949b702ba7bf9826061b521993ff1acae8078f3f447fe9880c99ff47307488",
         ),
         (
             "ao-states.tsv",
-            "962dc9abee8cabe88a9b95c22c4e9f5c73f78fb5125d38ac43baded9e54e0a9d",
+            "2f8dbc713c20ea7d944e694ca88d694c4857f96680d49bf897da918ecc19a534",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
@@ -1576,7 +1576,7 @@ impl LocalBlockLight {
         use sha2::{Digest, Sha256};
         let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "9a6acd496ca5a07b2036a7314a9ac06dc1d14bb2e88ef28ed119e96084f5a0f4"
+            != "d4949b702ba7bf9826061b521993ff1acae8078f3f447fe9880c99ff47307488"
         {
             return Err("Source local block-light profile hash".into());
         }
@@ -1906,7 +1906,7 @@ fn source_local_sky_light_when_supplied() {
     );
 }
 /// Shared production startup and CPU preflight: require all newly expanded installed data.
-const SOURCE_RUNTIME_LIGHT_ROWS: usize = 921;
+const SOURCE_RUNTIME_LIGHT_ROWS: usize = 978;
 pub fn preflight_installed_runtime_profiles() -> Result<std::path::PathBuf> {
     let path = installed_profiles()?;
     let states =
@@ -1960,7 +1960,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         (SOURCE_RUNTIME_LIGHT_ROWS, SOURCE_RUNTIME_LIGHT_ROWS)
     );
     println!(
-        "actual_production_precipitation_motion_and_support_profiles=921,921 original_subsets_861_retained=true"
+        "actual_production_precipitation_motion_and_support_profiles=978,978 original_subsets_861_retained=true"
     );
     let moss = crate::moss_feature::MossGen::load(&mut reference)
         .unwrap()
@@ -1968,7 +1968,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         .unwrap();
     assert!(moss.ceiling_enabled());
     println!("actual_production_ceiling_source_config_enabled=true");
-    let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),921);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=921 original_catalog_models={} exact=true",ground.len());
+    let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),978);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=978 original_catalog_models={} exact=true",ground.len());
     let original = std::env::current_exe()
         .unwrap()
         .parent()

@@ -3577,5 +3577,20 @@
     "limitations": [
       "Original stage9 rooted azalea index34, selected natural Normal source tree and cave roots, source exact old v35 migration. Any optional lit inspection is separately labeled, after untouched natural saves. Cave natural/reopen RGB exact. Surface source same-tick camera cache color differs by at most one RGB channel level; all 564 source states exact. No whole Java frame, full world-generation/graphics parity."
     ]
+  },
+  "sourceDripleafDirectPower": {
+    "checkpoint": "19.1-dev",
+    "verifiedExeSha256": "3EB3192258732331A2696F5D43C34F1C4E852BB6D808D5BE34B1987ABA08F17D",
+    "nativeTests": 405,
+    "sourceBlockProfiles": 978,
+    "sourceGroundModels": 171,
+    "sourceSmallDripleafStates": 16,
+    "sourceBigDripleafStates": 40,
+    "sourceStemHeadPowerCases": 20,
+    "sourceStemHeadPowerTicks": 2820,
+    "runtimeProof": "normal_source_world=true diagnostic_inspection_room=true actual_right_click_small_dry_wet_and_two_big_columns=true big_obstruction_no_mutation_then_clear_click4_exact=true actual_head_and_stem_side_redstone_placement=true obstructed_full_cube_no_consume_then_clear_actual_click2=true source_cases1_2_ticks282_actual_movement_collision_queue_exact=true pending_save_reopen_then_clear_power=true inspection_copy_source_light_only_offcamera_original_state_queue_rng_unchanged_7_frames=true inspection_exact_original_loaded_chunk_keys_no_extra_generation=true direct_power_only_no_circuit_claim=true no_natural_generation_claim=true",
+    "limitations": [
+      "Diagnostic Normal source platform; actual both dripleaf types, direct redstone block head/stem difference, timed tilt/collision and pending restore. Blocked full redstone placement prechecks player collision before world mutation; adjacent tilted leaf, pending tick, inventory and RNG exact original blocked/clear source control. Big dripleaf proposed source collision guard demonstrated by 12 registered source controls; small source empty collision unchanged. Rejected redstone remains identical to no-click through actual due tick. Seven supplemental separately labeled source-light copies preserve exact loaded region keys, target states, queue and RNG. Wet fluid animation phase may differ. No redstone circuits/network, natural generation or full Java frame claim."
+    ]
   }
 }

@@ -35,6 +35,21 @@ impl Bounds {
         (0..3).all(|i| self.max[i] > a.min[i] + EPS && self.min[i] < a.max[i] - EPS)
     }
 }
+/// Source BlockItem.canPlace uses placement-entity obstruction BEFORE block
+/// mutation. Current narrow redstone full-cube route checks this player AABB.
+pub(crate) fn full_block_placement_unobstructed(pos:[f64;3],pose:PlayerPose,q:Pos)->bool{
+    let actor=Bounds::player_pose(pos[0],pos[1],pos[2],pose);
+    let min=[q.0 as f64,q.1 as f64,q.2 as f64];
+    let block=Bounds{min,max:min.map(|v|v+1.)};
+    !actor.intersects(block)
+}
+/// Source BlockItem placement checks the actual proposed collision shape,
+/// not its selection box or a surrogate full cube. Scoped caller: big dripleaf
+/// head and (future separately verified) cactus inset.
+pub(crate) fn placement_shapes_unobstructed(pos:[f64;3],pose:PlayerPose,q:Pos,shapes:&[Box3])->bool{
+    let actor=Bounds::player_pose(pos[0],pos[1],pos[2],pose);let offset=[q.0 as f64,q.1 as f64,q.2 as f64];
+    shapes.iter().all(|(lo,hi)|!actor.intersects(Bounds{min:std::array::from_fn(|i|offset[i]+lo[i]as f64),max:std::array::from_fn(|i|offset[i]+hi[i]as f64)}))
+}
 pub fn sweep(b: Bounds, d: [f64; 3], boxes: &[Bounds]) -> [f64; 3] {
     if boxes.is_empty() {
         return d;

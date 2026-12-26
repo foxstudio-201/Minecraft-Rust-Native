@@ -960,7 +960,7 @@ fn bake_variant(
             let mut us = [[0.; 2]; 4];
             for (i, [mut u, mut v]) in xy.into_iter().enumerate() {
                 for _ in 0..rotation / 90 {
-                    (u, v) = (1. - v, u);
+                    (u, v) = (v, 1. - u); // Original FaceBakery quadrant rotates UV vertex index, not position.
                 }
                 us[i] = [
                     (uvrect[0] + u * (uvrect[2] - uvrect[0])) / 16.,
@@ -1472,6 +1472,20 @@ pub(crate) fn validated_cube(mesh: &[ModelQuad]) -> Result<()> {
     }
     Ok(())
 }
+/// Original authored variants used by the actual world atlas loader. These
+/// partial plant meshes must never pass through the six-face cube validator.
+fn dripleaf_source_variant(b:NativeId)->Option<(&'static str,u16,usize,usize)>{
+    let angle=|f:u8|[0,180,270,90][f as usize];
+    if let Some(d)=crate::big_dripleaf::Big::decode(b){
+        let (model,faces,culls)=match d.tilt{
+            None=>("big_dripleaf_stem",4,0),
+            Some(crate::big_dripleaf::Tilt::None|crate::big_dripleaf::Tilt::Unstable)=>("big_dripleaf",12,3),
+            Some(crate::big_dripleaf::Tilt::Partial)=>("big_dripleaf_partial_tilt",12,2),
+            Some(crate::big_dripleaf::Tilt::Full)=>("big_dripleaf_full_tilt",12,2),
+        };return Some((model,angle(d.facing),faces,culls))
+    }
+    crate::small_dripleaf::Small::decode(b).map(|d|if d.upper{("small_dripleaf_top",angle(d.facing),22,0)}else{("small_dripleaf_bottom",angle(d.facing),4,0)})
+}
 fn source_cube(
     r: &mut Reference,
     b: NativeId,
@@ -1512,7 +1526,15 @@ fn source_cube(
             return Err("Invalid source cube model weight".into());
         }
         let mesh = bake_variant(r, v, tiles, grass)?;
-        if name == "powder_snow" {
+        if let Some((model,angle,faces,culls))=dripleaf_source_variant(b){
+            let authored=format!("minecraft:block/{model}");
+            if v["model"].as_str()!=Some(authored.as_str())||v["y"].as_u64().unwrap_or(0)!=angle as u64||
+                v["x"].as_u64().unwrap_or(0)!=0||v["uvlock"].as_bool().unwrap_or(false)||w!=1||
+                mesh.len()!=faces||mesh.iter().filter(|q|q.cull_face.is_some()).count()!=culls||
+                mesh.iter().any(|q|q.tint_index.is_some()){
+                return Err(format!("Original dripleaf authored partial geometry mismatch {name} {model} {angle}"))
+            }
+        } else if name == "powder_snow" {
             // Source model has six thin two-sided walls, not one opaque full cube.
             if mesh.len() != 12
                 || (0..6).any(|f| mesh.iter().filter(|q| q.cull_face == Some(f)).count() != 2)
@@ -1737,7 +1759,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain([crate::spruce_tree::LEAF_END]).chain([crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END])
         .chain(crate::moss::BLOCKS)
         .chain(crate::moss_veg::BLOCKS)
-        .chain([crate::spore_blossom::BLOCK,crate::hanging_roots::DRY,crate::hanging_roots::DIRT])
+        .chain([crate::spore_blossom::BLOCK,crate::hanging_roots::DRY,crate::hanging_roots::DIRT]).chain(crate::big_dripleaf::HEAD..=crate::small_dripleaf::END).chain([crate::redstone_power::BLOCK])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(
@@ -2757,13 +2779,13 @@ fn ground_alpha_with_animation(image:&Image,anim:Option<&crate::fluid::Animation
 }
 
 pub(crate) struct GroundTexture {pub path:String,pub image:Image,pub animation:Option<std::sync::Arc<crate::fluid::Animation>>}
-pub(crate) struct GroundItemAsset {pub id:crate::world::NativeId,pub name:String,pub quads:Vec<ModelQuad>,pub textures:Vec<GroundTexture>,pub tints:Vec<[u8;3]>,pub alpha:Vec<(bool,bool)>,pub transform:crate::item_transform::Transform,pub held:[crate::item_transform::Transform;2],pub bounds:([f32;3],[f32;3]),pub seed:u64,pub generated:bool}
+pub(crate) struct GroundItemAsset {pub id:crate::world::NativeId,pub name:String,pub quads:Vec<ModelQuad>,pub textures:Vec<GroundTexture>,pub tints:Vec<[u8;3]>,pub alpha:Vec<(bool,bool)>,pub transform:crate::item_transform::Transform,pub held:[crate::item_transform::Transform;2],pub gui:crate::item_transform::Transform,pub bounds:([f32;3],[f32;3]),pub seed:u64,pub generated:bool}
 fn ground_generated_layer(r:&mut Reference,id:&str)->Result<Option<String>>{let mut cur=id.to_owned();let mut vars=BTreeMap::<String,String>::new();for _ in 0..32{let local=cur.strip_prefix("minecraft:").unwrap_or(&cur);if local=="builtin/generated"{if vars.keys().any(|k|k.starts_with("layer")&&k!="layer0"){return Err("Ground generated multilayer requires explicit source geometry".into())}return Ok(Some(texture_ref("#layer0",&vars)?))}if local.starts_with("builtin/"){return Ok(None)}let m=r.json(&path(&cur,"models","json")?)?;if let Some(t)=m["textures"].as_object(){for(k,v)in t{vars.entry(k.clone()).or_insert_with(||v.as_str().unwrap_or("").to_owned());}}if let Some(p)=m["parent"].as_str(){cur=p.to_owned()}else{return Ok(None)}}Err("Ground source model parent cycle".into())}
 fn ground_texture(r:&mut Reference,p:&str)->Result<GroundTexture>{let animated=match r.read(&format!("{p}.mcmeta")){Ok(b)=>serde_json::from_slice::<Value>(&b).map_err(|e|e.to_string())?.get("animation").is_some(),Err(e)if e.starts_with("Missing resource:")=>false,Err(e)=>return Err(e)};let (image,animation)=if animated{let a=std::sync::Arc::new(crate::fluid::Animation::load_path(r,p,true)?);let im=Image{width:a.width as usize,height:a.height as usize,rgba:a.interpolated_rgba(0)};(im,Some(a))}else{(png(r.read(p)?)?,None)};Ok(GroundTexture{path:p.into(),image,animation})}
 pub(crate) fn load_ground_catalog(r:&mut Reference)->Result<BTreeMap<crate::world::NativeId,GroundItemAsset>>{
  use crate::world::*;let mut names=BTreeMap::<NativeId,Vec<String>>::new();let paths=r.names.iter().filter(|n|n.starts_with("assets/minecraft/items/")&&n.ends_with(".json")).cloned().collect::<Vec<_>>();for p in paths{let n=p.strip_prefix("assets/minecraft/items/").unwrap().strip_suffix(".json").unwrap();if let Some(id)=crate::craft::item_id(&format!("minecraft:{n}")){if CATALOG.contains(&id){names.entry(id).or_default().push(n.into());}}}let cat=crate::source_catalog::installed()?;for &id in &CATALOG{if !names.contains_key(&id){if let Some(n)=cat.source_item(id).or_else(||cat.source_block(id).map(|s|s.name.as_str())){if cat.source_item_id(n).is_some(){if let Some(n)=n.strip_prefix("minecraft:"){names.insert(id,vec![n.into()]);}}}}}
  let mut out=BTreeMap::new();for &id in &CATALOG{let candidates=names.get(&id).ok_or_else(||format!("Missing exact source ground item {id}"))?;if candidates.len()!=1{return Err(format!("Ambiguous source ground item {id}: {candidates:?}"))}let name=&candidates[0];let item=r.json(&format!("assets/minecraft/items/{name}.json"))?;let v=&item["model"];if v["type"].as_str()!=Some("minecraft:model"){return Err(format!("Unsupported source ground dispatch {name}"))}let tint=ground_tint(r,v)?.ok_or_else(||format!("Unsupported source ground tint {name}"))?;let model_id=v["model"].as_str().ok_or("Missing source ground model")?;let source_id=cat.source_item_id(&format!("minecraft:{name}")).ok_or("Missing original registry item")?;let seed=(source_id-crate::source_catalog::ITEM_BASE)as u64;
- let (quads,textures,tints,generated)=if let Some(layer)=ground_generated_layer(r,model_id)?{let tex=ground_texture(r,&layer)?;if tex.animation.is_some(){return Err(format!("Animated generated ground model {name} needs union source edges"))}let edges=crate::ground_generated::edges(&tex.image);let mesh=crate::ground_generated::quads(&tex.image,&edges);let quads=mesh.into_iter().map(|mut q|{q.v.reverse();ModelQuad{ambient_occlusion:false,pos:q.v.map(|v|[v[0],v[1],v[2]]),uv:q.v.map(|v|[v[3],v[4]]),tile:0,shade:1.,tint_index:Some(0),cull_face:None}}).collect::<Vec<_>>();let tints=vec![tint;quads.len()];(quads,vec![tex],tints,true)}else{let m=model(r,model_id,0)?;if m.elements.iter().any(|e|e["light_emission"].as_u64().unwrap_or(0)!=0||e["faces"].as_object().is_some_and(|f|f.values().any(|v|v["tintindex"].as_i64().unwrap_or(-1)>0))){return Err(format!("Unsupported source ground emission/tint {name}"))}let mut tiles=Vec::new();let q=bake_ground_definition_variant(m,v,&mut tiles,[255;3],true)?;let mut tex=Vec::new();for layers in tiles{if layers.len()!=1{return Err(format!("Unexpected ground multilayer {name}"))}tex.push(ground_texture(r,&layers[0].path)?);}let colors=q.iter().map(|q|if q.tint_index==Some(0){tint}else{[255;3]}).collect();(q,tex,colors,false)};if quads.is_empty(){return Err(format!("Empty ground model {name}"))}let alpha=quads.iter().map(|q|ground_alpha_with_animation(&textures[q.tile].image,textures[q.tile].animation.as_deref(),q.uv)).collect();let transform=crate::item_transform::Transform::load(r,model_id,"ground")?;let held=[crate::item_transform::Transform::load(r,model_id,"thirdperson_righthand")?,crate::item_transform::Transform::load(r,model_id,"thirdperson_lefthand")?];let bounds=crate::ground_item_geometry::bounds(&quads,transform);out.insert(id,GroundItemAsset{id,name:name.clone(),quads,textures,tints,alpha,transform,held,bounds,seed,generated});}
+ let (quads,textures,tints,generated)=if let Some(layer)=ground_generated_layer(r,model_id)?{let tex=ground_texture(r,&layer)?;if tex.animation.is_some(){return Err(format!("Animated generated ground model {name} needs union source edges"))}let edges=crate::ground_generated::edges(&tex.image);let mesh=crate::ground_generated::quads(&tex.image,&edges);let quads=mesh.into_iter().map(|mut q|{q.v.reverse();ModelQuad{ambient_occlusion:false,pos:q.v.map(|v|[v[0],v[1],v[2]]),uv:q.v.map(|v|[v[3],v[4]]),tile:0,shade:1.,tint_index:Some(0),cull_face:None}}).collect::<Vec<_>>();let tints=vec![tint;quads.len()];(quads,vec![tex],tints,true)}else{let m=model(r,model_id,0)?;if m.elements.iter().any(|e|e["light_emission"].as_u64().unwrap_or(0)!=0||e["faces"].as_object().is_some_and(|f|f.values().any(|v|v["tintindex"].as_i64().unwrap_or(-1)>0))){return Err(format!("Unsupported source ground emission/tint {name}"))}let mut tiles=Vec::new();let q=bake_ground_definition_variant(m,v,&mut tiles,[255;3],true)?;let mut tex=Vec::new();for layers in tiles{if layers.len()!=1{return Err(format!("Unexpected ground multilayer {name}"))}tex.push(ground_texture(r,&layers[0].path)?);}let colors=q.iter().map(|q|if q.tint_index==Some(0){tint}else{[255;3]}).collect();(q,tex,colors,false)};if quads.is_empty(){return Err(format!("Empty ground model {name}"))}let alpha=quads.iter().map(|q|ground_alpha_with_animation(&textures[q.tile].image,textures[q.tile].animation.as_deref(),q.uv)).collect();let transform=crate::item_transform::Transform::load(r,model_id,"ground")?;let held=[crate::item_transform::Transform::load(r,model_id,"thirdperson_righthand")?,crate::item_transform::Transform::load(r,model_id,"thirdperson_lefthand")?];let gui=crate::item_transform::Transform::load(r,model_id,"gui")?;let bounds=crate::ground_item_geometry::bounds(&quads,transform);out.insert(id,GroundItemAsset{id,name:name.clone(),quads,textures,tints,alpha,transform,held,gui,bounds,seed,generated});}
  if out.len()!=CATALOG.len(){return Err("Ground item catalog incomplete".into())}Ok(out)
 }
 
@@ -2778,3 +2800,45 @@ pub(crate) fn load_ground_catalog(r:&mut Reference)->Result<BTreeMap<crate::worl
     let source=r.base_json("assets/minecraft/items/hanging_roots.json").unwrap();let model=source["model"]["model"].as_str().unwrap();assert_eq!(ground_generated_layer(&mut r,model).unwrap(),Some("assets/minecraft/textures/block/hanging_roots.png".into()));let source=r.base_json("assets/minecraft/items/rooted_dirt.json").unwrap();assert_eq!(source["model"]["model"],"minecraft:block/rooted_dirt");
     println!("source_hanging_roots_dry_wet_cross8_quads_untinted_non_culling_up_shade=true source_rooted_dirt_four_equal_weighted_24_quads=true original_texture_alpha_hash_and_item_model_exact=true");
 }
+
+#[test]fn source_gui_item_projection_when_supplied(){let Ok(dir)=std::env::var("XYO_GUI_ITEM_PROJECTION_REFERENCE")else{return};let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();use crate::gui_item_geometry as gui;let models=load_ground_catalog(&mut r).unwrap();
+#[derive(Default)]struct Q{normal:[f32;3],shade:f32,verts:Vec<[f32;5]>}
+let mut grouped=std::collections::BTreeMap::<String,std::collections::BTreeMap<usize,Q>>::new();let mut total=0;let mut max=0f32;
+let raw=std::fs::read(std::path::Path::new(&dir).join("source-gui-item-projection.tsv")).unwrap();use sha2::{Digest,Sha256};assert_eq!(format!("{:X}",Sha256::digest(&raw)),"D902D01F7C190E06781F84274860FD2F4C155C6A6962C0E3F71365B4117FD786");let red=std::fs::read(std::path::Path::new(&dir).with_file_name("visual-source-leaf-audit").join("source-redstone-gui-projection.tsv")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&red)),"CB6658C476E94793A979E9485F4A75EA8FC79BD43E02FB1C094F188EE2413E60");for l in std::str::from_utf8(&raw).unwrap().lines().chain(std::str::from_utf8(&red).unwrap().lines()){let v=l.split('\t').collect::<Vec<_>>();match v[0]{"L"=>{let got=gui::light_vectors();for i in 0..6{let delta=(got[i/3][i%3]-v[i+1].parse::<f32>().unwrap()).abs();max=max.max(delta);assert!(delta<0.000002,"{l} actual {got:?}");}},"Q"=>{let q=grouped.entry(v[1].to_owned()).or_default().entry(v[2].parse().unwrap()).or_default();q.normal=std::array::from_fn(|i|v[i+4].parse().unwrap());q.shade=v[7].parse().unwrap();},"V"=>{grouped.entry(v[1].to_owned()).or_default().entry(v[2].parse().unwrap()).or_default().verts.push(std::array::from_fn(|i|v[4+i].parse().unwrap()));total+=1;},_=>panic!("{l}")}}
+let mut count=0;
+for(name,expected)in &grouped{let id=crate::craft::item_id(&format!("minecraft:{name}")).unwrap();let m=&models[&id];let projected=m.quads.iter().map(|q|gui::project(q,m.gui)).collect::<Vec<_>>();assert_eq!(projected.len(),expected.len());let mut used=std::collections::BTreeSet::new();
+for(j,q)in expected{let mut best=f32::INFINITY;let mut near=0;let mut hit=None;for(i,p)in projected.iter().enumerate(){if used.contains(&i)||(0..3).any(|n|(p.normal[n]-q.normal[n]).abs()>=0.000002){continue}let v:Vec<[f32;5]>=(0..4).map(|n|[p.pos[n][0],p.pos[n][1],p.pos[n][2],p.uv[n][0],p.uv[n][1]]).collect();for rev in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let b=if rev{(offset+4-k)%4}else{(offset+k)%4};for n in 0..5{d=d.max((q.verts[k][n]-v[b][n]).abs());}}if d<best{best=d;near=i;}if d<0.00001{hit=Some((i,d));break}}if hit.is_some(){break}}if hit.is_some(){break}}
+let Some((i,d))=hit else{panic!("GUI source projection mismatch {name}/{j} nearest={near} max_error={best}")};used.insert(i);max=max.max(d);let p=projected[i];for n in 0..3{assert!((p.normal[n]-q.normal[n]).abs()<0.000002,"GUI normal {name}/{j} got {:?} expected {:?}",p.normal,q.normal)}assert!((p.shade-q.shade).abs()<0.000002,"GUI shade {name}/{j} got {} expected {}",p.shade,q.shade);count+=1;}}
+assert_eq!((grouped.len(),count,total),(3,40,160));println!("source_gui_item_projection models={} exact_quads={} projected_vertices={} source_lighting_and_normals_exact=true max_error={max}",grouped.len(),count,total);}
+
+#[test]fn source_dripleaf_model_geometry_when_supplied(){
+ let Ok(dir)=std::env::var("XYO_DRIPLEAF_MODEL_GEOMETRY_REFERENCE")else{return};let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();
+ #[derive(Default)]struct Q{texture:String,verts:Vec<[f32;5]>}
+ let mut groups=std::collections::BTreeMap::<(String,u16),std::collections::BTreeMap<usize,Q>>::new();let mut total=0;
+ for l in std::fs::read_to_string(std::path::Path::new(&dir).join("source-dripleaf-model-geometry.tsv")).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();let group=groups.entry((v[1].to_owned(),v[2].parse().unwrap())).or_default();match v[0]{"Q"=>{let id=v[6].strip_prefix("minecraft:").unwrap_or(v[6]);assert_eq!(v[7],"-1");assert_eq!(v[9],"0");group.entry(v[3].parse().unwrap()).or_default().texture=format!("assets/minecraft/textures/{id}.png");},"V"=>{let n=v[3].parse().unwrap();let a=std::array::from_fn(|i|v[5+i].parse::<f32>().unwrap());group.entry(n).or_default().verts.push(a);total+=1;},"M"=>assert_eq!(group.len(),v[3].parse::<usize>().unwrap()),_=>panic!("{l}")}}
+ let mut count=0;let mut max=0f32;
+ for((model,angle),expected)in &groups{let mut tiles=Vec::new();let mesh=bake_variant(&mut r,&serde_json::json!({"model":format!("minecraft:block/{model}"),"y":angle}),&mut tiles,[255;3]).unwrap();assert_eq!(mesh.len(),expected.len(),"{model} {angle}");let mut used=std::collections::BTreeSet::new();
+ for (j,source) in expected{assert_eq!(source.verts.len(),4);let mut matched=None;let mut best=f32::INFINITY;let mut bestidx=0;
+ for (i,q) in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue;}assert_eq!(tiles[q.tile][0].tint,[255;3]);let v:Vec<[f32;5]>=(0..4).map(|i|[q.pos[i][0],q.pos[i][1],q.pos[i][2],q.uv[i][0],q.uv[i][1]]).collect();for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let b=if reverse{(offset+4-k)%4}else{(offset+k)%4};for n in 0..5{d=d.max((source.verts[k][n]-v[b][n]).abs());}}if d<best{best=d;bestidx=i;}if d<0.000002{matched=Some((i,d));break;}}if matched.is_some(){break;}}if matched.is_some(){break;}}
+ let Some((i,d))=matched else{panic!("source geometry mismatch {model} angle={angle} quad={j} tex={} closest={bestidx} max_error={best} expected={:?} native pos={:?} uv={:?}",source.texture,source.verts,mesh[bestidx].pos,mesh[bestidx].uv)};used.insert(i);max=max.max(d);count+=1;}}
+  // Bind all 56 actual raw state routes through the precise production loader,
+ // not only direct bake_variant. Compare each routed mesh against the same
+ // original Java FaceBakery source quads matched by texture/UV/geometry.
+ let(mut state_count,mut route_quads)=(0usize,0usize);
+ for b in crate::big_dripleaf::HEAD..=crate::small_dripleaf::END{
+   let(model,angle,faces,culls)=dripleaf_source_variant(b).expect("source route for all dripleaf raw states");
+   let expected=&groups[&(model.to_owned(),angle)];let mut tiles=Vec::new();
+   let routed=source_cube(&mut r,b,&mut tiles,[255;3]).expect("actual atlas source partial route");
+   assert_eq!(routed.len(),1);let(weight,mesh)=&routed[0];assert_eq!(*weight,1);assert_eq!(mesh.len(),faces);assert_eq!(mesh.len(),expected.len());assert_eq!(mesh.iter().filter(|q|q.cull_face.is_some()).count(),culls);
+   let mut used=std::collections::BTreeSet::new();
+   for (j,source) in expected{let mut matched=None;
+     for(i,q)in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue}
+       assert_eq!(tiles[q.tile][0].tint,[255;3]);let verts:Vec<[f32;5]>=(0..4).map(|k|[q.pos[k][0],q.pos[k][1],q.pos[k][2],q.uv[k][0],q.uv[k][1]]).collect();
+       for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let n=if reverse{(offset+4-k)%4}else{(offset+k)%4};for c in 0..5{d=d.max((source.verts[k][c]-verts[n][c]).abs());}}if d<0.000002{matched=Some(i);break}}if matched.is_some(){break}}
+       if matched.is_some(){break}
+     }
+     let i=matched.unwrap_or_else(||panic!("Actual atlas partial route {b} {model} {angle} quad {j}"));assert!(used.insert(i));route_quads+=1;
+   }state_count+=1;
+ }
+ assert_eq!((state_count,route_quads),(56,624));println!("source_dripleaf_production_atlas56_states624_quads_actual_route_exact=true");
+assert_eq!((groups.len(),count,total),(24,264,1056));println!("source_dripleaf_actual_FaceBakery={} model variants exact paired positions+textureUV={} vertex_count={} max_error={max}",groups.len(),count,total);}

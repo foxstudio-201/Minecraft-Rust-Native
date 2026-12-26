@@ -551,7 +551,7 @@ impl PreparedFluid {
         }
     }
 }
-pub(crate) struct GroundGpuItem {pub(crate) quads:Vec<ModelQuad>,pub(crate) texture_ids:Vec<u32>,pub(crate) tints:Vec<[u8;3]>,pub(crate) alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,pub(crate) held:[crate::item_transform::Transform;2],bounds:([f32;3],[f32;3]),seed:u64}
+pub(crate) struct GroundGpuItem {pub(crate) quads:Vec<ModelQuad>,pub(crate) texture_ids:Vec<u32>,pub(crate) tints:Vec<[u8;3]>,pub(crate) alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,pub(crate) held:[crate::item_transform::Transform;2],gui:crate::item_transform::Transform,bounds:([f32;3],[f32;3]),seed:u64}
 struct SporeVisuals {
     runtime: std::cell::RefCell<crate::spore_particle::Runtime>,
     sprites: [Vec<u32>; 2],
@@ -1627,7 +1627,7 @@ impl Renderer {
     }
 
     pub unsafe fn load_ground_catalog(&mut self,assets:BTreeMap<NativeId,assets::GroundItemAsset>)->Result<(),String>{unsafe{
-        let mut cache=BTreeMap::<String,u32>::new();for (id,item) in assets{let mut texture_ids=Vec::new();for tex in item.textures{let texture=if let Some(&t)=cache.get(&tex.path){t}else{let t=upload(&tex.image);glBindTexture(GL_TEXTURE_2D,t);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812f);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812f);if let Some(a)=tex.animation{self.ground_animated.push((t,a));}cache.insert(tex.path,t);t};texture_ids.push(texture);}self.ground_models.insert(id,GroundGpuItem{quads:item.quads,texture_ids,tints:item.tints,alpha:item.alpha,transform:item.transform,held:item.held,bounds:item.bounds,seed:item.seed});}
+        let mut cache=BTreeMap::<String,u32>::new();for (id,item) in assets{let mut texture_ids=Vec::new();for tex in item.textures{let texture=if let Some(&t)=cache.get(&tex.path){t}else{let t=upload(&tex.image);glBindTexture(GL_TEXTURE_2D,t);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812f);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812f);if let Some(a)=tex.animation{self.ground_animated.push((t,a));}cache.insert(tex.path,t);t};texture_ids.push(texture);}self.ground_models.insert(id,GroundGpuItem{quads:item.quads,texture_ids,tints:item.tints,alpha:item.alpha,transform:item.transform,held:item.held,gui:item.gui,bounds:item.bounds,seed:item.seed});}
         if self.ground_models.len()!=CATALOG.len(){return Err("Original source ground model GPU catalog incomplete".into())}glBindTexture(GL_TEXTURE_2D,self.tex);Ok(())
     }}
     /// Original source geometry and one render phase. One source atlas RenderType groups
@@ -2705,11 +2705,30 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             glColor4f(1., 1., 1., 1.);
         }
     }
+    /// Original authored GUI transform/quad lighting for the newly installed 3D items.
+    /// Keep the per-slot depth and clip local; older HUD routes remain unchanged.
+    unsafe fn source_new_3d_item_icon(&self,b:NativeId,anchor:[f32;2])->bool {unsafe{
+        if !matches!(b,crate::small_dripleaf::ITEM|crate::big_dripleaf::ITEM|crate::redstone_power::BLOCK){return false}
+        let item=self.ground_models.get(&b).expect("Missing original new 3D GUI item route");
+        let mut vp=[0i32;4];glGetIntegerv(GL_VIEWPORT,vp.as_mut_ptr());let mut projection=[0f32;16];glGetFloatv(GL_PROJECTION_MATRIX,projection.as_mut_ptr());
+        let window=|x:f32,y:f32|{[(x*projection[0]+projection[12]+1.)*vp[2]as f32*0.5+vp[0]as f32,(y*projection[5]+projection[13]+1.)*vp[3]as f32*0.5+vp[1]as f32]};
+        let a=window(anchor[0]-8.,anchor[1]-8.);let z=window(anchor[0]+8.,anchor[1]+8.);
+        let(mut l,mut r,mut bottom,mut top)=(a[0].min(z[0]).floor()as i32,a[0].max(z[0]).ceil()as i32,a[1].min(z[1]).floor()as i32,a[1].max(z[1]).ceil()as i32);
+        l=l.max(vp[0]);r=r.min(vp[0]+vp[2]);bottom=bottom.max(vp[1]);top=top.min(vp[1]+vp[3]);
+        if glIsEnabled(GL_SCISSOR_TEST)!=0{let mut old=[0i32;4];glGetIntegerv(GL_SCISSOR_BOX,old.as_mut_ptr());l=l.max(old[0]);r=r.min(old[0]+old[2]);bottom=bottom.max(old[1]);top=top.min(old[1]+old[3]);}
+        if r<=l||top<=bottom{return true}
+        glPushAttrib(GL_ENABLE_BIT|GL_DEPTH_BUFFER_BIT|GL_COLOR_BUFFER_BIT|GL_POLYGON_BIT|GL_CURRENT_BIT|GL_TEXTURE_BIT|GL_SCISSOR_BIT);
+        glEnable(GL_SCISSOR_TEST);glScissor(l,bottom,r-l,top-bottom);glDepthMask(1);glClearDepth(1.);glClear(GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CW);glDisable(GL_BLEND);glDisable(GL_FOG);glEnable(GL_TEXTURE_2D);glEnable(GL_ALPHA_TEST);glAlphaFunc(GL_GEQUAL,0.1);
+        for(i,face)in item.quads.iter().enumerate(){let q=crate::gui_item_geometry::project(face,item.gui);let tint=item.tints[i];glBindTexture(GL_TEXTURE_2D,item.texture_ids[q.tile]);glColor4f(q.shade*tint[0]as f32/255.,q.shade*tint[1]as f32/255.,q.shade*tint[2]as f32/255.,1.);glBegin(GL_QUADS);for v in 0..4{glTexCoord2f(q.uv[v][0],q.uv[v][1]);glVertex3f(anchor[0]-8.+q.pos[v][0],anchor[1]-8.+q.pos[v][1],q.pos[v][2]/16.);}glEnd();}
+        glPopAttrib();true
+    }}
     unsafe fn icon(&self, b: NativeId, anchor: [f32; 2]) {
         unsafe {
             if b == AIR {
                 return;
             }
+            if self.source_new_3d_item_icon(b,anchor){return;}
             // All resolved generated items use their effective resource-stack texture,
             // including wide item IDs; there is no legacy numeric whitelist.
             if let Some((tex, _, _)) = self.flat_models.get(&b) {
@@ -3816,6 +3835,7 @@ impl Renderer {
 /// Actual source BlockBehaviour.Properties.OffsetFunction. Selection shapes
 /// for these six plants remain fixed local AABBs; never offset collision/ray.
 pub fn source_model_offset(b: NativeId, p: Pos) -> [f64; 3] {
+    if crate::small_dripleaf::Small::decode(b).is_some(){return crate::small_dripleaf::offset(p)}
     if crate::pointed::profile(b).is_some() {
         return crate::pointed::offset(p);
     }

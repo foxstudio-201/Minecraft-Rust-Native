@@ -6,7 +6,7 @@ use sha2::{Digest,Sha256};
 struct Support{replace:bool,face:[bool;6],snow:bool}
 static PROFILE:OnceLock<Result<BTreeMap<String,Support>,String>>=OnceLock::new();
 fn paths()->Result<(std::path::PathBuf,std::path::PathBuf),String>{
- #[cfg(test)]if let Ok(d)=std::env::var("XYO_HANGING_ROOTS_REFERENCE").or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE")).or_else(|_|std::env::var("XYO_CAVE_VINES_REFERENCE")).or_else(|_|std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_VEGETATION_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_BLOCK_REFERENCE")).or_else(|_|std::env::var("XYO_SINGLE_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")).or_else(|_|std::env::var("XYO_FREEZE_SURFACE_REFERENCE")){let d=std::path::PathBuf::from(d);return Ok((d.join("source-placement-support.tsv"),d.join("source-ice-decor-shapes.tsv")))}
+ #[cfg(test)]if let Ok(d)=std::env::var("XYO_DRIPLEAF_POWER_REFERENCE").or_else(|_|std::env::var("XYO_BIG_DRIPLEAF_REFERENCE")).or_else(|_|std::env::var("XYO_HANGING_ROOTS_REFERENCE")).or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE")).or_else(|_|std::env::var("XYO_CAVE_VINES_REFERENCE")).or_else(|_|std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_VEGETATION_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_BLOCK_REFERENCE")).or_else(|_|std::env::var("XYO_SINGLE_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")).or_else(|_|std::env::var("XYO_FREEZE_SURFACE_REFERENCE")){let d=std::path::PathBuf::from(d);return Ok((d.join("source-placement-support.tsv"),d.join("source-ice-decor-shapes.tsv")))}
  #[cfg(test)]if let Ok(d)=std::env::var("XYO_POINTED_REFERENCE"){let d=std::path::PathBuf::from(d);return Ok((d.join("source-placement-support.tsv"),d.join("source-ice-decor-shapes.tsv")))}
  #[cfg(test)]if let Ok(d)=std::env::var("XYO_ICE_MINING_REFERENCE"){
   let d=std::path::PathBuf::from(d);
@@ -16,12 +16,12 @@ fn paths()->Result<(std::path::PathBuf,std::path::PathBuf),String>{
 }
 fn load()->Result<BTreeMap<String,Support>,String>{
  let(a,b)=paths()?;let a=std::fs::read(a).map_err(|e|e.to_string())?;let b=std::fs::read(b).map_err(|e|e.to_string())?;
- if format!("{:x}",Sha256::digest(&a))!="7f8c7f683a9ea1bedafd760c3dd694ad30f3637277d61454d4571c414d239fe3"||format!("{:x}",Sha256::digest(&b))!="e901e1d4929e6df98ace9f57dbdd092e3ffe4cc3d44c0bbccac6892f2cb82c92"{return Err("Ice placement profile hash mismatch".into())}
+ if format!("{:x}",Sha256::digest(&a))!="219fceaf1ee1000f844af121315dfb82b5b20a857bb1d9a8941e948850163434"||format!("{:x}",Sha256::digest(&b))!="e4d3074ee7a95e2eca3d2e855e6d7abcfe122fb56859acfa0e15331ef14d98e1"{return Err("Ice placement profile hash mismatch".into())}
  let mut snow=BTreeMap::new();
  for l in std::str::from_utf8(&b).map_err(|e|e.to_string())?.lines(){let f=l.split('\t').collect::<Vec<_>>();snow.insert(f[0],f[2]=="true");}
  let mut out=BTreeMap::new();
  for l in std::str::from_utf8(&a).map_err(|e|e.to_string())?.lines(){let f=l.split('\t').collect::<Vec<_>>();if f.len()!=8{return Err("Source placement profile row".into())}let face=std::array::from_fn(|i|f[2+i]=="true");let support=Support{replace:f[1]=="true",face,snow:*snow.get(f[0]).ok_or("Missing source snow support")?};if out.insert(f[0].to_string(),support).is_some(){return Err("Duplicate placement profile".into())}}
- if out.len()!=921{return Err("Incomplete placement profile".into())}
+ if out.len()!=978{return Err("Incomplete placement profile".into())}
  Ok(out)
 }
 fn support(w:&World,p:Pos)->Option<Support>{

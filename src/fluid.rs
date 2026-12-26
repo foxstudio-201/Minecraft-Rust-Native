@@ -1767,6 +1767,7 @@ pub fn bucket_pickup(block: NativeId) -> Option<NativeId> {
 }
 pub fn bucket_empty(item: NativeId, block: NativeId, water_evaporates: bool) -> Option<NativeId> {
     use crate::world::*;
+    if crate::dripleaf_runtime::is(block){if item!=WATER_BUCKET{return None}return crate::dripleaf_runtime::with_water(block,!water_evaporates||crate::dripleaf_runtime::wet(block))}
     if crate::hanging_roots::is_root(block){if item!=WATER_BUCKET{return None}return Some(if water_evaporates{block}else{crate::hanging_roots::WET})}
     if crate::oak_leaves::is_leaf(block){if item!=WATER_BUCKET{return None}return Some(if water_evaporates{block}else{crate::oak_leaves::with_water(block,true).unwrap()})}if crate::pointed::profile(block).is_some(){if item!=WATER_BUCKET{return None}return Some(if water_evaporates{block}else{crate::pointed::place_water(block,true).unwrap_or(block)})}
     if crate::lichen::is_lichen(block){if item!=WATER_BUCKET{return None}return Some(if water_evaporates{block}else{crate::lichen_interactions::place_water(block,true).unwrap_or(block)})}
