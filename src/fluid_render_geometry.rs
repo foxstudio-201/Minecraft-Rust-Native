@@ -34,7 +34,7 @@ impl ProfileSet{
         // Legacy native dynamic fence/stair IDs share render states derived
         // from loaded-neighbour connections, not generated neighbour chunks.
         if let Some((f,top))=world::stair_state(b){let s=crate::palette::game_state(b);let mut props=s.properties.clone();props.insert("shape".into(),world::SHAPES[w.client_stair_shape(p,f,top)].into());state=Some(crate::palette::State::new(&s.name,props).unwrap());}
-        else if b==world::FENCE{let s=crate::palette::game_state(b);let mut props=s.properties.clone();let m=w.client_fence_mask(p);for (i,d) in world::FACING.iter().enumerate(){props.insert((*d).into(),(m&(1<<i)!=0).to_string());}state=Some(crate::palette::State::new(&s.name,props).unwrap());}
+        else if crate::wet_fence_stairs::is_fence(b){let s=crate::palette::game_state(b);let mut props=s.properties.clone();let m=w.client_fence_mask(p);for (i,d) in world::FACING.iter().enumerate(){props.insert((*d).into(),(m&(1<<i)!=0).to_string());}state=Some(crate::palette::State::new(&s.name,props).unwrap());}
         static LEGACY:OnceLock<Vec<u32>>=OnceLock::new();
         let raw=if let Some(s)=state{cat.source_block_id(&s).expect("Source dynamic fluid neighbor registry")-crate::source_catalog::BLOCK_BASE}else if b>=crate::source_catalog::BLOCK_BASE{b-crate::source_catalog::BLOCK_BASE}else{LEGACY.get_or_init(||(0..=world::MAX_STATE).map(|b|cat.source_block_id(crate::palette::game_state(b)).expect("Source fluid neighbor registry")-crate::source_catalog::BLOCK_BASE).collect())[b as usize]};self.raw(raw)
     }

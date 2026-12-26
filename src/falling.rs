@@ -70,7 +70,7 @@ pub fn support(w: &World, b: Body, from: f64, to: f64) -> Option<f64> {
             continue;
         }
         for (_, mut hi) in w.collision_boxes((b.x, y, b.z)).into_iter().flatten() {
-            if id == FENCE {
+            if crate::wet_fence_stairs::is_fence(id) {
                 hi[1] = 1.5;
             } else if id == MUD {
                 hi[1] = 0.875;

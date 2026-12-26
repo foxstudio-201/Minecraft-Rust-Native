@@ -2394,7 +2394,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                 glLineWidth(2.0);
                 glBegin(GL_LINES);
                 let block = w.client_render_get(pos.0, pos.1, pos.2);
-                if block == FENCE || plant(block) || farmland(block) {
+                if crate::wet_fence_stairs::is_fence(block) || plant(block) || farmland(block) {
                     for (lo, hi) in w.boxes(pos).into_iter().flatten() {
                         for axis in 0..3 {
                             let a = (axis + 1) % 3;

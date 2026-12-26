@@ -582,7 +582,7 @@ impl WeatherColumnCache {
                 for y in (w.min_y()..w.max_y()).rev() {
                     let id = w.get(x, y, z);
                     let blocking =
-                        if id == crate::world::FENCE || crate::world::stair_state(id).is_some() || (id>crate::world::MAX_STATE&&crate::world::block_valid(id)) {
+                        if crate::wet_fence_stairs::is_fence(id) || crate::world::stair_state(id).is_some() || (id>crate::world::MAX_STATE&&crate::world::block_valid(id)) {
                             let state = crate::palette::effective_state(w, (x, y, z), id);
                             *states
                                 .get(&state.id)

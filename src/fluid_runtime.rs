@@ -102,7 +102,7 @@ pub fn runtime_block(w:&crate::world::World,p:Pos,b:crate::world::NativeId)->Run
     use crate::{source_catalog,palette,world};use std::sync::OnceLock;
     let cat=source_catalog::installed().expect("Source block registry required for fluid runtime");
     let dynamic=if let Some((f,top))=world::stair_state(b){let s=palette::game_state(b);let mut props=s.properties.clone();props.insert("shape".into(),world::SHAPES[w.stair_shape(p,f,top)].into());Some(palette::State::new(&s.name,props).unwrap())}
-    else if b==world::FENCE{let s=palette::game_state(b);let mut props=s.properties.clone();let mask=w.fence_mask(p);for(i,d)in world::FACING.iter().enumerate(){props.insert((*d).into(),(mask&(1<<i)!=0).to_string());}Some(palette::State::new(&s.name,props).unwrap())}
+    else if crate::wet_fence_stairs::is_fence(b){let s=palette::game_state(b);let mut props=s.properties.clone();let mask=w.fence_mask(p);for(i,d)in world::FACING.iter().enumerate(){props.insert((*d).into(),(mask&(1<<i)!=0).to_string());}Some(palette::State::new(&s.name,props).unwrap())}
     else{None};
     static LEGACY:OnceLock<Vec<u32>>=OnceLock::new();
     let raw=if let Some(s)=dynamic{cat.source_block_id(&s).expect("Source dynamic fluid runtime state")-source_catalog::BLOCK_BASE}

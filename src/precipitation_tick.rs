@@ -169,7 +169,7 @@ impl Runtime {
         for yy in (w.min_y()..w.max_y()).rev() {
             let p = (x, yy, z);
             let b = w.get(x, yy, z);
-            let motion = if b == FENCE || stair_state(b).is_some() {
+            let motion = if crate::wet_fence_stairs::is_fence(b) || stair_state(b).is_some() {
                 self.motion.get(&Self::state(w, p))
             } else {
                 self.motion_native.get(&b)

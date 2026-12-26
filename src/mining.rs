@@ -812,6 +812,7 @@ impl Loot {
         ))
     }
     pub fn tool_drops_for(&self, b: NativeId, id: NativeId) -> Option<&[ItemStack]> {
+        let b=crate::wet_fence_stairs::with_water(b,false).unwrap_or(b);
         if let Some(p) = crate::lichen::profile(b) {
             return Some(if id == crate::lichen::SHEARS {
                 crate::lichen::loot(p.mask)
@@ -845,6 +846,7 @@ impl Loot {
         }
     }
     pub fn drops(&self, b: NativeId) -> Option<&[ItemStack]> {
+        let b=crate::wet_fence_stairs::with_water(b,false).unwrap_or(b);
         if crate::lichen::is_lichen(b) {
             return Some(&[]);
         }
@@ -1083,7 +1085,7 @@ impl Controller {
             pos,
             if let Some(b) = ice_out {
                 b
-            } else if wet_slab(state)
+            } else if crate::wet_fence_stairs::is_wet(state)||wet_slab(state)
                 || crystal_state(state).is_some_and(|(_, wet)| wet)
                 || crate::lichen::profile(state).is_some_and(|p| p.wet)
                 || crate::pointed::profile(state).is_some_and(|p| p.wet)
@@ -1153,9 +1155,7 @@ impl Controller {
                 let count = w.next_copper();
                 w.spawn_drop(pos, ItemStack::new(RAW_COPPER, count));
             }
-            for item in items {
-                w.spawn_drop(pos, item);
-            }
+            for item in items { if crate::wet_fence_stairs::is_wet(state){w.spawn_fluid_block_drop(pos,item)}else{w.spawn_drop(pos,item)} }
             if self.amount >= 1. {
                 self.delay = 5;
             }

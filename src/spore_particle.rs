@@ -82,7 +82,7 @@ pub fn clip_down(w:&World,min:[f64;3],max:[f64;3],wanted:f64)->f64{
   for z in (min[2]-EPS).floor()as i32-1..=(max[2]+EPS).floor()as i32+1{
    for y in (min[1]+wanted-EPS).floor()as i32-2..=(max[1]+EPS).floor()as i32+1{
     let p=(x,y,z);let b=w.client_render_get(x,y,z);if b==POWDER_SNOW{continue}
-    for (a,mut c) in w.client_collision_boxes(p).into_iter().flatten(){if b==FENCE{c[1]=1.5}else if b==MUD{c[1]=0.875}
+    for (a,mut c) in w.client_collision_boxes(p).into_iter().flatten(){if crate::wet_fence_stairs::is_fence(b){c[1]=1.5}else if b==MUD{c[1]=0.875}
      let lo=[x as f64+a[0]as f64,y as f64+a[1]as f64,z as f64+a[2]as f64];let hi=[x as f64+c[0]as f64,y as f64+c[1]as f64,z as f64+c[2]as f64];
      if min[0]<hi[0]-EPS&&max[0]>lo[0]+EPS&&min[2]<hi[2]-EPS&&max[2]>lo[2]+EPS{let limit=hi[1]-min[1];if limit<=EPS&&limit>out{out=limit;}}
     }

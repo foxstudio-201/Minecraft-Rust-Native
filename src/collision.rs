@@ -140,7 +140,7 @@ fn groups_snow(
                     .into_iter()
                     .flatten()
                     .map(|(a, mut c)| {
-                        if v == FENCE {
+                        if crate::wet_fence_stairs::is_fence(v) {
                             c[1] = 1.5;
                         } else if v == crate::world::MUD {
                             c[1] = 0.875;

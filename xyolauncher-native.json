@@ -3720,5 +3720,34 @@
     "limitations": [
       "Source exact original direct scheduled fluid event routing, source collision face lookup, supported contained-fluid spread, original wash/drop and lava delay behavior; explicit Normal diagnostic Native bucket actions, controlled same-phase Native queue/save reopen, no whole Java scheduler or legal bucket parity. Original wet fence/stair states not yet adopted (12 explicit excluded), four source-only torch loot cases excluded. Manual bucket routing and original mixed scheduler/cross-chunk restore order remain bounded water-only follow-ups. No full water gameplay or natural placement claim."
     ]
+  },
+  "sourceManualBucket": {
+    "checkpoint": "19.5.4-dev",
+    "verifiedExeSha256": "4E9901279769E6FFC02E583617966C8092EBE7270EE0D7EE00AB4FF60E7968A9",
+    "nativeTests": 458,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceWetFenceStates": 16,
+    "sourceWetStairStates": 40,
+    "nativeWetRepresentativeStates": 9,
+    "sourceWetPlacementCases": 90,
+    "sourceWetBucketCases": 108,
+    "sourceContainedDirectEvents": 72,
+    "sourceManualPurePlantCases": 180,
+    "sourceManualContainedCases": 48,
+    "sourceWetHandBreakCases": 9,
+    "sourceStackedBucketCases": 12,
+    "sourceVerticalEndpoints": 2,
+    "sourceOrdinaryTurnCases": 25,
+    "sourceValidPitchSaveReopen": 8,
+    "sourceInvalidPitchRejected": 32,
+    "actualManualWetCaptures": 8,
+    "actualInheritedDirectFluidCaptures": 9,
+    "manualBucketProfile": "fluid-runtime-2641/source-manual-bucket-profile.tsv",
+    "manualBucketProfileSha256": "D086FF5F31195B18C3B369C4647D215C062C6DC110EEF7BF04FFABE9B70A0B03",
+    "runtimeProof": "P\t2\tactual_right_click=true\traw=9076\tqueue=0\trng=-2505524844430292203\r\nP\t12\tactual_right_click=true\traw=5473\tqueue=0\trng=-2505524844430292203\r\nS\tmatched_phase0_whole_BMP_exact\tactual_source_state_queue_save_reopen=true\r\nB\tactual_bucket_pickup_refill_connected_wet_fence_and_crouch_above_wet_stair=true\r\nB\t101\tactual_corner_right_click=true\tflower_drop_exact\twater_queue=1\tLevel_rng=5534387227335364746\tcactus_negative_retained=true\r\nK\t0\tactual_hand_mining_ticks=62\twater_restored=89\tqueue=1\tdry_item_drop=1\tLevel_rng=5534387227335364746\r\n\r\nEXACT_MANUAL_WET_ACTUAL_PASS 4E9901279769E6FFC02E583617966C8092EBE7270EE0D7EE00AB4FF60E7968A9 BMP=8 startup=1\r\n",
+    "limitations": [
+      "Original legal wet oak fence/stair placement, water source vs flowing/falling/lava, source original manual bucket eligibility, supported pure/plant/contained interactions, drop, stack/full inventory, source endpoint camera and save validation; genuine Native Normal diagnostic actual interaction with source state and matched-phase persistence. Source hand completion state/drop/RNG exact; not elapsed Java mining time parity. Source mixed fluid scheduler combined ordering/budget and cross-chunk restored order remain the next water-only correction. No full natural placement, all-fluid/gameplay or full Java client parity claim."
+    ]
   }
 }
