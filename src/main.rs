@@ -1417,6 +1417,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             hanging_roots_visual_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
             fs::write(dir.join("hanging-roots-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_LUSH_CLAY_NATURAL_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;
+            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            natural_lush_clay_dripleaf_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            fs::write(dir.join("lush-clay-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_DRIPLEAF_POWER_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;
             let sky=sky_source.as_ref().ok_or("Source sky missing")?;
@@ -20708,4 +20715,40 @@ unsafe fn dripleaf_inspection_copy(cfg:&Launch,renderer:&mut Renderer,dir:&std::
  for &(name,p) in views{let e=p.eye();assert_eq!(copy.get(e[0].floor()as i32,e[1].floor()as i32,e[2].floor()as i32),AIR,"Inspection camera must be in real air");let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);live.refresh(renderer,&mut copy,p,env,sky,moon)?;renderer.sync(&mut copy,p);renderer.draw(&copy,p,1280,720);Renderer::capture(&dir.join(name),1280,720).map_err(|e|e.to_string())?;rows.push(format!("{label}\t{name}\teye={:?}\tyaw={}\tpitch={}\tlight={lights:?}\tsource_snapshot={}\tloaded_keys={}\tqueue_unchanged=true\trng_unchanged=true\twitness={expected:?}",p.eye(),p.yaw,p.pitch,snapshot.file_name().unwrap().to_string_lossy(),loaded.len()));}
  assert_eq!(original.leaf_queue.encode(),queue);assert_eq!(original.weather_rng,rng);for &(p,id)in &expected{assert_eq!(original.get(p.0,p.1,p.2),id);}for &p in lights{assert_eq!(original.get(p.0,p.1,p.2),AIR);}
  Ok(())
+}}
+
+mod dripleaf_feature;
+mod lush_clay_patch;
+
+unsafe fn natural_lush_clay_dripleaf_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use crate::{big_dripleaf::Big,small_dripleaf::Small};use sha2::{Digest,Sha256};use std::collections::BTreeMap;
+ let root=std::env::var("XYO_LUSH_CLAY_WORLDGEN_REFERENCE").map_err(|e|e.to_string())?;
+ let mut proof=String::new();for(label,file,sha,a,b,aim,counts)in [
+ ("big","source-lush-clay-v2-lush-south-forward.tsv","EF3E3D708113BCF5AD90E2D1CDD908069D71E3E6AF3DA08B090AC8A9B5E576CF",(444,213),(445,213),[7135.5,-1.5,3415.5],(543,15,9)),
+ ("small","source-lush-clay-v2-pale-west-forward.tsv","727D459C6CD937D24FFC402A787E921981D8F943C05931A7A8E91D6CF0C8A6B5",(-360,-376),(-359,-376),[-5728.5,40.98,-6009.5],(1492,10,5))]{
+ let raw=fs::read(std::path::Path::new(&root).join(file)).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&raw)),sha);let mut expected=BTreeMap::new();let mut clays=Vec::new();let mut waters=Vec::new();let mut plants=Vec::new();
+ for line in std::str::from_utf8(&raw).map_err(|e|e.to_string())?.lines(){let v=line.split('\t').collect::<Vec<_>>();if v[0]!="B"{continue}let p=(v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap());let id=match v[5]{"clay"=>{clays.push(p);CLAY},"water"=>{waters.push(p);WATER_START},s if s.starts_with("Block{minecraft:big_dripleaf")||s.starts_with("Block{minecraft:small_dripleaf}")=>{let st=crate::lightblocks::parse_state(&s.strip_prefix("Block{").unwrap().replace('}',"")).unwrap();let id=crate::source_catalog::installed().unwrap().source_block_id(&st).unwrap();plants.push((p,id));id},_=>continue};assert!(expected.insert(p,id).is_none());}
+ assert_eq!((clays.len(),waters.len(),plants.len()),counts);
+ let mut w=World::new_source(open_source_terrain(cfg,2641)?.enable_v37()?);w.load_chunk(a);w.load_chunk(b);for(&p,&id)in &expected{assert_eq!(w.get(p.0,p.1,p.2),id,"Original Java natural source at {p:?}");}w.stream(aim[0],aim[2],2);for(&p,&id)in &expected{assert_eq!(w.get(p.0,p.1,p.2),id,"Actual source state after stream");}
+ let targets=plants.iter().filter(|(p,_)|if label=="big"{p.0==7135&&p.2==3415&&(-4..=0).contains(&p.1)}else{p.0==-5729&&p.2==-6010&&(40..=41).contains(&p.1)}).copied().collect::<Vec<_>>();assert_eq!(targets.len(),if label=="big"{5}else{2});
+ let clear=|w:&World,e:[f32;3]|{for dx in [-0.24,0.0,0.24]{for dy in [-0.24,0.0,0.24]{for dz in [-0.24,0.0,0.24]{if w.get((e[0]+dx).floor()as i32,(e[1]+dy).floor()as i32,(e[2]+dz).floor()as i32)!=AIR{return false;}}}}true};
+ let direction=|p:[f32;3],e:[f32;3]|{let d=std::array::from_fn::<_,3,_>(|i|p[i]-e[i]);let l=d.iter().map(|v|v*v).sum::<f32>().sqrt();(d.map(|v|v/l),l)};
+ let visible=|w:&World,e:[f32;3],f:[f32;3],p:Pos|{w.boxes(p).into_iter().flatten().any(|(lo,hi)|{let t=[p.0 as f32+(lo[0]+hi[0])*0.5,p.1 as f32+(lo[1]+hi[1])*0.5,p.2 as f32+(lo[2]+hi[2])*0.5];let(d,l)=direction(t,e);d.iter().zip(f).map(|(a,b)|a*b).sum::<f32>()>0.87&&w.hit(e,d,l+0.1).is_some_and(|h|h.block==p)})};
+ let projected_bounds=|e:[f32;3],f:[f32;3],cells:&[Pos]|->Option<[f32;4]>{let h=(f[0]*f[0]+f[2]*f[2]).sqrt();let right=[-f[2]/h,0.,f[0]/h];let up=[right[1]*f[2]-right[2]*f[1],right[2]*f[0]-right[0]*f[2],right[0]*f[1]-right[1]*f[0]];let tangent=35f32.to_radians().tan();let mut out=[f32::INFINITY,f32::INFINITY,f32::NEG_INFINITY,f32::NEG_INFINITY];for &p in cells{for x in [0.,1.]{for y in [0.,1.]{for z in [0.,1.]{let v=[p.0 as f32+x-e[0],p.1 as f32+y-e[1],p.2 as f32+z-e[2]];let dot=|a:[f32;3]|v.iter().zip(a).map(|(u,w)|u*w).sum::<f32>();let depth=dot(f);if depth<=0.05{return None}let px=640.+360.*dot(right)/(depth*tangent);let py=360.-360.*dot(up)/(depth*tangent);out[0]=out[0].min(px);out[1]=out[1].min(py);out[2]=out[2].max(px);out[3]=out[3].max(py);}}}}Some(out)};
+ let mut full_column=targets.iter().map(|(p,_)|*p).collect::<Vec<_>>();if label=="big"{let base=(7135,-5,3415);assert_eq!(w.get(base.0,base.1,base.2),CLAY,"Original natural column clay base");full_column.push(base);}
+ let near_clays=clays.iter().filter(|p|((p.0 as f32+0.5-aim[0]).abs()<4.)&&((p.1 as f32+0.5-aim[1]).abs()<5.)&&((p.2 as f32+0.5-aim[2]).abs()<4.)).copied().collect::<Vec<_>>();let mut best=None;
+ let radii=if label=="big"{vec![4.,5.,6.,7.,8.,9.,10.,3.5]}else{vec![3.,4.,5.,2.5,6.]};
+ for radius in radii{for k in 0..48{let ang=k as f32*std::f32::consts::TAU/48.;for dy in if label=="big"{vec![-2.,-1.,0.,1.,2.,3.,4.]}else{vec![-2.,-1.,0.,1.,2.,3.]}{let e=[aim[0]+radius*ang.sin(),aim[1]+dy,aim[2]+radius*ang.cos()];if !clear(&w,e){continue}let(f,_)=direction(aim,e);let(mut heads,mut stems,mut halves)=(0,0,0);for &(p,id)in &targets{if !visible(&w,e,f,p){continue}if let Some(b)=Big::decode(id){if b.tilt.is_some(){heads+=1}else{stems+=1}}else if Small::decode(id).is_some(){halves+=1;}}
+ if(label=="big"&&(heads!=1||stems!=4))||(label=="small"&&halves<2){continue}let mut viewport=None;let mut top_rays=0;if label=="big"{let Some(bounds)=projected_bounds(e,f,&full_column)else{continue};if bounds[0]<40.||bounds[1]<48.||bounds[2]>1240.||bounds[3]>620.||bounds[3]-bounds[1]<220.{continue}if e[1]<=0.9375{continue}for dx in [0.25,0.75]{for dz in [0.25,0.75]{let t=[7135.+dx,0.9375,3415.+dz];let(d,l)=direction(t,e);if w.hit(e,d,l+0.1).is_some_and(|h|h.block==(7135,0,3415)){top_rays+=1;}}}if top_rays<2{continue}viewport=Some(bounds);}let clay=near_clays.iter().filter(|&&p|visible(&w,e,f,p)).count();if clay==0{continue}let score=100*heads+30*stems+100*halves+clay.min(20)+20*top_rays;if best.as_ref().is_none_or(|(s,_,_,_,_,_,_,_,_)|score>*s){best=Some((score,e,f,heads,stems,halves,clay,viewport,top_rays));}}}}
+ let(_,e,f,heads,stems,halves,clay,viewport,top_rays)=best.ok_or(format!("No safe natural {label} camera with source model rays and clay context"))?;
+ let mut p=w.spawn_survival();p.x=e[0];p.y=e[1]-1.62;p.z=e[2];p.yaw=f[0].atan2(-f[2]).to_degrees();p.pitch=f[1].atan2((f[0]*f[0]+f[2]*f[2]).sqrt()).to_degrees();p.motion_position=None;p.motion_velocity=None;p.grounded=false;
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let shoot=|w:&mut World,p:&Player,label:&str,live:&mut LiveEnvironment,renderer:&mut Renderer|->Result<(),String>{live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);renderer.draw(w,p,1280,720);Renderer::capture(&dir.join(format!("native-lush-clay-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;Ok(())};
+ shoot(&mut w,&p,&format!("{label}-natural"),&mut live,renderer)?;
+ let save=dir.join(format!("lush-clay-v37-{label}-natural-isolated.xyo"));w.save(&save,&p).map_err(|e|e.to_string())?;let(mut reopened,rp)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;reopened.stream(rp.x,rp.z,2);assert_eq!(reopened.leaf_queue,w.leaf_queue);for(&q,&b)in &expected{assert_eq!(reopened.get(q.0,q.1,q.2),b);}shoot(&mut reopened,&rp,&format!("{label}-natural-reopened"),&mut live,renderer)?;
+ // Natural saves already complete and remain unchanged. Offscreen inspection light only, no terrain digging.
+ let mut inspection=None;let mut best_dist=f32::INFINITY;for dx in -5..=5{for dz in -5..=5{for dy in -3..=3{let q=(aim[0].floor()as i32+dx,aim[1].floor()as i32+dy,aim[2].floor()as i32+dz);if expected.contains_key(&q)||reopened.get(q.0,q.1,q.2)!=AIR{continue}let center=[q.0 as f32+0.5,q.1 as f32+0.5,q.2 as f32+0.5];let(d,l)=direction(center,e);let dist=center.iter().zip(aim).map(|(x,y)|(x-y)*(x-y)).sum::<f32>();if l>1.5&&d.iter().zip(f).map(|(a,b)|a*b).sum::<f32>()<0.4&&dist<best_dist{inspection=Some(q);best_dist=dist;}}}}
+ if let Some(q)=inspection{assert!(reopened.set(q,GLOWSTONE));shoot(&mut reopened,&rp,&format!("{label}-inspection-lit"),&mut live,renderer)?;assert!(reopened.set(q,AIR));for(&q,&b)in &expected{assert_eq!(reopened.get(q.0,q.1,q.2),b);}}
+ proof+=&format!("scene={label} source_normal_v37_seed2641_index32_original_region={file} clay={} water={} plant_states={} all_original_exact_saved_reopened=true eye={e:?} visible_heads={heads} stems={stems} small_halves={halves} clay={clay} camera_air_and_source_rays=true full_column_projection_bounds={viewport:?} head_top_source_rays={top_rays} natural_saved_before_inspection=true inspection_offscreen_glowstone={inspection:?}\n",counts.0,counts.1,counts.2);
+ }
+ fs::write(dir.join("native-lush-clay-natural-proof.txt"),proof).map_err(|e|e.to_string())?;Ok(())
 }}

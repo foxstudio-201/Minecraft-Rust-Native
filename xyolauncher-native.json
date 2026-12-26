@@ -3592,5 +3592,25 @@
     "limitations": [
       "Diagnostic Normal source platform; actual both dripleaf types, direct redstone block head/stem difference, timed tilt/collision and pending restore. Blocked full redstone placement prechecks player collision before world mutation; adjacent tilted leaf, pending tick, inventory and RNG exact original blocked/clear source control. Big dripleaf proposed source collision guard demonstrated by 12 registered source controls; small source empty collision unchanged. Rejected redstone remains identical to no-click through actual due tick. Seven supplemental separately labeled source-light copies preserve exact loaded region keys, target states, queue and RNG. Wet fluid animation phase may differ. No redstone circuits/network, natural generation or full Java frame claim."
     ]
+  },
+  "sourceLushClayDripleafNatural": {
+    "checkpoint": "19.2-dev",
+    "verifiedExeSha256": "9C3533868EDEF06B618BA0513803A6B1BADB3DAEA5569B2D1A1CA2DFED4D7187",
+    "nativeTests": 410,
+    "sourceGroundModels": 171,
+    "sourceBlockProfiles": 978,
+    "sourceDripleafFeatureCases": 2048,
+    "sourceLushPatchCases": 864,
+    "sourcePlacedCases": 120,
+    "sourceWorldgenCombinedCells": 99403,
+    "sourceMigrationOldV36Cells196608": 196608,
+    "generator": "overworld_source_lush_clay_v37",
+    "runtimeProof": "scene=big source_normal_v37_seed2641_index32_original_region=source-lush-clay-v2-lush-south-forward.tsv clay=543 water=15 plant_states=9 all_original_exact_saved_reopened=true eye=[7138.277, 2.5, 3417.6306] visible_heads=1 stems=4 small_halves=0 clay=15 camera_air_and_source_rays=true full_column_projection_bounds=Some([536.8558, 73.07782, 746.8623, 554.48816]) head_top_source_rays=4 natural_saved_before_inspection=true inspection_offscreen_glowstone=Some((7139, 0, 3417))\nscene=small source_normal_v37_seed2641_index32_original_region=source-lush-clay-v2-pale-west-forward.tsv clay=1492 water=10 plant_states=5 all_original_exact_saved_reopened=true eye=[-5724.636, 43.98, -6008.465] visible_heads=0 stems=0 small_halves=2 clay=21 camera_air_and_source_rays=true full_column_projection_bounds=None head_top_source_rays=0 natural_saved_before_inspection=true inspection_offscreen_glowstone=Some((-5725, 42, -6008))\n",
+    "outdoorMetadataSha256": "4E2F35EE0D38DD13FFCB7B5783A71769C4C35D3C85CE9D5B3F836A669548A4FA",
+    "privateCausalReceiptSha256": "2A1406F5666D7EDCB86525CF4DE6A62428F0BE0041C5011D0771D86D0CC539FA",
+    "independentCausalReportSha256": "D4D0CA24C93FE97F2A1C2438FF45A17FEA27EDD2510594D91C84687A373F8045",
+    "limitations": [
+      "Original stage9 lush clay/dripleaf index32, selected two natural Normal source scenes and exact v36 migration. Optional offscreen inspection separately labeled after natural saves. Source exact 567 Big and1507 Small cells. Small same-view reopen exact; Big original fluid animation phase differs, independent actual saved-water geometry and separate fixed-phase causal control reviewed. No whole Java frame/full worldgen/circuit parity. Private causal derivative never canonical."
+    ]
   }
 }
