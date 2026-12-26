@@ -46,7 +46,7 @@ pub fn height(cell: Cell, above: Cell, kind: FluidKind) -> f32 {
         _ => 0.,
     }
 }
-fn average(center: f32, first: f32, second: f32, diagonal: f32) -> f32 {
+pub(crate) fn average(center: f32, first: f32, second: f32, diagonal: f32) -> f32 {
     if second >= 1. || first >= 1. {
         return 1.;
     }
@@ -2219,6 +2219,8 @@ pub fn verify_quads(path: &Path) -> Result<String> {
 pub struct Animation {
     pub width: u32,
     pub height: u32,
+    pub columns:u32,
+    pub rows:u32,
     pub sequence: Vec<(usize, u32)>,
     pub interpolate: bool,
     pub pixels: Vec<Vec<u8>>,
@@ -2230,6 +2232,10 @@ impl Animation {
     }
     pub fn load_path(r: &mut crate::assets::Reference, path: &str, animated: bool) -> Result<Self> {
         let data = r.read(path)?;
+        let meta:serde_json::Value=if animated{serde_json::from_slice(&r.read(&format!("{path}.mcmeta"))?).map_err(|e|e.to_string())?}else{serde_json::json!({})};
+        Self::decode(data,meta,animated)
+    }
+    pub fn decode(data:Vec<u8>,meta:serde_json::Value,animated:bool)->Result<Self>{
         let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
@@ -2239,12 +2245,6 @@ impl Animation {
         if sw == 0 || sh == 0 || sw > 4096 || sh > 16384 {
             return Err("Unsupported source fluid atlas dimensions".into());
         }
-        let meta: serde_json::Value = if animated {
-            serde_json::from_slice(&r.read(&format!("{path}.mcmeta"))?)
-                .map_err(|e| e.to_string())?
-        } else {
-            serde_json::json!({})
-        };
         let a = &meta["animation"];
         let dim = |k: &str| a[k].as_u64().map(|v| v as u32);
         let (width, height) = if animated {
@@ -2317,6 +2317,8 @@ impl Animation {
         Ok(Self {
             width,
             height,
+            columns,
+            rows,
             sequence,
             interpolate: a["interpolate"].as_bool().unwrap_or(false),
             pixels,

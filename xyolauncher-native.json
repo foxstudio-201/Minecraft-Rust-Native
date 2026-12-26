@@ -3658,5 +3658,24 @@
     "limitations": [
       "Direct source cactus and cactus flower, genuine Normal diagnostic platform placement/contact/graze/pick/break. No natural generation, full client/damage/graphics parity. Matched hurt state entire actual RGB exact; original source restored hurtDuration reset causes expected camera variation."
     ]
+  },
+  "sourceFluidVisual": {
+    "checkpoint": "19.5.1-dev",
+    "verifiedExeSha256": "4304EB454B49470A3A3CED821994AB2AE151E01B0396C83186475413E70C07D4",
+    "nativeTests": 442,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceFluidRegistryRawStates": 37840,
+    "sourceFluidRegistryUniqueProfiles": 636,
+    "sourceWaterBiomeProfiles": 68,
+    "sourceFluidTesselationQuads": 2624,
+    "sourceRoomLightCells": 5460,
+    "sourceFluidFrameMipRows": 505,
+    "sourceWaterCameraMediumCases": 48600,
+    "sourceWaterFogCases": 2400,
+    "runtimeProof": "room stage=0 exact1365_original_source_state_and_light_cells=true source_lightmap_max=1 classic_and_oit=true\nroom stage=1 exact1365_original_source_state_and_light_cells=true source_lightmap_max=1 classic_and_oit=true\nroom emitter save/reopen same_phase=0 whole_RGB_raw_exact=true original_diagnostic_save_unchanged=true\nroom stage=2 exact1365_original_source_state_and_light_cells=true source_lightmap_max=1 classic_and_oit=true\nroom stage=3 exact1365_original_source_state_and_light_cells=true source_lightmap_max=1 classic_and_oit=true\nclient texture timer actual positive-frame count exact no-step/catchup4/frozen/disabled source controls all exact\nunderwater source medium=WATER, original fov70to60 and source_overlay, vision0end=24 vision100end=57.600002, above surface NONE, no effect/conduit claim\nhistorical_source_save=3F188862E1F18D53C1D0B2144334FAD9A681260EE412A6657DDB993E1BD05079 untouched=true original_source567 exact=true same camera phase0 and actual corrected classic/OIT, snapshot identical=true frames=23\n",
+    "limitations": [
+      "Source default water and lava visual correction: local source light, biome tint, geometry, alpha/material, original texture timer, camera medium/fog/FOV/screen overlay; matched source room, historical source save read only. Not whole original Java GPU screen parity or all fluid gameplay. Native source translucent scheduler runs synchronously; full Java async latency/visibility graph not claimed. Malformed pack animation and GPU interpolation correction follows water-only checkpoint. Unimplemented wet stairs, Conduit/spectator and future dimensions excluded."
+    ]
   }
 }

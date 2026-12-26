@@ -1371,6 +1371,15 @@ impl ProofLighting {
                 },
             ))
     }
+    /// FluidRenderer uses original LightCoordsUtil cells, not flat face or
+    /// smooth AO. Emission raises block light only, independent sky retained.
+    pub fn fluid_light(&self, p:world::Pos)->u32 {
+        let (block,sky)=self.levels(p);
+        if let Some(i)=self.v.at(p.0,p.1,p.2){
+            let emissive=self.ao_profiles.as_ref().is_some_and(|a|a[self.cells[i]].2);
+            crate::fluid_visual::packed_cell(block,sky,self.emission[i],emissive)
+        }else{crate::fluid_visual::packed_cell(block,sky,0,false)}
+    }
     /// Vanilla Particle.getLightCoords reads LightCoordsUtil, no face/AO brightness.
     pub fn particle_light(&self, p: world::Pos, loaded: bool) -> u32 {
         if !loaded {
@@ -1943,6 +1952,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         return;
     }
     let path = preflight_installed_runtime_profiles().unwrap();
+    assert!(std::env::var_os("XYO_SOURCE_FLUID_COMPACT_PROFILE").is_none(),"Installed fluid profile must not use test override");assert_eq!(crate::fluid_render_geometry::installed_profile_counts(),(37840,636));println!("actual_production_installed_fluid_render_profiles=37840 unique636 exact_source_hash=true");
     assert!(std::env::var_os("XYO_HANGING_ROOTS_REFERENCE").is_none());assert_eq!(crate::hanging_roots::installed_profile_count().unwrap(),37840);println!("actual_production_hanging_roots_support_profiles=37840 exact_source_hash=true");
     assert!(std::env::var_os("XYO_SPORE_BLOSSOM_REFERENCE").is_none(),"Installed spore support must not use test override");assert_eq!(crate::spore_blossom::installed_profile_count().unwrap(),37840);println!("actual_production_spore_support_profiles=37840 exact_source_hash=true");
     assert!(

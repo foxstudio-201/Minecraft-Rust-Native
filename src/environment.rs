@@ -467,6 +467,7 @@ fn rgba(v: &Value) -> Result<[f32; 4]> {
 pub struct SkyEnvironment {
     base: [SkyAttributes; 3],
     biome_profiles: crate::biome_visual::BiomeVisualProfiles,
+    water_profiles:crate::water_biome::WaterFogProfiles,
     cloud_environment: CloudEnvironment,
     sky: Track<3>,
     fog: Track<3>,
@@ -499,6 +500,7 @@ impl SkyEnvironment {
         Ok(Self {
             base: base.try_into().map_err(|_| "Sky dimension count")?,
             biome_profiles: crate::biome_visual::BiomeVisualProfiles::load(r)?,
+            water_profiles:crate::water_biome::WaterFogProfiles::load(r)?,
             cloud_environment: CloudEnvironment::from_reference(r)?,
             sky: Track::read(&tracks[SKY_BACK], period, color_value)?,
             fog: Track::read(&tracks[FOG_BACK], period, color_value)?,
@@ -519,6 +521,7 @@ impl SkyEnvironment {
     pub fn sample_clouds(&self, tick: i64, rain: f32, thunder: f32) -> Result<[f32; 6]> {
         self.cloud_environment.sample(0, tick, rain, thunder)
     }
+    pub fn sample_water_fog(&self,w:&crate::world::World,cache:&mut crate::water_biome::WaterFogCache,camera:[f64;3])->Result<crate::water_biome::WaterProfile>{cache.sample(w,camera,&self.water_profiles)}
     pub fn sample_world(
         &self,
         w: &crate::world::World,

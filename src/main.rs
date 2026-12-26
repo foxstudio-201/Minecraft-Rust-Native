@@ -34,6 +34,11 @@ mod ground_sort;
 mod shadow_geometry;
 mod shadow_support;
 mod fluid;
+mod fluid_visual;
+mod fluid_render_geometry;
+mod fluid_texture;
+mod fluid_fog;
+mod water_biome;
 mod fog_gl;
 mod fog_shader_qa;
 mod furnace;
@@ -1417,6 +1422,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             hanging_roots_visual_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
             fs::write(dir.join("hanging-roots-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_VISUAL_LIGHT_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            source_fluid_visual_light_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fluid-source-visual-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_CACTUS_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             cactus_runtime_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
@@ -2141,6 +2150,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut proceed = false;
                     let mut form = startup::CreateForm::new("New World".into(), String::new());
                     'menu: loop {
+                        renderer.advance_fluid_texture_frame();renderer.update_fluid_texture_pause(false);
                         while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                             if msg.message == WM_QUIT {
                                 break 'menu;
@@ -8893,6 +8903,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         .as_nanos() as u64,
                 );
                 'game: loop {
+                    renderer.advance_fluid_texture_frame();
                     let mut wheel_events = Vec::new();
                     while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                         if msg.message == WM_QUIT {
@@ -8959,7 +8970,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             w.tick_snowballs();
                             w.tick_environment();
                             if let Some(runtime) = live_environment.as_mut() {
-                                runtime.tick_client();
+                                runtime.tick_client(&p);
                             }
                             w.advance_water_tick();
                             if w.has_source_terrain() {
@@ -9019,7 +9030,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     break 'game;
                                 }
                                 startup::DeathAction::Respawn => {
-                                    if !w.respawn_player_runtime(&mut p)? {return Err("Invalid explicit death phase at respawn".into());}renderer.portrait_reset();
+                                    if !w.respawn_player_runtime(&mut p)? {return Err("Invalid explicit death phase at respawn".into());}renderer.portrait_reset();if let Some(runtime)=live_environment.as_mut(){runtime.water_vision_ticks=0;runtime.water_probe=water_biome::Probe::new();}
                                     food_use=travel::FoodUse::default();
                                     mining_control=mining::Controller::default();
                                     previous_player_position = p.physical_position();
@@ -9058,7 +9069,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 ui.draw_death(width, height, (mouse.x, mouse.y), death_flow, p.death_cause, &cfg.player_name);
                             }
                         }
-                        SwapBuffers(dc);
+                        renderer.update_fluid_texture_pause(false);SwapBuffers(dc);
                         std::thread::sleep(Duration::from_millis(16));
                         continue;
                     } else {
@@ -9445,7 +9456,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
 
                             w.tick_environment();
                             if let Some(runtime) = live_environment.as_mut() {
-                                runtime.tick_client();
+                                runtime.tick_client(&p);
                             }
                             w.advance_water_tick();
                             if w.has_source_terrain() {
@@ -9517,6 +9528,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         ..p
                     };
                     if let Some(runtime) = live_environment.as_mut() {
+                        renderer.set_camera_aspect(width,height);
                         runtime.refresh_camera_at(
                             &mut renderer,
                             &mut w,
@@ -9623,7 +9635,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             }
                         }
                     }
-                    SwapBuffers(dc);
+                    renderer.update_fluid_texture_pause(paused);SwapBuffers(dc);
                     frames += 1;
                     if title_time.elapsed() >= Duration::from_secs(1) {
                         let fps = frames as f32 / title_time.elapsed().as_secs_f32();
@@ -10359,6 +10371,9 @@ struct LiveEnvironment {
     visual_probe: biome_visual::BiomeVisualProbe,
     cloud_probe: cloud::CloudProbe,
     rain_fog: atmosphere::RainFog,
+    water_probe:water_biome::Probe,
+    water_cache:water_biome::WaterFogCache,
+    water_vision_ticks:u16,
     visual_clock_key: Option<(i64, i64)>,
 }
 impl LiveEnvironment {
@@ -10379,10 +10394,12 @@ impl LiveEnvironment {
             visual_probe: biome_visual::BiomeVisualProbe::new(),
             cloud_probe: cloud::CloudProbe::new(),
             rain_fog: atmosphere::RainFog { multiplier: 0. },
+            water_probe:water_biome::Probe::new(),water_cache:water_biome::WaterFogCache::new(),water_vision_ticks:0,
             visual_clock_key: None,
         }
     }
-    fn tick_client(&mut self) {
+    fn tick_client(&mut self,p:&Player) {
+        self.water_vision_ticks=fluid_fog::water_vision_tick(self.water_vision_ticks,p.eye_water,false);
         self.flicker.tick();
         self.flicker_dirty = true;
     }
@@ -10426,7 +10443,7 @@ impl LiveEnvironment {
         let world_changed=self.world_instance!=Some(w.instance_id);
         if world_changed{
             self.world_instance=Some(w.instance_id);self.center=None;
-            self.biome_visual=biome_visual::BiomeVisualCache::new();self.visual_probe=biome_visual::BiomeVisualProbe::new();self.cloud_probe=cloud::CloudProbe::new();self.rain_fog=atmosphere::RainFog{multiplier:0.};self.visual_clock_key=None;
+            self.biome_visual=biome_visual::BiomeVisualCache::new();self.visual_probe=biome_visual::BiomeVisualProbe::new();self.cloud_probe=cloud::CloudProbe::new();self.rain_fog=atmosphere::RainFog{multiplier:0.};self.water_probe=water_biome::Probe::new();self.water_cache=water_biome::WaterFogCache::new();self.water_vision_ticks=0;self.visual_clock_key=None;
         }
         let moved = self.center != Some(key);
         let (rain, thunder) = w.weather.sample(partial);
@@ -10509,14 +10526,21 @@ impl LiveEnvironment {
         renderer.set_proof_sky(Some(visual), moon.phase(t), rain);
         let eye = camera.eye();
         let cell = eye.map(|v| v.floor() as i32);
-        let b = w.get(cell[0], cell[1], cell[2]);
+        use fluid_fog::Medium;
+        let medium=fluid_fog::camera_medium(eye.map(f64::from),camera.yaw,camera.pitch,renderer.fov as f32,renderer.camera_aspect(),|q|crate::fluid_render_geometry::camera_cell(w,(q[0],q[1],q[2])));
+        renderer.set_camera_medium(medium);
+        let water_overlay=if p.eye_water{
+            let local=p.eye().map(|v|v.floor()as i32);let(b,s)=renderer.proof_levels((local[0],local[1],local[2])).ok_or("Source water overlay light volume")?;
+            let dark=environment::installed_gameplay_sky()?.darken(0,t,r,t_h)?;
+            Some(fluid_fog::water_screen_overlay(b.max(s.saturating_sub(dark)),0.,p.yaw+180.,-p.pitch))
+        }else{None};renderer.set_water_overlay(water_overlay);
         let light = renderer
             .proof_levels((cell[0], cell[1], cell[2]))
             .map(|(_, s)| s)
             .unwrap_or(15);
         let precip = renderer.source_has_precipitation(w, cell)?;
-        self.rain_fog.update(rain, light, precip, frame_delta_ticks);
-        if world::fluid_state(b).is_none() && b != POWDER_SNOW {
+        if medium==Medium::None {
+            self.rain_fog.update(rain,light,precip,frame_delta_ticks);
             let ranges =
                 self.rain_fog
                     .ranges(3, renderer.cloud_range(), 0., 1024., 512., 2048., false);
@@ -10541,13 +10565,18 @@ impl LiveEnvironment {
                     [-1., -8.]
                 },
             }));
-        } else {
-            renderer.set_atmosphere(None);
+        }else{
+            let profile=if medium==Medium::Water{self.water_probe.sample(gt,partial,||sky.sample_water_fog(w,&mut self.water_cache,eye.map(f64::from)))?}else{water_biome::DEFAULT};
+            let vision=fluid_fog::water_vision(self.water_vision_ticks,p.eye_water);
+            let medium_frame=fluid_fog::medium_fog(medium,eye[1],w.min_y(),!w.has_source_terrain(),3,vision,false,false,profile.color,profile.start,profile.end).ok_or("Source medium fog missing")?;
+            let[a,b,c,d,e,f]=medium_frame.ranges;
+            renderer.set_atmosphere(Some(atmosphere::AtmosphericFrame{color:medium_frame.color,ranges:atmosphere::FogRanges{environmental_start:a,environmental_end:b,distance_start:c,distance_end:d,sky_end:e,cloud_end:f},sky_occluder:if eye[1]<w.min_y() as f32{[15.,10.]}else if medium==Medium::Water{[40.,20.]}else{[-1.,-8.]}}));
         }
 
-        let cloud_environment = self
+        let mut cloud_environment = self
             .cloud_probe
             .sample(gt, partial, || sky.sample_clouds(t, r, t_h))?;
+        if medium!=Medium::None{if let Some(f)=renderer.atmosphere_info(){cloud_environment[5]=f.ranges.cloud_end;}}
         renderer.prepare_clouds(camera.eye().map(f64::from), gt, partial, cloud_environment)?;
         Ok(())
     }
@@ -20863,3 +20892,76 @@ unsafe fn cactus_runtime_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&st
  fs::write(dir.join("native-cactus-live-contact-trace.tsv"),report.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-cactus-proof.txt"),"normal_source_diagnostic_sand_platform=true actual_right_click_cactus_and_flower_two_each_counts3_to1=true cactus_blocked_no_mutation_then_clear_actual_click2=true original_flower_edge_outline_hit_miss_actual_brk_copy_drop1_original_unchanged=true actual_survival_gameplay_controller_cardinal42_ticks_four_routes=true inset_collision_stop_and_full_inside_damage_contact_graze_exact_scope=true clear_and_flower_no_damage=true sustained_contact10_tick_interval=true native_contact_save_health_position_hurt_and_transient_cooldown_exact=true fixed_witness_camera_and_actual_player_view_distinct=true not_full_client_damage_or_natural_claim=true").map_err(|e|e.to_string())?;Ok(())
 }}
 
+
+/// Actual Normal isolated source room; never modifies the user's original save.
+/// Original Java LevelLightEngine room and source texture/tesselation data are
+/// independent of this fixture. Previous 19.2 visual witness replay is read-only.
+unsafe fn source_fluid_visual_light_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+    use sha2::{Sha256,Digest};
+    let reference=std::path::PathBuf::from(std::env::var("XYO_SOURCE_FLUID_ROOM_LIGHT").map_err(|e|e.to_string())?);let source=fs::read(&reference).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&source)),"924DCD70CF2F13D70723B5674025350B9BB4B16E4F259217342E7C673CEE0B51");
+    let expected=std::str::from_utf8(&source).map_err(|e|e.to_string())?.lines().map(|r|r.split('\t').collect::<Vec<_>>()).collect::<Vec<_>>();assert_eq!(expected.len(),5460);
+    let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();p.x=15.5;p.y=163.18;p.z=10.5;p.yaw=0.;p.pitch=-23.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;p.eye_water=false;p.camera_eye_override=None;
+    w.stream(p.x,p.z,3);if let Some(e)=w.source_error(){return Err(e)};for y in 160..=166{for z in 0..=12{for x in 9..=23{let shell=x==9||x==23||z==0||z==12||y==160||y==166;w.set((x,y,z),if shell{STONE}else{AIR});}}}
+    for x in 12..=19{for z in 3..=7{w.set((x,161,z),WATER_START);}}
+    w.clock.total=6000;let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Original reference jar")?;let mut r=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;let shader=lighting::sources(&mut r)?;let(rain,thunder)=w.weather.sample(1.);let uniforms=[env.sample(0,6000,rain,thunder)?.lightmap(0.,0.5)];let(gpu_proof,source_tables)=lighting::gpu_cases(&shader.lightmap,dir,&uniforms,"source-fluid-room-official-lightmap","original_room_actual_gamma_default_flicker_zero")?;fs::write(dir.join("original-fluid-room-lightmap-proof.txt"),gpu_proof).map_err(|e|e.to_string())?;
+    let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);renderer.set_source_visual_options(true,0.5);renderer.set_qa_fluid_frame(Some(0));let mut rows=String::new();let mut summary=String::new();let mut frames=0;
+    let shoot=|label:&str,w:&mut World,p:&Player,live:&mut LiveEnvironment,renderer:&mut Renderer,oit:bool,tick:u64,region:Option<(Pos,Pos)>|->Result<(),String>{
+        renderer.set_improved_transparency(oit);let tick=if tick==u64::MAX{renderer.set_qa_fluid_frame(None);renderer.fluid_texture_tick()}else{renderer.set_qa_fluid_frame(Some(tick));tick};live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);renderer.draw_without_hud(w,p,1280,720);assert_eq!(renderer.source_oit_active(),oit,"Fluid source transparency route {label}");if let Some(e)=renderer.source_oit_error(){return Err(e)};assert_eq!(renderer.qa_actual_fluid_frame(),Some(tick));let proof=renderer.qa_source_fluid_report(w,p,tick,region)?;fs::write(dir.join(format!("{label}-actual-fluid.tsv")),proof).map_err(|e|e.to_string())?;renderer.draw_hud(p,1280,720);Renderer::capture(&dir.join(format!("native-fluid-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;Ok(())
+    };
+    let room_bounds=Some(((9,160,0),(23,166,12)));
+    let cat=source_catalog::installed()?;
+    for stage in 0..4{
+        match stage{0=>{},1=>{assert!(w.set((18,163,2),GLOWSTONE));},2=>{assert!(w.set((18,163,2),AIR));for x in 12..=15{for z in 3..=7{assert!(w.set((x,166,z),AIR));}}},3=>{for x in 12..=15{for z in 3..=7{assert!(w.set((x,166,z),STONE));}}for x in 12..=19{for z in 3..=7{assert!(w.set((x,161,z),AIR));}}for x in 12..=19{for z in 3..=7{assert!(w.set((x,161,z),LAVA_START));}}},_=>unreachable!()}
+        let label=["sealed-water-dark","sealed-water-emitter","open-sky-water","sealed-lava"][stage];
+        shoot(&format!("{label}-classic"),&mut w,&p,&mut live,renderer,false,0,room_bounds)?;frames+=1;
+        let(_,lightmax)=renderer.source_weather_gpu_table_compare(&source_tables[0])?;assert!(lightmax<=1,"Source fluid room lightmap max {lightmax}");
+        // Compare every original room cell and complete source vertical light sampling;
+        // a failed point remains a real failure, not an image tolerance adjustment.
+        for v in expected.iter().filter(|r|r[1].parse::<usize>().unwrap()==stage){let coord=(v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap(),v[4].parse::<i32>().unwrap());let block=w.client_render_get(coord.0,coord.1,coord.2);let raw=cat.source_block_id(palette::game_state(block)).ok_or("Native room source raw state")?-source_catalog::BLOCK_BASE;let(b,s)=renderer.proof_levels(coord).ok_or("Native room light volume")?;
+            let own=renderer.proof_fluid_packed(coord).ok_or("Native packed fluid room light")?;let up=renderer.proof_fluid_packed((coord.0,coord.1+1,coord.2)).unwrap();let down=renderer.proof_fluid_packed((coord.0,coord.1-1,coord.2)).unwrap();let top=lightdata::maximum(own,up);let bottom=lightdata::maximum(own,down);let actual=[raw,b as u32,s as u32,own,top,bottom];let wanted=std::array::from_fn(|i|v[5+i].parse::<u32>().unwrap());rows+=&format!("L\t{stage}\t{}\t{}\t{}\t{raw}\t{b}\t{s}\t{own}\t{top}\t{bottom}\n",coord.0,coord.1,coord.2);assert_eq!(actual,wanted,"Source original light-engine room mismatch stage{stage} at {coord:?}");}
+        shoot(&format!("{label}-oit"),&mut w,&p,&mut live,renderer,true,0,room_bounds)?;frames+=1;
+        summary+=&format!("room stage={stage} exact1365_original_source_state_and_light_cells=true source_lightmap_max={lightmax} classic_and_oit=true\n");
+        if stage==1{
+            let save=dir.join("source-fluid-room-emitter-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let old=fs::read(&save).map_err(|e|e.to_string())?;
+            let(mut reopened,actor)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;let mut restored_live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+            shoot("sealed-water-emitter-reopened-classic",&mut reopened,&actor,&mut restored_live,renderer,false,0,room_bounds)?;frames+=1;
+            assert_eq!(fs::read(dir.join("native-fluid-sealed-water-emitter-classic.bmp")).unwrap(),fs::read(dir.join("native-fluid-sealed-water-emitter-reopened-classic.bmp")).unwrap(),"Matched source phase room reopen differed");assert_eq!(fs::read(&save).unwrap(),old);
+            summary+="room emitter save/reopen same_phase=0 whole_RGB_raw_exact=true original_diagnostic_save_unchanged=true\n";
+        }
+    }
+    fs::write(dir.join("native-fluid-room-light-engine.tsv"),rows).map_err(|e|e.to_string())?;
+    // Separate supported waterlogged/slab/leaf-edge and submerged camera scene.
+    for x in 12..=19{for z in 3..=7{w.set((x,161,z),AIR);}}
+    for x in 12..=19{for z in 3..=7{for y in 161..=164{w.set((x,y,z),WATER_START);}}}
+    w.set((12,164,4),SLAB_WET_BOTTOM);w.set((11,164,4),LEAVES);w.set((18,163,2),GLOWSTONE);
+    // Original ordinary ice in front of/behind overlapping water, across the
+    // section/column seam; independent classic and OIT actual captures.
+    for x in 14..=17{for y in 161..=164{assert!(w.set((x,y,8),crate::ice_block::BLOCK));}}
+    let mut near=p.clone();near.y=163.18;near.pitch=-22.;shoot("mixed-water-ice-near-classic",&mut w,&near,&mut live,renderer,false,0,room_bounds)?;frames+=1;shoot("mixed-water-ice-near-oit",&mut w,&near,&mut live,renderer,true,0,room_bounds)?;frames+=1;
+    let mut far=near.clone();far.z=1.5;far.yaw=180.;shoot("mixed-water-ice-far-classic",&mut w,&far,&mut live,renderer,false,0,room_bounds)?;frames+=1;shoot("mixed-water-ice-far-oit",&mut w,&far,&mut live,renderer,true,0,room_bounds)?;frames+=1;
+    for x in 14..=17{for y in 161..=164{assert!(w.set((x,y,8),AIR));}}
+    // Actual client texture timer, no elapsed-time sampling and no N-step
+    // catch-up. Positive client frame step advances once; world/day pause
+    // does not disable atlas frames, source tick-rate freeze does.
+    renderer.reset_qa_fluid_texture_clock();shoot("timer-initial",&mut w,&p,&mut live,renderer,false,u64::MAX,room_bounds)?;frames+=1;assert_eq!(renderer.fluid_texture_tick(),0);
+    assert_eq!(renderer.advance_fluid_texture_frame_at(16,true,true),0);shoot("timer-no-step",&mut w,&p,&mut live,renderer,false,u64::MAX,room_bounds)?;frames+=1;assert_eq!(renderer.fluid_texture_tick(),0);assert_eq!(fs::read(dir.join("native-fluid-timer-initial.bmp")).unwrap(),fs::read(dir.join("native-fluid-timer-no-step.bmp")).unwrap(),"Source no client timer step must not change fluid frame or actual fixed scene");
+    assert_eq!(renderer.advance_fluid_texture_frame_at(50,true,true),1);shoot("timer-step1",&mut w,&p,&mut live,renderer,false,u64::MAX,room_bounds)?;frames+=1;assert_eq!(renderer.fluid_texture_tick(),1);
+    assert_eq!(renderer.advance_fluid_texture_frame_at(250,true,true),4);shoot("timer-catchup4-only-one",&mut w,&p,&mut live,renderer,false,u64::MAX,room_bounds)?;frames+=1;assert_eq!(renderer.fluid_texture_tick(),2);
+    assert_eq!(renderer.advance_fluid_texture_frame_at(300,true,false),1);assert_eq!(renderer.fluid_texture_tick(),2);assert_eq!(renderer.advance_fluid_texture_frame_at(350,false,true),0);assert_eq!(renderer.fluid_texture_tick(),2);assert_eq!(renderer.advance_fluid_texture_frame_at(400,true,true),2);assert_eq!(renderer.fluid_texture_tick(),3);summary+="client texture timer actual positive-frame count exact no-step/catchup4/frozen/disabled source controls all exact\n";
+    let mut swimmer=p.clone();swimmer.x=15.5;swimmer.y=161.0;swimmer.z=5.5;swimmer.pitch=2.;swimmer.yaw=0.;swimmer.motion_position=None;swimmer.motion_velocity=None;swimmer.eye_water=travel::immersion_pose(&w,swimmer.physical_position(),[0.;3],swimmer.pose).eye_water;assert!(swimmer.eye_water);
+    live.water_vision_ticks=0;shoot("underwater-entry",&mut w,&swimmer,&mut live,renderer,false,0,room_bounds)?;frames+=1;assert_eq!(renderer.camera_medium(),fluid_fog::Medium::Water);assert!(renderer.water_overlay().is_some());let first=renderer.atmosphere_info().unwrap();
+    for _ in 0..100{live.tick_client(&swimmer)}assert_eq!(live.water_vision_ticks,100);live.flicker.value=0.;live.flicker_dirty=true;
+    shoot("underwater-vision100",&mut w,&swimmer,&mut live,renderer,false,0,room_bounds)?;frames+=1;let after=renderer.atmosphere_info().unwrap();assert!(after.ranges.environmental_end>first.ranges.environmental_end);
+    shoot("underwater-vision100-oit",&mut w,&swimmer,&mut live,renderer,true,0,room_bounds)?;frames+=1;
+    let mut above=swimmer.clone();above.y=163.4;above.pitch=-12.;above.eye_water=travel::immersion_pose(&w,above.physical_position(),[0.;3],above.pose).eye_water;assert!(!above.eye_water);shoot("above-water-surface",&mut w,&above,&mut live,renderer,false,0,room_bounds)?;frames+=1;assert_eq!(renderer.camera_medium(),fluid_fog::Medium::None);assert!(renderer.water_overlay().is_none());
+    summary+=&format!("underwater source medium=WATER, original fov70to60 and source_overlay, vision0end={} vision100end={}, above surface NONE, no effect/conduit claim\n",first.ranges.environmental_end,after.ranges.environmental_end);
+    // User-reported historical 19.2 Big cave image: identical saved source camera
+    // and explicit phase0, restore read-only. Preserve old receipt and raw image.
+    let save=std::path::PathBuf::from(std::env::var("XYO_FLUID_VISUAL_REGRESSION_SAVE").map_err(|e|e.to_string())?);let old=fs::read(&save).map_err(|e|e.to_string())?;let hash=format!("{:X}",Sha256::digest(&old));assert_eq!(hash,"3F188862E1F18D53C1D0B2144334FAD9A681260EE412A6657DDB993E1BD05079");
+    let(mut cave,actor)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert_eq!(actor.eye(),[7138.277,2.5,3417.6306]);assert_eq!((actor.yaw,actor.pitch),(-52.501827,-48.81356));
+    let raw=fs::read(std::path::PathBuf::from(std::env::var("XYO_LUSH_CLAY_WORLDGEN_REFERENCE").map_err(|e|e.to_string())?).join("source-lush-clay-v2-lush-south-forward.tsv")).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&raw)),"EF3E3D708113BCF5AD90E2D1CDD908069D71E3E6AF3DA08B090AC8A9B5E576CF");cave.stream(7135.5,3415.5,2);
+    let mut check=0;for row in std::str::from_utf8(&raw).unwrap().lines(){let v=row.split('\t').collect::<Vec<_>>();if v[0]!="B"{continue}let q=(v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap());let b=match v[5]{"clay"=>CLAY,"water"=>WATER_START,s if s.starts_with("Block{minecraft:big_dripleaf")||s.starts_with("Block{minecraft:small_dripleaf}")=>{let st=lightblocks::parse_state(&s.strip_prefix("Block{").unwrap().replace('}',"")).unwrap();cat.source_block_id(&st).unwrap()},_=>continue};assert_eq!(cave.get(q.0,q.1,q.2),b,"Historical original source cell {q:?}");check+=1;}assert_eq!(check,567);
+    let mut cave_live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);shoot("historical-big-cave-corrected-phase0",&mut cave,&actor,&mut cave_live,renderer,false,0,None)?;frames+=1;let queue=cave.leaf_queue.clone();let saved=dir.join("historical-big-cave-readonly-copy.xyo");cave.save(&saved,&actor).map_err(|e|e.to_string())?;let before=fs::read(&saved).unwrap();
+    shoot("historical-big-cave-corrected-phase0-oit",&mut cave,&actor,&mut cave_live,renderer,true,0,None)?;frames+=1;assert_eq!(cave.leaf_queue,queue);cave.save(&saved,&actor).map_err(|e|e.to_string())?;assert_eq!(fs::read(&saved).unwrap(),before);assert_eq!(fs::read(&save).unwrap(),old);
+    summary+=&format!("historical_source_save={hash} untouched=true original_source567 exact=true same camera phase0 and actual corrected classic/OIT, snapshot identical=true frames={frames}\n");renderer.set_qa_fluid_frame(None);renderer.set_improved_transparency(false);fs::write(dir.join("native-fluid-source-visual-light-proof.txt"),summary).map_err(|e|e.to_string())?;Ok(())
+}}

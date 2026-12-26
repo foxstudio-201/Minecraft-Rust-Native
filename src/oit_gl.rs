@@ -96,13 +96,19 @@ const COLOR_INPUT: &str = r#"
 uniform sampler2D colorTex,skyTex,cloudTex,cloudDepthTex;
 uniform vec4 fogColor,fogRanges;
 uniform int mode,materialKind;
+uniform int sourceFluidSampling;uniform vec2 sourceFluidPixelSize;
 varying vec2 uv;varying vec4 tint;varying vec2 distancePair;
 float ramp(float x,float s,float e){if(x<=s)return 0.0;if(x>=e)return 1.0;return (x-s)/(e-s);}
+vec4 fluidNearest(sampler2D tex,vec2 coord,vec2 pixelSize){
+ vec2 dx=dFdx(coord),dy=dFdy(coord);vec2 screenSize=sqrt(dx*dx+dy*dy);vec2 texel=coord/pixelSize;
+ vec2 center=floor(texel+vec2(0.5))-vec2(0.5);vec2 offset=clamp((texel-center-vec2(0.5))*pixelSize/screenSize+vec2(0.5),0.0,1.0);
+ return texture2DGradARB(tex,(center+offset)*pixelSize,dx,dy);
+}
 vec4 colorInput(out float d){
  vec4 c;
  if(materialKind==2){c=texture2D(cloudTex,pixel());if(c.a<=0.0)discard;c.rgb/=c.a;d=texture2D(cloudDepthTex,pixel()).r;gl_FragDepth=d;return c;}
- c=texture2D(colorTex,uv)*tint;d=gl_FragCoord.z;gl_FragDepth=d;
- if(materialKind==1&&c.a<0.1)discard;
+ c=(sourceFluidSampling!=0?fluidNearest(colorTex,uv,sourceFluidPixelSize):texture2D(colorTex,uv))*tint;d=gl_FragCoord.z;gl_FragDepth=d;
+ if((materialKind==1||sourceFluidSampling!=0)&&c.a<0.1)discard;
  float env=ramp(distancePair.x,fogRanges.x,fogRanges.y);float rd=ramp(distancePair.y,fogRanges.z,fogRanges.w);float amount=max(env,rd);
  if(materialKind==1){c.rgb=mix(c.rgb,fogColor.rgb,amount*fogColor.a);return c;}
  float bgFade=max(smoothstep(0.9,1.0,env),rd);vec3 target=fogColor.rgb;
@@ -159,7 +165,7 @@ impl OitGl {
                             "#version 120\n{COMMON}\nuniform sampler2D cloudTex,cloudDepthTex;\nvec4 colorInput(out float d){{vec4 c=texture2D(cloudTex,pixel());if(c.a<=0.0)discard;c.rgb/=c.a;d=texture2D(cloudDepthTex,pixel()).r;gl_FragDepth=d;return c;}}\n{body}"
                         )
                     } else {
-                        format!("#version 120\n{COMMON}\n{COLOR_INPUT}\n{body}")
+                        format!("#version 120\n#extension GL_ARB_shader_texture_lod : require\n{COMMON}\n{COLOR_INPUT}\n{body}")
                     },
                 )
             };
@@ -401,7 +407,7 @@ impl OitGl {
             p.i("colorTex", 0);
             p.i("skyTex", 1);
             p.i("mode", if improved { 2 } else { 0 });
-            p.i("materialKind", if weather { 1 } else { 0 });
+            p.i("materialKind", if weather { 1 } else { 0 });p.i("sourceFluidSampling",0);
             p.v3("cameraPosition", eye);
             p.v4("fogColor", frame.color);
             p.v4(
@@ -420,6 +426,7 @@ impl OitGl {
             glDisable(GL_FOG);
         }
     }
+    pub unsafe fn source_fluid_sampling(&self,phase:Phase,size:Option<[f32;2]>){unsafe{let p=&self.passes[Self::phase_index(phase)][0];p.i("sourceFluidSampling",i32::from(size.is_some()));if let Some(v)=size{p.v2("sourceFluidPixelSize",v);}}}
     pub unsafe fn end_geometry(&self, phase: Phase) {
         unsafe {
             self.passes[Self::phase_index(phase)][0].end();
