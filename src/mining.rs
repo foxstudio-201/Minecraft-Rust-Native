@@ -43,7 +43,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "dirt" => Some((0.500000000f32, true)),
         "stone" => Some((1.50000000f32, false)),
         "oak_log" | "birch_log" | "spruce_log" => Some((2.00000000f32, true)),
-        "oak_leaves" | "birch_leaves" | "spruce_leaves" => Some((0.200000003f32, true)),
+        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((0.200000003f32, true)),
         "vine" => Some((0.2, true)),
         "brown_mushroom" | "red_mushroom" => Some((0., true)),
         "sand" => Some((0.500000000f32, true)),
@@ -139,6 +139,7 @@ pub struct Loot {
     leaf: bool,
     birch_leaf: bool,
     spruce_leaf: bool,
+    azalea_leaf: bool,
     tall_grass: bool,
     fern: bool,
     large_fern: bool,
@@ -252,6 +253,8 @@ pub fn random_key(b: NativeId) -> Option<&'static str> {
         LEAVES => Some("minecraft:blocks/oak_leaves"),
         crate::birch_tree::LEAF_END => Some("minecraft:blocks/birch_leaves"),
         crate::spruce_tree::LEAF_END => Some("minecraft:blocks/spruce_leaves"),
+        crate::azalea_leaf::END => Some("minecraft:blocks/azalea_leaves"),
+        crate::azalea_leaf::FLOWER_END => Some("minecraft:blocks/flowering_azalea_leaves"),
         WHEAT_END => Some("minecraft:blocks/wheat"),
         GRAVEL => Some("minecraft:blocks/gravel"),
         DEEPSLATE_COPPER_ORE => Some("minecraft:blocks/deepslate_copper_ore"),
@@ -621,6 +624,7 @@ impl Loot {
             leaf: leaf_schema(r) == Some(true),
             birch_leaf: crate::birch_tree::leaf_loot_schema(r),
             spruce_leaf: crate::spruce_tree::leaf_loot_schema(r),
+            azalea_leaf: crate::azalea_leaf::verify_loot(r).is_ok(),
             tall_grass: crate::tall_grass::source_loot(r),
             fern: crate::fern::source_small_loot(r),
             large_fern: crate::fern::source_loot(r),
@@ -964,7 +968,7 @@ impl Controller {
         let copper = loot.copper
             && name == "minecraft:copper_ore"
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
-        let leaf = if crate::spruce_tree::leaf_profile(state).is_some() {
+        let leaf = if crate::azalea_leaf::species(state).is_some(){loot.azalea_leaf} else if crate::spruce_tree::leaf_profile(state).is_some() {
             loot.spruce_leaf
         } else if crate::birch_tree::leaf_profile(state).is_some() {
             loot.birch_leaf

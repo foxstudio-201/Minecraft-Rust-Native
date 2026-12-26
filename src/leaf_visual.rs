@@ -71,9 +71,10 @@ impl Colors {
                 sum.map(|v|(v/25) as u8)
             },
             "minecraft:birch_leaves"=>[128,167,85],
-            "minecraft:spruce_leaves"=>[97,153,97],
+            "minecraft:spruce_leaves"=>[97,153,97], "minecraft:azalea_leaves"|"minecraft:flowering_azalea_leaves"=>[255;3],
             other=>panic!("Unsupported source leaf tint {other}")
         };
         rgb.map(|v|v as f32/255.)
     }
 }
+

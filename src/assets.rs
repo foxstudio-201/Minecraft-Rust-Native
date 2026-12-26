@@ -1657,6 +1657,14 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                     "0f8bd311b8d310bbce764b595cc826cd9f152703df964d98aef59cb136849bdc",
                     160,
                 ),
+                "minecraft:azalea_leaves" => (
+                    "1992078b629cdd1f06fe981f0999750a7ef599e4d4d1e759284b0d86989fe52d",
+                    197,
+                ),
+                "minecraft:flowering_azalea_leaves" => (
+                    "d0a4252c3568fc6f176f6071ea43b9dcec237f9cb0da5530062357219c4e1a61",
+                    205,
+                ),
                 _ => return Err(format!("No source visual oracle for {}", state.name)),
             };
             let name = state.name.strip_prefix("minecraft:").unwrap();
@@ -1671,7 +1679,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             for (_, mesh) in &variants {
                 if mesh.len() != 6
                     || mesh.iter().any(|q| {
-                        q.tint_index != Some(0)
+                        q.tint_index != if crate::azalea_leaf::species(b).is_some(){None}else{Some(0)}
                             || q.cull_face.is_none()
                             || tile_keys[q.tile].len() != 1
                             || tile_keys[q.tile][0].path != path
@@ -1722,7 +1730,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
         .chain([crate::birch_tree::LEAF_END])
         .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
-        .chain([crate::spruce_tree::LEAF_END])
+        .chain([crate::spruce_tree::LEAF_END]).chain([crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END])
         .chain(crate::moss::BLOCKS)
         .chain(crate::moss_veg::BLOCKS)
         .chain([crate::spore_blossom::BLOCK])
@@ -1732,7 +1740,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             r,
             b,
             &mut tile_keys,
-            if crate::spruce_tree::leaf_profile(b).is_some() {
+            if crate::azalea_leaf::species(b).is_some(){[255;3]} else if crate::spruce_tree::leaf_profile(b).is_some() {
                 [97, 153, 97]
             } else if crate::birch_tree::leaf_profile(b).is_some() {
                 [128, 167, 85]

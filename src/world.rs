@@ -172,6 +172,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain(crate::pale_carpet::START..=crate::pale_carpet::END)
         .chain(crate::cave_vines::START..=crate::cave_vines::END)
         .chain([crate::spore_blossom::BLOCK])
+        .chain(crate::azalea_leaf::START..=crate::azalea_leaf::FLOWER_END)
 }
 pub const CRYSTAL_FACING: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 pub fn snow_layer(b: NativeId) -> Option<u8> {
@@ -348,6 +349,13 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
     FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
+    if let Some(flower) = crate::azalea_leaf::species(b) {
+        return Some(if flower {
+            "cube/flowering_azalea_leaves".into()
+        } else {
+            "cube/azalea_leaves".into()
+        });
+    }
     if b == crate::spore_blossom::BLOCK || b == crate::spore_blossom::ITEM {
         return Some("cube/spore_blossom".into());
     }
@@ -480,7 +488,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 164] = [
+pub const CATALOG: [NativeId; 166] = [
     GRASS,
     DIRT,
     STONE,
@@ -645,6 +653,8 @@ pub const CATALOG: [NativeId; 164] = [
     crate::pale_carpet::START,
     crate::cave_vines::BERRY_ITEM,
     crate::spore_blossom::ITEM,
+    crate::azalea_leaf::END,
+    crate::azalea_leaf::FLOWER_END,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -3155,6 +3165,8 @@ impl World {
                                     | crate::birch_tree::SAPLING_ITEM
                                     | crate::spruce_tree::LOG_Y
                                     | crate::spruce_tree::LEAF_END
+                                    | crate::azalea_leaf::END
+                                    | crate::azalea_leaf::FLOWER_END
                                     | crate::spruce_tree::SAPLING_ITEM
                                     | OAK_SAPLING_ITEM
                                     | ICE_CRYSTAL_ITEM
@@ -3400,6 +3412,8 @@ impl World {
         if held == LEAVES
             || held == crate::birch_tree::LEAF_END
             || held == crate::spruce_tree::LEAF_END
+            || held == crate::azalea_leaf::END
+            || held == crate::azalea_leaf::FLOWER_END
         {
             return crate::oak_leaves::place_species(self, h.block, h.face, held);
         }
@@ -3599,6 +3613,25 @@ impl World {
         crate::farm::wheat_roll(b, rng)
     }
     pub fn leaf_loot_for(&mut self, b: NativeId) -> Vec<ItemStack> {
+        if let Some(flower) = crate::azalea_leaf::species(b) {
+            let key = if flower {
+                crate::azalea_leaf::FLOWER_END
+            } else {
+                crate::azalea_leaf::END
+            };
+            let seed = self.seed;
+            let sequence = if flower {
+                "minecraft:blocks/flowering_azalea_leaves"
+            } else {
+                "minecraft:blocks/azalea_leaves"
+            };
+            let rng = self
+                .random_loot
+                .entry(key)
+                .or_insert_with(|| crate::worldgen::Xoroshiro::keyed_sequence(seed, sequence));
+            return crate::azalea_leaf::loot_roll(flower, rng);
+        }
+
         if crate::spruce_tree::leaf_profile(b).is_some() {
             let seed = self.seed;
             let rng = self
@@ -6334,7 +6367,9 @@ impl World {
                 return Err(invalid());
             }
             let n = row[1].parse::<usize>().map_err(|_| invalid())?;
-            if (n == 0 && !with_farm) || n > 7 {
+            // Bound by every implemented distinct source random sequence, not a stale early-catalog count.
+            let allowed=playable_block_ids().filter(|&id|crate::mining::random_key(id).is_some()).chain([COPPER_ORE]).collect::<std::collections::BTreeSet<_>>();
+            if (n == 0 && !with_farm) || n > allowed.len() {
                 return Err(invalid());
             }
             for _ in 0..n {
@@ -12645,4 +12680,37 @@ impl World {
  let mut actual=std::collections::BTreeMap::new();for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=fresh.get(x,y,z);if crate::decorators::vine(id).is_some(){actual.insert((x,y,z),id);}}}}}assert_eq!(actual,expected);assert_eq!(actual.len(),2);
  let path=std::env::temp_dir().join(format!("classic-v35-{}-isolated.xyo",std::process::id()));let p=fresh.spawn();fresh.save(&path,&p).unwrap();let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);assert_eq!(reopened.source_generator_marker(),Some("overworld_source_classic_vines_v35"));for (&(x,y,z),&id)in &actual{assert_eq!(reopened.get(x,y,z),id);}
  let mut old=World::new_source(open(2641).unwrap().enable_v34().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_standalone_vines_v34"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);let(mut compared,mut delta)=(0,0);for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(id,restored.get(x,y,z),"v34 border state mismatch");if actual.get(&(x,y,z)).is_some_and(|&v|v!=id){delta+=1;}compared+=1;}}}}assert!(delta>0);assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);std::fs::remove_file(path).unwrap();println!("source_v35_natural_classic_vine_states={} new_v35_states={delta} old_v34_border_cells_preserved={compared} source_generation_save_reopen_exact=true",actual.len());
+}
+
+#[test]fn all_current_source_loot_rng_save_reopen_no_stale_limit(){
+    let ids=playable_block_ids().filter(|&id|crate::mining::random_key(id).is_some()).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(ids.len(),23);assert!(ids.contains(&crate::azalea_leaf::END)&&ids.contains(&crate::azalea_leaf::FLOWER_END));assert!(!ids.contains(&COPPER_ORE));
+    let mut w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});let player=w.spawn();
+    for (i,id) in ids.into_iter().enumerate(){let mut g=crate::worldgen::Xoroshiro::keyed_sequence(2641,crate::mining::random_key(id).unwrap());for _ in 0..=i{g.next_float();}w.random_loot.insert(id,g);}
+    w.copper_rng=Some(crate::worldgen::Xoroshiro::keyed_sequence(2641,"minecraft:blocks/copper_ore"));
+    let before=w.random_loot.iter().map(|(&id,r)|(id,r.words())).collect::<std::collections::BTreeMap<_,_>>();let copper=w.copper_rng.as_ref().unwrap().words();
+    let path=std::env::temp_dir().join(format!("all-source-loot-rng-{}-isolated.xyo",std::process::id()));w.save(&path,&player).unwrap();let text=std::fs::read_to_string(&path).unwrap();assert!(text.contains("loot_rngs 24\n"));let (reopened,_)=World::restore(&path).unwrap();assert_eq!(reopened.random_loot.iter().map(|(&id,r)|(id,r.words())).collect::<std::collections::BTreeMap<_,_>>(),before);assert_eq!(reopened.copper_rng.unwrap().words(),copper);
+    let line=text.lines().find(|x|x.starts_with("loot_rng ")).unwrap();let duplicate=text.replacen("loot_rngs 24\n",&format!("loot_rngs 25\n{line}\n"),1);std::fs::write(&path,duplicate).unwrap();assert!(World::restore(&path).is_err());
+    let id=line.split_whitespace().nth(1).unwrap();let unknown=line.replacen(&format!("loot_rng {id} "),"loot_rng 2147483647 ",1);std::fs::write(&path,text.replacen(line,&unknown,1)).unwrap();assert!(World::restore(&path).is_err());
+    let mut prior=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});prior.random_loot.insert(LEAVES,crate::worldgen::Xoroshiro::keyed_sequence(2641,"minecraft:blocks/oak_leaves"));prior.save(&path,&player).unwrap();let (prior_reopen,_)=World::restore(&path).unwrap();assert_eq!(prior_reopen.random_loot.len(),1);assert_eq!(prior.random_loot[&LEAVES].words(),prior_reopen.random_loot[&LEAVES].words());std::fs::remove_file(path).unwrap();println!("native_all_current_source_loot_rngs24_exact_save_reopen_legacy_one_valid_overflow_unknown_rejected=true");
+}
+
+#[test]
+fn source_actual_azalea_save_restore_original_one_mib_stack_when_supplied(){
+    let Ok(dir)=std::env::var("XYO_AZALEA_STACK_RESTORE_REFERENCE")else{return};
+    let p=std::path::PathBuf::from(dir).join("five-leaf-species-isolated.xyo");let bytes=std::fs::read(&p).unwrap();use sha2::{Digest,Sha256};assert_eq!(format!("{:x}",Sha256::digest(&bytes)),"4581bb1e2909ade4148ff1eadbb465f164830ae4456ea269a3a7d0005a444b23");
+    let jar=std::path::PathBuf::from(std::env::var_os("XYO_REFERENCE_JAR").unwrap());let table=std::path::PathBuf::from(std::env::var_os("XYO_AZALEA_STACK_BIOME_REFERENCE").unwrap());
+    // Original 64-bit executable reserve=1 MiB. This fixed caller pressure reflects the measured actual render/QA caller frames, without a larger stack or world changes.
+    #[inline(never)]fn restore_under_caller_pressure(p:&std::path::Path,jar:&std::path::Path,table:&std::path::Path)->(World,Player){let mut caller=[0u8;640*1024];std::hint::black_box(&mut caller);let result=World::restore_with_source(p,|seed|crate::worldgen::SourceTerrain::open(jar,None,table,seed)).unwrap();std::hint::black_box(&mut caller);result}
+    let (w,actor)=std::thread::Builder::new().name("source-restore-original-1MiB".into()).stack_size(1024*1024).spawn(move||restore_under_caller_pressure(&p,&jar,&table)).unwrap().join().unwrap();
+    let ids=[LEAVES,crate::birch_tree::LEAF_END,crate::spruce_tree::LEAF_END,crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END,PLANK];for(i,b) in ids.into_iter().enumerate(){assert_eq!(w.get(-6077+i as i32*2,150,-1480),b);}
+    let out=std::env::temp_dir().join(format!("azalea-stack-exact-{}-isolated.xyo",std::process::id()));w.save(&out,&actor).unwrap();let before=std::str::from_utf8(&bytes).unwrap();let after=std::fs::read_to_string(&out).unwrap();let selected=|s:&str|s.lines().filter(|l|l.starts_with("source_")||l.starts_with("generator ")||l.starts_with("block ")||l.starts_with("palette ")).map(str::to_owned).collect::<Vec<_>>();let old=selected(before);let new=selected(&after);assert!(old.len()>100_000);assert_eq!(old,new,"source save cells and source order unchanged");std::fs::remove_file(out).unwrap();println!("source_actual_azalea_save_original1048576_stack_caller_pressure655360_preserved_order_cells={} exact=true",old.len());
+}
+#[test]
+fn source_actual_weather_frozen_fresh_and_restore_original_one_mib_when_supplied(){
+ let Ok(dir)=std::env::var("XYO_WEATHER_STACK_RESTORE_REFERENCE")else{return};let path=std::path::PathBuf::from(dir).join("native-weather-world.xyo");let before=std::fs::read(&path).unwrap();use sha2::{Digest,Sha256};assert_eq!(format!("{:x}",Sha256::digest(&before)),"f1f12b8aecfe8cc2853dd6c17fea122195b970248b6c52c7ade37e68ec4ccc9b");let jar=std::path::PathBuf::from(std::env::var_os("XYO_REFERENCE_JAR").unwrap());let table=std::path::PathBuf::from(std::env::var_os("XYO_AZALEA_STACK_BIOME_REFERENCE").unwrap());
+ #[inline(never)]fn fresh(jar:&std::path::Path,table:&std::path::Path)->World{let mut caller=[0u8;640*1024];std::hint::black_box(&mut caller);let world=World::new_source(crate::worldgen::SourceTerrain::open(jar,None,table,2641).unwrap().enable_latest().unwrap());std::hint::black_box(&mut caller);world}
+ #[inline(never)]fn reopen(p:&std::path::Path,jar:&std::path::Path,table:&std::path::Path)->(World,Player){let mut caller=[0u8;640*1024];std::hint::black_box(&mut caller);let result=World::restore_with_source(p,|seed|crate::worldgen::SourceTerrain::open(jar,None,table,seed)).unwrap();std::hint::black_box(&mut caller);result}
+ let jt=jar.clone();let tb=table.clone();let mut snow=std::thread::Builder::new().name("source-frozen-latest-1MiB".into()).stack_size(1024*1024).spawn(move||fresh(&jt,&tb)).unwrap().join().unwrap();assert_eq!(snow.source_generator_marker(),Some(crate::worldgen::SourceTerrain::LATEST_GENERATOR));snow.stream(-2941.5,6940.5,2);let biome=snow.source_biome(-2942,64,6940).unwrap();assert!(biome.contains("frozen_ocean"),"original frozen scene biome {biome}");
+ let (old,actor)=std::thread::Builder::new().name("source-weather-restore-1MiB".into()).stack_size(1024*1024).spawn(move||reopen(&path,&jar,&table)).unwrap().join().unwrap();assert_eq!(old.source_generator_marker(),Some(crate::worldgen::SourceTerrain::LATEST_GENERATOR));assert!(old.weather.raining&&old.weather.rain==1.0);let out=std::env::temp_dir().join(format!("weather-stack-exact-{}-isolated.xyo",std::process::id()));old.save(&out,&actor).unwrap();let after=std::fs::read_to_string(&out).unwrap();let old=std::str::from_utf8(&before).unwrap();let rows=|s:&str|s.lines().filter(|l|l.starts_with("source_")||l.starts_with("generator ")||l.starts_with("block ")||l.starts_with("palette ")||l.starts_with("weather_")||l.starts_with("clock ")).map(str::to_owned).collect::<Vec<_>>();let expected=rows(old);assert!(expected.len()>100_000);assert_eq!(expected,rows(&after));std::fs::remove_file(out).unwrap();println!("source_weather_frozen_latest_fresh_restore_original1048576_stack_caller_pressure655360_marker_and_weather_rows={} exact=true biome={biome}",expected.len());
 }

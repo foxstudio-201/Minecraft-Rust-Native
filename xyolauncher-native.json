@@ -3492,5 +3492,27 @@
     "limitations": [
       "Original built-in local profile visual selection, Survival inventory portrait only. Actual wide/slim skin, source camera/cursor, dynamic body/held poses and selected synthetic resource-pack texture/metadata. Scope source-derived geometry/raster stable interior, not whole original Java client frame or GUI; global source pack regex filters, downloaded online skins, armor and unspecified player/client features remain outside this checkpoint."
     ]
+  },
+  "sourceAzaleaLeavesRuntime": {
+    "checkpoint": "18.7-dev",
+    "verifiedExeSha256": "D85852C1D6FAB21C62CB6565AAFA57B141FC7C05460C40CBB479C8783C29BD7F",
+    "nativeTests": 380,
+    "sourceBlockProfiles": 918,
+    "sourceGroundModels": 166,
+    "sourceLeafStates": 56,
+    "sourceNeighborCases": 3024,
+    "sourcePlacementCases": 72,
+    "sourceDecayCases": 56,
+    "sourceLootRolls": 6144,
+    "sourceShearsStates": 56,
+    "actualNewLeafSpecies": 2,
+    "actualGroundModels": 2,
+    "sourceSaveRestoreOriginalStackReserveBytes": 1048576,
+    "sourceSaveRestoreCallerPressureBytes": 655360,
+    "sourceSaveRestoreOrderedCells": 518068,
+    "runtimeProof": "normal_source_world=true diagnostic_isolated_species=true positions=[(-6077, 150, -1480), (-6075, 150, -1480), (-6073, 150, -1480), (-6071, 150, -1480), (-6069, 150, -1480), (-6067, 150, -1480)] state_ids=[5, 65886, 65858, 66166, 66194, 7] source_azalea_untinted=true close_camera_distance=7.5 far_camera_distance=38.5 fov=70 save_reopen_exact=true source_block_item_registry=true\n",
+    "limitations": [
+      "Two azalea leaf species source direct lifecycle, item registry and source-derived ordinary ground model/visual controls. Source broad mip atlas and actual near/far diagnostic, not dedicated derivative cases per new species or full Java client/worldgen. Original source density compiler recursive function separated into constructor frames and latest generator feature activation is iterative, preserving original order; exact original 1MiB fresh frozen-ocean/restore and data proof, no larger stack. Azalea actual tree/rooted dirt natural generation not yet included."
+    ]
   }
 }

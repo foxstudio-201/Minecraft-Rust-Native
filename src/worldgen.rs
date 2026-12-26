@@ -633,6 +633,8 @@ struct DensityCompiler<'a> {
     active: std::collections::BTreeSet<String>,
 }
 impl DensityCompiler<'_> {
+    // Keep the heavyweight original noise constructor out of recursive density frames.
+    #[inline(never)]
     fn noise(&mut self, v: &serde_json::Value) -> Result<String> {
         let name = v
             .as_str()
@@ -671,11 +673,13 @@ impl DensityCompiler<'_> {
         }
         Ok(Density::Spline { coordinate, points })
     }
-    fn compile(&mut self, v: &serde_json::Value) -> Result<Density> {
-        if let Some(n) = v.as_f64() {
-            return Ok(Density::Constant(n as f32));
-        }
-        if let Some(name) = v.as_str() {
+    // Keep original RNG/constructor unchanged, but its large temporaries off every recursive frame.
+    #[inline(never)]
+    fn boxed_blended(v: &serde_json::Value, seed: u64) -> Result<Density> {
+        Ok(Density::Blended(Box::new(Blended::new(v, seed)?)))
+    }
+    #[inline(never)]
+    fn compile_named(&mut self,name: &str) -> Result<Density> {
             let name = name
                 .strip_prefix("minecraft:")
                 .ok_or("Unsupported density namespace")?
@@ -693,14 +697,10 @@ impl DensityCompiler<'_> {
             .map_err(|e| e.to_string())?;
             let r = self.compile(&v);
             self.active.remove(&name);
-            return r;
-        }
-        let kind = v["type"].as_str().ok_or("Missing density node type")?;
-        match kind {
-            "minecraft:cache" => self.compile(&v["input"]),
-            "minecraft:blend_density" => self.compile(&v["input"]),
-            "minecraft:beardifier" => Ok(Density::Constant(0.)),
-            "minecraft:upscale" => {
+            r
+            }
+    #[inline(never)]
+    fn compile_upscale(&mut self, v: &serde_json::Value) -> Result<Density> {
                 let mut cell = [0; 3];
                 for (i, k) in ["x", "y", "z"].iter().enumerate() {
                     let axis = &v[k];
@@ -718,8 +718,9 @@ impl DensityCompiler<'_> {
                     input: Box::new(self.compile(&v["input"])?),
                 })
             }
-
-            "minecraft:find_top_surface" => Ok(Density::FindTopSurface {
+    #[inline(never)]
+    fn compile_top(&mut self, v: &serde_json::Value) -> Result<Density> {
+        Ok(Density::FindTopSurface {
                 density: Box::new(self.compile(&v["density"])?),
                 upper: Box::new(self.compile(&v["upper_bound"])?),
                 lower: v["lower_bound"]
@@ -729,12 +730,11 @@ impl DensityCompiler<'_> {
                     .as_i64()
                     .filter(|x| *x > 0 && *x < 1024)
                     .ok_or("Invalid surface cell height")? as i32,
-            }),
-            "minecraft:old_blended_noise" => {
-                Ok(Density::Blended(Box::new(Blended::new(v, self.seed)?)))
-            }
-            "minecraft:add" | "minecraft:mul" | "minecraft:min" | "minecraft:max"
-            | "minecraft:sub" | "minecraft:div" => Ok(Density::Binary {
+            })
+    }
+    #[inline(never)]
+    fn compile_binary(&mut self, v: &serde_json::Value, kind: &str) -> Result<Density> {
+        Ok(Density::Binary {
                 kind: match kind {
                     "minecraft:add" => 0,
                     "minecraft:mul" => 1,
@@ -745,14 +745,15 @@ impl DensityCompiler<'_> {
                 },
                 left: Box::new(self.compile(&v["left"])?),
                 right: Box::new(self.compile(&v["right"])?),
-            }),
-            "minecraft:abs" => Ok(Density::Abs(Box::new(self.compile(&v["input"])?))),
-            "minecraft:square"
-            | "minecraft:cube"
-            | "minecraft:half_negative"
-            | "minecraft:quarter_negative"
-            | "minecraft:negate"
-            | "minecraft:squeeze" => Ok(Density::Unary {
+            })
+    }
+    #[inline(never)]
+    fn compile_abs(&mut self, v: &serde_json::Value) -> Result<Density> {
+        Ok(Density::Abs(Box::new(self.compile(&v["input"])?)))
+    }
+    #[inline(never)]
+    fn compile_unary(&mut self, v: &serde_json::Value, kind: &str) -> Result<Density> {
+        Ok(Density::Unary {
                 kind: match kind {
                     "minecraft:square" => 0,
                     "minecraft:cube" => 1,
@@ -762,20 +763,28 @@ impl DensityCompiler<'_> {
                     _ => 5,
                 },
                 input: Box::new(self.compile(&v["input"])?),
-            }),
-            "minecraft:clamp" => Ok(Density::Clamp {
+            })
+    }
+    #[inline(never)]
+    fn compile_clamp(&mut self, v: &serde_json::Value) -> Result<Density> {
+        Ok(Density::Clamp {
                 input: Box::new(self.compile(&v["input"])?),
                 min: v["min"].as_f64().ok_or("Missing clamp min")? as f32,
                 max: v["max"].as_f64().ok_or("Missing clamp max")? as f32,
-            }),
-            "minecraft:range_choice" => Ok(Density::Range {
+            })
+    }
+    #[inline(never)]
+    fn compile_range(&mut self, v: &serde_json::Value) -> Result<Density> {
+        Ok(Density::Range {
                 input: Box::new(self.compile(&v["input"])?),
                 min: v["min_inclusive"].as_f64().ok_or("Missing range min")? as f32,
                 max: v["max_exclusive"].as_f64().ok_or("Missing range max")? as f32,
                 inside: Box::new(self.compile(&v["when_in_range"])?),
                 outside: Box::new(self.compile(&v["when_out_of_range"])?),
-            }),
-            "minecraft:interval_select" => {
+            })
+    }
+    #[inline(never)]
+    fn compile_interval(&mut self, v: &serde_json::Value) -> Result<Density> {
                 let thresholds = v["thresholds"]
                     .as_array()
                     .ok_or("Missing thresholds")?
@@ -803,8 +812,8 @@ impl DensityCompiler<'_> {
                     functions,
                 })
             }
-
-            "minecraft:gradient" => {
+    #[inline(never)]
+    fn compile_gradient(&mut self, v: &serde_json::Value) -> Result<Density> {
                 let axis = match v["axis"].as_str() {
                     Some("x") => 0,
                     Some("y") => 1,
@@ -830,17 +839,17 @@ impl DensityCompiler<'_> {
                     factor: (last - first) / (to - from) as f32,
                 })
             }
-            // Fresh, non-upgraded world only; old chunk blending is a distinct implementation.
-            "minecraft:blend_alpha" => Ok(Density::Constant(1.)),
-            "minecraft:blend_offset" => Ok(Density::Constant(0.)),
-            "minecraft:lerp" => Ok(Density::Lerp {
+    #[inline(never)]
+    fn compile_lerp(&mut self, v: &serde_json::Value) -> Result<Density> {
+        Ok(Density::Lerp {
                 alpha: Box::new(self.compile(&v["alpha"])?),
                 first: Box::new(self.compile(&v["first"])?),
                 second: Box::new(self.compile(&v["second"])?),
-            }),
-            "minecraft:spline" => self.spline(&v["spline"]),
-
-            "minecraft:shift_a" | "minecraft:shift_b" | "minecraft:shift" => Ok(Density::Shift {
+            })
+    }
+    #[inline(never)]
+    fn compile_shift(&mut self, v: &serde_json::Value, kind: &str) -> Result<Density> {
+        Ok(Density::Shift {
                 noise: self.noise(&v["noise"])?,
                 variant: if kind == "minecraft:shift_a" {
                     0
@@ -849,8 +858,10 @@ impl DensityCompiler<'_> {
                 } else {
                     2
                 },
-            }),
-            "minecraft:noise" => {
+            })
+    }
+    #[inline(never)]
+    fn compile_noise_node(&mut self, v: &serde_json::Value) -> Result<Density> {
                 let noise = self.noise(&v["noise"])?;
                 let xz = v["xz_scale"].as_f64().ok_or("Missing xz scale")?;
                 let y = v["y_scale"].as_f64().ok_or("Missing y scale")?;
@@ -868,6 +879,42 @@ impl DensityCompiler<'_> {
                     shift,
                 })
             }
+    // The actual source graph is deep. Keep each recursive constructor in a small independent stack frame; source order and RNG are unchanged.
+    #[inline(never)]
+    fn compile(&mut self, v: &serde_json::Value) -> Result<Density> {
+        if let Some(n) = v.as_f64() {
+            return Ok(Density::Constant(n as f32));
+        }
+        if let Some(name) = v.as_str() { return self.compile_named(name); }
+        let kind = v["type"].as_str().ok_or("Missing density node type")?;
+        match kind {
+            "minecraft:cache" => self.compile(&v["input"]),
+            "minecraft:blend_density" => self.compile(&v["input"]),
+            "minecraft:beardifier" => Ok(Density::Constant(0.)),
+            "minecraft:upscale" => self.compile_upscale(v),
+            "minecraft:find_top_surface" => self.compile_top(v),
+            "minecraft:old_blended_noise" => Self::boxed_blended(v, self.seed),
+            "minecraft:add" | "minecraft:mul" | "minecraft:min" | "minecraft:max"
+            | "minecraft:sub" | "minecraft:div" => self.compile_binary(v, kind),
+            "minecraft:abs" => self.compile_abs(v),
+            "minecraft:square"
+            | "minecraft:cube"
+            | "minecraft:half_negative"
+            | "minecraft:quarter_negative"
+            | "minecraft:negate"
+            | "minecraft:squeeze" => self.compile_unary(v, kind),
+            "minecraft:clamp" => self.compile_clamp(v),
+            "minecraft:range_choice" => self.compile_range(v),
+            "minecraft:interval_select" => self.compile_interval(v),
+            "minecraft:gradient" => self.compile_gradient(v),
+            // Fresh, non-upgraded world only; old chunk blending is a distinct implementation.
+            "minecraft:blend_alpha" => Ok(Density::Constant(1.)),
+            "minecraft:blend_offset" => Ok(Density::Constant(0.)),
+            "minecraft:lerp" => self.compile_lerp(v),
+            "minecraft:spline" => self.spline(&v["spline"]),
+
+            "minecraft:shift_a" | "minecraft:shift_b" | "minecraft:shift" => self.compile_shift(v, kind),
+            "minecraft:noise" => self.compile_noise_node(v),
             _ => Err(format!("Unsupported density graph node {kind}")),
         }
     }
@@ -3387,9 +3434,20 @@ impl SourceTerrain {
         )?);
         Ok(self)
     }
-    pub fn enable_v16(self) -> Result<Self> {
-        self.enable_v15()?.enable_lichen()
+    // Preserve the exact original feature activation order without nesting large by-value terrain frames.
+    #[inline(never)]
+    fn apply_source_version_stage(terrain:Box<Self>,stage:fn(Self)->Result<Self>)->Result<Box<Self>>{stage(*terrain).map(Box::new)}
+    #[inline(never)]
+    fn enable_through_version(self,version:usize)->Result<Self>{
+        assert!((9..=35).contains(&version));
+        let stages:[fn(Self)->Result<Self>;34]=[
+            |t|t.enable_iron(true),|t|t.enable_copper(true),|t|t.enable_ordered(true),|t|t.enable_badlands(true),|t|t.enable_iceberg(true),|t|t.enable_caves(true),|t|t.enable_canyon(true),|t|t.enable_postprocessing(true),
+            |t|t.enable_blobs(true),|t|t.enable_deep_ores(true),|t|t.enable_ice_ores(true),|t|t.enable_remaining(true),|t|t.enable_springs(true),|t|t.enable_ice_decor(true),
+            Self::enable_lichen,Self::enable_large,Self::enable_cluster,Self::enable_pointed,Self::enable_freeze,Self::enable_grass,Self::enable_tall_grass,Self::enable_fern_gen,Self::enable_plains_trees,Self::enable_birch_trees,Self::enable_spruce_trees,Self::enable_windswept_trees,Self::enable_flower_forest_trees,Self::enable_forest_flowers,Self::enable_noise_flowers,Self::enable_moss,Self::enable_ceiling_moss,Self::enable_spore_blossom,Self::enable_standalone_vines,Self::enable_classic_vines
+        ];
+        let mut terrain=Box::new(self);for stage in stages.into_iter().take(version-1){terrain=Self::apply_source_version_stage(terrain,stage)?;}Ok(*terrain)
     }
+    pub fn enable_v16(self)->Result<Self>{self.enable_through_version(16)}
     pub fn enable_large(mut self) -> Result<Self> {
         if self.lichen_gen.is_none() {
             return Err("Large dripstone requires v16".into());
@@ -3406,9 +3464,7 @@ impl SourceTerrain {
         )?);
         Ok(self)
     }
-    pub fn enable_v17(self) -> Result<Self> {
-        self.enable_v16()?.enable_large()
-    }
+    pub fn enable_v17(self)->Result<Self>{self.enable_through_version(17)}
     pub fn enable_cluster(mut self) -> Result<Self> {
         if self.large_gen.is_none() {
             return Err("Cluster requires source v17".into());
@@ -3425,9 +3481,7 @@ impl SourceTerrain {
         )?);
         Ok(self)
     }
-    pub fn enable_v18(self) -> Result<Self> {
-        self.enable_v17()?.enable_cluster()
-    }
+    pub fn enable_v18(self)->Result<Self>{self.enable_through_version(18)}
     pub fn enable_pointed(mut self) -> Result<Self> {
         if self.cluster_gen.is_none() {
             return Err("Pointed generation requires source v18".into());
@@ -3444,9 +3498,7 @@ impl SourceTerrain {
         )?);
         Ok(self)
     }
-    pub fn enable_v19(self) -> Result<Self> {
-        self.enable_v18()?.enable_pointed()
-    }
+    pub fn enable_v19(self)->Result<Self>{self.enable_through_version(19)}
     pub fn enable_freeze(mut self) -> Result<Self> {
         if self.pointed_gen.is_none() {
             return Err("Freeze requires source v19".into());
@@ -3463,9 +3515,7 @@ impl SourceTerrain {
         )?));
         Ok(self)
     }
-    pub fn enable_v20(self) -> Result<Self> {
-        self.enable_v19()?.enable_freeze()
-    }
+    pub fn enable_v20(self)->Result<Self>{self.enable_through_version(20)}
     pub fn enable_grass(mut self) -> Result<Self> {
         if self.freeze_gen.is_none() {
             return Err("Grass requires source v20".into());
@@ -3475,9 +3525,7 @@ impl SourceTerrain {
         )?));
         Ok(self)
     }
-    pub fn enable_v21(self) -> Result<Self> {
-        self.enable_v20()?.enable_grass()
-    }
+    pub fn enable_v21(self)->Result<Self>{self.enable_through_version(21)}
     pub fn enable_tall_grass(mut self) -> Result<Self> {
         if self.grass_gen.is_none() {
             return Err("Tall grass requires v21".into());
@@ -3485,9 +3533,7 @@ impl SourceTerrain {
         self.tall_grass_enabled = true;
         Ok(self)
     }
-    pub fn enable_v22(self) -> Result<Self> {
-        self.enable_v21()?.enable_tall_grass()
-    }
+    pub fn enable_v22(self)->Result<Self>{self.enable_through_version(22)}
     pub fn enable_fern_gen(mut self) -> Result<Self> {
         if !self.tall_grass_enabled {
             return Err("Fern generation requires v22".into());
@@ -3496,15 +3542,9 @@ impl SourceTerrain {
         self.fern_gen_enabled = true;
         Ok(self)
     }
-    pub fn enable_v23(self) -> Result<Self> {
-        self.enable_v22()?.enable_fern_gen()
-    }
-    pub fn enable_v15(self) -> Result<Self> {
-        self.enable_v14()?.enable_ice_decor(true)
-    }
-    pub fn enable_v14(self) -> Result<Self> {
-        self.enable_v13()?.enable_springs(true)
-    }
+    pub fn enable_v23(self)->Result<Self>{self.enable_through_version(23)}
+    pub fn enable_v15(self)->Result<Self>{self.enable_through_version(15)}
+    pub fn enable_v14(self)->Result<Self>{self.enable_through_version(14)}
     pub fn enable_ice_decor(mut self, enabled: bool) -> Result<Self> {
         if enabled {
             if self.springs.is_none() {
@@ -3523,9 +3563,7 @@ impl SourceTerrain {
         }
         Ok(self)
     }
-    pub fn enable_v13(self) -> Result<Self> {
-        self.enable_v12()?.enable_remaining(true)
-    }
+    pub fn enable_v13(self)->Result<Self>{self.enable_through_version(13)}
     pub fn enable_springs(mut self, enabled: bool) -> Result<Self> {
         if enabled {
             if self.remaining.is_none() {
@@ -3541,9 +3579,7 @@ impl SourceTerrain {
         }
         Ok(self)
     }
-    pub fn enable_v12(self) -> Result<Self> {
-        self.enable_v11()?.enable_ice_ores(true)
-    }
+    pub fn enable_v12(self)->Result<Self>{self.enable_through_version(12)}
     pub fn enable_remaining(mut self, enabled: bool) -> Result<Self> {
         if enabled {
             if self.ice_ores.is_none() {
@@ -3562,9 +3598,7 @@ impl SourceTerrain {
         }
         Ok(self)
     }
-    pub fn enable_v11(self) -> Result<Self> {
-        self.enable_v10()?.enable_deep_ores(true)
-    }
+    pub fn enable_v11(self)->Result<Self>{self.enable_through_version(11)}
     pub fn enable_ice_ores(mut self, enabled: bool) -> Result<Self> {
         if enabled {
             if self.deep_ores.is_none() {
@@ -3583,19 +3617,8 @@ impl SourceTerrain {
         }
         Ok(self)
     }
-    pub fn enable_v10(self) -> Result<Self> {
-        self.enable_v9()?.enable_blobs(true)
-    }
-    pub fn enable_v9(self) -> Result<Self> {
-        self.enable_iron(true)?
-            .enable_copper(true)?
-            .enable_ordered(true)?
-            .enable_badlands(true)?
-            .enable_iceberg(true)?
-            .enable_caves(true)?
-            .enable_canyon(true)?
-            .enable_postprocessing(true)
-    }
+    pub fn enable_v10(self)->Result<Self>{self.enable_through_version(10)}
+    pub fn enable_v9(self)->Result<Self>{self.enable_through_version(9)}
     pub fn enable_plains_trees(mut self) -> Result<Self> {
         if !self.fern_gen_enabled {
             return Err("Plains trees require v23".into());
@@ -3610,9 +3633,7 @@ impl SourceTerrain {
         )?));
         Ok(self)
     }
-    pub fn enable_v24(self) -> Result<Self> {
-        self.enable_v23()?.enable_plains_trees()
-    }
+    pub fn enable_v24(self)->Result<Self>{self.enable_through_version(24)}
     pub fn enable_birch_trees(mut self) -> Result<Self> {
         if self.plains_tree.is_none() {
             return Err("Birch trees require v24".into());
@@ -3625,9 +3646,7 @@ impl SourceTerrain {
         )?));
         Ok(self)
     }
-    pub fn enable_v25(self) -> Result<Self> {
-        self.enable_v24()?.enable_birch_trees()
-    }
+    pub fn enable_v25(self)->Result<Self>{self.enable_through_version(25)}
     pub fn enable_spruce_trees(mut self) -> Result<Self> {
         if self.birch_tree.is_none() {
             return Err("Spruce trees require v25".into());
@@ -3638,9 +3657,7 @@ impl SourceTerrain {
         ));
         Ok(self)
     }
-    pub fn enable_v26(self) -> Result<Self> {
-        self.enable_v25()?.enable_spruce_trees()
-    }
+    pub fn enable_v26(self)->Result<Self>{self.enable_through_version(26)}
     pub fn enable_windswept_trees(mut self) -> Result<Self> {
         if self.spruce_tree.is_none() {
             return Err("Windswept trees require v26".into());
@@ -3649,9 +3666,7 @@ impl SourceTerrain {
         self.windswept_trees = true;
         Ok(self)
     }
-    pub fn enable_v27(self) -> Result<Self> {
-        self.enable_v26()?.enable_windswept_trees()
-    }
+    pub fn enable_v27(self)->Result<Self>{self.enable_through_version(27)}
     pub fn enable_flower_forest_trees(mut self) -> Result<Self> {
         if !self.windswept_trees {
             return Err("Flower forest trees require v27".into());
@@ -3660,9 +3675,7 @@ impl SourceTerrain {
         self.flower_forest_trees = true;
         Ok(self)
     }
-    pub fn enable_v28(self) -> Result<Self> {
-        self.enable_v27()?.enable_flower_forest_trees()
-    }
+    pub fn enable_v28(self)->Result<Self>{self.enable_through_version(28)}
     pub fn enable_forest_flowers(mut self) -> Result<Self> {
         if !self.flower_forest_trees {
             return Err("Forest flowers require v28".into());
@@ -3671,9 +3684,7 @@ impl SourceTerrain {
         self.forest_flowers = true;
         Ok(self)
     }
-    pub fn enable_v29(self) -> Result<Self> {
-        self.enable_v28()?.enable_forest_flowers()
-    }
+    pub fn enable_v29(self)->Result<Self>{self.enable_through_version(29)}
     pub fn enable_noise_flowers(mut self) -> Result<Self> {
         if !self.forest_flowers {
             return Err("Noise flowers require v29".into());
@@ -3683,9 +3694,7 @@ impl SourceTerrain {
         )?));
         Ok(self)
     }
-    pub fn enable_v30(self) -> Result<Self> {
-        self.enable_v29()?.enable_noise_flowers()
-    }
+    pub fn enable_v30(self)->Result<Self>{self.enable_through_version(30)}
     pub fn enable_moss(mut self) -> Result<Self> {
         if self.noise_flowers.is_none() {
             return Err("Moss requires v30".into());
@@ -3695,9 +3704,7 @@ impl SourceTerrain {
         )?));
         Ok(self)
     }
-    pub fn enable_v31(self) -> Result<Self> {
-        self.enable_v30()?.enable_moss()
-    }
+    pub fn enable_v31(self)->Result<Self>{self.enable_through_version(31)}
     pub fn enable_ceiling_moss(mut self) -> Result<Self> {
         if self.moss_gen.is_none() {
             return Err("Ceiling moss requires v31".into());
@@ -3708,10 +3715,8 @@ impl SourceTerrain {
         ));
         Ok(self)
     }
-    pub fn enable_v32(self) -> Result<Self> {
-        self.enable_v31()?.enable_ceiling_moss()
-    }
-pub fn enable_spore_blossom(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.ceiling_enabled()){return Err("Spore requires v32".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?));Ok(self)} pub fn enable_v33(self)->Result<Self>{self.enable_v32()?.enable_spore_blossom()} pub fn enable_standalone_vines(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.spore_enabled()){return Err("Standalone vines require v33".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?));Ok(self)} pub fn enable_v34(self)->Result<Self>{self.enable_v33()?.enable_standalone_vines()} pub fn enable_classic_vines(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.standalone_enabled()){return Err("Classic vines require v34".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?.enable_classic(&mut self.reference)?));Ok(self)} pub fn enable_v35(self)->Result<Self>{self.enable_v34()?.enable_classic_vines()} pub fn enable_latest(self)->Result<Self>{self.enable_v35()} pub const LATEST_GENERATOR: &'static str = "overworld_source_classic_vines_v35";
+    pub fn enable_v32(self)->Result<Self>{self.enable_through_version(32)}
+pub fn enable_spore_blossom(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.ceiling_enabled()){return Err("Spore requires v32".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?));Ok(self)} pub fn enable_v33(self)->Result<Self>{self.enable_through_version(33)} pub fn enable_standalone_vines(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.spore_enabled()){return Err("Standalone vines require v33".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?));Ok(self)} pub fn enable_v34(self)->Result<Self>{self.enable_through_version(34)} pub fn enable_classic_vines(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.standalone_enabled()){return Err("Classic vines require v34".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?.enable_classic(&mut self.reference)?));Ok(self)} pub fn enable_v35(self)->Result<Self>{self.enable_through_version(35)} pub fn enable_latest(self)->Result<Self>{self.enable_v35()} pub const LATEST_GENERATOR: &'static str = "overworld_source_classic_vines_v35";
 
     pub fn generator_marker(&self) -> &'static str {
         if self.moss_gen.as_ref().is_some_and(|g|g.classic_enabled()){Self::LATEST_GENERATOR}else if self.moss_gen.as_ref().is_some_and(|g|g.standalone_enabled()){"overworld_source_standalone_vines_v34"}else if self.moss_gen.as_ref().is_some_and(|g|g.spore_enabled()){"overworld_source_spore_blossom_v33"}else if self.moss_gen.as_ref().is_some_and(|g|g.ceiling_enabled()){
