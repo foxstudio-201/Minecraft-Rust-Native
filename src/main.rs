@@ -13,6 +13,9 @@ mod craft;
 mod dripstone;
 mod dripstone_cluster;
 mod drops;
+mod death_source;
+mod death_rule;
+mod death_camera;
 mod environment;
 mod falling;
 mod farm;
@@ -111,6 +114,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     }
 }
 struct Launch {
+    player_name: String,
     world: PathBuf,
     seed: u64,
     proof: Option<PathBuf>,
@@ -197,6 +201,7 @@ struct Launch {
 fn launch_args() -> Result<Launch, String> {
     let mut it = env::args().skip(1);
     let mut launcher = false;
+    let mut player_name=format!("Player{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()%1000);
     let mut world = None;
     let mut proof = None;
     let mut data_proof = None;
@@ -301,6 +306,7 @@ fn launch_args() -> Result<Launch, String> {
                     it.next().ok_or("Missing Iris oracle directory")?,
                 ))
             }
+            "--username" => {player_name=it.next().ok_or("Missing local player name")?;if player_name.is_empty()||player_name.chars().count()>64||player_name.chars().any(char::is_control){return Err("Invalid local player name".into())}},
             "--world" => world = Some(PathBuf::from(it.next().ok_or("Missing --world path")?)),
             "--seed" => {
                 seed = it
@@ -616,6 +622,7 @@ fn launch_args() -> Result<Launch, String> {
         return Err("The launcher world path must be absolute.".into());
     }
     Ok(Launch {
+        player_name,
         world,
         seed,
         proof,
@@ -1385,6 +1392,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             source_drop_fall_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
             fs::write(dir.join("drop-fall-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
         }
+        // Private isolated diagnostic only. Real gameplay death dispatch/rule creation unchanged.
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_DEATH_RULE_ONLY_QA").is_some()){
+            let ui=startup_ui.as_ref().ok_or("Source death UI unavailable")?;let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            death_rule_live_proof(&cfg,&mut renderer,dir,ui,env,sky,moon)?;fs::write(dir.join("death-rule-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
         if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_GROUND_CATALOG_ONLY_QA").is_some()) {
             ground_catalog_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
             fs::write(dir.join("ground-catalog-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
@@ -2133,23 +2145,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                                 .as_nanos()
                                                 as u64
                                         });
-                                    let fresh = if form.flat {
-                                        World::new_flat(
-                                            cfg.seed,
-                                            flat_source
-                                                .clone()
-                                                .ok_or("Source flat preset unavailable")?,
-                                        )
-                                    } else if cfg.prototype {
-                                        World::new(cfg.seed)
-                                    } else {
-                                        new_normal_world(&cfg, cfg.seed)?
-                                    };
-                                    let player = if cfg.prototype {
-                                        fresh.spawn()
-                                    } else {
-                                        fresh.spawn_survival()
-                                    };
+                                    let flat=if form.flat{Some(flat_source.clone().ok_or("Source flat preset unavailable")?)}else{None};
+                                    let (fresh,player)=new_native_play_world(&cfg,cfg.seed,flat)?;
                                     if let Some(e) = fresh.source_error() {
                                         return Err(e);
                                     }
@@ -2236,16 +2233,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                 World::restore_with_source(&cfg.world, |seed| open_source_terrain(&cfg, seed))
                     .map_err(|e| e.to_string())?
             } else {
-                let w = if is_proof || cfg.prototype {
-                    World::new(cfg.seed)
-                } else {
-                    new_normal_world(&cfg, cfg.seed)?
-                };
-                let p = if is_proof || cfg.prototype {
-                    w.spawn()
-                } else {
-                    w.spawn_survival()
-                };
+                let (w,p)=if is_proof{let w=World::new(cfg.seed);let p=w.spawn();(w,p)}else{new_native_play_world(&cfg,cfg.seed,None)?};
                 if let Some(e) = w.source_error() {
                     return Err(e);
                 }
@@ -6060,6 +6048,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         x: 0.5,
                         y: 26.,
                         z: 0.5,
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6092,15 +6082,15 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut flow = startup::DeathFlow::default();
                     renderer.sync(&mut scene, &actor);
                     renderer.draw(&scene, &actor, 1280, 720);
-                    ui.draw_death(1280, 720, (0, 0), flow);
+                    ui.draw_death(1280, 720, (0, 0), flow, actor.death_cause, &cfg.player_name);
                     Renderer::capture(&dir.join("native-death-disabled.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     assert_eq!(flow.click(1280, 720, 640, 440), startup::DeathAction::None);
                     for _ in 0..20 {
-                        flow.tick();
+                        flow.tick();scene.tick_dead_player(&mut actor);
                     }
                     renderer.draw(&scene, &actor, 1280, 720);
-                    ui.draw_death(1280, 720, (0, 0), flow);
+                    ui.draw_death(1280, 720, (0, 0), flow, actor.death_cause, &cfg.player_name);
                     Renderer::capture(&dir.join("native-death-screen.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     let (gw, gh) = render::gui_dimensions(1280, 720);
@@ -6108,10 +6098,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     assert_eq!(flow.click(1280, 720, 640, y), startup::DeathAction::None);
                     assert!(flow.confirm);
                     for _ in 0..20 {
-                        flow.tick();
+                        flow.tick();scene.tick_dead_player(&mut actor);
                     }
                     renderer.draw(&scene, &actor, 1280, 720);
-                    ui.draw_death(1280, 720, (0, 0), flow);
+                    ui.draw_death(1280, 720, (0, 0), flow, actor.death_cause, &cfg.player_name);
                     Renderer::capture(&dir.join("native-death-confirm.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     let y = ((gh - 61) / 2 + 51) * 720 / gh;
@@ -6146,6 +6136,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         x: 0.5,
                         y: 1.,
                         z: 0.5,
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 16.,
@@ -6244,6 +6236,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         x: 0.5,
                         y: 1.,
                         z: 0.5,
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6319,6 +6313,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         x: 0.5,
                         y: 10.,
                         z: 0.5,
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6392,6 +6388,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         x: 0.5,
                         y: 6.,
                         z: 0.5,
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 90.,
@@ -6489,6 +6487,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         x: 1.5,
                         y: 3.,
                         z: 1.5,
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         pitch: 0.,
@@ -6535,6 +6535,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         x: -3.5,
                         y: 3.3,
                         z: 1.5,
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -6594,6 +6596,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         x: 0.5,
                         y: 3.,
                         z: 1.5,
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -6670,6 +6674,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         x: 0.5,
                         y: 3.,
                         z: 3.5,
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -7687,6 +7693,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         ("oak_fence/15", (4, 46, 0)),
                     ];
                     let camera = Player {
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -7761,6 +7769,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         slab_world.set((x, 46, 0), STONE);
                     }
                     let mut actor = Player {
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -7861,6 +7871,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         }
                     }
                     let mut actor = Player {
+                        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                        death_cause: crate::death_rule::Cause::Unknown,
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -8815,12 +8827,21 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let inv = focus && down('E' as i32);
                     if p.health <= 0. {
                         if !dead_last {
+                            let menu = if table_pos.is_some(){crate::death_rule::Menu::Table}else if furnace_pos.is_some(){crate::death_rule::Menu::Furnace}else if inventory{crate::death_rule::Menu::Inventory}else{crate::death_rule::Menu::None};
+                            w.process_player_death(&mut p,menu)?;
                             death_flow = startup::DeathFlow::default();
                             death_clock = 0.;
                             dead_last = true;
                             paused = false;
                             inventory = false;
+                            table_pos=None;
+                            furnace_pos=None;
+                            inventory_dev=false;
+                            berry_block_interaction=false;
                             options_open = false;
+                            food_use=travel::FoodUse::default();
+                            mining_control=mining::Controller::default();
+                            renderer.set_crack_stage(mining_control.stage());
                             last_left = l;
                             w.save(&cfg.world, &p).map_err(|e| e.to_string())?;
                         }
@@ -8832,11 +8853,57 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         while death_clock >= 0.05 {
                             death_clock -= 0.05;
                             death_flow.tick();
+                            w.tick_dead_player(&mut p);
+                            renderer.tick_spore_particles(&w,&p)?;
+                            w.tick_drops(&mut p);
+                            w.tick_snowballs();
                             w.tick_environment();
                             if let Some(runtime) = live_environment.as_mut() {
                                 runtime.tick_client();
                             }
                             w.advance_water_tick();
+                            if w.has_source_terrain() {
+                                if ice_light_sampler.is_none() {
+                                    ice_light_sampler = Some(lightblocks::LocalBlockLight::load(
+                                        &lightblocks::installed_profiles()?,
+                                    )?);
+                                }
+                                if precipitation_runtime.is_none() {
+                                    let jar = cfg
+                                        .reference
+                                        .clone()
+                                        .or_else(assets::default_reference)
+                                        .ok_or("Original precipitation reference missing")?;
+                                    let mut reference = assets::Reference::open(
+                                        &jar,
+                                        cfg.assets_root.as_deref(),
+                                        &[],
+                                    )?;
+                                    precipitation_runtime = Some(
+                                        precipitation_tick::Runtime::installed(&mut reference)?,
+                                    );
+                                }
+                                w.advance_source_random_tick(
+                                    precipitation_runtime.as_ref().unwrap(),
+                                    ice_light_sampler.as_ref().unwrap(),
+                                )?;
+                            } else if w.has_frozen_random_sections()
+                                || w.has_sapling_random_sections()
+                            {
+                                if ice_light_sampler.is_none() {
+                                    ice_light_sampler = Some(lightblocks::LocalBlockLight::load(
+                                        &lightblocks::installed_profiles()?,
+                                    )?);
+                                }
+                                w.advance_frozen_random_tick(ice_light_sampler.as_ref().unwrap())?;
+                            } else {
+                                w.advance_farm_tick();
+                            }
+                            w.advance_leaf_tick();
+                            w.advance_falling_tick();
+                            if let Some(r) = smelt_recipes.as_ref() {
+                                w.advance_furnaces(r);
+                            }
                         }
                         let mut mouse = POINT::default();
                         GetCursorPos(&mut mouse);
@@ -8852,7 +8919,9 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     break 'game;
                                 }
                                 startup::DeathAction::Respawn => {
-                                    w.respawn(&mut p);
+                                    if !w.respawn_player_runtime(&mut p)? {return Err("Invalid explicit death phase at respawn".into());}
+                                    food_use=travel::FoodUse::default();
+                                    mining_control=mining::Controller::default();
                                     previous_player_position = p.physical_position();
                                     camera_eye = p.pose.eye();
                                     camera_eye_old = camera_eye;
@@ -8876,6 +8945,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             )?;
                         }
                         renderer.sync(&mut w, &p);
+                        renderer.set_spore_partial((death_clock / 0.05).clamp(0.,1.) as f32);
+                        renderer.set_death_partial((death_clock / 0.05).clamp(0.,1.) as f32);
                         renderer.prepare_weather(
                             &w,
                             &p,
@@ -8884,7 +8955,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         renderer.draw(&w, &p, width, height);
                         if p.health <= 0. {
                             if let Some(ui) = startup_ui.as_ref() {
-                                ui.draw_death(width, height, (mouse.x, mouse.y), death_flow);
+                                ui.draw_death(width, height, (mouse.x, mouse.y), death_flow, p.death_cause, &cfg.player_name);
                             }
                         }
                         SwapBuffers(dc);
@@ -9260,14 +9331,17 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             );
                             camera_eye_old = camera_eye;
                             camera_eye += (p.pose.eye() - camera_eye) * 0.5;
-                            if !r {
-                                berry_block_interaction = false;
-                            }
-                            food_use.tick(&mut p, active && r && !berry_block_interaction);
-                            w.tick_drops(&mut p);
-                            w.tick_snowballs();
-                            if let Some(loot) = loot.as_ref() {
-                                mining_control.tick(&mut w, &mut p, active && l, loot);
+                            if !r { berry_block_interaction=false; }
+                            if p.health>0. {
+                                food_use.tick(&mut p, active && r && !berry_block_interaction);
+                                w.tick_drops(&mut p);
+                                w.tick_snowballs();
+                                if let Some(loot) = loot.as_ref() {
+                                    mining_control.tick(&mut w, &mut p, active && l, loot);
+                                }
+                            }else{
+                                let menu = if table_pos.is_some(){crate::death_rule::Menu::Table}else if furnace_pos.is_some(){crate::death_rule::Menu::Furnace}else if inventory{crate::death_rule::Menu::Inventory}else{crate::death_rule::Menu::None};
+                                if w.process_player_death(&mut p,menu)? {w.save(&cfg.world,&p).map_err(|e|e.to_string())?;}
                             }
 
                             w.tick_environment();
@@ -9319,6 +9393,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 w.advance_furnaces(r);
                             }
                             water_accumulator -= 0.05;
+                            if p.health<=0. {break;}
                         }
                     }
                     renderer.set_crack_stage(mining_control.stage());
@@ -9493,6 +9568,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         DestroyWindow(hwnd);
         Ok(())
     }
+}
+/// Shared actual creation path: new source Survival starts with explicit default rule;
+/// existing restored worlds never pass through this function.
+fn new_native_play_world(cfg:&Launch,seed:u64,flat:Option<FlatSpec>)->Result<(World,Player),String>{
+    let mut w=if let Some(flat)=flat{World::new_flat(seed,flat)}else if cfg.prototype{World::new(seed)}else{new_normal_world(cfg,seed)?};
+    let p=if cfg.prototype{w.spawn()}else{w.initialize_source_death_rule();w.spawn_survival()};
+    if let Some(e)=w.source_error(){return Err(e)}
+    Ok((w,p))
 }
 fn new_normal_world(cfg: &Launch, seed: u64) -> Result<World, String> {
     Ok(World::new_source(
@@ -20047,3 +20130,49 @@ unsafe fn source_item_escape_runtime_proof(cfg:&Launch,renderer:&mut Renderer,di
   if t==5{let mut close=camera;close.x=-6071.5;close.z=-1485.0;close.y=113.0;live.refresh(renderer,&mut w,&close,env,sky,moon)?;renderer.sync(&mut w,&close);renderer.draw(&w,&close,1280,720);Renderer::capture(&dir.join("native-item-escape-north-close.bmp"),1280,720).map_err(|e|e.to_string())?;}
  }for(i,d)in w.drops.iter().enumerate(){let mut rng=d.body.escape_random;assert_eq!(rng.next_long()as i64,final_rng[&i]);}assert_eq!(logs.len(),26);fs::write(dir.join("native-item-escape-source-trace.tsv"),logs.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-item-escape-proof.txt"),"normal_source_world=true diagnostic_item_escape=true seeded_original_north_partial_mud_cases=2 exact_xyz_velocity_fall_flags_ticks26=true exact_source_nextLong2=true actual_overlap_save_reopen_persisted_fields_exact=true transient_noPhysics_rng_reset=true original_global_rng_allocator_deferred=true").map_err(|e|e.to_string())?;Ok(())
 }}
+
+// Actual Normal diagnostic invokes the same death-rule runtime entrypoints as source gameplay.
+unsafe fn death_rule_live_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,ui:&startup::StartupUi,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use std::collections::BTreeMap;use crate::death_rule::{DeathRule,Menu,Phase};
+ let counts=|p:&Player|{let mut v=BTreeMap::<(NativeId,u16),u32>::new();for i in 0..37{let s=p.inventory_stack(i);if s.id!=AIR{*v.entry((s.id,s.damage)).or_default()+=s.count as u32}}v};
+ let signature=|w:&World|w.drops.iter().map(|d|(d.stack,d.body.pos,d.body.velocity,d.body.delay,d.body.age)).collect::<Vec<_>>();
+ let mut rows=Vec::new();let mut camera_rows=Vec::new();for keep in [false,true]{
+  let label=if keep{"keep"}else{"drop"};
+  let mut form=startup::CreateForm::new(format!("Source death {label}"),"2641".into());
+  let(gw,gh)=render::gui_dimensions(1280,720);assert!(matches!(form.click(1280,720,(gw/2-79)*1280/gw,(gh-18)*720/gh),startup::CreateClick::Confirm));assert!(!form.flat);let seed=startup::parse_seed(&form.seed).unwrap();
+  let(mut w,mut p)=new_native_play_world(cfg,seed,None)?;assert_eq!(w.death_rule,Some(DeathRule::fresh(seed)));assert!(counts(&p).is_empty());let fresh=dir.join(format!("native-death-rule-{label}-fresh-default.xyo"));w.save(&fresh,&p).map_err(|e|e.to_string())?;let(nw,np)=World::restore_with_source(&fresh,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w=nw;p=np;assert!(!w.death_rule.unwrap().keep&&counts(&p).is_empty());
+  // keep=true is an explicit QA stored rule, not a claim about unimplemented Game Rules UI.
+  w.death_rule.as_mut().unwrap().keep=keep;let (cx,cz)=(-6072,-1480);p.x=cx as f32+0.5;p.y=144.;p.z=cz as f32+0.5;p.motion_position=None;p.motion_velocity=Some([0.;3]);p.yaw=-107.;p.pitch=-10.;p.grounded=false;p.fall_distance=0.;p.health=20.;p.food=17;p.selected=2;
+  w.stream(p.x,p.z,2);for x in cx-12..=cx+12{for z in cz-12..=cz+12{w.set((x,110,z),STONE);for y in 111..=115{w.set((x,y,z),AIR);}}}for x in cx-2..=cx+2{for z in cz-2..=cz+2{for y in 116..=146{w.set((x,y,z),AIR);}}}
+  p.set_inventory_stack(27,ItemStack::new(DIRT,17));p.set_inventory_stack(29,ItemStack::new(WOODEN_PICKAXE,1).with_damage(7));p.set_inventory_stack(9,ItemStack::new(STONE,32));p.set_inventory_stack(36,ItemStack::new(BREAD,2));p.carried=ItemStack::new(APPLE,2);p.table_crafting[0]=ItemStack::new(PLANK,2);p.table_crafting[2]=ItemStack::new(PLANK,3);let ordinary=counts(&p);let mut total=ordinary.clone();total.insert((APPLE,0),2);total.insert((PLANK,0),5);
+  let mut fell=0;for t in 1..=120{w.travel_tick_controls(&mut p,0.,0.,false,false,false,true);if p.health<=0.{fell=t;break}}assert!(fell>0,"Actual lethal fall did not kill actor");assert_eq!(p.death_cause,crate::death_rule::Cause::FallHigh);assert!(p.y>100.,"No void in death fixture");assert!(w.process_player_death(&mut p,Menu::Table)?);assert_eq!(w.drops.len(),if keep{0}else{4});assert_eq!(p.carried,ItemStack::new(APPLE,2));assert_eq!(w.death_rule.unwrap().phase,Phase::DeadEquipmentProcessed);
+  assert_eq!(p.death_view,crate::death_camera::DeathView{death_time:0,hurt_time:10,hurt_duration:10,hurt_dir:0.});
+  w.clock.total=6000;renderer.set_showcase(Vec::new());renderer.set_improved_transparency(false);let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut flow=startup::DeathFlow::default();
+  let mut capture=|renderer:&mut Renderer,live:&mut LiveEnvironment,w:&mut World,p:&Player,flow:startup::DeathFlow,tag:&str,partial:f32|->Result<(),String>{
+    renderer.set_death_partial(partial);live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);renderer.draw(w,p,1280,720);
+    let proof=renderer.death_projection_proof().ok_or("Actual dead projection not captured")?;
+    assert!(proof.max_matrix_error()<0.00001,"Actual OpenGL projection P*source effect mismatch {:?}",proof);
+    let fov=crate::death_camera::source_fov(renderer.fov as f32,true,p.death_view.death_time,partial,1.,false);assert_eq!(proof.effective_fov,fov);
+    assert_eq!(proof.roll,crate::death_camera::death_roll(true,p.death_view.death_time,partial));assert_eq!(proof.eye,p.death_camera_eye(partial).map(|v|v as f32));
+    camera_rows.push(format!("{label}\t{tag}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}\t{:?}\t{:?}\t{}",proof.death_time,proof.hurt_time,p.death_view.hurt_duration,p.death_view.hurt_dir,proof.partial,proof.effective_fov,proof.roll,proof.base,proof.effect,proof.actual,proof.max_matrix_error()));camera_rows.push(format!("eye\t{label}\t{tag}\t{}\t{:?}\t{:?}",partial,proof.eye,p.death_camera_eye(partial)));
+    ui.draw_death(1280,720,(0,0),flow,p.death_cause,&cfg.player_name);Renderer::capture(&dir.join(format!("native-death-rule-{label}-{tag}.bmp")),1280,720).map_err(|e|e.to_string())?;Ok(())
+  };
+  capture(renderer,&mut live,&mut w,&p,flow,"disabled",0.)?;
+  let(gw,gh)=render::gui_dimensions(1280,720);let x=640;let y=(gh/4+82)*720/gh;assert_eq!(flow.click(1280,720,x,y),startup::DeathAction::None);
+  for _ in 0..5{flow.tick();w.tick_dead_player(&mut p);w.tick_drops(&mut p);}
+  assert_eq!((p.death_view.death_time,p.death_view.hurt_time,p.death_view.hurt_duration),(5,5,10));capture(renderer,&mut live,&mut w,&p,flow,"camera-t5-partial",0.5)?;
+  let path=dir.join(format!("native-death-rule-{label}-mid-dead.xyo"));let rule=w.death_rule;let before=signature(&w);w.save(&path,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&path,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert_eq!(w.death_rule,rule);assert_eq!(p.death_cause,crate::death_rule::Cause::FallHigh);assert_eq!(p.death_view,crate::death_camera::DeathView::from_persisted(5,5));assert_eq!(signature(&w),before);assert!(!w.process_player_death(&mut p,Menu::Table)?);assert_eq!(signature(&w),before);
+  flow=startup::DeathFlow::default();capture(renderer,&mut live,&mut w,&p,flow,"camera-t5-reopened",0.5)?;
+  for _ in 0..15{flow.tick();w.tick_dead_player(&mut p);w.tick_drops(&mut p);}
+  assert_eq!((p.death_view.death_time,p.death_view.hurt_time),(20,0));capture(renderer,&mut live,&mut w,&p,flow,"camera-t20",0.)?;
+  for _ in 0..5{flow.tick();w.tick_dead_player(&mut p);w.tick_drops(&mut p);}
+  assert_eq!(p.health,0.);let drop_count=w.drops.len();capture(renderer,&mut live,&mut w,&p,flow,"screen",0.)?;
+  assert_eq!(flow.click(1280,720,x,y),startup::DeathAction::Respawn);assert!(w.respawn_player_runtime(&mut p)?);assert_eq!(p.health,20.);assert_eq!(p.death_cause,crate::death_rule::Cause::Unknown);assert_eq!(p.death_view,crate::death_camera::DeathView::default());assert_eq!(p.food,20);assert_eq!(p.saturation,5.);assert_eq!(p.selected,if keep{2}else{0});assert_eq!(w.drops.len(),drop_count+3);assert!(w.drops.iter().all(|d|d.stack.id!=STICK));assert!(p.carried.id==AIR&&p.table_crafting.iter().all(|i|i.id==AIR));if keep{assert_eq!(counts(&p),ordinary);assert_eq!(p.inventory_stack(29).damage,7)}else{assert!(counts(&p).is_empty())}assert!(!w.respawn_player_runtime(&mut p)?);
+  let mut camera=p;camera.x=cx as f32+0.5;camera.y=116.;camera.z=cz as f32+9.5;camera.yaw=0.;camera.pitch=-23.;camera.motion_position=None;camera.motion_velocity=None;live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);renderer.draw(&w,&camera,1280,720);Renderer::capture(&dir.join(format!("native-death-rule-{label}-respawn-drops.bmp")),1280,720).map_err(|e|e.to_string())?;
+  // Controlled QA move to avoid premature pickup; no item teleports, physics tick delay40.
+  p.x=cx as f32-15.;p.z=cz as f32-15.;p.y=114.;p.motion_position=None;p.motion_velocity=None;for _ in 0..40{w.tick_drops(&mut p);}for _ in 0..128{let Some(d)=w.drops.first()else{break};let pos=d.body.pos;p.x=pos[0]as f32;p.y=pos[1]as f32;p.z=pos[2]as f32;p.motion_position=None;w.tick_drops(&mut p);}assert!(w.drops.is_empty());assert_eq!(counts(&p),total);for _ in 0..10{w.tick_drops(&mut p);}assert_eq!(counts(&p),total);let file=dir.join(format!("native-death-rule-{label}-recovered.xyo"));w.save(&file,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&file,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert!(w.drops.is_empty());assert_eq!(counts(&p),total);assert_eq!(w.death_rule.unwrap().phase,Phase::Alive);let mut camera=p;camera.x=cx as f32+0.5;camera.y=116.;camera.z=cz as f32+9.5;camera.motion_position=None;camera.yaw=0.;camera.pitch=-23.;live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);renderer.draw(&w,&camera,1280,720);Renderer::capture(&dir.join(format!("native-death-rule-{label}-recovered.bmp")),1280,720).map_err(|e|e.to_string())?;
+  rows.push(format!("{label}\t{fell}\t{keep}\t{}\t{}\ttrue",counts(&p).values().sum::<u32>(),w.drops.len()));
+ }fs::write(dir.join("native-death-camera-projection-proof.tsv"),camera_rows.join("\n")).map_err(|e|e.to_string())?;assert_eq!(camera_rows.len(),20);fs::write(dir.join("native-death-rule-actual-proof.tsv"),rows.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-death-rule-actual-proof.txt"),"normal_diagnostic=true lethal_fall_two=true actual_shared_create_path_fresh_default_false_empty_save_reopen=true actual_death_ui_click_respawn=true mid_dead_reopen_no_duplicate=true rule_keep_true_false=true source_menu_inputs_only_no_result_drop=true actual_delay40_recovery_twice=true post_recovery_save_reopen_no_drop_resurrection=true shared_normal_game_death_dispatch_used=true source_dry_death_camera_P_mul_bobHurt_actual_GL10_partial_and_saved_tick5=true source_default_effect_scale_and_damage_tilt1=true death_hurt_transient_duration_reset_on_reopen=true HUD_unrotated_projection_only=true source_actual_Gl_eye_interpolation10=true staged_private_not_canonical=true").map_err(|e|e.to_string())?;Ok(())
+}}
+
+

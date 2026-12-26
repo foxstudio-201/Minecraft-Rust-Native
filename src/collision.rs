@@ -446,6 +446,8 @@ pub fn verify_walk(path: &Path, out: &Path) -> Result<String, String> {
     w.set((2, 101, 0), STONE);
     w.set((2, 102, 0), STONE);
     let mut player = Player {
+        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+        death_cause: crate::death_rule::Cause::Unknown,
         motion_position: None,
         motion_velocity: None,
         jump_delay: 0,

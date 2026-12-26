@@ -1999,7 +1999,12 @@ impl StartupUi {
             );
         }
     }
-    pub unsafe fn draw_death(&self, width: i32, height: i32, mouse: (i32, i32), flow: DeathFlow) {
+    // Original Button$Plain/RenderingTextCollector: white text even disabled; disabled sprite inset1.
+    unsafe fn death_button(&self,r:Rect,label:&str,active:bool,hover:bool){unsafe{
+        slice(self.btn[if !active{2}else if hover{1}else{0}],r,if active{3}else{1});
+        self.font.centered(label,r.i+r.w/2,r.j+(r.h-8)/2,WHITE);
+    }}
+    pub unsafe fn draw_death(&self, width: i32, height: i32, mouse: (i32, i32), flow: DeathFlow, cause:crate::death_rule::Cause, player_name:&str) {
         unsafe {
             let (w, h) = render::gui_dimensions(width, height);
             ortho(w, h);
@@ -2022,13 +2027,13 @@ impl StartupUi {
                     death_confirm_title(h),
                     WHITE,
                 );
-                self.button(
+                self.death_button(
                     rows[0],
                     self.tr("deathScreen.titleScreen"),
                     flow.active(),
                     rows[0].contains(mx, my),
                 );
-                self.button(
+                self.death_button(
                     rows[1],
                     self.tr("deathScreen.respawn"),
                     flow.active(),
@@ -2040,6 +2045,7 @@ impl StartupUi {
                 self.font
                     .centered(self.tr("deathScreen.title"), w / 4, 30, WHITE);
                 glPopMatrix();
+                if let Some(k)=cause.key(){let message=self.tr(k).replace("%1$s",player_name).replace("%s",player_name);self.font.centered(&message,w/2,85,WHITE);}
                 let format = self.tr("deathScreen.score.value").replace("%1$s", "%s");
                 if let Some((before, after)) = format.split_once("%s") {
                     let total =
@@ -2057,13 +2063,13 @@ impl StartupUi {
                         true,
                     );
                 }
-                self.button(
+                self.death_button(
                     rows[0],
                     self.tr("deathScreen.respawn"),
                     flow.active(),
                     rows[0].contains(mx, my),
                 );
-                self.button(
+                self.death_button(
                     rows[1],
                     self.tr("deathScreen.titleScreen"),
                     flow.active(),

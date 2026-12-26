@@ -932,6 +932,8 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
                 }
             }
             player = Player {
+                death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                death_cause: crate::death_rule::Cause::Unknown,
                 motion_position: Some([0.5, 101., 0.5]),
                 motion_velocity: Some([0., -0.08 * (0.98f32 as f64), 0.]),
                 jump_delay: 0,
@@ -1093,6 +1095,8 @@ pub fn verify_pose_travel(dir: &Path) -> Result<String, String> {
                 x: 0.5,
                 y: 101.,
                 z: 0.5,
+                death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                death_cause: crate::death_rule::Cause::Unknown,
                 motion_position: None,
                 motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                 yaw: 0.,

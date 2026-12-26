@@ -574,6 +574,8 @@ pub struct Renderer {
     stack_font: Option<crate::startup::Font>,
     spore_visuals: Option<SporeVisuals>,
     spore_partial: std::cell::Cell<f32>,
+    death_partial: std::cell::Cell<f32>,
+    death_projection: std::cell::Cell<Option<crate::death_camera::ProjectionProof>>,
     leaf_colors: crate::leaf_visual::Colors,
     leaf_tex: u32,
     leaf_pixel_size: [f32; 2],
@@ -771,6 +773,8 @@ impl Renderer {
                 ground_tick:std::cell::Cell::new(None),
                 spore_visuals: None,
                 spore_partial: std::cell::Cell::new(1.),
+                death_partial: std::cell::Cell::new(0.),
+                death_projection: std::cell::Cell::new(None),
                 flat_models: BTreeMap::new(),
                 flat_ground: BTreeMap::new(),
                 proof_lighting: None,
@@ -1499,6 +1503,8 @@ impl Renderer {
         }
         Ok(())
     }
+    pub fn set_death_partial(&self,t:f32){self.death_partial.set(t.clamp(0.,1.));}
+    pub fn death_projection_proof(&self)->Option<crate::death_camera::ProjectionProof>{self.death_projection.get()}
     pub fn set_spore_partial(&self, t: f32) {
         self.spore_partial.set(t.clamp(0., 1.));
     }
@@ -1767,6 +1773,12 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
         }
     }
     pub unsafe fn draw_without_hud(&self, w: &World, p: &Player, width: i32, height: i32) {
+        // A render-only camera copy; game actor and saved inventory/position remain untouched.
+        let mut camera=*p;
+        if p.health<=0.{let eye=p.death_camera_eye(self.death_partial.get());let height=p.camera_eye_override.unwrap_or(p.pose.eye()) as f64;
+            camera.x=eye[0] as f32;camera.y=(eye[1]-height) as f32;camera.z=eye[2] as f32;
+            camera.camera_eye_override=Some(eye[1] as f32-camera.y);camera.motion_position=None;}
+        let p=&camera;
         unsafe {
             self.update_atlas_tick(self.qa_atlas_tick.get().unwrap_or(w.clock.game_time as u64));
             self.update_ground_tick(self.qa_atlas_tick.get().unwrap_or(w.clock.game_time as u64));
@@ -1796,12 +1808,18 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             glMatrixMode(GL_PROJECTION);
             glLoadIdentity();
-            let top = 0.1 * (self.fov.to_radians() / 2.0).tan();
+            let dead=p.health<=0.;let partial=self.death_partial.get();
+            // Source dry death FOV default effect strength=1; source Camera fluid classification and
+            // configurable accessibility settings are distinct, not guessed from gameplay immersion.
+            let effective_fov=if dead{crate::death_camera::source_fov(self.fov as f32,true,p.death_view.death_time,partial,1.,false)}else{self.fov as f32};
+            let camera_effect=if dead{crate::death_camera::effect(true,p.death_view.death_time,p.death_view.hurt_time,p.death_view.hurt_duration,p.death_view.hurt_dir,partial,1.)}else{crate::death_camera::IDENTITY};
+            let effect_active=camera_effect!=crate::death_camera::IDENTITY;
+            let top = 0.1 * ((if dead{effective_fov as f64}else{self.fov}).to_radians() / 2.0).tan();
             let right = top * width as f64 / height as f64;
             let projection = crate::cloud::source_gl_projection(
                 3,
                 self.cloud_range,
-                self.fov as f32,
+                effective_fov,
                 width,
                 height,
             );
@@ -1812,6 +1830,14 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             } else {
                 glFrustum(-right, right, -top, top, 0.1, 64.0);
             }
+            // Source GameRenderer projection P.mul(bobHurtPose), before the view rotation.
+            // Keep the old living path byte-for-byte: no effect matrix multiply when inactive.
+            if dead{
+                let mut base=[0.;16];glGetFloatv(GL_PROJECTION_MATRIX,base.as_mut_ptr());
+                if effect_active{glMultMatrixf(camera_effect.as_ptr());}
+                let mut actual=[0.;16];glGetFloatv(GL_PROJECTION_MATRIX,actual.as_mut_ptr());
+                self.death_projection.set(Some(crate::death_camera::ProjectionProof{death_time:p.death_view.death_time,hurt_time:p.death_view.hurt_time,partial,effective_fov,roll:crate::death_camera::death_roll(true,p.death_view.death_time,partial),base,effect:camera_effect,actual,eye:p.eye()}));
+            }else{self.death_projection.set(None);}
             glMatrixMode(GL_MODELVIEW);
             glLoadIdentity();
             glRotatef(-p.pitch, 1.0, 0.0, 0.0);
@@ -1822,7 +1848,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                 }
                 self.draw_celestials(sky);
                 if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
-                    gl.sky_occluder(f, projection, p.pitch, p.yaw);
+                    gl.sky_occluder(f, projection, p.pitch, p.yaw, camera_effect);
                     if self.improved_fog {
                         gl.capture_sky(width, height);
                     }

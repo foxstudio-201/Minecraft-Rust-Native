@@ -1375,6 +1375,8 @@ pub fn verify_world_scheduler_kind(
     world.fast_lava = fast;
     let origin = (15, 4, 8);
     let camera = Player {
+        death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+        death_cause: crate::death_rule::Cause::Unknown,
         motion_position: None,
         motion_velocity: None,
         jump_delay: 0,

@@ -1008,6 +1008,9 @@ impl PlayerPose {
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Player {
+    pub death_view: crate::death_camera::DeathView,
+    pub death_camera_previous_position: Option<[f64;3]>,
+    pub death_cause: crate::death_rule::Cause,
     pub motion_position: Option<[f64; 3]>,
     pub motion_velocity: Option<[f64; 3]>,
     pub jump_delay: u8,
@@ -1204,6 +1207,15 @@ impl Player {
             .unwrap_or([self.x as f64, self.y as f64, self.z as f64])
     }
 
+    // Original Camera.alignWithEntity interpolates old/current double foot position
+    // then adds the f32 eye height. Grounded standing death keeps its source 1.62.
+    // Previous position is transient and resets to current on restored saves.
+    pub fn death_camera_eye(&self, partial:f32)->[f64;3]{
+        let now=self.physical_position();let old=self.death_camera_previous_position.unwrap_or(now);
+        let t=partial.clamp(0.,1.) as f64;
+        let mut pos=std::array::from_fn(|i|old[i]+t*(now[i]-old[i]));
+        pos[1]+=self.camera_eye_override.unwrap_or(self.pose.eye()) as f64;pos
+    }
     pub fn eye(&self) -> [f32; 3] {
         [
             self.x,
@@ -1235,6 +1247,7 @@ pub struct World {
     pub drops: Vec<crate::drops::DropEntity>,
     pub snowballs: Vec<crate::snowball::Snowball>,
     drop_sequence: u64,
+    pub(crate) death_rule: Option<crate::death_rule::DeathRule>,
     copper_rng: Option<crate::worldgen::Xoroshiro>,
     random_loot: BTreeMap<NativeId, crate::worldgen::Xoroshiro>,
     pub farm_random: Option<crate::farm::FarmRandom>,
@@ -1465,6 +1478,7 @@ impl World {
             drops: vec![],
             snowballs: vec![],
             drop_sequence: 0,
+            death_rule: None,
             copper_rng: None,
             random_loot: BTreeMap::new(),
             farm_random: None,
@@ -2290,6 +2304,8 @@ impl World {
                     };
                     if self.get(x, h + 1, z) == AIR && self.get(x, h + 2, z) == AIR {
                         return Player {
+                            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                            death_cause: crate::death_rule::Cause::Unknown,
                             motion_position: None,
                             motion_velocity: None,
                             jump_delay: 0,
@@ -2327,6 +2343,8 @@ impl World {
             }
         }
         Player {
+            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_cause: crate::death_rule::Cause::Unknown,
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -2721,7 +2739,7 @@ impl World {
         p.eye_water = pre.eye_water;
         let (air, damage) = crate::travel::air_tick(p.air, pre.eye_water);
         p.air = air;
-        p.health = (p.health - damage).max(0.);
+        let hp=p.health;p.health = (p.health - damage).max(0.);if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Drown;}
 
         state.swimming = crate::travel::swim_transition(self, pos, pre, p.swimming, sprint);
         let slow =
@@ -2774,8 +2792,9 @@ impl World {
                 state.pos[2].floor() as i32,
             );
             if below != POWDER_SNOW {
-                p.health =
+                let hp=p.health;p.health =
                     (p.health - crate::travel::fall_damage(distance, 1.).max(0) as f32).max(0.);
+                if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::ordinary_fall(distance);p.death_view.mark_lethal_fall();p.death_camera_previous_position=Some(pos);}
             }
         }
         p.fall_distance = crate::travel::accumulate_fall(
@@ -2807,9 +2826,10 @@ impl World {
         }
         state.snow.frozen =
             crate::powder::freeze_steps(state.snow.frozen, snow_steps, !state.snow.walks);
-        p.health = (p.health
+        let hp=p.health;p.health = (p.health
             - crate::powder::freeze_damage(state.snow.frozen, state.snow.clock, !state.snow.walks))
         .max(0.);
+        if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Freeze;}
         p.snow = state.snow;
         state.pose = crate::travel::choose_pose(self, state.pos, state.pose, state.swimming, shift);
         p.motion_position = Some(state.pos);
@@ -2848,14 +2868,32 @@ impl World {
         p.saturation = food.saturation;
         p.exhaustion = food.exhaustion;
         p.food_timer = food.timer;
-        p.health = food.health;
+        let hp=p.health;p.health = food.health;if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Starve;}
         if p.y < self.min_y() as f32 - 5. {
             *p = self.spawn();
         }
     }
+    // Actual original LivingEntity.aiStep suppresses dead player input but still
+    // travels on the authoritative client. ServerPlayer.die does not use the
+    // generic Player.die rebound. This tick never re-enters death/drop processing.
+    pub fn tick_dead_player(&self, p: &mut Player) {
+        assert!(p.health <= 0.);
+        p.death_view.tick_dead();
+        let pos=p.physical_position();p.death_camera_previous_position=Some(pos);
+        let mut state=crate::travel::Travel{pos,velocity:p.motion_velocity.unwrap_or([0.;3]),grounded:p.grounded,pose:p.pose,swimming:p.swimming,fall_distance:p.fall_distance,snow:p.snow};
+        let pre=crate::travel::immersion_pose(self,pos,state.velocity,p.pose);
+        state.swimming=crate::travel::swim_transition(self,pos,pre,p.swimming,false);
+        let _=crate::travel::fluid_or_air(self,&mut state,(p.yaw+180.).rem_euclid(360.),[0.;2],false,false,false,true,p.pitch,false);
+        state.pose=crate::travel::choose_pose(self,state.pos,state.pose,state.swimming,false);
+        p.motion_position=Some(state.pos);p.motion_velocity=Some(state.velocity);
+        p.x=state.pos[0] as f32;p.y=state.pos[1] as f32;p.z=state.pos[2] as f32;p.vy=state.velocity[1] as f32;
+        p.grounded=state.grounded;p.pose=state.pose;p.swimming=state.swimming;
+        p.eye_water=crate::travel::immersion_pose(self,state.pos,state.velocity,state.pose).eye_water;
+    }
     pub fn respawn(&self, p: &mut Player) {
         let items = p.hotbar;
         let counts = p.hotbar_counts;
+        let damage = p.hotbar_damage;
         let backpack = p.backpack;
         let carried = p.carried;
         let offhand = p.offhand;
@@ -2865,6 +2903,7 @@ impl World {
         *p = self.spawn();
         p.hotbar = items;
         p.hotbar_counts = counts;
+        p.hotbar_damage = damage;
         p.backpack = backpack;
         p.carried = carried;
         p.offhand = offhand;
@@ -4185,7 +4224,8 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_source_drop_runtime=!self.drops.is_empty();
+        let with_death_cause=p.death_cause!=crate::death_rule::Cause::Unknown||p.death_view.death_time>0||p.death_view.hurt_time>0;
+        let with_source_drop_runtime=!self.drops.is_empty()||self.death_rule.is_some()||with_death_cause;
         let with_farmland = with_source_drop_runtime || self.leaf_queue.has_farmland_pending();
         let with_hive = with_farmland || !self.generated_hives.nests.is_empty();
         let with_leaf = with_hive || self.leaf_queue.active();
@@ -4250,7 +4290,7 @@ impl World {
             || p.hotbar_counts.iter().any(|&n| n > 1);
         let mut s = format!(
             "XYO_VOXEL_WORLD {}\nseed {}\n",
-            if with_source_drop_runtime {
+            if self.death_rule.is_some()||with_death_cause{if self.flat.is_some(){89}else{88}} else if with_source_drop_runtime {
                 if self.flat.is_some() {87}else{86}
             } else if with_farmland {
                 if self.flat.is_some() { 85 } else { 84 }
@@ -4305,6 +4345,7 @@ impl World {
             },
             self.seed
         );
+        if let Some(rule)=self.death_rule {s.push_str(rule.encode().trim_end());s.push_str(&format!(" {} {} {}\n",p.death_cause.token(),p.death_view.death_time,p.death_view.hurt_time));}else if with_death_cause{s.push_str(&format!("death_rule none {} {} {}\n",p.death_cause.token(),p.death_view.death_time,p.death_view.hurt_time));}
         if let Some(flat) = self.flat.as_ref() {
             s.push_str(&format!(
                 "generator {}\n",
@@ -4552,8 +4593,9 @@ impl World {
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
         let raw_header = it.next();
-        let with_source_drop_runtime=matches!(raw_header,Some("XYO_VOXEL_WORLD 86")|Some("XYO_VOXEL_WORLD 87"));
-        let with_farmland = matches!(
+        let with_death_rule=matches!(raw_header,Some("XYO_VOXEL_WORLD 88")|Some("XYO_VOXEL_WORLD 89"));
+        let with_source_drop_runtime=with_death_rule||matches!(raw_header,Some("XYO_VOXEL_WORLD 86")|Some("XYO_VOXEL_WORLD 87"));
+        let with_farmland = with_death_rule||matches!(
             raw_header,
             Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 87")
         );
@@ -4666,7 +4708,7 @@ impl World {
             | Some("XYO_VOXEL_WORLD 78")
             | Some("XYO_VOXEL_WORLD 80")
             | Some("XYO_VOXEL_WORLD 82")
-            | Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 86") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 88") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -4688,7 +4730,7 @@ impl World {
             | Some("XYO_VOXEL_WORLD 79")
             | Some("XYO_VOXEL_WORLD 81")
             | Some("XYO_VOXEL_WORLD 83")
-            | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 87") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 87") | Some("XYO_VOXEL_WORLD 89") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -4780,6 +4822,20 @@ impl World {
             .ok_or_else(invalid)?
             .parse::<u64>()
             .map_err(|_| invalid())?;
+        let (death_rule,death_cause,death_view)=if with_death_rule {
+            let row=it.next().ok_or_else(invalid)?;let fields=row.split_whitespace().collect::<Vec<_>>();
+            let (base,dt,ht)=if (fields.len()==9&&fields[0]=="death_rule"&&fields[1]!="none")||(fields.len()==5&&fields[0]=="death_rule"&&fields[1]=="none"){
+                let(dt,ht)=(fields[fields.len()-2].parse::<u32>().map_err(|_|invalid())?,fields[fields.len()-1].parse::<u8>().map_err(|_|invalid())?);
+                if dt>i32::MAX as u32||ht>10{return Err(invalid())}
+                (fields[..fields.len()-2].join(" "),dt,ht)
+            }else{(row.to_owned(),0,0)};
+            let fields=base.split_whitespace().collect::<Vec<_>>();
+            let (rule,cause)=if fields.len()==3&&fields[0]=="death_rule"&&fields[1]=="none"{(None,crate::death_rule::Cause::parse(fields[2]).ok_or_else(invalid)?)}
+            else if fields.len()==7{let (head,cause)=base.rsplit_once(' ').ok_or_else(invalid)?;(Some(crate::death_rule::DeathRule::decode(head).ok_or_else(invalid)?),crate::death_rule::Cause::parse(cause).ok_or_else(invalid)?)}
+            else{(Some(crate::death_rule::DeathRule::decode(&base).ok_or_else(invalid)?),crate::death_rule::Cause::Unknown)};
+            // Java NBT persists DeathTime and HurtTime; the animation direction/duration are transient.
+            (rule,cause,crate::death_camera::DeathView::from_persisted(dt,ht))
+        }else{(None,crate::death_rule::Cause::Unknown,crate::death_camera::DeathView::default())};
         let mut w = if matches!(
             header,
             Some("XYO_VOXEL_WORLD 7")
@@ -6643,9 +6699,12 @@ impl World {
             w.water_running = false;
             w.begin_water_clock();
         }
+        w.death_rule=death_rule;
         Ok((
             w,
             Player {
+                death_view, death_camera_previous_position: None,
+                death_cause,
                 motion_position: Some([vals[0], vals[1], vals[2]]),
                 motion_velocity,
                 jump_delay,
@@ -6744,6 +6803,8 @@ mod tests {
             (-1, 1, 0)
         );
         let p = Player {
+            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_cause: crate::death_rule::Cause::Unknown,
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -6809,6 +6870,8 @@ mod tests {
             },
         );
         let mut p = Player {
+            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_cause: crate::death_rule::Cause::Unknown,
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -6887,6 +6950,8 @@ mod tests {
             },
         );
         let mut p = Player {
+            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_cause: crate::death_rule::Cause::Unknown,
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -6990,6 +7055,8 @@ mod tests {
             w.set((x, 46, 0), STONE);
         }
         let mut p = Player {
+            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_cause: crate::death_rule::Cause::Unknown,
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7081,6 +7148,8 @@ mod tests {
                 let anchor = (p.0 + dx, p.1, p.2 + dz);
                 w.set(anchor, STONE);
                 let actor = Player {
+                    death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                    death_cause: crate::death_rule::Cause::Unknown,
                     motion_position: None,
                     motion_velocity: None,
                     jump_delay: 0,
@@ -7289,6 +7358,8 @@ mod tests {
         w.set((2, 1, 0), STONE);
         w.set((2, 2, 0), STONE);
         let mut p = Player {
+            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_cause: crate::death_rule::Cause::Unknown,
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -12432,4 +12503,89 @@ fn source_client_spore_collision_reads_never_generate_unloaded_chunks_when_suppl
     w.set(point,STAIR_START);let before=signature(&w);let _=w.client_collision_boxes(point);let _=crate::spore_particle::clip_down(&w,min,max,-0.5);assert_eq!(signature(&w),before);
     w.load_chunk((1,0));w.set((16,111,8),STONE);let loaded=signature(&w);assert_eq!(w.client_collision_boxes((16,111,8))[0],Some(([0.;3],[1.;3])));let _=crate::spore_particle::clip_down(&w,[16.0,112.1,8.49],[16.01,112.11,8.50],-0.5);assert_eq!(signature(&w),loaded);assert!(w.source_error().is_none());
     println!("source_client_spore_collision_unloaded_neighbor_no_generation_fence_stair_and_loaded_transition_exact=true");
+}
+
+// Source-derived death equipment and menu drop helpers, used by shared runtime and isolated source fixtures.
+impl World {
+    fn source_death_drop_fixture(&mut self,p:&Player,item:ItemStack,velocity:[f64;3]){
+        assert!(item.id!=AIR&&crate::drops::supported_item(item.id));self.drop_sequence=self.drop_sequence.wrapping_add(1);
+        let [x,y,z]=p.physical_position();let mut d=crate::drops::spawn_block((x.floor() as i32,y.floor() as i32,z.floor() as i32),item,self.drop_sequence,self.seed);
+        d.body.pos=[x,y+p.pose.eye() as f64-0.30000001192092896,z];d.body.velocity=velocity;d.body.delay=40;self.drops.push(d);
+    }
+    pub(crate) fn source_fixture_death_equipment(&mut self,p:&mut Player,keep:bool,rng:&mut crate::farm::FarmRandom){
+        if keep{return}let slots=(27..36).chain(0..27).chain(std::iter::once(36)).collect::<Vec<_>>();
+        assert!(slots.iter().all(|&i|{let s=p.inventory_stack(i);s.id==AIR||crate::drops::supported_item(s.id)}));
+        for i in slots{let item=p.inventory_stack(i);if item.id==AIR{continue}let v=crate::death_source::source_death_scatter(rng);self.source_death_drop_fixture(p,item,v);p.set_inventory_stack(i,ItemStack::EMPTY);}
+    }
+    pub(crate) fn source_fixture_death_menu_remove(&mut self,p:&mut Player,table:bool,rng:&mut crate::farm::FarmRandom,java_yaw:f32,java_pitch:f32){
+        let inputs=if table{p.table_crafting.to_vec()}else{p.crafting.to_vec()};let items=std::iter::once(p.carried).chain(inputs).collect::<Vec<_>>();assert!(items.iter().all(|s|s.id==AIR||crate::drops::supported_item(s.id)));
+        for item in items{if item.id==AIR{continue}let v=crate::death_source::source_menu_drop(rng,java_yaw,java_pitch);self.source_death_drop_fixture(p,item,v);}
+        p.carried=ItemStack::EMPTY;if table{p.table_crafting.fill(ItemStack::EMPTY)}else{p.crafting.fill(ItemStack::EMPTY)}
+    }
+    pub(crate) fn source_fixture_respawn_equipment(&self,p:&mut Player,keep:bool){
+        let old=(0..37).map(|i|p.inventory_stack(i)).collect::<Vec<_>>();let selected=p.selected;*p=self.spawn_survival();if keep{for (i,s) in old.into_iter().enumerate(){p.set_inventory_stack(i,s)}p.selected=selected;}
+    }
+}
+impl World{
+ pub(crate) fn source_fixture_process_death_rule(&mut self,p:&mut Player,menu:crate::death_rule::Menu)->bool{
+  use crate::death_rule::Phase;let Some(mut rule)=self.death_rule else{return false};if p.health>0.||rule.phase!=Phase::Alive{return false}self.source_fixture_death_equipment(p,rule.keep,&mut rule.rng);rule.phase=Phase::DeadEquipmentProcessed;rule.menu=menu;self.death_rule=Some(rule);true
+ }
+ pub(crate) fn source_fixture_respawn_death_rule(&mut self,p:&mut Player,java_yaw:f32,java_pitch:f32)->bool{
+  self.respawn_explicit_death(p,java_yaw,java_pitch).expect("Source death fixture preflight")
+ }
+}
+
+impl World {
+    // Private staged runtime wiring: activate only on brand-new source Survival saves at final integration.
+    pub(crate) fn initialize_source_death_rule(&mut self) {
+        assert!(self.death_rule.is_none());
+        self.death_rule=Some(crate::death_rule::DeathRule::fresh(self.seed));
+    }
+    fn preflight_death_stacks(&self,p:&Player)->Result<(),String>{
+        let supported=|s:ItemStack|s.id==AIR||crate::drops::supported_item(s.id);
+        if (0..37).map(|i|p.inventory_stack(i)).chain(std::iter::once(p.carried)).chain(p.crafting).chain(p.table_crafting).any(|s|!supported(s)){
+            return Err("Death inventory contains an unsupported item; no death inventory mutation performed".into())
+        }
+        Ok(())
+    }
+    pub(crate) fn process_player_death(&mut self,p:&mut Player,menu:crate::death_rule::Menu)->Result<bool,String>{
+        if p.health>0.||self.death_rule.is_none_or(|r|r.phase!=crate::death_rule::Phase::Alive){return Ok(false)}
+        self.preflight_death_stacks(p)?;
+        Ok(self.source_fixture_process_death_rule(p,menu))
+    }
+    fn respawn_explicit_death(&mut self,p:&mut Player,java_yaw:f32,java_pitch:f32)->Result<bool,String>{
+        use crate::death_rule::{Menu,Phase};
+        let Some(mut rule)=self.death_rule else{return Ok(false)};
+        if rule.phase!=Phase::DeadEquipmentProcessed||p.health>0.{return Ok(false)}
+        self.preflight_death_stacks(p)?;
+        // Source Player.remove first removes inventoryMenu, then active external menu.
+        // Native currently has one shared cursor: active table/furnace cursor belongs to external menu.
+        // Any latent grid retained by older return_crafting when full is explicitly conserved.
+        let mut items=Vec::new();
+        if matches!(rule.menu,Menu::Table|Menu::Furnace){
+            items.extend(p.crafting);
+            items.push(p.carried);
+            items.extend(p.table_crafting);
+        }else{
+            items.push(p.carried);
+            items.extend(p.crafting);
+            items.extend(p.table_crafting);
+        }
+        for item in items {
+            if item.id==AIR{continue}
+            let velocity=crate::death_source::source_menu_drop(&mut rule.rng,java_yaw,java_pitch);
+            self.source_death_drop_fixture(p,item,velocity);
+        }
+        p.carried=ItemStack::EMPTY;p.crafting.fill(ItemStack::EMPTY);p.table_crafting.fill(ItemStack::EMPTY);
+        self.source_fixture_respawn_equipment(p,rule.keep);
+        rule.phase=Phase::Alive;rule.menu=Menu::None;self.death_rule=Some(rule);
+        Ok(true)
+    }
+    pub(crate) fn respawn_player_runtime(&mut self,p:&mut Player)->Result<bool,String>{
+        if p.health>0.{return Ok(false)}
+        if self.death_rule.is_none(){self.respawn(p);return Ok(true)}
+        // Native yaw0 faces -Z; source Java yaw0 faces +Z; Native positive pitch looks up.
+        let yaw=p.yaw+180.;let pitch=-p.pitch;
+        self.respawn_explicit_death(p,yaw,pitch)
+    }
 }

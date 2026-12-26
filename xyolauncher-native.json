@@ -3370,5 +3370,31 @@
     "limitations": [
       "Direct source spore blossom lifecycle and ordinary source particle visuals (diagnostic Normal with intentional source glowstone inspection lighting); no natural spore generation yet, full source client particle RNG/global allocator/OIT/complete renderer not claimed."
     ]
+  },
+  "sourceDeathRespawnRuntime": {
+    "checkpoint": "18.5.1-dev",
+    "verifiedExeSha256": "C4081BA185CC427442579113018FBFFA326B3357D5F21FDFAF4A919AD4EF2FF1",
+    "nativeTests": 343,
+    "sourceBlockProfiles": 862,
+    "sourceGroundModels": 164,
+    "sourceEquipmentCases": 24,
+    "sourceEquipmentDrops": 84,
+    "sourceMixedMenuCases": 8,
+    "sourceMixedMenuDrops": 44,
+    "sourceActualOrdinaryCauseCases": 11,
+    "sourceCatalogItems": 164,
+    "sourceDamageableItems": 11,
+    "sourceDeathFovRows": 2700,
+    "sourceDeathRollMatrices": 2700,
+    "sourceDeathProjectionMatrices": 2700,
+    "sourceDeathHurtMatrices": 1152,
+    "sourceActualServerPlayerMotionRows": 66,
+    "sourceActualCameraAlignRows": 315,
+    "freshKeepInventory": false,
+    "legacyKeepPolicy": "No explicit rule retains prior Native keep behavior",
+    "runtimeProof": "normal_diagnostic=true lethal_fall_two=true actual_shared_create_path_fresh_default_false_empty_save_reopen=true actual_death_ui_click_respawn=true mid_dead_reopen_no_duplicate=true rule_keep_true_false=true source_menu_inputs_only_no_result_drop=true actual_delay40_recovery_twice=true post_recovery_save_reopen_no_drop_resurrection=true shared_normal_game_death_dispatch_used=true source_dry_death_camera_P_mul_bobHurt_actual_GL10_partial_and_saved_tick5=true source_default_effect_scale_and_damage_tilt1=true death_hurt_transient_duration_reset_on_reopen=true HUD_unrotated_projection_only=true source_actual_Gl_eye_interpolation10=true staged_private_not_canonical=true",
+    "limitations": [
+      "Scope supported inventory/hotbar/offhand and menu cursor/input drops, ordinary death and respawn. Complete armor/curse/XP/combat-assisted messages/Game Rules GUI, multiplayer identity and void separate. Dry grounded ordinary fall camera FOV/roll/hurt/eye interpolation and source dead movement only. Full living hurt, fluid, combat death, accessibility, network client and full Java GUI/raster parity not claimed. Diagnostic Normal room."
+    ]
   }
 }

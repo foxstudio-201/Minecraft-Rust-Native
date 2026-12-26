@@ -212,8 +212,10 @@ void main(){float f=max(ramp(sphericalDistance,0.0,skyEnd),ramp(cylindricalDista
 "#;
 const OCCLUDER_VS: &str = r#"#version 120
 uniform vec2 projectionScale;
+uniform float cameraEffectActive;
+uniform vec3 cameraEffectInvRow0,cameraEffectInvRow1,cameraEffectInvRow2;
 varying vec3 viewDirection;
-void main(){gl_Position=gl_Vertex;viewDirection=vec3(gl_Vertex.x/projectionScale.x,gl_Vertex.y/projectionScale.y,-1.0);}
+void main(){gl_Position=gl_Vertex;vec3 v=vec3(gl_Vertex.x/projectionScale.x,gl_Vertex.y/projectionScale.y,-1.0);if(cameraEffectActive>0.5){v=vec3(dot(cameraEffectInvRow0,v),dot(cameraEffectInvRow1,v),dot(cameraEffectInvRow2,v));}viewDirection=v;}
 "#;
 const OCCLUDER_FS: &str = r#"#version 120
 uniform vec4 fogColor;
@@ -390,6 +392,7 @@ impl FogGl {
         projection: [f32; 16],
         pitch: f32,
         yaw: f32,
+        camera_effect:[f32;16],
     ) {
         unsafe {
             glDisable(GL_DEPTH_TEST);
@@ -404,6 +407,9 @@ impl FogGl {
             self.occluder.v2("occluderAngles", frame.sky_occluder);
             self.occluder
                 .v2("projectionScale", [projection[0], projection[5]]);
+            let inv=crate::death_camera::inverse_rotation(camera_effect);
+            self.occluder.f("cameraEffectActive",if camera_effect==crate::death_camera::IDENTITY{0.}else{1.});
+            self.occluder.v3("cameraEffectInvRow0",inv[0]);self.occluder.v3("cameraEffectInvRow1",inv[1]);self.occluder.v3("cameraEffectInvRow2",inv[2]);
             let p = pitch.to_radians();
             let y = yaw.to_radians();
             self.occluder.v2("pitchCS", [p.cos(), p.sin()]);
