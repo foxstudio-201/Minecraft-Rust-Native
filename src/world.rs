@@ -1911,7 +1911,8 @@ impl World {
         }
         true
     }
-    pub fn set(&mut self, p: Pos, b: NativeId) -> bool {
+    pub fn set(&mut self, p: Pos, b: NativeId) -> bool { self.set_with_fluid_schedule(p,b,true) }
+    fn set_with_fluid_schedule(&mut self,p:Pos,b:NativeId,auto_own_fluid:bool)->bool {
         let (x, y, z) = p;
         if !((self.min_y() + 1)..self.max_y()).contains(&y)
             || !block_valid(b)
@@ -1955,19 +1956,7 @@ impl World {
                 return true;
             }
         }
-        if self.water_running {
-            self.notify_water_change(p, b);
-        }
-        for (dx, dy, dz) in [
-            (-1, 0, 0),
-            (1, 0, 0),
-            (0, -1, 0),
-            (0, 1, 0),
-            (0, 0, -1),
-            (0, 0, 1),
-        ] {
-            self.react_lava_at((x + dx, y + dy, z + dz));
-        }
+        self.notify_water_change(p,b,auto_own_fluid);
         // Leaves use BlockBehaviour.UPDATE_SHAPE_ORDER: west,east,north,south,down,up.
         // Keep the prior unrelated snow/fluids/decorator order unchanged.
         for (dx, dy, dz) in [
@@ -2192,29 +2181,26 @@ impl World {
     }
     pub(crate) fn schedule_fluid(&mut self, p: Pos, k: crate::fluid::FluidKind) {
         let (d, _) = crate::fluid::delay_and_drop(k, self.fast_lava);
-        let due = self.water_tick + d as u64;
+        self.schedule_fluid_delay(p,k,d as u64);
+    }
+    fn schedule_fluid_delay(&mut self,p:Pos,k:crate::fluid::FluidKind,delay:u64){
+        let due=self.water_tick+delay;
         if k == crate::fluid::FluidKind::Water {
             self.water_queue.schedule(p, due);
         } else {
             self.lava_queue.schedule(p, due);
         }
     }
-    fn notify_water_change(&mut self, p: Pos, b: NativeId) {
-        if let Some((k, _)) = contained_fluid(b) {
-            self.schedule_fluid(p, k);
-        }
-        for (dx, dy, dz) in [
-            (-1, 0, 0),
-            (1, 0, 0),
-            (0, -1, 0),
-            (0, 1, 0),
-            (0, 0, -1),
-            (0, 0, 1),
-        ] {
-            let q = (p.0 + dx, p.1 + dy, p.2 + dz);
-            if let Some((k, _)) = contained_fluid(self.get(q.0, q.1, q.2)) {
-                self.schedule_fluid(q, k);
-            }
+    fn notify_water_change(&mut self,p:Pos,b:NativeId,auto_own_fluid:bool){
+        if self.water_running&&auto_own_fluid{if let Some((k,_))=contained_fluid(b){self.schedule_fluid(p,k);}}
+        // Original NeighborUpdater order. LiquidBlock.neighborChanged checks
+        // reaction first, then queues the still-existing fluid. Do not enqueue
+        // a new stale lava tick merely because it is about to become obsidian;
+        // any genuinely preexisting old pending event is left intact.
+        for(dx,dy,dz)in [(-1,0,0),(1,0,0),(0,-1,0),(0,1,0),(0,0,-1),(0,0,1)]{
+            let q=(p.0+dx,p.1+dy,p.2+dz);
+            if self.react_lava_at(q){continue}
+            if self.water_running{if let Some((k,_))=contained_fluid(self.get(q.0,q.1,q.2)){self.schedule_fluid(q,k);}}
         }
     }
     pub fn begin_water_clock(&mut self) {
@@ -2234,7 +2220,7 @@ impl World {
     pub fn pending_water_ticks(&self) -> usize {
         self.water_queue.pending.len() + self.lava_queue.pending.len()
     }
-    /// Verified pure water/lava and waterlogged oak slab events. Other partial and mixed neighborhoods defer.
+    /// Process active scheduled source-fluid events; unsupported converted block states are counted only at the actual attempted target.
     pub fn advance_water_tick(&mut self) -> Vec<Pos> {
         use crate::fluid::FluidKind;
         if !self.water_running {
@@ -2260,87 +2246,12 @@ impl World {
         }
         due
     }
-    pub(crate) fn process_fluid_event(&mut self, kind: crate::fluid::FluidKind, (x, y, z): Pos) {
-        use crate::fluid::{Cell, FluidKind};
-        let (_, drop) = crate::fluid::delay_and_drop(kind, self.fast_lava);
-        let slope = if kind == FluidKind::Lava && !self.fast_lava {
-            2
-        } else {
-            4
-        };
-        if !contained_fluid(self.get(x, y, z)).is_some_and(|(k, _)| k == kind) {
-            return;
-        }
-        let mut shaped = false;
-        let valid = (-2..=1).all(|dy| {
-            (-5..=5).all(|dz| {
-                (-5..=5).all(|dx| {
-                    let b = self.get(x + dx, y + dy, z + dz);
-                    if kind == FluidKind::Water
-                        && (slab_shape(b) != 0 || crate::oak_leaves::is_leaf(b))
-                    {
-                        shaped = true;
-                        return true;
-                    }
-                    b == AIR
-                        || contained_fluid(b).is_some_and(|(k, _)| {
-                            k == kind
-                                || (kind == FluidKind::Lava
-                                    && k == FluidKind::Water
-                                    && dx == 0
-                                    && dz == 0
-                                    && dy == -1
-                                    && !wet_slab(b))
-                        })
-                        || (!plant(b)
-                            && !crate::oak_leaves::is_leaf(b)
-                            && b != FENCE
-                            && slab_shape(b) == 0
-                            && stair_state(b).is_none()
-                            && contained_fluid(b).is_none())
-                })
-            })
-        });
-        if !valid {
-            self.water_deferred += 1;
-            self.schedule_fluid((x, y, z), kind);
-            return;
-        }
-        if shaped {
-            let writes =
-                crate::fluid::tick_slab_water(true, &|a, b, c| self.get(x + a, y + b, z + c));
-            for ((a, b, c), id) in writes {
-                self.set((x + a, y + b, z + c), id);
-            }
-            return;
-        }
-        let get = |a, b, c| {
-            let v = self.get(x + a, y + b, z + c);
-            if let Some((k, l)) = fluid_state(v) {
-                Cell::Fluid(k, l)
-            } else if v == AIR {
-                Cell::Air
-            } else {
-                Cell::Solid
-            }
-        };
-        let writes = crate::fluid::tick_pure(kind, kind == FluidKind::Water, drop, slope, &get);
-        for ((a, b, c), cell) in writes {
-            let q = (x + a, y + b, z + c);
-            let id = match cell {
-                Cell::Fluid(FluidKind::Lava, _)
-                    if (a, b, c) == (0, -1, 0)
-                        && contained_fluid(self.get(q.0, q.1, q.2))
-                            .is_some_and(|(k, _)| k == FluidKind::Water) =>
-                {
-                    STONE
-                }
-                Cell::Air => AIR,
-                Cell::Fluid(k, l) => fluid_id(k, l),
-                _ => continue,
-            };
-            self.set(q, id);
-        }
+    pub(crate) fn process_fluid_event(&mut self, kind: crate::fluid::FluidKind, p: Pos) {
+        // Source FlowingFluid examines only queried wall/target/height/slope
+        // states. A distant supported plant or partial block must not defer
+        // the entire event. Keep exact Level side effects in the adapter.
+        let fast_lava=self.fast_lava;
+        crate::fluid_runtime::tick(self,p,kind,kind==crate::fluid::FluidKind::Water,fast_lava);
     }
 
     /// Original fresh Survival player starts with empty inventory. The existing spawn() remains the explicit
@@ -12879,3 +12790,191 @@ fn source_actual_weather_frozen_fresh_and_restore_original_one_mib_when_supplied
 
 
 
+
+
+/// Original actual one-event Java source, isolated raw setup mirrors the
+/// source LevelChunkSection fixture (not ordinary interactive placement).
+/// Initial current-runtime audit intentionally reports all mismatches before
+/// asserting; no source state or deferred event is silently substituted.
+#[test]fn source_supported_fluid_neighbor_runtime_when_supplied(){
+ use sha2::{Digest,Sha256};use std::collections::BTreeMap;
+ let Ok(path)=std::env::var("XYO_SOURCE_FLUID_SUPPORTED_NEIGHBOR")else{return};
+ let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"E0078FD32D940ACDDBACDC7CC14DF76AFC28EE7CF51602ECD79832333F6F2B65");
+ #[derive(Default)]struct Case{lava:bool,k:i32,dx:i32,base:u32,target:u32,d:BTreeMap<Pos,(u32,u32)>,q:Vec<(u64,Pos,bool)>,next:i64}
+ let mut cases=BTreeMap::<usize,Case>::new();
+ for row in std::str::from_utf8(&raw).unwrap().lines(){let v=row.split('\t').collect::<Vec<_>>();let n=|i:usize|v[i].parse::<usize>().unwrap();let coord=|i:usize|v[i].parse::<i32>().unwrap();let id=n(1);match v[0]{
+ "C"=>{assert_eq!(v[7],"true");cases.insert(id,Case{lava:v[2]=="lava",k:coord(3),dx:coord(4),base:n(5)as u32,target:n(6)as u32,..Default::default()});},
+ "D"=>{cases.get_mut(&id).unwrap().d.insert((coord(2),coord(3),coord(4)),(n(5)as u32,n(6)as u32));},
+ "Q"=>{assert_eq!(v[2],"1");assert_eq!(v[3],"fluid");assert_eq!(v[10],"NORMAL");cases.get_mut(&id).unwrap().q.push((n(9)as u64,(coord(5),coord(6),coord(7)),v[8]=="minecraft:lava"));},
+ "N"=>{},"R"=>{cases.get_mut(&id).unwrap().next=v[5].parse().unwrap();},_=>panic!("{row}")}}
+ assert_eq!(cases.len(),42);let cat=crate::source_catalog::installed().unwrap();let to_native=|raw:u32|{let st=cat.source_block(crate::source_catalog::BLOCK_BASE+raw).unwrap();crate::palette::native_projection(st).unwrap_or_else(||panic!("Source fixture state not playable {raw} {st:?}"))};let to_raw=|b:NativeId|cat.source_block_id(crate::palette::game_state(b)).unwrap()-crate::source_catalog::BLOCK_BASE;
+ let o=(15,160,8);let rel=|p:Pos|(p.0-o.0,p.1-o.1,p.2-o.2);let abs=|p:Pos|(p.0+o.0,p.1+o.1,p.2+o.2);
+ let(mut bad_states,mut bad_queues,mut bad_rng,mut remote_bad,mut deferred_cases)=(0,0,0,0,0);let mut report=String::new();
+ for(id,c)in cases{let mut w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});let mut initial=BTreeMap::new();
+ for y in -1..=2{for z in -7..=7{for x in -7..=7{let p=(x,y,z);let raw=if p==(0,0,0){c.base}else if p==(c.dx,0,0)&&c.k!=0{c.target}else if y==-1&&z==0&&x==c.dx&&(c.k==1||c.k==2){10}else if y==-1{1}else{0};w.edits.insert(abs(p),to_native(raw));initial.insert(p,raw);}}}
+ for cx in 0..=1{for cz in 0..=1{w.load_chunk((cx,cz));}}
+ for(&p,&raw)in &initial{let q=abs(p);assert_eq!(to_raw(w.get(q.0,q.1,q.2)),raw,"Exact raw source fixture initial state {id}/{p:?}");}
+ w.water_running=true;w.water_tick=100;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();w.weather_rng=crate::weather::LegacyWeatherRng::seeded(2641);w.water_deferred=0;
+ let kind=if c.lava{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water};w.process_fluid_event(kind,o);
+ let mut actual=BTreeMap::new();for(&p,&old)in &initial{let q=abs(p);let now=to_raw(w.get(q.0,q.1,q.2));if now!=old{actual.insert(p,(old,now));}}
+ let mut queue=w.water_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),false)).chain(w.lava_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),true))).collect::<Vec<_>>();queue.sort_by_key(|&(due,seq,_,lava)|(due,seq,lava));let order=queue.into_iter().map(|(due,_,p,lava)|(due,p,lava)).collect::<Vec<_>>();
+ let mut rng=w.weather_rng;let next=rng.next_long();let state_ok=actual==c.d;let queue_ok=order==c.q;let rng_ok=next==c.next;
+ bad_states+=usize::from(!state_ok);bad_queues+=usize::from(!queue_ok);bad_rng+=usize::from(!rng_ok);remote_bad+=usize::from(c.dx>1&&!state_ok);deferred_cases+=usize::from(w.water_deferred!=0);
+ let line=format!("C\t{id}\t{}\t{}\t{}\tstateExact={state_ok}\tqueueExact={queue_ok}\trngExact={rng_ok}\tdeferred={}\tactualWrites={}\tsourceWrites={}\tactualQueue={}\tsourceQueue={}\tactualDrops={}\n",if c.lava{"lava"}else{"water"},c.k,c.dx,w.water_deferred,actual.len(),c.d.len(),order.len(),c.q.len(),w.drops.len());print!("{line}");report+=&line;
+ for(p,(old,new))in actual{report+=&format!("D\t{id}\t{:?}\t{old}\t{new}\n",p);}for(q,(due,p,lava))in order.into_iter().enumerate(){report+=&format!("Q\t{id}\t{q}\t{due}\t{:?}\t{}\n",p,if lava{"lava"}else{"water"});}report+=&format!("R\t{id}\t{next}\t{}\n",c.next);
+ }
+ let summary=format!("source_supported_neighbor_cases42 mismatched_states={bad_states} mismatched_queues={bad_queues} mismatched_rng={bad_rng} remote_state_mismatches={remote_bad} deferred_cases={deferred_cases}\n");print!("{summary}");report+=&summary;
+ if let Ok(out)=std::env::var("XYO_FLUID_SUPPORTED_NEIGHBOR_REPORT"){std::fs::write(out,report).unwrap();}
+ assert_eq!((bad_states,bad_queues,bad_rng,deferred_cases),(0,0,0,0),"Current native source fluid runtime mismatch; preserve all actual rows");
+}
+
+impl crate::fluid_runtime::Runtime for World{
+    type State=crate::fluid_runtime::RuntimeBlock;
+    fn state(&self,p:Pos)->Self::State{crate::fluid_runtime::runtime_block(self,p,self.get(p.0,p.1,p.2))}
+    fn liquid(&self,b:Self::State)->crate::fluid_runtime::Fluid{b.liquid()}
+    fn is_solid(&self,b:Self::State)->bool{crate::fluid_runtime::profile(b).solid}
+    fn may_hold(&self,b:Self::State)->bool{crate::fluid_runtime::profile(b).may_hold}
+    fn holds(&self,_p:Pos,b:Self::State,f:crate::fluid_runtime::Fluid)->bool{crate::fluid_runtime::profile(b).holds(f)}
+    fn replace(&self,p:Pos,b:Self::State,f:crate::fluid_runtime::Fluid,d:crate::fluid_runtime::Direction)->bool{
+        let old=b.liquid();let above=contained_fluid(self.get(p.0,p.1+1,p.2));
+        let above_same=old.is_some_and(|f|above.is_some_and(|a|a.0==f.kind));crate::fluid_runtime::profile(b).replace(f,d,above_same)
+    }
+    fn pass_wall(&self,p:Pos,a:Self::State,d:crate::fluid_runtime::Direction,q:Pos,b:Self::State)->bool{crate::fluid_runtime::wall(a,p,b,q,d)}
+    fn legacy_state(&self,f:crate::fluid_runtime::Fluid)->Self::State{crate::fluid_runtime::runtime_block(self,(0,0,0),f.map_or(AIR,|n|fluid_id(n.kind,n.level)))}
+    fn update_center(&mut self,p:Pos,old:crate::fluid_runtime::Liquid,new:crate::fluid_runtime::Fluid){
+        use crate::fluid::FluidKind;
+        let (base,_)=crate::fluid::delay_and_drop(old.kind,self.fast_lava);let mut delay=base as u64;
+        // Original LavaFluid.getSpreadDelay is drawn before setBlock, even
+        // when LiquidBlock.onPlace first enqueues the base delay.
+        if old.kind==FluidKind::Lava&&old.level<8&&new.is_some_and(|n|n.level<8&&crate::fluid::amount(n.level)>crate::fluid::amount(old.level))&&
+            !contained_fluid(self.get(p.0,p.1+1,p.2)).is_some_and(|(kind,_)|kind==old.kind){if self.weather_rng.bounded(4)!=0{delay*=4;}}
+        self.set(p,new.map_or(AIR,|n|fluid_id(n.kind,n.level)));if let Some(n)=new{self.schedule_fluid_delay(p,n.kind,delay);}
+    }
+    fn spread_to(&mut self,p:Pos,d:crate::fluid_runtime::Direction,kind:crate::fluid::FluidKind,new:crate::fluid_runtime::Fluid){
+        use crate::fluid::FluidKind;use crate::fluid_runtime::Direction;
+        let old=self.get(p.0,p.1,p.2);let target=crate::fluid_runtime::runtime_block(self,p,old);
+        // Original LavaFluid.spreadTo downward water reacts only pure LiquidBlock
+        // to stone; a contained source is not destructively replaced.
+        if kind==FluidKind::Lava&&d==Direction::Down&&target.liquid().is_some_and(|f|f.kind==FluidKind::Water){if fluid_state(old).is_some(){self.set(p,STONE);}return}
+        let profile=crate::fluid_runtime::profile(target);
+        if profile.container{
+            if new.is_some_and(|n|n.kind==FluidKind::Water&&n.level==0)&&target.liquid().is_none(){
+                if let Some(id)=target.with_source_water(){if self.set_with_fluid_schedule(p,id,false){self.schedule_fluid(p,FluidKind::Water);}}
+                else{self.water_deferred+=1;/* Explicit unsupported new wet block state; never replace its host with pure water. */}
+            }return
+        }
+        // Source 26.4.1 FlowingFluid.spreadTo invokes beforeDestroyingBlock
+        // and destroyBlock(pos,true) for BOTH water and lava before setting
+        // the incoming state. destroyBlock first restores old contained fluid
+        // (pure opposite fluid is retained for that intermediate write).
+        if old!=AIR{
+            self.fluid_destroy_loot(p,old);
+            let intermediate=contained_fluid(old).map_or(AIR,|(k,l)|fluid_id(k,l));self.set(p,intermediate);
+        }
+        self.set(p,new.map_or(AIR,|n|fluid_id(n.kind,n.level)));
+    }
+}
+impl World{
+    fn fluid_destroy_loot(&mut self,p:Pos,b:NativeId){
+        let state=crate::palette::game_state(b);let name=state.name.strip_prefix("minecraft:").expect("Original source block namespace");
+        let mut items=Vec::new();let mut one=ItemStack::EMPTY;
+        match name{
+            "air"|"water"|"lava"|"powder_snow"|"snow"|"vine"=>{},
+            "short_grass"|"fern"=>one=self.random_loot(b),
+            "tall_grass"=>one=crate::tall_grass::drop_for_pair(self,p,b,false),
+            "large_fern"=>one=crate::fern::drop_for_pair(self,p,b,false),
+            "wheat"=>items=self.wheat_loot(b),
+            "cave_vines"|"cave_vines_plant"=>one=crate::cave_vines::loot(b),
+            "lilac"|"rose_bush"|"peony"=>one=crate::forest_flower::loot(b),
+            "pale_moss_carpet"=>if crate::pale_carpet::decode(b).is_some_and(|v|v.bottom){one=ItemStack::new(crate::pale_carpet::START,1)},
+            "allium"|"azalea"|"azure_bluet"|"birch_sapling"|"brown_mushroom"|"cactus_flower"|"cornflower"|"dandelion"|"flowering_azalea"|"lily_of_the_valley"|"moss_carpet"|"oak_sapling"|"orange_tulip"|"oxeye_daisy"|"pink_tulip"|"poppy"|"red_mushroom"|"red_tulip"|"spore_blossom"|"spruce_sapling"|"torch"|"white_tulip"=>{
+                one=ItemStack::new(fluid_washed_item(&state.name).unwrap_or_else(||panic!("Source fluid washed item missing {}",state.name)),1);
+            }
+            _=>panic!("Unverified source washed block loot: {}",state.name)
+        }
+        if one.id!=AIR{items.push(one)}
+        for item in items{self.spawn_fluid_block_drop(p,item);}
+    }
+    fn spawn_fluid_block_drop(&mut self,pos:Pos,stack:ItemStack){
+        // Block.popResource reads three Level.random doubles before spawning.
+        let offset=|rng:&mut crate::weather::LegacyWeatherRng|rng.next_double()*0.5-0.25;
+        let x=pos.0 as f64+0.5+offset(&mut self.weather_rng);let y=pos.1 as f64+0.5+offset(&mut self.weather_rng)-0.125;let z=pos.2 as f64+0.5+offset(&mut self.weather_rng);
+        if stack.id==AIR||stack.count==0{return}
+        self.drop_sequence=self.drop_sequence.wrapping_add(1);let mut entity=crate::drops::spawn_block(pos,stack,self.drop_sequence,self.seed);entity.body.pos=[x,y,z];
+        // Original ItemEntity own independent RNG sequence; Native seed
+        // policy deliberately distinct from the source's random entropy.
+        use crate::ore_feature::OreRandom;let mut random=crate::farm::FarmRandom::new(self.seed^self.drop_sequence.wrapping_mul(0x9e3779b97f4a7c15));
+        entity.bob=random.next_float()*std::f32::consts::PI*2.;let _source_yaw=random.next_float()*360.;entity.body.velocity=[random.next_double()*0.2-0.1,0.2,random.next_double()*0.2-0.1];entity.body.escape_random=random;self.drops.push(entity);
+    }
+}
+#[cfg(test)]mod source_fluid_runtime_controls{
+    use super::*;use std::collections::BTreeMap;
+    const O:Pos=(15,160,8);
+    fn to_native(raw:u32)->Option<NativeId>{let cat=crate::source_catalog::installed().unwrap();crate::palette::native_projection(cat.source_block(crate::source_catalog::BLOCK_BASE+raw).unwrap())}
+    fn to_raw(b:NativeId)->u32{crate::source_catalog::installed().unwrap().source_block_id(crate::palette::game_state(b)).unwrap()-crate::source_catalog::BLOCK_BASE}
+    fn read(env:&str,sha:&str)->Option<String>{use sha2::{Digest,Sha256};let p=std::env::var_os(env)?;let bytes=std::fs::read(p).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&bytes)),sha);Some(String::from_utf8(bytes).unwrap())}
+    fn abs(p:Pos)->Pos{(p.0+O.0,p.1+O.1,p.2+O.2)}fn rel(p:Pos)->Pos{(p.0-O.0,p.1-O.1,p.2-O.2)}
+    fn new_world(seed:i64)->World{World::new_flat(seed as u64,FlatSpec{min:-64,height:384,layers:vec![STONE;65]})}
+    fn fixture(seed:i64,level_seed:i64,raw_at:impl Fn(Pos)->u32)->(World,BTreeMap<Pos,u32>){let mut w=new_world(seed);let mut before=BTreeMap::new();for y in -1..=2{for z in -7..=7{for x in -7..=7{let p=(x,y,z);let raw=raw_at(p);w.edits.insert(abs(p),to_native(raw).unwrap_or_else(||panic!("Unmapped original fixture raw {raw}")));before.insert(p,raw);}}}
+        for cx in 0..=1{for cz in 0..=1{w.load_chunk((cx,cz));}}
+        for(&p,&raw)in &before{let q=abs(p);assert_eq!(to_raw(w.get(q.0,q.1,q.2)),raw,"Source raw fixture initial");}
+        w.water_running=true;w.water_tick=100;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();w.leaf_queue=crate::oak_leaves::Queue::default();w.leaf_queue.tick=100;w.weather_rng=crate::weather::LegacyWeatherRng::seeded(level_seed as u64);w.water_deferred=0;(w,before)
+    }
+    fn changed(w:&World,before:&BTreeMap<Pos,u32>)->BTreeMap<Pos,(u32,u32)>{before.iter().filter_map(|(&p,&old)|{let q=abs(p);let now=to_raw(w.get(q.0,q.1,q.2));(now!=old).then_some((p,(old,now)))}).collect()}
+    fn queue(w:&World)->Vec<(u64,Pos,bool)>{let mut q=w.water_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),false)).chain(w.lava_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),true))).collect::<Vec<_>>();q.sort_by_key(|&(due,seq,_,lava)|(due,seq,lava));q.into_iter().map(|(d,_,p,l)|(d,p,l)).collect()}
+    fn block_queue(w:&World)->Vec<(Pos,u64,String)>{w.leaf_queue.encode().lines().filter_map(|l|{let v=l.split_whitespace().collect::<Vec<_>>();(v[0]=="leaf_tick").then(||{let p=rel((v[1].parse().unwrap(),v[2].parse().unwrap(),v[3].parse().unwrap()));let kind=v.get(6).map(|v|v.parse::<NativeId>().unwrap()).unwrap_or(LEAVES);(p,v[4].parse().unwrap(),crate::palette::game_state(kind).name.clone())})}).collect()}
+    #[derive(Default)]struct Changes{d:BTreeMap<Pos,(u32,u32)>,q:Vec<(u64,Pos,bool)>,bq:Vec<(Pos,u64,String)>,next:i64}
+    impl Changes{fn parse(&mut self,v:&[&str]){let n=|i:usize|v[i].parse::<u32>().unwrap();let p=|i:usize|(v[i].parse().unwrap(),v[i+1].parse().unwrap(),v[i+2].parse().unwrap());match v[0]{"D"=>{self.d.insert(p(2),(n(5),n(6)));},"Q"=>{assert_eq!(v[2],"1");assert_eq!(v[10],"NORMAL");if v[3]=="fluid"{self.q.push((n(9)as u64,p(5),v[8]=="minecraft:lava"));}else{self.bq.push((p(5),n(9)as u64,v[8].to_string()));}},"N"=>{},_=>panic!("Unexpected source changes {v:?}")}}}
+    #[test]fn contained_source_events_when_supplied(){let Some(text)=read("XYO_SOURCE_FLUID_CONTAINED_EVENT","32F28D0FFDDAE06B43D6880D38016B04603907D47217FA5EA51B4EC35BDDFE93")else{return};
+        #[derive(Default)]struct Case{k:usize,wet:bool,scene:usize,dx:i32,center:u32,target:u32,c:Changes}let mut cases=BTreeMap::<usize,Case>::new();
+        for row in text.lines(){let v=row.split('\t').collect::<Vec<_>>();let i=v[1].parse::<usize>().unwrap();let n=|j:usize|v[j].parse::<u32>().unwrap();match v[0]{"C"=>{assert_eq!(v[8],"true");cases.insert(i,Case{k:n(2)as usize,wet:v[3]=="true",scene:n(4)as usize,dx:n(5)as i32,center:n(6),target:n(7),..Default::default()});},"R"=>cases.get_mut(&i).unwrap().c.next=v[5].parse().unwrap(),_=>cases.get_mut(&i).unwrap().c.parse(&v)}}
+        assert_eq!(cases.len(),72);let(mut supported,mut known_gap,mut bad)=(0,0,0);let mut report=String::new();let cat=crate::source_catalog::installed().unwrap();let clay=cat.source_block_id(&crate::palette::State::new("minecraft:clay",BTreeMap::new()).unwrap()).unwrap()-crate::source_catalog::BLOCK_BASE;
+        for(i,c)in cases{if (c.k==5||c.k==6)&&c.wet{known_gap+=1;report+=&format!("C\t{i}\tUNSUPPORTED_INITIAL_WET_FENCE_STAIR\n");continue}
+            let upper=if c.k==7{let s=cat.source_block(crate::source_catalog::BLOCK_BASE+c.target).unwrap();let mut props=s.properties.clone();props.insert("half".into(),"upper".into());cat.source_block_id(&crate::palette::State::new(&s.name,props).unwrap()).unwrap()-crate::source_catalog::BLOCK_BASE}else{0};
+            let (mut w,before)=fixture(0,2641,|p|{let(x,y,z)=p;if p==(0,0,0){c.center}else if p==(c.dx,0,0){c.target}else if c.k==2&&p==(c.dx,1,0){1}else if (c.k==4||c.k==7)&&p==(c.dx,-1,0){clay}else if c.k==7&&p==(c.dx,1,0){upper}else if c.scene==1&&p==(c.dx+1,0,0){89}else if y==-1{1}else{0}});
+            w.process_fluid_event(if c.scene==2{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water},O);let a=changed(&w,&before);let q=queue(&w);let bq=block_queue(&w);let mut rng=w.weather_rng;let next=rng.next_long();
+            if (c.k==5||c.k==6)&&c.scene==1{known_gap+=1;assert_eq!(w.water_deferred,1,"Explicit original wet state not yet adopted");assert_eq!(to_raw(w.get(O.0+c.dx,O.1,O.2)),c.target);report+=&format!("C\t{i}\tUNSUPPORTED_SOURCE_CONVERSION_TARGET_RETAINED\n");continue}
+            let ok=a==c.c.d&&q==c.c.q&&bq==c.c.bq&&next==c.c.next&&w.water_deferred==0;bad+=usize::from(!ok);supported+=1;let l=format!("C\t{i}\tstate={}\tfluidQueue={}\tblockQueue={}\trng={}\tdeferred={}\n",a==c.c.d,q==c.c.q,bq==c.c.bq,next==c.c.next,w.water_deferred);report+=&l;print!("{l}");if !ok{report+=&format!("DIFF\t{i}\t{a:?}\t{:?}\t{q:?}\t{:?}\t{bq:?}\t{:?}\t{next}\t{}\n",c.c.d,c.c.q,c.c.bq,c.c.next)}
+        }
+        if let Ok(p)=std::env::var("XYO_FLUID_CONTAINED_REPORT"){std::fs::write(p,&report).unwrap();}println!("source_contained_actual_supported={supported} known_wet_fence_stair_gap={known_gap} mismatches={bad}");assert_eq!((supported,known_gap,bad),(60,12,0));
+    }
+    #[test]fn pointed_source_fluid_events_when_supplied(){let Some(text)=read("XYO_SOURCE_FLUID_POINTED_EVENT","9D9689BB25D84FC7867A57F6E817DC0141E0A50A00D4AB850979D462FF00411F")else{return};
+        #[derive(Default)]struct Case{k:usize,scene:usize,dx:i32,center:u32,target:u32,origin:Pos,nibble:(u8,u8),c:Changes}let mut cases=BTreeMap::<usize,Case>::new();
+        for row in text.lines(){let v=row.split('\t').collect::<Vec<_>>();let i=v[1].parse::<usize>().unwrap();let n=|j:usize|v[j].parse::<u32>().unwrap();match v[0]{"C"=>{assert_eq!(v[8],"true");cases.insert(i,Case{k:n(2)as usize,scene:n(4)as usize,dx:n(5)as i32,center:n(6),target:n(7),..Default::default()});},"P"=>{let c=cases.get_mut(&i).unwrap();c.origin=(v[2].parse().unwrap(),v[3].parse().unwrap(),v[4].parse().unwrap());c.nibble=(n(5)as u8,n(6)as u8);},"R"=>cases.get_mut(&i).unwrap().c.next=v[5].parse().unwrap(),_=>cases.get_mut(&i).unwrap().c.parse(&v)}}
+        assert_eq!(cases.len(),72);let mut bad=0;let mut report=String::new();
+        for(i,c)in cases{let o=c.origin;let abs=|p:Pos|(p.0+o.0,p.1+o.1,p.2+o.2);let rel=|p:Pos|(p.0-o.0,p.1-o.1,p.2-o.2);let h=crate::render::block_render_seed((o.0+c.dx,0,o.2));assert_eq!(((h&15)as u8,((h>>8)&15)as u8),c.nibble);let mut w=new_world(0);let mut before=BTreeMap::new();
+            for y in -1..=2{for z in -7..=7{for x in -7..=7{let p=(x,y,z);let raw=if p==(0,0,0){c.center}else if p==(c.dx,0,0){c.target}else if c.k==1&&p==(c.dx,-1,0){0}else if c.k==1&&p==(c.dx,1,0){1}else if c.scene==1&&p==(c.dx+1,0,0){89}else if y==-1{1}else{0};w.edits.insert(abs(p),to_native(raw).unwrap());before.insert(p,raw);}}}
+            for cx in 0..=1{for cz in 0..=1{w.load_chunk((cx,cz));}}for(&p,&raw)in &before{let at=abs(p);assert_eq!(to_raw(w.get(at.0,at.1,at.2)),raw);}
+            w.water_running=true;w.water_tick=100;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();w.leaf_queue=crate::oak_leaves::Queue::default();w.leaf_queue.tick=100;w.weather_rng=crate::weather::LegacyWeatherRng::seeded(2641);w.water_deferred=0;
+            w.process_fluid_event(if c.scene==2{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water},o);let a=before.iter().filter_map(|(&p,&old)|{let q=abs(p);let now=to_raw(w.get(q.0,q.1,q.2));(now!=old).then_some((p,(old,now)))}).collect::<BTreeMap<_,_>>();let mut q=w.water_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),false)).chain(w.lava_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),true))).collect::<Vec<_>>();q.sort_by_key(|&(due,seq,_,lava)|(due,seq,lava));let q=q.into_iter().map(|(d,_,p,l)|(d,p,l)).collect::<Vec<_>>();let mut rng=w.weather_rng;let next=rng.next_long();let ok=a==c.c.d&&q==c.c.q&&next==c.c.next&&w.leaf_queue.is_empty()&&w.water_deferred==0;bad+=usize::from(!ok);report+=&format!("C\t{i}\t{:?}\t{:?}\tstate={}\tqueue={}\trng={}\tdeferred={}\n",o,c.nibble,a==c.c.d,q==c.c.q,next==c.c.next,w.water_deferred);if !ok{report+=&format!("DIFF\t{i}\t{a:?}\t{:?}\t{q:?}\t{:?}\n",c.c.d,c.c.q);}
+        }
+        if let Ok(p)=std::env::var("XYO_FLUID_POINTED_REPORT"){std::fs::write(p,&report).unwrap();}println!("source_pointed_direct_fluid_cases=72 exact_dynamic_offsets_and_waterlogged_state_queue mismatches={bad}");assert_eq!(bad,0);
+    }
+    #[derive(Debug)]struct Drop{item:Option<NativeId>,count:u8,pos:[f64;3],age:u16,delay:u16}
+    fn drop_row(v:&[&str])->Drop{let item=fluid_washed_item(v[3]);assert_eq!(crate::source_catalog::installed().unwrap().source_item_id(v[3]),Some(crate::source_catalog::ITEM_BASE+v[4].parse::<u32>().unwrap()));Drop{item,count:v[5].parse().unwrap(),pos:[v[6].parse().unwrap(),v[7].parse().unwrap(),v[8].parse().unwrap()],age:v[9].parse().unwrap(),delay:v[10].parse().unwrap()}}
+    fn drops_match(w:&World,source:&[Drop],origin:Pos)->bool{w.drops.len()==source.len()&&w.drops.iter().zip(source).all(|(a,b)|Some(a.stack.id)==b.item&&a.stack.count==b.count&&a.body.age==b.age&&a.body.delay==b.delay&&[origin.0,origin.1,origin.2].into_iter().enumerate().all(|(k,d)|(a.body.pos[k]-d as f64-b.pos[k]).abs()<=8e-13))}
+    fn keyed_next(w:&World,b:NativeId,key:&str)->i64{let k=if crate::tall_grass::is_tall(b){crate::tall_grass::LOWER}else if crate::fern::is_large(b){crate::fern::LOWER}else if wheat(b){WHEAT_END}else{b};let mut rng=w.random_loot.get(&k).copied().unwrap_or_else(||crate::worldgen::Xoroshiro::keyed_sequence(w.seed,key));rng.next_long()as i64}
+    #[test]fn washed_no_tool_loot_when_supplied(){let Some(text)=read("XYO_SOURCE_FLUID_WASHED_LOOT","46755042B77E8818D2B3360ACC429CF4589A03E9B570BF013CCFC4F25C9F9CED")else{return};
+        #[derive(Default)]struct Case{raw:u32,seed:i64,key:String,items:Vec<Drop>,drops:usize,rng:i64,keyed:Option<i64>}let mut cases=BTreeMap::<usize,Case>::new();let mut stacks=0;
+        for l in text.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="WORLD"{assert_eq!(v[1],"0");continue}let i=v[1].parse().unwrap();match v[0]{"C"=>{cases.insert(i,Case{raw:v[2].parse().unwrap(),seed:v[4].parse().unwrap(),key:v[6].into(),..Default::default()});},"G"=>stacks+=1,"I"=>cases.get_mut(&i).unwrap().items.push(drop_row(&v)),"R"=>{let c=cases.get_mut(&i).unwrap();c.drops=v[2].parse().unwrap();c.rng=v[3].parse().unwrap();c.keyed=v[4].parse().ok();},_=>panic!("{l}")}}
+        assert_eq!((cases.len(),stacks),(1238,584));let(mut bad,mut unsupported)=(0,0);let mut report=String::new();let origin=(16,160,8);
+        for(i,c)in cases{let Some(b)=to_native(c.raw)else{assert_eq!(c.raw,4926,"Unexpected unmapped source washed block");unsupported+=1;report+=&format!("C\t{i}\tSOURCE_ONLY_TORCH_UNADOPTED\n");continue};assert!(c.items.iter().all(|d|d.item.is_some()),"Currently adopted washed item must map");let mut w=new_world(c.seed);w.edits.insert(origin,b);w.edits.insert((origin.0,origin.1-1,origin.2),DIRT);w.edits.insert((origin.0,origin.1+1,origin.2),AIR);w.weather_rng=crate::weather::LegacyWeatherRng::seeded(c.seed as u64);w.fluid_destroy_loot(origin,b);let mut rng=w.weather_rng;let a=rng.next_long();let k=c.keyed.map(|_|keyed_next(&w,b,&c.key));let ok=drops_match(&w,&c.items,origin)&&a==c.rng&&k==c.keyed;bad+=usize::from(!ok);if !ok{report+=&format!("C\t{i}\t{}\t{}\tdrops={}/{}\tLevel={a}/{}\tkey={k:?}/{:?}\n",c.raw,c.seed,w.drops.len(),c.drops,c.rng,c.keyed);}}
+        if let Ok(p)=std::env::var("XYO_FLUID_WASHED_REPORT"){std::fs::write(p,&report).unwrap();}println!("source_washed_no_tool_cases=1234 original_adopted_item_stacks=580 source_only_torch={unsupported} mismatches={bad}");assert_eq!((unsupported,bad),(4,0),"{report}");
+    }
+    #[test]fn direct_fluid_drop_and_lava_delay_when_supplied(){let Some(text)=read("XYO_SOURCE_FLUID_DROP_LAVA_DELAY","2CCC127BECCCA91A3B823D373F6D02693E235FB42412284DBC6DD0BA360FE670")else{return};
+        #[derive(Default)]struct Case{lava:bool,plant:bool,seed:i64,key_seed:i64,key:String,target:u32,center:u32,c:Changes,items:Vec<Drop>,keyed:Option<i64>,delay:usize}let mut cases=BTreeMap::<usize,Case>::new();
+        for l in text.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="WORLD"{assert_eq!(v[1],"0");continue}let i=v[1].parse().unwrap();match v[0]{"C"=>{assert_eq!(v[8],"true");let lava=v[2]=="lava";cases.insert(i,Case{lava,plant:true,seed:v[4].parse().unwrap(),key_seed:v[5].parse().unwrap(),key:v[6].into(),target:v[7].parse().unwrap(),center:if lava{105}else{89},..Default::default()});},"L"=>{cases.insert(i,Case{lava:true,seed:v[4].parse().unwrap(),center:105+v[2].parse::<u32>().unwrap(),target:105+v[3].parse::<u32>().unwrap(),delay:v[10].parse().unwrap(),..Default::default()});},"I"=>cases.get_mut(&i).unwrap().items.push(drop_row(&v)),"R"=>{let c=cases.get_mut(&i).unwrap();c.c.next=v[4].parse().unwrap();c.keyed=v[5].parse().ok();},"V"=>cases.get_mut(&i).unwrap().c.next=v[3].parse().unwrap(),_=>cases.get_mut(&i).unwrap().c.parse(&v)}}
+        assert_eq!(cases.len(),168);let(mut bad,mut delayed)=(0,0);let mut report=String::new();
+        for(i,c)in cases{let(mut w,before)=fixture(c.key_seed,c.seed,|p|if p==(0,0,0){c.center}else if p==(1,0,0){c.target}else if c.plant&&p==(1,-1,0){10}else if p.1==-1{1}else{0});w.process_fluid_event(if c.lava{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water},O);let a=changed(&w,&before);let q=queue(&w);let bq=block_queue(&w);let mut rng=w.weather_rng;let next=rng.next_long();let keyed=c.keyed.map(|_|keyed_next(&w,to_native(c.target).unwrap(),&c.key));let drop_ok=drops_match(&w,&c.items,O);let ok=a==c.c.d&&q==c.c.q&&bq==c.c.bq&&next==c.c.next&&keyed==c.keyed&&drop_ok&&w.water_deferred==0;bad+=usize::from(!ok);delayed+=usize::from(c.delay==120);report+=&format!("C\t{i}\tstate={}\tqueue={}\tblockQueue={}\tLevelRng={}\tkeyedRng={}\tdrops={}\tdeferred={}\n",a==c.c.d,q==c.c.q,bq==c.c.bq,next==c.c.next,keyed==c.keyed,drop_ok,w.water_deferred);if !ok{report+=&format!("DIFF\t{i}\t{a:?}\t{:?}\t{q:?}\t{:?}\t{next}\t{}\t{keyed:?}\t{:?}\n",c.c.d,c.c.q,c.c.next,c.keyed);}}
+        if let Ok(p)=std::env::var("XYO_FLUID_DROP_LAVA_REPORT"){std::fs::write(p,&report).unwrap();}println!("source_actual_direct_drop40_lava_delay128 delayed_source_cases={delayed} mismatches={bad}");assert_eq!((delayed,bad),(44,0));
+    }
+}
+// Existing playable item aliases which have no recipe yet are not part of
+// craft::item_id's limited current recipe catalog. Use the genuine adopted
+// source item IDs for wash drops; never invent a torch item that is not adopted.
+fn fluid_washed_item(name:&str)->Option<NativeId>{match name{
+    "minecraft:cactus_flower"=>Some(crate::cactus::FLOWER_ITEM),
+    "minecraft:glow_berries"=>Some(crate::cave_vines::BERRY_ITEM),
+    "minecraft:spore_blossom"=>Some(crate::spore_blossom::ITEM),
+    _=>crate::craft::item_id(name)
+}}

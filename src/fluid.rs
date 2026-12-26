@@ -1730,7 +1730,7 @@ pub fn contact_reaction(lava: NativeId, adj: [NativeId; 6]) -> Option<NativeId> 
         return None;
     };
     for &b in &adj[..5] {
-        if fluid_state(b).is_some_and(|(k, _)| k == FluidKind::Water) {
+        if contained_fluid(b).is_some_and(|(k, _)| k == FluidKind::Water) {
             return Some(if l == 0 { 49 } else { 25 });
         }
         if adj[5] == SOUL_SOIL && b == BLUE_ICE {

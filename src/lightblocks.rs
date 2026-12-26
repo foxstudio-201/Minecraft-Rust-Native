@@ -1952,7 +1952,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         return;
     }
     let path = preflight_installed_runtime_profiles().unwrap();
-    assert!(std::env::var_os("XYO_SOURCE_FLUID_COMPACT_PROFILE").is_none(),"Installed fluid profile must not use test override");assert_eq!(crate::fluid_render_geometry::installed_profile_counts(),(37840,636));println!("actual_production_installed_fluid_render_profiles=37840 unique636 exact_source_hash=true");
+    assert!(std::env::var_os("XYO_SOURCE_FLUID_COMPACT_PROFILE").is_none(),"Installed fluid profile must not use test override");assert_eq!(crate::fluid_render_geometry::installed_profile_counts(),(37840,636));println!("actual_production_installed_fluid_render_profiles=37840 unique636 exact_source_hash=true");assert!(std::env::var_os("XYO_SOURCE_FLUID_RUNTIME_PROFILE").is_none()&&std::env::var_os("XYO_SOURCE_FLUID_BOUNDARY_SLICE").is_none(),"Installed source runtime must not use test override");assert_eq!(crate::fluid_runtime::installed_profile_counts(),(1011,98,5376,207936));println!("actual_production_installed_fluid_runtime_profiles=1011 shapes98 dynamic5376 facepairs207936 exact_source_hash=true");
     assert!(std::env::var_os("XYO_HANGING_ROOTS_REFERENCE").is_none());assert_eq!(crate::hanging_roots::installed_profile_count().unwrap(),37840);println!("actual_production_hanging_roots_support_profiles=37840 exact_source_hash=true");
     assert!(std::env::var_os("XYO_SPORE_BLOSSOM_REFERENCE").is_none(),"Installed spore support must not use test override");assert_eq!(crate::spore_blossom::installed_profile_count().unwrap(),37840);println!("actual_production_spore_support_profiles=37840 exact_source_hash=true");
     assert!(

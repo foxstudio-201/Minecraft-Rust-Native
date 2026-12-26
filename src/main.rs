@@ -34,6 +34,7 @@ mod ground_sort;
 mod shadow_geometry;
 mod shadow_support;
 mod fluid;
+mod fluid_runtime;
 mod fluid_visual;
 mod fluid_render_geometry;
 mod fluid_texture;
@@ -1426,6 +1427,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_WATER_PACK_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             source_fluid_pack_gpu_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("water-pack-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_RUNTIME_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            source_fluid_runtime_actual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fluid-runtime-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_VISUAL_LIGHT_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
@@ -20995,4 +21000,71 @@ unsafe fn source_fluid_pack_gpu_proof(cfg:&Launch,renderer:&mut Renderer,dir:&st
     let mut gpu_rows=0;for(tick,oit)in plan{renderer.set_improved_transparency(oit);renderer.set_qa_fluid_frame(Some(tick));live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw_without_hud(&w,&p,1280,720);if renderer.source_oit_active()!=oit{return Err("Actual pack transparency route mismatch".into())}if let Some(e)=renderer.source_oit_error(){return Err(e)};let report=renderer.qa_source_fluid_report(&w,&p,tick,Some(((9,160,0),(23,166,12))))?;gpu_rows+=report.lines().filter(|r|r.starts_with("I\t")).count();let label=format!("{}-phase{tick}-{}",case,if oit{"oit"}else{"classic"});fs::write(dir.join(format!("{label}-actual-fluid.tsv")),report).map_err(|e|e.to_string())?;renderer.draw_hud(&p,1280,720);Renderer::capture(&dir.join(format!("native-water-pack-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;}
     if case=="valid"{assert_eq!(gpu_rows,30,"Six actual interpolated phase captures x five mip levels");}else{assert_eq!(gpu_rows,0);}
     fs::write(dir.join("actual-water-pack-proof.txt"),format!("case={case} actual_source_material_identity=true source_original_gpu_interpolated_mip_rows={gpu_rows} original_rgba_exact=true normal_diagnostic_source_room=true no_user_pack_changes=true")).map_err(|e|e.to_string())?;Ok(())
+}}
+
+/// Real Normal-world renderer and genuine Native right-click bucket actions,
+/// on an explicitly isolated source-matched diagnostic platform. The Java
+/// oracle is a direct FluidState.tick event; the Native fixture schedules that
+/// same event via the actual gameplay clock. No claim of natural terrain or
+/// original full bucket/async mixed scheduler parity.
+unsafe fn source_fluid_runtime_actual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+    use sha2::{Digest,Sha256};use std::collections::BTreeMap;
+    fn source(env:&str,hash:&str)->Result<String,String>{let p=std::env::var(env).map_err(|e|e.to_string())?;let raw=fs::read(p).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&raw)),hash);String::from_utf8(raw).map_err(|e|e.to_string())}
+    let neighborhood=source("XYO_SOURCE_FLUID_SUPPORTED_NEIGHBOR","E0078FD32D940ACDDBACDC7CC14DF76AFC28EE7CF51602ECD79832333F6F2B65")?;
+    let contained=source("XYO_SOURCE_FLUID_CONTAINED_EVENT","32F28D0FFDDAE06B43D6880D38016B04603907D47217FA5EA51B4EC35BDDFE93")?;
+    let drop_source=source("XYO_SOURCE_FLUID_DROP_LAVA_DELAY","2CCC127BECCCA91A3B823D373F6D02693E235FB42412284DBC6DD0BA360FE670")?;
+    let cat=source_catalog::installed()?;let native=|raw:u32|palette::native_projection(cat.source_block(source_catalog::BLOCK_BASE+raw).unwrap()).unwrap();let raw=|b:NativeId|cat.source_block_id(palette::game_state(b)).unwrap()-source_catalog::BLOCK_BASE;
+    let o=(15,160,8);let at=|p:Pos|(p.0+o.0,p.1+o.1,p.2+o.2);let rel=|p:Pos|(p.0-o.0,p.1-o.1,p.2-o.2);let mut w=new_normal_world(cfg,2641)?;let mut actor=w.spawn_survival();w.stream(15.5,8.5,2);if let Some(e)=w.source_error(){return Err(e)};
+    // Negative control of the rejected earlier QA setup: its first render
+    // shifted the streamed chunk center and radius after clearing the queue.
+    // Reproduce exactly that source loading before the actual controlled
+    // fixture is rebuilt. Log the actual new events/keys, and require all new
+    // queue entries to lie OUTSIDE the 900-cell source event fixture.
+    w.water_running=false;for z in -7..=7{for x in -7..=7{w.set(at((x,-1,z)),STONE);}}for y in 0..=2{for z in -7..=7{for x in -7..=7{w.set(at((x,y,z)),AIR);}}}w.set(at((4,0,0)),FENCE);w.set(o,WATER_START);
+    w.water_queue=fluid::WaterQueue::new();w.lava_queue=fluid::WaterQueue::new();w.water_tick=95;w.water_running=true;w.water_queue.schedule(o,100);
+    let before_keys=w.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>();let before_source=w.water_queue.pending.clone();
+    w.stream(17.5,14.5,3);if let Some(e)=w.source_error(){return Err(e)};let fixed_keys=w.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>();assert!(fixed_keys.len()>before_keys.len());assert!(before_source.iter().all(|(k,v)|w.water_queue.pending.get(k)==Some(v)));
+    let load_events=w.water_queue.pending.iter().filter(|(k,p)|before_source.get(k)!=Some(*p)).map(|(&(d,s),&p)|(d,s,p,"water")).chain(w.lava_queue.pending.iter().map(|(&(d,s),&p)|(d,s,p,"lava"))).collect::<Vec<_>>();
+    let mut preload=format!("original_wrong_stream=chunk0_radius2_to_chunk1_radius3 before_keys={} after_keys={} added_queue={} due_before100={} actual_marker_retained=true\n",before_keys.len(),fixed_keys.len(),load_events.len(),load_events.iter().filter(|e|e.0<100).count());
+    for(d,s,p,k)in &load_events{let(x,y,z)=rel(*p);assert!(!((-7..=7).contains(&x)&&(-1..=2).contains(&y)&&(-7..=7).contains(&z)),"Unexpected original source-fixture event from unrelated loading {p:?}");preload+=&format!("Q\t{d}\t{s}\t{}\t{}\t{}\t{k}\n",p.0,p.1,p.2);}
+    assert!(load_events.iter().any(|e|e.0<100),"Rejected diagnostic pre-due loading cause must be reproduced");fs::write(dir.join("actual-runtime-stream-preload-negative.tsv"),preload).map_err(|e|e.to_string())?;
+    // The actual source fixture below is now rebuilt with same final loaded
+    // keys/radius as the display renderer and the saved/reopened camera. Only
+    // this diagnostic world's event queues are reset, before the true bucket
+    // action; no source event inside the 900-cell fixture was discarded.
+    let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);w.clock.total=6000;renderer.set_source_visual_options(true,0.5);renderer.set_improved_transparency(false);renderer.set_qa_fluid_frame(Some(0));let mut ledger=String::new();let mut frames=0;
+    let shoot=|label:&str,w:&mut World,p:&Player,live:&mut LiveEnvironment,renderer:&mut Renderer|->Result<(),String>{let keys=w.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>();let water=w.water_queue.pending.clone();let lava=w.lava_queue.pending.clone();let tick=w.water_tick;assert_eq!(keys,fixed_keys,"Exact preloaded display keys {label}");live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);assert_eq!(w.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>(),keys,"Render changed loaded keys {label}");assert_eq!((w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick),(water,lava,tick),"Render mutated diagnostic event queue {label}");renderer.draw_without_hud(w,p,1280,720);assert!(!renderer.source_oit_active());assert_eq!(renderer.qa_actual_fluid_frame(),Some(0));renderer.draw_hud(p,1280,720);Renderer::capture(&dir.join(format!("native-runtime-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;Ok(())};
+    let snapshot=|w:&World,before:&BTreeMap<Pos,u32>|->BTreeMap<Pos,(u32,u32)>{before.iter().filter_map(|(&p,&old)|{let q=at(p);let now=raw(w.get(q.0,q.1,q.2));(old!=now).then_some((p,(old,now)))}).collect()};
+    let queue=|w:&World|{let mut q=w.water_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),false)).chain(w.lava_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),true))).collect::<Vec<_>>();q.sort_by_key(|&(d,s,_,l)|(d,s,l));q.into_iter().map(|(d,_,p,l)|(d,p,l)).collect::<Vec<_>>()};
+    for(label,reference,id,target_raw,dx,plant,two)in[("remote-fence",neighborhood.as_str(),10,9079,4,false,false),("adjacent-flower",neighborhood.as_str(),5,3813,1,true,false),("source-converted-slab",contained.as_str(),1,16005,1,false,true)]{
+        let mut expected=BTreeMap::new();let mut expected_q=Vec::new();let mut expected_rng=0i64;
+        for l in reference.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[1].parse::<usize>().unwrap()!=id{continue}let n=|i:usize|v[i].parse::<u32>().unwrap();let pos=|i:usize|(v[i].parse().unwrap(),v[i+1].parse().unwrap(),v[i+2].parse().unwrap());match v[0]{"D"=>{expected.insert(pos(2),(n(5),n(6)));},"Q"=>{assert_eq!(v[3],"fluid");expected_q.push((n(9)as u64,pos(5),v[8]=="minecraft:lava"));},"R"=>expected_rng=v[5].parse().unwrap(),_=>{}}}
+        // Original source fixture's all900 cells; install the substrate first,
+        // clear all three upper layers, then place only original source target.
+        w.water_running=false;for z in -7..=7{for x in -7..=7{let p=at((x,-1,z));w.set(p,if plant&&x==dx&&z==0{DIRT}else{STONE});}}
+        for y in 0..=2{for z in -7..=7{for x in -7..=7{w.set(at((x,y,z)),AIR);}}}
+        assert!(w.set(at((dx,0,0)),native(target_raw)));if two{assert!(w.set(at((2,0,0)),WATER_START));}
+        w.water_queue=fluid::WaterQueue::new();w.lava_queue=fluid::WaterQueue::new();w.leaf_queue=oak_leaves::Queue::default();w.leaf_queue.tick=95;w.water_tick=95;w.water_running=true;w.water_deferred=0;w.drops.clear();
+        actor.x=15.5;actor.y=160.;actor.z=11.5;actor.yaw=0.;actor.pitch=-28.37;actor.motion_position=None;actor.motion_velocity=None;actor.grounded=true;actor.eye_water=false;actor.camera_eye_override=None;actor.selected=0;actor.hotbar[0]=WATER_BUCKET;actor.hotbar_counts[0]=1;
+        let hit=w.hit(actor.eye(),actor.direction(),4.5).ok_or("Actual diagnostic right-click source floor ray")?;assert_eq!((hit.block,hit.face),(at((0,-1,0)),(0,1,0)),"Actual source bucket ray");assert!(w.interact_item(&mut actor,true));assert_eq!(actor.hotbar[0],BUCKET);assert_eq!(actor.hotbar_counts[0],1);assert_eq!(w.get(o.0,o.1,o.2),WATER_START);assert_eq!(queue(&w),vec![(100,(0,0,0),false)]);
+        let mut before=BTreeMap::new();for y in -1..=2{for z in -7..=7{for x in -7..=7{let p=(x,y,z);let wanted=if p==(0,0,0){89}else if p==(dx,0,0){target_raw}else if two&&p==(2,0,0){89}else if plant&&p==(dx,-1,0){10}else if y==-1{1}else{0};let q=at(p);assert_eq!(raw(w.get(q.0,q.1,q.2)),wanted,"Exact original event prestate {label} {p:?}");before.insert(p,wanted);}}}
+        // Original direct event resets Level.random seed2641 independent of
+        // placement. Same controlled event RNG here, not a bucket-sound claim.
+        w.weather_rng=weather::LegacyWeatherRng::seeded(2641);
+        if label=="remote-fence"{actor.x=17.5;actor.y=163.5;actor.z=14.5;actor.pitch=-35.;}else{actor.x=16.5;actor.y=162.4;actor.z=12.5;actor.pitch=-38.5;}actor.yaw=0.;actor.grounded=false;actor.motion_position=None;actor.motion_velocity=None;
+        shoot(&format!("{label}-before"),&mut w,&actor,&mut live,renderer)?;frames+=1;
+        for _ in 0..4{assert!(w.advance_water_tick().is_empty());assert!(snapshot(&w,&before).is_empty());}assert_eq!(w.advance_water_tick(),vec![o]);assert_eq!(w.water_tick,100);
+        let actual=snapshot(&w,&before);let actual_q=queue(&w);let mut rng=w.weather_rng;let actual_rng=rng.next_long();assert_eq!(actual,expected,"Source direct event actual states {label}");assert_eq!(actual_q,expected_q,"Source direct event actual queue {label}");assert_eq!(actual_rng,expected_rng);assert_eq!(w.water_deferred,0);
+        if plant{let rows=drop_source.lines().filter(|l|l.starts_with("I\t9\t")).collect::<Vec<_>>();assert_eq!(rows.len(),1);let v=rows[0].split('\t').collect::<Vec<_>>();assert_eq!(w.drops.len(),1);let item=&w.drops[0];assert_eq!((item.stack.id,item.stack.count,item.body.age,item.body.delay),(DANDELION,1,0,10));for k in 0..3{assert!((item.body.pos[k]-[o.0,o.1,o.2][k]as f64-v[6+k].parse::<f64>().unwrap()).abs()<8e-13);}}else{assert!(w.drops.is_empty());}
+        shoot(&format!("{label}-after"),&mut w,&actor,&mut live,renderer)?;frames+=1;ledger+=&format!("C\t{label}\tJava_direct_event={id}\tactual_bucket_right_click=true\tprestate=900\tscheduled_game_tick=100\tstates={}\tqueue={}\tLevel_rng={actual_rng}\tdrops={}\tdeferred=0\tphase=0\tworld_clock={}\tcamera={},{},{},{},{}\n",actual.len(),actual_q.len(),w.drops.len(),w.clock.total,actor.x,actor.y,actor.z,actor.yaw,actor.pitch);
+        for(p,(a,b))in &actual{ledger+=&format!("D\t{label}\t{}\t{}\t{}\t{a}\t{b}\n",p.0,p.1,p.2);}for (d,p,l)in &actual_q{ledger+=&format!("Q\t{label}\t{d}\t{}\t{}\t{}\t{}\n",p.0,p.1,p.2,if *l{"lava"}else{"water"});}
+        if label=="remote-fence"{let save=dir.join("fluid-runtime-remote-fence-pending-isolated.xyo");w.save(&save,&actor).map_err(|e|e.to_string())?;let original=fs::read(&save).map_err(|e|e.to_string())?;let(mut reopened,rp)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;reopened.stream(rp.x,rp.z,3);assert_eq!(reopened.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>(),fixed_keys);assert_eq!(snapshot(&reopened,&before),actual);assert_eq!(queue(&reopened),actual_q);assert_eq!(reopened.water_tick,100);let mut fresh=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);shoot("remote-fence-reopened",&mut reopened,&rp,&mut fresh,renderer)?;frames+=1;assert_eq!(fs::read(dir.join("native-runtime-remote-fence-after.bmp")).unwrap(),fs::read(dir.join("native-runtime-remote-fence-reopened.bmp")).unwrap(),"Exact matched phase/pose Native reopen");assert_eq!(fs::read(&save).unwrap(),original);ledger+="S\tremote-fence\tNative_saved_pending_and_state_exact\tphase0_whole_BMP_exact\tno_mixed_Java_reopen_claim\n";}
+    }
+    // Separate genuine legal lava-bucket contact on an already wet slab. No
+    // fake raw lava center before a placement reaction; source direct case6
+    // and LiquidBlock.onPlace original checks independently bind the outcome.
+    for y in 0..=2{for z in -7..=7{for x in -7..=7{w.set(at((x,y,z)),AIR);}}}w.set(at((1,0,0)),SLAB_WET_BOTTOM);w.water_queue=fluid::WaterQueue::new();w.lava_queue=fluid::WaterQueue::new();w.water_running=true;w.water_tick=200;w.drops.clear();
+    actor.x=16.5;actor.y=162.4;actor.z=12.5;actor.yaw=0.;actor.pitch=-38.5;shoot("contained-lava-contact-before",&mut w,&actor,&mut live,renderer)?;frames+=1;
+    actor.x=15.5;actor.y=160.;actor.z=11.5;actor.pitch=-28.37;actor.grounded=true;actor.hotbar[0]=LAVA_BUCKET;actor.hotbar_counts[0]=1;let hit=w.hit(actor.eye(),actor.direction(),4.5).ok_or("Actual lava bucket floor ray")?;assert_eq!((hit.block,hit.face),(at((0,-1,0)),(0,1,0)));assert!(w.interact_item(&mut actor,true));assert_eq!(actor.hotbar[0],BUCKET);assert_eq!(raw(w.get(o.0,o.1,o.2)),4925);assert_eq!(w.get(o.0+1,o.1,o.2),SLAB_WET_BOTTOM);assert!(w.lava_queue.pending.is_empty());actor.x=16.5;actor.y=162.4;actor.z=12.5;actor.pitch=-38.5;actor.grounded=false;shoot("contained-lava-contact-after",&mut w,&actor,&mut live,renderer)?;frames+=1;ledger+="C\tcontained-lava-contact\tactual_right_click_lava_bucket=true\tcenter_original_obsidian4925\twet_slab_retained\tno_stale_lava_tick\tlegal_placement_separate_from_Java_direct_event6\n";
+    assert_eq!(frames,9);fs::write(dir.join("actual-fluid-runtime-source-ledger.tsv"),ledger).map_err(|e|e.to_string())?;Ok(())
 }}
