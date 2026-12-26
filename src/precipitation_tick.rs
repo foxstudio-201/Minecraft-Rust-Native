@@ -76,7 +76,7 @@ impl Runtime {
         let mut s = BTreeMap::new();
         for l in read_profile(
             motion,
-            "0abe948561f56738e1fb829118b92356465041c1b96652b77b78ea1ca258e7e3",
+            "564e6eec40c8ab6e95a2dcb8ff3d348fe79d1cdd2ea852908a48970810c080e6",
         )?
         .lines()
         {
@@ -92,7 +92,7 @@ impl Runtime {
         }
         for l in read_profile(
             support,
-            "0f1b8d5f43872fdc44b0dcd12ef6821494a58da25cb8aeace64a412d23cf7b57",
+            "e901e1d4929e6df98ace9f57dbdd092e3ffe4cc3d44c0bbccac6892f2cb82c92",
         )?
         .lines()
         {
@@ -107,7 +107,7 @@ impl Runtime {
                 return Err("Invalid snow support profile".into());
             }
         }
-        if m.len() != 918 || s.len() != 918 {
+        if m.len() != 921 || s.len() != 921 {
             return Err("Incomplete original precipitation profile".into());
         }
         let mut native = BTreeMap::new();

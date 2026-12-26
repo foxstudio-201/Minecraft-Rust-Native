@@ -1504,6 +1504,7 @@ fn source_cube(
     if list.is_empty() {
         return Err("Empty cube weighted variants".into());
     }
+    if name=="rooted_dirt"{let turns=list.iter().map(|v|v["y"].as_i64().unwrap_or(0)).collect::<Vec<_>>();if turns!=[0,90,180,270]||list.iter().any(|v|v["weight"].as_u64().unwrap_or(1)!=1){return Err("Original rooted dirt four equal weighted Y rotations mismatch".into())}}
     let mut out = Vec::new();
     for v in list {
         let w = v["weight"].as_u64().unwrap_or(1);
@@ -1518,6 +1519,8 @@ fn source_cube(
             {
                 return Err("Unexpected powder snow source shell".into());
             }
+        } else if name == "hanging_roots" {
+            if mesh.len()!=4||mesh.iter().any(|q|q.cull_face.is_some()||q.tint_index.is_some()||q.ambient_occlusion){return Err("Original hanging roots crossed four-quad model mismatch".into())}
         } else if name == "spore_blossom" {
             if mesh.len() != 10 || mesh.iter().any(|q| q.cull_face.is_some()) {
                 return Err("Original spore blossom 10-quad nonculling model geometry".into());
@@ -1545,6 +1548,7 @@ fn source_cube(
     Ok(out)
 }
 pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Result<Atlas> {
+    if crate::hanging_roots::installed_profile_count()? != 37840{return Err("Original hanging roots support unavailable at atlas startup".into())}
     let biome = r.json("data/minecraft/worldgen/biome/plains.json")?;
     let t = biome["temperature"].as_f64().unwrap_or(0.8);
     let h = biome["downfall"].as_f64().unwrap_or(0.4);
@@ -1733,7 +1737,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain([crate::spruce_tree::LEAF_END]).chain([crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END])
         .chain(crate::moss::BLOCKS)
         .chain(crate::moss_veg::BLOCKS)
-        .chain([crate::spore_blossom::BLOCK])
+        .chain([crate::spore_blossom::BLOCK,crate::hanging_roots::DRY,crate::hanging_roots::DIRT])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(
@@ -2763,3 +2767,14 @@ pub(crate) fn load_ground_catalog(r:&mut Reference)->Result<BTreeMap<crate::worl
  if out.len()!=CATALOG.len(){return Err("Ground item catalog incomplete".into())}Ok(out)
 }
 
+
+#[test]fn source_hanging_roots_cross_and_rooted_dirt_weighted_models_when_supplied(){
+    if std::env::var_os("XYO_HANGING_ROOTS_REFERENCE").is_none(){return}
+    use crate::hanging_roots as roots;use sha2::{Digest,Sha256};
+    let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut r=Reference::open(&jar,None,&[]).unwrap();let mut tiles=Vec::new();let dry=source_cube(&mut r,roots::DRY,&mut tiles,[255;3]).unwrap();let wet=source_cube(&mut r,roots::WET,&mut tiles,[255;3]).unwrap();assert_eq!(dry.len(),1);assert_eq!(wet.len(),1);assert_eq!((dry[0].0,wet[0].0),(1,1));assert_eq!((dry[0].1.len(),wet[0].1.len()),(4,4));
+    for(a,b) in dry[0].1.iter().zip(&wet[0].1){assert_eq!(a.pos,b.pos);assert_eq!(a.uv,b.uv);assert_eq!(a.tile,b.tile);assert_eq!(a.cull_face,None);assert_eq!(a.tint_index,None);assert!(!a.ambient_occlusion);assert_eq!(a.shade,1.);assert!(a.uv.iter().flatten().all(|&u|u==0.||u==1.));assert_eq!(tiles[a.tile].len(),1);assert_eq!(tiles[a.tile][0].path,"assets/minecraft/textures/block/hanging_roots.png");}
+    let dirt=source_cube(&mut r,roots::DIRT,&mut tiles,[255;3]).unwrap();assert_eq!(dirt.iter().map(|v|v.0).collect::<Vec<_>>(),vec![1;4]);for(_,mesh) in &dirt{assert_eq!(mesh.len(),6);assert!(mesh.iter().all(|q|q.cull_face.is_some()&&q.tint_index.is_none()&&tiles[q.tile].len()==1&&tiles[q.tile][0].path=="assets/minecraft/textures/block/rooted_dirt.png"));}
+    for(name,sha,opaque) in [("hanging_roots","bfe8bb1612ead1b08f8bfdf7733cd209a2d53feda208e773942e9fc451b277b3",75),("rooted_dirt","cde6726cb342dbbc372e840de1f373f1e0b62910d86f2236dfc3782fc123dde3",256)]{let img=png(r.read(&format!("assets/minecraft/textures/block/{name}.png")).unwrap()).unwrap();assert_eq!((img.width,img.height),(16,16));assert_eq!(format!("{:x}",Sha256::digest(&img.rgba)),sha);assert_eq!(img.rgba.chunks_exact(4).filter(|v|v[3]==255).count(),opaque);}
+    let source=r.base_json("assets/minecraft/items/hanging_roots.json").unwrap();let model=source["model"]["model"].as_str().unwrap();assert_eq!(ground_generated_layer(&mut r,model).unwrap(),Some("assets/minecraft/textures/block/hanging_roots.png".into()));let source=r.base_json("assets/minecraft/items/rooted_dirt.json").unwrap();assert_eq!(source["model"]["model"],"minecraft:block/rooted_dirt");
+    println!("source_hanging_roots_dry_wet_cross8_quads_untinted_non_culling_up_shade=true source_rooted_dirt_four_equal_weighted_24_quads=true original_texture_alpha_hash_and_item_model_exact=true");
+}

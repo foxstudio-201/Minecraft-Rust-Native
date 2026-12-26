@@ -1547,11 +1547,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "85a3d69d96cad63635bd27c795fc57c00bae573878bbc0d6cff140006da2039d",
+            "9a6acd496ca5a07b2036a7314a9ac06dc1d14bb2e88ef28ed119e96084f5a0f4",
         ),
         (
             "ao-states.tsv",
-            "ebcb4fedd5a540b295796657427b464766360a83366bc424e42000472ee63c61",
+            "962dc9abee8cabe88a9b95c22c4e9f5c73f78fb5125d38ac43baded9e54e0a9d",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
@@ -1576,7 +1576,7 @@ impl LocalBlockLight {
         use sha2::{Digest, Sha256};
         let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "85a3d69d96cad63635bd27c795fc57c00bae573878bbc0d6cff140006da2039d"
+            != "9a6acd496ca5a07b2036a7314a9ac06dc1d14bb2e88ef28ed119e96084f5a0f4"
         {
             return Err("Source local block-light profile hash".into());
         }
@@ -1906,7 +1906,7 @@ fn source_local_sky_light_when_supplied() {
     );
 }
 /// Shared production startup and CPU preflight: require all newly expanded installed data.
-const SOURCE_RUNTIME_LIGHT_ROWS: usize = 918;
+const SOURCE_RUNTIME_LIGHT_ROWS: usize = 921;
 pub fn preflight_installed_runtime_profiles() -> Result<std::path::PathBuf> {
     let path = installed_profiles()?;
     let states =
@@ -1943,6 +1943,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         return;
     }
     let path = preflight_installed_runtime_profiles().unwrap();
+    assert!(std::env::var_os("XYO_HANGING_ROOTS_REFERENCE").is_none());assert_eq!(crate::hanging_roots::installed_profile_count().unwrap(),37840);println!("actual_production_hanging_roots_support_profiles=37840 exact_source_hash=true");
     assert!(std::env::var_os("XYO_SPORE_BLOSSOM_REFERENCE").is_none(),"Installed spore support must not use test override");assert_eq!(crate::spore_blossom::installed_profile_count().unwrap(),37840);println!("actual_production_spore_support_profiles=37840 exact_source_hash=true");
     assert!(
         std::env::var_os("XYO_PLACED_MOSS_PATCH_REFERENCE").is_none(),
@@ -1959,7 +1960,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         (SOURCE_RUNTIME_LIGHT_ROWS, SOURCE_RUNTIME_LIGHT_ROWS)
     );
     println!(
-        "actual_production_precipitation_motion_and_support_profiles=918,918 original_subsets_861_retained=true"
+        "actual_production_precipitation_motion_and_support_profiles=921,921 original_subsets_861_retained=true"
     );
     let moss = crate::moss_feature::MossGen::load(&mut reference)
         .unwrap()
@@ -1967,7 +1968,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         .unwrap();
     assert!(moss.ceiling_enabled());
     println!("actual_production_ceiling_source_config_enabled=true");
-    let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),918);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=918 original_catalog_models={} exact=true",ground.len());
+    let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),921);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=921 original_catalog_models={} exact=true",ground.len());
     let original = std::env::current_exe()
         .unwrap()
         .parent()

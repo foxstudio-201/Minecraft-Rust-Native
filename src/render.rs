@@ -143,7 +143,8 @@ pub fn block_render_seed((x, y, z): Pos) -> i64 {
         .wrapping_add(n.wrapping_mul(11))
         >> 16
 }
-pub fn weighted_variant(p: Pos, weights: &[u32]) -> usize {
+pub fn weighted_variant(p: Pos, weights: &[u32]) -> usize { weighted_variant_state(p,weights).0 }
+fn weighted_variant_state(p:Pos,weights:&[u32])->(usize,u64){
     let bound = weights.iter().sum::<u32>();
     assert!(bound > 0 && bound <= i32::MAX as u32);
     let mut state = (block_render_seed(p) as u64 ^ 0x5deece66d) & ((1u64 << 48) - 1);
@@ -164,7 +165,7 @@ pub fn weighted_variant(p: Pos, weights: &[u32]) -> usize {
     };
     for (i, w) in weights.iter().enumerate() {
         if target < *w {
-            return i;
+            return (i,state);
         }
         target -= *w;
     }
@@ -3940,3 +3941,9 @@ fn source_grass_fern_model_offsets_fixed_selection_when_supplied() {
 
 
 
+
+#[test]fn source_rooted_dirt_weighted_positions_when_supplied(){
+    let Ok(file)=std::env::var("XYO_ROOTED_DIRT_WEIGHT_REFERENCE") else{return};use sha2::{Digest,Sha256};let raw=std::fs::read(file).unwrap();assert_eq!(format!("{:x}",Sha256::digest(&raw)),"e424a354ae5940aa8c744e72f2e0affd9ce0a9003df5cf8a4e860726829aa0bb");let mut count=[0;4];let mut rows=0;
+    for l in std::str::from_utf8(&raw).unwrap().lines(){let f=l.split('\t').collect::<Vec<_>>();assert_eq!(f.len(),8);assert_eq!(f[0],"W");let pos=(f[1].parse().unwrap(),f[2].parse().unwrap(),f[3].parse().unwrap());let seed=f[4].parse::<i64>().unwrap();assert_eq!(block_render_seed(pos),seed,"{l}");let (i,mut state)=weighted_variant_state(pos,&[1,1,1,1]);assert_eq!(weighted_variant(pos,&[1,1,1,1]),i);assert_eq!(i,f[5].parse::<usize>().unwrap(),"{l}");assert_eq!(i*90,f[6].parse::<usize>().unwrap());let mut next32=||{state=state.wrapping_mul(0x5deece66d).wrapping_add(0xb)&((1u64<<48)-1);(state>>16)as i32 as i64};let next=next32().wrapping_shl(32).wrapping_add(next32());assert_eq!(next,f[7].parse::<i64>().unwrap(),"{l}");count[i]+=1;rows+=1;}
+    assert_eq!((rows,count),(1859,[447,500,465,447]));println!("source_rooted_dirt_positional_weighted1859_original_seed_index_rotation_and_nextLong_exact=true counts={count:?}");
+}

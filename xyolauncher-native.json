@@ -3514,5 +3514,25 @@
     "limitations": [
       "Two azalea leaf species source direct lifecycle, item registry and source-derived ordinary ground model/visual controls. Source broad mip atlas and actual near/far diagnostic, not dedicated derivative cases per new species or full Java client/worldgen. Original source density compiler recursive function separated into constructor frames and latest generator feature activation is iterative, preserving original order; exact original 1MiB fresh frozen-ocean/restore and data proof, no larger stack. Azalea actual tree/rooted dirt natural generation not yet included."
     ]
+  },
+  "sourceRootedDirtHangingRootsRuntime": {
+    "checkpoint": "18.8-dev",
+    "verifiedExeSha256": "AA32EF9AD3D996C00946287880890EC75A2DEA6F0E65FAF5CB735A2ECC0A5AC2",
+    "nativeTests": 384,
+    "sourceBlockProfiles": 921,
+    "sourceGroundModels": 168,
+    "sourceHangingRootStates": 2,
+    "sourceFullFaceSupportStates": 37840,
+    "sourceUpdateCases": 156,
+    "sourceRootedDirtBoneMealCases": 117,
+    "sourcePlacementCases": 35,
+    "sourceLootCases": 12,
+    "sourceWearCases": 12,
+    "sourceRootedDirtVariantPositions": 1859,
+    "actualGroundModels": 2,
+    "runtimeProof": "normal_source_world=true diagnostic_inspection_room=true actual_right_click_dry_and_wet=true source_rooted_dirt_bonemeal_actual=true blocked_no_overwrite_no_consumption_clear_retry=true item_count_5_to_3=true bone_meal_5_to_4=true save_reopen_exact=true actual_shears_loot_and_wear_1=true wet_support_loss_water_no_drop=true inspection_glowstone=true\n",
+    "limitations": [
+      "Direct dry and wet hanging roots support, placement, rooted dirt bone meal, shears and save/reopen. Original four weighted rooted dirt cube rotations and generated hanging-root icon. Diagnostic Normal inspection room, not natural root-system generation. Ordinary source-derived ground models, not full Java client parity."
+    ]
   }
 }

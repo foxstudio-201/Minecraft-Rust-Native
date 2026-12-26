@@ -1409,6 +1409,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             fs::write(dir.join("source-survival-portrait-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
         }
         // Private isolated diagnostic only. Real gameplay death dispatch/rule creation unchanged.
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_HANGING_ROOTS_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;
+            let sky=sky_source.as_ref().ok_or("Source sky missing")?;
+            let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            let loot=loot.as_ref().ok_or("Source loot missing")?;
+            hanging_roots_visual_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
+            fs::write(dir.join("hanging-roots-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_AZALEA_SPECIES_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;
             let sky=sky_source.as_ref().ok_or("Source sky missing")?;
@@ -16655,6 +16663,7 @@ mod flower_gen;
 mod cave_vines;
 mod spore_blossom;
 mod azalea_leaf;
+mod hanging_roots;
 mod spore_particle;
 
 unsafe fn natural_noise_flowers_proof(
@@ -20154,7 +20163,7 @@ unsafe fn source_drop_fall_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:
 unsafe fn ground_catalog_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
  renderer.set_improved_transparency(false);
  let (cx,cz)=(-6072,-1480);let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.health=20.;p.motion_position=None;p.motion_velocity=None;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;w.stream(p.x,p.z,2);for dx in -20..=20{for dz in -20..=20{for y in 111..=118{w.set((cx+dx,y,cz+dz),AIR);}w.set((cx+dx,110,cz+dz),STONE);}}w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);assert_eq!(renderer.source_ground_model_count(),CATALOG.len());let mut rows=Vec::new();let mut recovered=0;let mut first=true;
- let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let berry_scope=std::env::var_os("XYO_GROUND_GLOW_BERRY_ONLY_QA").is_some();let spore_scope=std::env::var_os("XYO_GROUND_SPORE_ONLY_QA").is_some();let azalea_scope=std::env::var_os("XYO_GROUND_AZALEA_ONLY_QA").is_some();assert!((pack_scope as u8+berry_scope as u8+spore_scope as u8+azalea_scope as u8)<=1);let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else if berry_scope{vec![crate::cave_vines::BERRY_ITEM]}else if spore_scope{vec![crate::spore_blossom::ITEM]}else if azalea_scope{vec![crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
+ let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let berry_scope=std::env::var_os("XYO_GROUND_GLOW_BERRY_ONLY_QA").is_some();let spore_scope=std::env::var_os("XYO_GROUND_SPORE_ONLY_QA").is_some();let azalea_scope=std::env::var_os("XYO_GROUND_AZALEA_ONLY_QA").is_some();let roots_scope=std::env::var_os("XYO_GROUND_ROOTS_ONLY_QA").is_some();assert!((pack_scope as u8+berry_scope as u8+spore_scope as u8+azalea_scope as u8+roots_scope as u8)<=1);let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else if berry_scope{vec![crate::cave_vines::BERRY_ITEM]}else if spore_scope{vec![crate::spore_blossom::ITEM]}else if azalea_scope{vec![crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END]}else if roots_scope{vec![crate::hanging_roots::DIRT,crate::hanging_roots::ITEM]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
  renderer.set_ground_shadows(false);
  let mut camera=p;camera.motion_position=None;camera.camera_eye_override=Some(0.85);camera.x=body.pos[0]as f32+0.7;camera.y=body.pos[1]as f32;camera.z=body.pos[2]as f32+1.65;let eye=camera.eye();let target=[body.pos[0]as f32,body.pos[1]as f32+0.24,body.pos[2]as f32];let d=[target[0]-eye[0],target[1]-eye[1],target[2]-eye[2]];camera.yaw=d[0].atan2(-d[2]).to_degrees();camera.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();assert_eq!(w.get(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32),AIR);live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);let((block_light,sky_light),rgb)=renderer.source_ground_probe(&w.drops[0]).ok_or("Missing actual ground lighting")?;
  // Actual gameplay throw/settled entity, not an icon pasted into scene. Diagnostic fixed animation sample uses original source age/bob, separately recorded from actual throw age.
@@ -20518,3 +20527,29 @@ unsafe fn azalea_species_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&st
  fs::write(dir.join("native-five-leaf-species-proof.txt"),format!("normal_source_world=true diagnostic_isolated_species=true positions={positions:?} state_ids={ids:?} source_azalea_untinted=true close_camera_distance=7.5 far_camera_distance=38.5 fov=70 save_reopen_exact=true source_block_item_registry=true\n")).map_err(|e|e.to_string())?;Ok(())
 }}
 
+
+unsafe fn hanging_roots_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline,loot:&mining::Loot)->Result<(),String>{unsafe{
+ use crate::hanging_roots as roots;
+ let mut w=World::new_source(open_source_terrain(cfg,2641)?.enable_v35()?);let (x,z)=(-381*16+15,-93*16+8);
+ let mut p=w.spawn();p.x=x as f32+0.5;p.z=z as f32+0.5;p.y=110.;p.pitch=89.;p.yaw=0.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;
+ w.stream(p.x,p.z,3);for dx in -7i32..=7{for dz in -7i32..=8{for y in 108..=116{let wall=dx.abs()==7||dz==-7||dz==8||y==108||y==116;w.set((x+dx,y,z+dz),if wall{STONE}else{AIR});}}}
+ for dx in [-3,0,3]{assert!(w.set((x+dx,114,z),roots::DIRT));}
+ for dx in [-5,5]{w.set((x+dx,112,z-3),GLOWSTONE);}
+ p.set_inventory_stack(27,ItemStack::new(roots::ITEM,5));p.set_inventory_stack(28,ItemStack::new(crate::lichen_interactions::BONE_MEAL,5));p.set_inventory_stack(29,ItemStack::new(WATER_BUCKET,1));p.set_inventory_stack(30,ItemStack::new(crate::lichen::SHEARS,1));p.selected=0;
+ assert!(w.interact_item(&mut p,true));assert_eq!(w.get(x,113,z),roots::DRY);assert_eq!(p.inventory_stack(27).count,4);
+ p.x=(x-3)as f32+0.5;p.z=z as f32+3.5;p.y=112.88;p.pitch=0.;p.selected=1;assert!(w.set((x-3,113,z),STONE));assert_eq!(w.hit(p.eye(),p.direction(),4.5).unwrap().block,(x-3,114,z));assert!(!w.interact_item(&mut p,true));assert_eq!(w.get(x-3,113,z),STONE);assert_eq!(p.inventory_stack(28).count,5);assert!(w.set((x-3,113,z),AIR));assert_eq!(w.hit(p.eye(),p.direction(),4.5).unwrap().block,(x-3,114,z));assert!(w.interact_item(&mut p,true));assert_eq!(w.get(x-3,113,z),roots::DRY);assert_eq!(p.inventory_stack(28).count,4);p.z=z as f32+0.5;p.y=110.;p.pitch=89.;
+ p.x=(x+3)as f32+0.5;p.selected=0;assert!(w.set((x+3,113,z),WATER_START));assert!(w.interact_item(&mut p,true));assert_eq!(w.get(x+3,113,z),roots::WET);assert_eq!(p.inventory_stack(27).count,3);
+ // Real source root shape and held-item icon, no fake geometry; inspection glowstone is explicit.
+ p.x=x as f32+0.5;p.z=z as f32+6.;p.y=110.7;p.pitch=14.;p.yaw=0.;
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-hanging-roots-placed.bmp"),1280,720).map_err(|e|e.to_string())?;
+ let save=dir.join("hanging-roots-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,mut p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,3);
+ assert_eq!(w.get(x,113,z),roots::DRY);assert_eq!(w.get(x-3,113,z),roots::DRY);assert_eq!(w.get(x+3,113,z),roots::WET);assert_eq!(p.inventory_stack(27).count,3);assert_eq!(p.inventory_stack(28).count,4);
+ live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-hanging-roots-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+ let eye=(p.x,p.y,p.z,p.pitch,p.yaw);
+ p.x=x as f32+0.5;p.z=z as f32+0.5;p.y=110.;p.pitch=89.;p.yaw=0.;p.selected=3;
+ let mut mining=mining::Controller::default();for _ in 0..5{if mining.tick(&mut w,&mut p,true,loot){break}}
+ assert_eq!(w.get(x,113,z),AIR);assert_eq!(p.inventory_stack(30).damage,1);assert!(w.drops.iter().any(|d| d.stack==ItemStack::new(roots::ITEM,1)));
+ let before=w.drops.len();assert!(w.set((x+3,114,z),AIR));assert_eq!(w.get(x+3,113,z),WATER_START);assert_eq!(w.drops.len(),before);
+ (p.x,p.y,p.z,p.pitch,p.yaw)=eye;live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-hanging-roots-shear-support-removal.bmp"),1280,720).map_err(|e|e.to_string())?;
+ fs::write(dir.join("native-hanging-roots-proof.txt"),"normal_source_world=true diagnostic_inspection_room=true actual_right_click_dry_and_wet=true source_rooted_dirt_bonemeal_actual=true blocked_no_overwrite_no_consumption_clear_retry=true item_count_5_to_3=true bone_meal_5_to_4=true save_reopen_exact=true actual_shears_loot_and_wear_1=true wet_support_loss_water_no_drop=true inspection_glowstone=true\n").map_err(|e|e.to_string())?;Ok(())
+}}
