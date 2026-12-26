@@ -550,7 +550,7 @@ impl PreparedFluid {
         }
     }
 }
-struct GroundGpuItem {quads:Vec<ModelQuad>,texture_ids:Vec<u32>,tints:Vec<[u8;3]>,alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,bounds:([f32;3],[f32;3]),seed:u64}
+pub(crate) struct GroundGpuItem {pub(crate) quads:Vec<ModelQuad>,pub(crate) texture_ids:Vec<u32>,pub(crate) tints:Vec<[u8;3]>,pub(crate) alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,pub(crate) held:[crate::item_transform::Transform;2],bounds:([f32;3],[f32;3]),seed:u64}
 struct SporeVisuals {
     runtime: std::cell::RefCell<crate::spore_particle::Runtime>,
     sprites: [Vec<u32>; 2],
@@ -589,6 +589,9 @@ pub struct Renderer {
     cracks: Option<[u32; 10]>,
     crack_stage: Option<(Pos, u8)>,
     ground_models:BTreeMap<NativeId,GroundGpuItem>,
+    portrait:Option<(crate::portrait_gl::Portrait,bool)>,
+    portrait_motion:crate::portrait_motion::PortraitMotion,
+    portrait_prior_shift:bool,
     ground_shadow:Option<(u32,crate::fog_gl::CoreProgram,crate::shadow_support::ShadowProfiles)>,
     ground_shadows_enabled:bool,
     ground_animated:Vec<(u32,std::sync::Arc<crate::fluid::Animation>)>,
@@ -767,6 +770,9 @@ impl Renderer {
                 crack_stage: None,
                 stack_font: None,
                 ground_models:BTreeMap::new(),
+                portrait:None,
+                portrait_motion:Default::default(),
+                portrait_prior_shift:false,
                 ground_shadow:None,
                 ground_shadows_enabled:true,
                 ground_animated:Vec::new(),
@@ -1620,7 +1626,7 @@ impl Renderer {
     }
 
     pub unsafe fn load_ground_catalog(&mut self,assets:BTreeMap<NativeId,assets::GroundItemAsset>)->Result<(),String>{unsafe{
-        let mut cache=BTreeMap::<String,u32>::new();for (id,item) in assets{let mut texture_ids=Vec::new();for tex in item.textures{let texture=if let Some(&t)=cache.get(&tex.path){t}else{let t=upload(&tex.image);glBindTexture(GL_TEXTURE_2D,t);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812f);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812f);if let Some(a)=tex.animation{self.ground_animated.push((t,a));}cache.insert(tex.path,t);t};texture_ids.push(texture);}self.ground_models.insert(id,GroundGpuItem{quads:item.quads,texture_ids,tints:item.tints,alpha:item.alpha,transform:item.transform,bounds:item.bounds,seed:item.seed});}
+        let mut cache=BTreeMap::<String,u32>::new();for (id,item) in assets{let mut texture_ids=Vec::new();for tex in item.textures{let texture=if let Some(&t)=cache.get(&tex.path){t}else{let t=upload(&tex.image);glBindTexture(GL_TEXTURE_2D,t);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812f);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812f);if let Some(a)=tex.animation{self.ground_animated.push((t,a));}cache.insert(tex.path,t);t};texture_ids.push(texture);}self.ground_models.insert(id,GroundGpuItem{quads:item.quads,texture_ids,tints:item.tints,alpha:item.alpha,transform:item.transform,held:item.held,bounds:item.bounds,seed:item.seed});}
         if self.ground_models.len()!=CATALOG.len(){return Err("Original source ground model GPU catalog incomplete".into())}glBindTexture(GL_TEXTURE_2D,self.tex);Ok(())
     }}
     /// Original source geometry and one render phase. One source atlas RenderType groups
@@ -3036,6 +3042,14 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             glEnable(GL_DEPTH_TEST);
         }
     }
+    pub(crate) unsafe fn load_local_portrait(&mut self,image:&crate::profile_skin::BuiltinSkin,source:crate::profile_skin::SourceSkin)->Result<(),String>{unsafe{if self.portrait.is_some(){return Err("Duplicate source portrait".into())}self.portrait=Some((crate::portrait_gl::Portrait::new_selected_image(image,source)?,source.slim));Ok(())}}
+    pub(crate) fn portrait_reset(&mut self){self.portrait_motion=Default::default();self.portrait_prior_shift=false;}
+    pub(crate) fn portrait_set_motion(&mut self,state:crate::portrait_motion::PortraitMotion){self.portrait_motion=state;}
+    pub(crate) fn portrait_motion_state(&self)->crate::portrait_motion::PortraitMotion{self.portrait_motion}
+    pub(crate) fn portrait_tick_begin(&mut self,w:&World,p:&Player,current_shift:bool){if self.portrait.is_none(){return}let pos=p.physical_position();let medium=crate::travel::immersion_pose(w,pos,p.motion_velocity.unwrap_or([0.;3]),p.pose);let crouching=!p.swimming&&crate::collision::pose_fits(w,pos,PlayerPose::Crouching)&&(self.portrait_prior_shift||!crate::collision::pose_fits(w,pos,PlayerPose::Standing));self.portrait_motion.begin_tick(p.pose,medium.water,crouching);self.portrait_prior_shift=current_shift;}
+    pub(crate) fn portrait_tick_end(&mut self,before:[f64;3],after:[f64;3],alive:bool){if self.portrait.is_some(){self.portrait_motion.end_tick(before,after,alive,false);}}
+    pub(crate) unsafe fn portrait_gpu_proof(&self,builtin:&crate::profile_skin::BuiltinSkin,profile:crate::profile_skin::SourceSkin)->Result<String,String>{unsafe{self.portrait.as_ref().ok_or("Missing actual source portrait")?.0.verify_selected_gpu(builtin,profile)}}
+    pub(crate) unsafe fn portrait_raw_rgba(&self)->Option<(i32,i32,Vec<u8>)>{unsafe{self.portrait.as_ref()?.0.rgba()}}
     pub unsafe fn draw_survival_inventory(
         &self,
         p: &Player,
@@ -3043,10 +3057,10 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
         height: i32,
         mouse: (i32, i32),
         result: ItemStack,
-    ) {
+    ) -> Result<(),String> {
         unsafe {
             let Some(h) = &self.hud else {
-                return;
+                return Ok(());
             };
             let (gw, gh) = gui_dimensions(width, height);
             let (left, top) = survival_origin(gw, gh);
@@ -3080,6 +3094,18 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                 glVertex2f(left as f32 + x, top as f32 + y);
             }
             glEnd();
+            // Source InventoryScreen portrait, after original background and before item slots.
+            let (portrait,slim)=self.portrait.as_ref().ok_or("Missing original local player portrait")?;
+            let main=p.inventory_stack(27+p.selected);
+            let get_model=|st:ItemStack|->Result<Option<&GroundGpuItem>,String>{if st.id==AIR||st.count==0{Ok(None)}else{self.ground_models.get(&st.id).map(Some).ok_or_else(||format!("Missing actual source held item {}",st.id))}};
+            let models=[get_model(main)?,get_model(p.offhand)?];
+            let mut scale=1u32;while width/(scale as i32+1)>=320&&height/(scale as i32+1)>=240{scale+=1;}
+            let pmx=(mx-left)as f32;
+            let pmy=(my-top)as f32;
+            // Fixed source widget partial=1; transient local pose/age, not world game time.
+            let anim=self.portrait_motion.sample(p.pose,1.,0);
+            let tex=portrait.render_dynamic(*slim,(pmx,pmy),p.pose.height(),p.pose.eye(),anim,scale,models,!self.improved_transparency)?;
+            portrait.composite(tex,left+26,top+8);
             for (i, slot) in [5, 6, 7, 8, 45].into_iter().enumerate() {
                 if slot == 45 && p.offhand.id != AIR {
                     continue;
@@ -3125,6 +3151,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             glDisable(GL_BLEND);
             glDisable(GL_TEXTURE_2D);
             glEnable(GL_DEPTH_TEST);
+            Ok(())
         }
     }
     pub unsafe fn draw_inventory_page(&self, p: &Player, width: i32, height: i32, row: usize) {
@@ -3241,8 +3268,10 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             fs::write(path, bmp)
         }
     }
-    pub unsafe fn dispose(&self) {
+    pub unsafe fn dispose(&mut self) {
         unsafe {
+            // Delete PIP FBO/skin while the actual GL context is still current.
+            self.portrait.take();
             if let Some((tex,_,_))=&self.ground_shadow{glDeleteTextures(1,tex);}
             glDeleteTextures(1, &self.tex);
             if self.leaf_tex != 0 {
@@ -3902,4 +3931,12 @@ fn source_grass_fern_model_offsets_fixed_selection_when_supplied() {
     assert_eq!((n, checked), (1200, 1200));
     println!("source_grass_fern_model_offsets1200_fixed_selection_empty_collision_exact=true");
 }
+
+
+
+
+
+
+
+
 

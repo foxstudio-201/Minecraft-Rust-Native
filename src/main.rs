@@ -16,6 +16,9 @@ mod drops;
 mod death_source;
 mod death_rule;
 mod death_camera;
+mod portrait_geometry;
+mod portrait_motion;mod portrait_gl;mod profile_skin;
+#[cfg(test)]mod portrait_held_models_proof;
 mod void_source;
 mod environment;
 mod falling;
@@ -116,6 +119,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
 }
 struct Launch {
     player_name: String,
+    local_visual_skin: crate::profile_skin::SourceSkin,
     world: PathBuf,
     seed: u64,
     proof: Option<PathBuf>,
@@ -202,6 +206,7 @@ struct Launch {
 fn launch_args() -> Result<Launch, String> {
     let mut it = env::args().skip(1);
     let mut launcher = false;
+    let mut supplied_visual_uuid: Option<String>=None;
     let mut player_name=format!("Player{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()%1000);
     let mut world = None;
     let mut proof = None;
@@ -307,6 +312,7 @@ fn launch_args() -> Result<Launch, String> {
                     it.next().ok_or("Missing Iris oracle directory")?,
                 ))
             }
+            "--uuid" => { supplied_visual_uuid=Some(it.next().ok_or("Missing visual profile UUID")?); },
             "--username" => {player_name=it.next().ok_or("Missing local player name")?;if player_name.is_empty()||player_name.chars().count()>64||player_name.chars().any(char::is_control){return Err("Invalid local player name".into())}},
             "--world" => world = Some(PathBuf::from(it.next().ok_or("Missing --world path")?)),
             "--seed" => {
@@ -623,6 +629,7 @@ fn launch_args() -> Result<Launch, String> {
         return Err("The launcher world path must be absolute.".into());
     }
     Ok(Launch {
+        local_visual_skin: crate::profile_skin::source_skin(crate::profile_skin::local_visual_uuid(&player_name,supplied_visual_uuid.as_deref())),
         player_name,
         world,
         seed,
@@ -796,7 +803,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut smelt_recipes = None;
         let mut loot = None;
         let mut flat_items = None;
-        let mut ground_items=None;let mut ground_shadow=None;
+        let mut ground_items=None;let mut ground_shadow=None;let mut local_portrait_skin=None;
         let mut stack_font = None;
         let mut spore_assets = None;
         let mut crack_images: Option<[assets::Image; 10]> = None;
@@ -816,7 +823,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             smelt_recipes = Some(furnace::Recipes::load(&mut reference)?);
             loot = Some(mining::Loot::load(&mut reference));
             flat_items = Some(flat::load(&mut reference)?);
-            ground_items=Some(assets::load_ground_catalog(&mut reference)?);ground_shadow=Some(assets::png(reference.read("assets/minecraft/textures/misc/shadow.png")?)?);
+            ground_items=Some(assets::load_ground_catalog(&mut reference)?);local_portrait_skin=Some(cfg.local_visual_skin.load_builtin(&mut reference)?);ground_shadow=Some(assets::png(reference.read("assets/minecraft/textures/misc/shadow.png")?)?);
             stack_font = Some(startup::Font::load(&mut reference)?);
             spore_assets = Some(spore_particle::Assets::load(&mut reference)?);
             crack_images = Some(
@@ -913,7 +920,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             atlas
         };
         let mut renderer = Renderer::new(atlas);
-        if let Some(items)=ground_items{renderer.load_ground_catalog(items)?;}if let Some(shadow)=ground_shadow{renderer.load_ground_shadow(shadow)?;}
+        if let Some(items)=ground_items{renderer.load_ground_catalog(items)?;}if let Some(image)=local_portrait_skin.as_ref(){renderer.load_local_portrait(image,cfg.local_visual_skin)?;if let Some(dir)=cfg.proof.as_ref(){fs::write(dir.join("native-portrait-skin-gpu-proof.txt"),renderer.portrait_gpu_proof(image,cfg.local_visual_skin)?).map_err(|e|e.to_string())?;}}if let Some(shadow)=ground_shadow{renderer.load_ground_shadow(shadow)?;}
         renderer.set_fluid_visuals(fluid_visuals);
         renderer.set_stack_font(stack_font);
         if let Some(a) = spore_assets {
@@ -1392,6 +1399,14 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir) = cfg.proof.as_ref().filter(|_| std::env::var_os("XYO_SOURCE_DROP_FALL_ONLY_QA").is_some()) {
             source_drop_fall_runtime_proof(&cfg,&mut renderer,dir,env_source.as_ref().ok_or("Missing environment")?,sky_source.as_ref().ok_or("Missing sky")?,moon_source.as_ref().ok_or("Missing moon")?)?;
             fs::write(dir.join("drop-fall-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_SOURCE_PORTRAIT_PACK_ONLY_QA").is_some()){
+            source_portrait_pack_runtime_proof(&cfg,&mut renderer,dir,startup_ui.as_ref().ok_or("Source inventory GUI missing")?,env_source.as_ref().ok_or("Source environment missing")?,sky_source.as_ref().ok_or("Source sky missing")?,moon_source.as_ref().ok_or("Source moon missing")?)?;
+            fs::write(dir.join("source-portrait-pack-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_SOURCE_SURVIVAL_PORTRAIT_ONLY_QA").is_some()){
+            source_survival_portrait_runtime_proof(hwnd,&cfg,&mut renderer,dir,startup_ui.as_ref().ok_or("Source inventory GUI missing")?,env_source.as_ref().ok_or("Source environment missing")?,sky_source.as_ref().ok_or("Source sky missing")?,moon_source.as_ref().ok_or("Source moon missing")?)?;
+            fs::write(dir.join("source-survival-portrait-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
         }
         // Private isolated diagnostic only. Real gameplay death dispatch/rule creation unchanged.
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_GROUPED_V35_ONLY_QA").is_some()){
@@ -1955,6 +1970,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         }
 
         'session: loop {
+          renderer.portrait_reset();
             let mut return_title = false;
             if let Some(ui) = startup_ui.as_ref() {
                 ui.loading(1280, 720, 1.);
@@ -5013,7 +5029,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (0, 0),
                         world::ItemStack::EMPTY,
-                    );
+                    )?;
                     Renderer::capture(&dir.join("native-stone-pickaxe-durability.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
                     fs::write(dir.join("native-stone-tool-proof.txt"),format!("{report}extended_wood:\n{extra}live_deepslate_drop_supported=true\nstone_recipe=true\nstone_mining_ticks={ticks}\niron_block_ticks={iron_ticks}\nsource_component_and_block_save_reopen=true\n")).map_err(|e|e.to_string())?;
@@ -5122,7 +5138,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (0, 0),
                         world::ItemStack::EMPTY,
-                    );
+                    )?;
 
                     Renderer::capture(&dir.join("native-wood-pickaxe-durability.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
@@ -5719,7 +5735,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (0, 0),
                         recipes.result(&actor.crafting),
-                    );
+                    )?;
                     ui.draw_survival_text(
                         &actor,
                         1280,
@@ -5742,7 +5758,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (0, 0),
                         recipes.result(&actor.crafting),
-                    );
+                    )?;
                     ui.draw_survival_text(
                         &actor,
                         1280,
@@ -5763,7 +5779,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (0, 0),
                         recipes.result(&actor.crafting),
-                    );
+                    )?;
                     ui.draw_survival_text(
                         &actor,
                         1280,
@@ -5842,7 +5858,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (0, 0),
                         world::ItemStack::EMPTY,
-                    );
+                    )?;
                     ui.draw_survival_text(&actor, 1280, 720, (0, 0), world::ItemStack::EMPTY);
                     Renderer::capture(&dir.join("native-offhand-inventory.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
@@ -5862,7 +5878,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (0, 0),
                         world::ItemStack::EMPTY,
-                    );
+                    )?;
                     ui.draw_survival_text(&actor, 1280, 720, (0, 0), world::ItemStack::EMPTY);
                     Renderer::capture(&dir.join("native-offhand-quick-move.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
@@ -5895,7 +5911,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (0, 0),
                         world::ItemStack::EMPTY,
-                    );
+                    )?;
                     ui.draw_survival_text(&actor, 1280, 720, (0, 0), world::ItemStack::EMPTY);
                     Renderer::capture(&dir.join("native-survival-inventory.bmp"), 1280, 720)
                         .map_err(|e| e.to_string())?;
@@ -5939,7 +5955,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (0, 0),
                         world::ItemStack::EMPTY,
-                    );
+                    )?;
                     ui.draw_survival_text(&actor2, 1280, 720, (0, 0), world::ItemStack::EMPTY);
                     Renderer::capture(
                         &dir.join("native-survival-inventory-reopened.bmp"),
@@ -5955,7 +5971,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         720,
                         (660, 350),
                         world::ItemStack::EMPTY,
-                    );
+                    )?;
                     ui.draw_survival_text(&actor2, 1280, 720, (660, 350), world::ItemStack::EMPTY);
                     Renderer::capture(
                         &dir.join("native-survival-inventory-carried.bmp"),
@@ -8943,7 +8959,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                     break 'game;
                                 }
                                 startup::DeathAction::Respawn => {
-                                    if !w.respawn_player_runtime(&mut p)? {return Err("Invalid explicit death phase at respawn".into());}
+                                    if !w.respawn_player_runtime(&mut p)? {return Err("Invalid explicit death phase at respawn".into());}renderer.portrait_reset();
                                     food_use=travel::FoodUse::default();
                                     mining_control=mining::Controller::default();
                                     previous_player_position = p.physical_position();
@@ -9277,10 +9293,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut center);
                         let mut mouse = POINT::default();
                         GetCursorPos(&mut mouse);
-                        let (dx, dy) = options
-                            .mouse_delta((mouse.x - center.x) as f64, (mouse.y - center.y) as f64);
-                        p.yaw = (p.yaw + dx).rem_euclid(360.0);
-                        p.pitch = (p.pitch - dy).clamp(-89.0, 89.0);
+                        apply_captured_look(&mut p,options,(mouse.x-center.x)as f64,(mouse.y-center.y)as f64,newly_captured);
                         SetCursorPos(center.x, center.y);
                         // Input is sampled below for every 20Hz world tick, not every render frame.
                         for i in 0..HOTBAR.len() {
@@ -9344,6 +9357,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             } else {
                                 0.
                             };
+                            renderer.portrait_tick_begin(&w,&p,active&&down(VK_SHIFT as i32));
                             w.gameplay_travel_tick(
                                 &mut p,
                                 f,
@@ -9353,6 +9367,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 active && down(VK_SHIFT as i32),
                                 true,
                             );
+                            renderer.portrait_tick_end(previous_player_position,p.physical_position(),p.health>0.);
                             camera_eye_old = camera_eye;
                             camera_eye += (p.pose.eye() - camera_eye) * 0.5;
                             if !r { berry_block_interaction=false; }
@@ -9531,7 +9546,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                         .as_ref()
                                         .map(|r| r.result(&p.crafting))
                                         .unwrap_or(world::ItemStack::EMPTY),
-                                );
+                                )?;
                                 if let Some(ui) = startup_ui.as_ref() {
                                     ui.draw_survival_text(
                                         &p,
@@ -10612,7 +10627,7 @@ unsafe fn underground_mining_proof(
             assert!((0..=35).any(|i| player.inventory_stack(i).id == item));
             renderer.sync(&mut reopened, &player);
             renderer.draw(&reopened, &player, 1280, 720);
-            renderer.draw_survival_inventory(&player, 1280, 720, (0, 0), ItemStack::EMPTY);
+            renderer.draw_survival_inventory(&player, 1280, 720, (0, 0), ItemStack::EMPTY)?;
             Renderer::capture(
                 &dir.join(format!("native-mining-{label}-picked-inventory.bmp")),
                 1280,
@@ -14855,7 +14870,7 @@ unsafe fn sapling_world_proof(
         renderer.draw(&w, &p, 1280, 720);
         Renderer::capture(&dir.join("native-sapling-before-bonemeal.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
-        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
+        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY)?;
         ui.draw_survival_text(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
         Renderer::capture(&dir.join("native-sapling-inventory-before.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
@@ -14868,7 +14883,7 @@ unsafe fn sapling_world_proof(
             720,
         )
         .map_err(|e| e.to_string())?;
-        renderer.draw_survival_inventory(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY);
+        renderer.draw_survival_inventory(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY)?;
         ui.draw_survival_text(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY);
         Renderer::capture(
             &dir.join("native-sapling-inventory-before-baseline-one.bmp"),
@@ -14925,7 +14940,7 @@ unsafe fn sapling_world_proof(
         renderer.draw(&w, &p, 1280, 720);
         Renderer::capture(&dir.join("native-sapling-after-bonemeal.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
-        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
+        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY)?;
         ui.draw_survival_text(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
         Renderer::capture(&dir.join("native-sapling-inventory-after.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
@@ -14938,7 +14953,7 @@ unsafe fn sapling_world_proof(
             720,
         )
         .map_err(|e| e.to_string())?;
-        renderer.draw_survival_inventory(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY);
+        renderer.draw_survival_inventory(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY)?;
         ui.draw_survival_text(&baseline, 1280, 720, (0, 0), ItemStack::EMPTY);
         Renderer::capture(
             &dir.join("native-sapling-inventory-after-baseline-one.bmp"),
@@ -19134,7 +19149,7 @@ unsafe fn fresh_survival_inventory_runtime_proof(
         renderer.draw(&w, &p, 1280, 720);
         Renderer::capture(&dir.join("native-fresh-survival-hotbar.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
-        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
+        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY)?;
         ui.draw_survival_text(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
         Renderer::capture(&dir.join("native-fresh-survival-inventory.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
@@ -19172,7 +19187,7 @@ unsafe fn fresh_survival_inventory_runtime_proof(
         live.refresh(renderer, &mut w, &r, env, sky, moon)?;
         renderer.sync(&mut w, &r);
         renderer.draw(&w, &r, 1280, 720);
-        renderer.draw_survival_inventory(&r, 1280, 720, (0, 0), ItemStack::EMPTY);
+        renderer.draw_survival_inventory(&r, 1280, 720, (0, 0), ItemStack::EMPTY)?;
         ui.draw_survival_text(&r, 1280, 720, (0, 0), ItemStack::EMPTY);
         Renderer::capture(
             &dir.join("native-existing-survival-preserved.bmp"),
@@ -19598,7 +19613,7 @@ unsafe fn cave_vine_world_proof(
         renderer.draw(&w, &p, 1280, 720);
         Renderer::capture(&dir.join("native-cave-vine-ripe-room.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
-        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY);
+        renderer.draw_survival_inventory(&p, 1280, 720, (0, 0), ItemStack::EMPTY)?;
         Renderer::capture(&dir.join("native-cave-vine-berry-inventory.bmp"), 1280, 720)
             .map_err(|e| e.to_string())?;
         p.x = x as f32 + 0.5;
@@ -20437,4 +20452,37 @@ unsafe fn natural_classic_vine_proof(
  let cell=(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32);let mut options=Vec::new();for x in -3i32..=3{for y in -2i32..=2{for z in -3i32..=3{let pos=(cell.0+x,cell.1+y,cell.2+z);let a=[pos.0 as f32+0.5-eye[0],pos.1 as f32+0.5-eye[1],pos.2 as f32+0.5-eye[2]];if a.iter().zip(d).map(|(a,b)|a*b).sum::<f32>()< -2.&&x.abs()+y.abs()+z.abs()>=2&&w.get(pos.0,pos.1,pos.2)==AIR&&!targets.contains(&pos)&&!targets.iter().any(|&(x,y,z)|pos==(x,y+1,z)){options.push((pos,(pos.0-target.0).abs()+(pos.1-target.1).abs()+(pos.2-target.2).abs()));}}}}options.sort_by_key(|e|(e.1,e.0));let inspection=options.first().map(|e|e.0);if let Some(pos)=inspection{assert!(w.set(pos,GLOWSTONE));for &(x,y,z) in &targets{assert_eq!(w.get(x,y,z),expected);assert!(crate::decorators::source_sturdy_face_checked(w.get(x,y+1,z),1)?);}live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-classic-vine-inspection-lit.bmp"),1280,720).map_err(|e|e.to_string())?;}
  fs::write(dir.join("native-classic-vine-natural-proof.txt"),format!("normal_source_world=true worldgen_version=v35 source_seed=2641 stage9_index=36 source_targets={targets:?} target={target:?} vine_mask=2 source_natural_unmodified_frame=true camera_body_pose_fits=true camera={eye:?} natural_light={levels:?} save_reopen_exact=true inspection_glowstone_behind_camera_only={inspection:?}\n")).map_err(|e|e.to_string())?;Ok(())
 }}
+
+
+
+
+
+
+
+unsafe fn source_survival_portrait_runtime_proof(hwnd:windows_sys::Win32::Foundation::HWND,cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,ui:&startup::StartupUi,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use crate::portrait_motion::PortraitMotion;
+ let mut w=new_normal_world(cfg,2641)?;let base=w.spawn_survival();assert!(base.hotbar.iter().all(|&x|x==AIR));assert_eq!(base.offhand,ItemStack::EMPTY);w.stream(base.x,base.z,2);w.clock.total=6000;renderer.set_improved_transparency(false);let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);live.refresh(renderer,&mut w,&base,env,sky,moon)?;renderer.sync(&mut w,&base);
+ let (gw,gh)=render::gui_dimensions(1280,720);let left=(gw-176)/2;let top=(gh-166)/2;let physical_mouse=|mx:i32,my:i32|(((left+mx)*1280+gw-1)/gw,((top+my)*720+gh-1)/gh);
+ let capture=|renderer:&mut Renderer,w:&World,actor:&Player,label:&str,mouse:(i32,i32)|->Result<(),String>{let mouse=physical_mouse(mouse.0,mouse.1);renderer.draw(w,actor,1280,720);renderer.draw_survival_inventory(actor,1280,720,mouse,ItemStack::EMPTY)?;ui.draw_survival_text(actor,1280,720,mouse,ItemStack::EMPTY);Renderer::capture(&dir.join(format!("native-portrait-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;let (width,height,rgba)=renderer.portrait_raw_rgba().ok_or("Missing actual source PIP FBO")?;assert_eq!((width,height),(147,210));assert_eq!(rgba.len(),147*210*4);let alpha=rgba.chunks_exact(4).filter(|p|p[3]>0).count();assert!(alpha>1000&&alpha<147*210);fs::write(dir.join(format!("native-portrait-{label}.rgba")),rgba).map_err(|e|e.to_string())?;Ok(())};
+ let add=if cfg.local_visual_skin.slim{81}else{0};let mut rows=Vec::new();for (case,pose,age,mouse,swim,walk,speed) in [(0,PlayerPose::Standing,1,(20,8),0.,0.,0.),(13,PlayerPose::Standing,11,(50,43),0.,0.,0.),(29,PlayerPose::Crouching,1,(20,78),0.,0.,0.),(67,PlayerPose::Swimming,11,(50,43),1.,10.,0.6),(80,PlayerPose::Swimming,81,(80,78),1.,10.,0.6)]{let mut p=base;p.pose=pose;p.swimming=pose==PlayerPose::Swimming;renderer.portrait_set_motion(PortraitMotion{tick_count:age-1,walk_speed_old:speed,walk_speed:speed,walk_position_raw:walk,swim_old:swim,swim,in_water:false,crouching:pose==PlayerPose::Crouching});capture(renderer,&w,&p,&format!("source-case-{}",case+add),mouse)?;rows.push(format!("source\t{}\t{}\t{}\t{}\t{}\t{}\t{}",case+add,cfg.local_visual_skin.index,pose.name(),age,mouse.0,mouse.1,0));}
+ // Independent original ItemInHandLayer dynamic held fixture; supplied diagnostic states, actual inventory path.
+ let offset=if cfg.local_visual_skin.slim{48}else{0};let mut held_rows=Vec::new();for (case,pose,age,combo,water) in [(1,PlayerPose::Standing,1,1,false),(6,PlayerPose::Standing,11,2,false),(13,PlayerPose::Crouching,1,1,false),(19,PlayerPose::Crouching,11,3,false),(29,PlayerPose::Swimming,1,1,true),(34,PlayerPose::Swimming,11,2,false),(39,PlayerPose::Swimming,11,3,true),(41,PlayerPose::Swimming,81,1,false),(45,PlayerPose::Swimming,81,1,true)]{let ids=match combo{1=>[crate::ice_block::ITEM,PLANK],2=>[IRON_PICKAXE,APPLE],3=>[crate::cave_vines::BERRY_ITEM,crate::spore_blossom::ITEM],_=>unreachable!()};let mut p=base;p.pose=pose;p.swimming=pose==PlayerPose::Swimming;p.set_inventory_stack(27,ItemStack::new(ids[0],1));p.offhand=ItemStack::new(ids[1],1);p.selected=0;let swim=if pose==PlayerPose::Swimming{1.}else{0.};let walk=if swim>0.{10.}else{0.};let speed=if swim>0.{0.6}else{0.};renderer.portrait_set_motion(PortraitMotion{tick_count:age-1,walk_speed_old:speed,walk_speed:speed,walk_position_raw:walk,swim_old:swim,swim,in_water:water,crouching:pose==PlayerPose::Crouching});capture(renderer,&w,&p,&format!("held-case-{}",case+offset),(50,43))?;held_rows.push(format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",case+offset,cfg.local_visual_skin.index,pose.name(),age,combo,water,ids[0],ids[1]));}assert_eq!(held_rows.len(),9);fs::write(dir.join("native-portrait-held-cases.tsv"),held_rows.join("\n")).map_err(|e|e.to_string())?;
+ // Actual owned QA window resize checks: identical logical cursor offset, source scale 3 -> 2 -> 3.
+ let resize_owned=|w:i32,h:i32|->Result<(),String>{let mut outer=RECT::default();let mut client=RECT::default();if GetWindowRect(hwnd,&mut outer)==0||GetClientRect(hwnd,&mut client)==0{return Err("Own QA window size unavailable".into())}let frame_w=(outer.right-outer.left)-(client.right-client.left);let frame_h=(outer.bottom-outer.top)-(client.bottom-client.top);if SetWindowPos(hwnd,null_mut(),0,0,w+frame_w,h+frame_h,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE)==0{return Err("Own QA window resize failed".into())}let mut got=RECT::default();if GetClientRect(hwnd,&mut got)==0||(got.right-got.left,got.bottom-got.top)!=(w,h){return Err("Own QA client size mismatch".into())}Ok(())};
+ let mut camera=base;camera.yaw=73.;camera.pitch=-29.;let aim=(camera.yaw,camera.pitch);renderer.portrait_set_motion(PortraitMotion{tick_count:10,..PortraitMotion::default()});let mut first_rgba=Vec::new();let mut scale_rows=Vec::new();for(label,ww,hh,scale)in [("1280x720-a",1280,720,3),("800x480",800,480,2),("1280x720-b",1280,720,3)]{resize_owned(ww,hh)?;let(gw,gh)=render::gui_dimensions(ww,hh);let left=(gw-176)/2;let top=(gh-166)/2;let mouse=(((left+50)*ww+gw-1)/gw,((top+43)*hh+gh-1)/gh);renderer.draw(&w,&camera,ww,hh);renderer.draw_survival_inventory(&camera,ww,hh,mouse,ItemStack::EMPTY)?;ui.draw_survival_text(&camera,ww,hh,mouse,ItemStack::EMPTY);Renderer::capture(&dir.join(format!("native-portrait-resize-{label}.bmp")),ww,hh).map_err(|e|e.to_string())?;let(pw,ph,rgba)=renderer.portrait_raw_rgba().ok_or("Missing resized source framebuffer")?;assert_eq!((pw,ph),(49*scale,70*scale));if label=="1280x720-a"{first_rgba=rgba.clone();}if label=="1280x720-b"{assert_eq!(rgba,first_rgba);}fs::write(dir.join(format!("native-portrait-resize-{label}.rgba")),rgba).map_err(|e|e.to_string())?;assert_eq!((camera.yaw,camera.pitch),aim);scale_rows.push(format!("{label}\t{ww}\t{hh}\t{gw}\t{gh}\t{scale}\t50\t43\t{mouse:?}\t{pw}\t{ph}"));}
+ // Shared live camera recapture path ignores first stale cursor movement as original MouseHandler.grabMouse does.
+ apply_captured_look(&mut camera,startup::NativeOptions::default(),123.,-87.,true);assert_eq!((camera.yaw,camera.pitch),aim);renderer.draw(&w,&camera,1280,720);Renderer::capture(&dir.join("native-portrait-inventory-closed-camera.bmp"),1280,720).map_err(|e|e.to_string())?;apply_captured_look(&mut camera,startup::NativeOptions::default(),12.,-8.,false);assert_ne!((camera.yaw,camera.pitch),aim);fs::write(dir.join("native-portrait-resize-proof.tsv"),scale_rows.join("\n")).map_err(|e|e.to_string())?;
+ // Separate actual isolated Normal gameplay movement witness; diagnostic floor/pool are not natural terrain.
+ let mut p=base;p.x=-6078.5;p.y=111.;p.z=-1475.5;p.motion_position=None;p.motion_velocity=Some([0.,-0.08*0.98f32 as f64,0.]);p.grounded=true;p.pose=PlayerPose::Standing;p.swimming=false;p.yaw=0.;p.pitch=0.;w.stream(p.x,p.z,2);for x in -6086..=-6065{for z in -1487..=-1465{w.set((x,110,z),STONE);for y in 111..=114{w.set((x,y,z),AIR);}}}renderer.portrait_reset();let mut movement=Vec::new();
+ for t in 1..=20{let before=p.physical_position();let shift=(6..=10).contains(&t);let forward=if t<=5||(16..=18).contains(&t){1.}else{0.};renderer.portrait_tick_begin(&w,&p,shift);w.gameplay_travel_tick(&mut p,forward,0.,false,false,shift,true);renderer.portrait_tick_end(before,p.physical_position(),p.health>0.);let m=renderer.portrait_motion_state();let a=m.sample(p.pose,1.,0);assert_eq!(m.tick_count,t);assert_eq!(a.age,t as f32+1.);assert_eq!(m.crouching,(7..=11).contains(&t));if (6..=10).contains(&t){assert_eq!(p.pose,PlayerPose::Crouching)}else{assert_eq!(p.pose,PlayerPose::Standing)}movement.push(format!("dry\t{t}\t{before:?}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}",p.physical_position(),p.pose.name(),m.crouching,a.walk_pos,a.walk_speed,a.swim,a.age));if [5,8,12,20].contains(&t){live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);capture(renderer,&w,&p,&format!("actual-dry-t{t}"),(50,43))?;}}
+ let mut swimmer=base;swimmer.x=-6073.5;swimmer.z=-1477.5;swimmer.y=111.5;swimmer.motion_position=None;swimmer.motion_velocity=Some([0.;3]);swimmer.grounded=false;swimmer.pose=PlayerPose::Standing;swimmer.swimming=false;swimmer.yaw=0.;swimmer.pitch=0.;for x in -6085..=-6066{for z in -1486..=-1466{for y in 111..=114{w.set((x,y,z),WATER_START);}}}renderer.portrait_reset();for t in 1..=14{let before=swimmer.physical_position();renderer.portrait_tick_begin(&w,&swimmer,false);w.gameplay_travel_tick(&mut swimmer,1.,0.,false,true,false,true);renderer.portrait_tick_end(before,swimmer.physical_position(),swimmer.health>0.);let m=renderer.portrait_motion_state();let a=m.sample(swimmer.pose,1.,0);assert_eq!(m.tick_count,t);assert_eq!(a.age,t as f32+1.);assert_eq!(swimmer.pose,PlayerPose::Swimming);assert!(m.in_water);let expected=((t-1)as f32*0.09).min(1.);assert!((a.swim-expected).abs()<0.000002);movement.push(format!("swim\t{t}\t{before:?}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}",swimmer.physical_position(),swimmer.pose.name(),m.crouching,a.walk_pos,a.walk_speed,a.swim,a.age));if [1,7,14].contains(&t){live.refresh(renderer,&mut w,&swimmer,env,sky,moon)?;renderer.sync(&mut w,&swimmer);capture(renderer,&w,&swimmer,&format!("actual-swim-t{t}"),(50,43))?;}}
+ assert_eq!(movement.len(),34);renderer.portrait_reset();assert_eq!(renderer.portrait_motion_state(),PortraitMotion::default());fs::write(dir.join("native-portrait-source-cases.tsv"),rows.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-portrait-live-motion.tsv"),movement.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-portrait-source-proof.txt"),format!("actual_survival_inventory_shared_PIP=true source_skin_index={} source_builtin_texture={} original_source_no_held_projected_cases=5 original_source_dynamic_held_cases=9 diagnostic_normal_actual_walk_swim_ticks=34 previous_shift_source_crouch=true real_pose_and_local_tick_age=true actual_raw_FBO=true actual_owned_window_resize_scale3_2_3_same_logical_cursor=true actual_shared_camera_recapture_preserves_yaw_pitch=true no_user_save=true no_full_client_or_gui_claim=true",cfg.local_visual_skin.index,cfg.local_visual_skin.texture())).map_err(|e|e.to_string())?;Ok(())
+}}
+
+
+
+fn apply_captured_look(p:&mut Player,options:startup::NativeOptions,dx:f64,dy:f64,newly_captured:bool){if newly_captured{return}let (dx,dy)=options.mouse_delta(dx,dy);p.yaw=(p.yaw+dx).rem_euclid(360.0);p.pitch=(p.pitch-dy).clamp(-89.0,89.0);}
+
+
+unsafe fn source_portrait_pack_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,ui:&startup::StartupUi,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{let mut w=new_normal_world(cfg,2641)?;let p=w.spawn_survival();assert_eq!(cfg.local_visual_skin.index,15);w.stream(p.x,p.z,2);w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.set_improved_transparency(false);renderer.portrait_set_motion(crate::portrait_motion::PortraitMotion{tick_count:10,..Default::default()});let (gw,gh)=render::gui_dimensions(1280,720);let mouse=((((gw-176)/2+50)*1280+gw-1)/gw,(((gh-166)/2+43)*720+gh-1)/gh);renderer.draw(&w,&p,1280,720);renderer.draw_survival_inventory(&p,1280,720,mouse,ItemStack::EMPTY)?;ui.draw_survival_text(&p,1280,720,mouse,ItemStack::EMPTY);Renderer::capture(&dir.join("native-portrait-pack-inventory.bmp"),1280,720).map_err(|e|e.to_string())?;let(width,height,rgba)=renderer.portrait_raw_rgba().ok_or("Actual chosen pack portrait FBO not available")?;assert_eq!((width,height),(147,210));let alpha=rgba.chunks_exact(4).fold([0usize;3],|mut counts,p|{counts[match p[3]{0=>0,255=>2,_=>1}]+=1;counts});assert!(alpha[1]+alpha[2]>1000);fs::write(dir.join("native-portrait-pack-inventory.rgba"),rgba).map_err(|e|e.to_string())?;fs::write(dir.join("native-portrait-pack-runtime-proof.txt"),format!("actual_inventory_selected_pack_skin_GPU_source=true original_local_visual_index15=true FBO={width}x{height} alpha0_partial_full={alpha:?} synthetic_pack_only=true no_user_pack_edit=true")).map_err(|e|e.to_string())?;Ok(())}}
 

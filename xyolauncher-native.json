@@ -3468,5 +3468,29 @@
     "limitations": [
       "Original source grouped natural spore blossom, standalone cave vine column, classic UP-facing vine placement and v32-v35 migrations only. Natural Normal witnesses saved unchanged; distinct diagnostic inspection light and client particles not persisted. Not all world generation, full material/render-distance/client parity."
     ]
+  },
+  "sourceSurvivalInventoryPortraitRuntime": {
+    "checkpoint": "18.6.1-dev",
+    "verifiedExeSha256": "272ABC94DFDC4BF16C1117570DA2028D021595FB74FCBE531B5AD74AB716AF39",
+    "nativeTests": 374,
+    "sourceBlockProfiles": 862,
+    "sourceGroundModels": 164,
+    "originalDefaultSkins": 18,
+    "sourceLocalProfileUuidCases": 50,
+    "sourceInventoryEmptyProjectedCases": 162,
+    "sourceDynamicJointsCases": 1680,
+    "sourceDynamicHeldProjectedCases": 96,
+    "sourceOriginalHeldCatalogModels": 164,
+    "sourceLocalWalkAndSwimRows": 1920,
+    "sourceLocalHumanoidExtractRows": 1920,
+    "actualProfileSkinRasterCases": 10,
+    "actualHeldRasterCases": 18,
+    "actualResizeCases": 4,
+    "actualPackRasterCases": 3,
+    "actualLocalMotionTicks": 68,
+    "runtimeProof": "source_skin_index=15 width=64 height=64 blur=false clamp=false min=9728 mag=9728 wrap_s=10497 wrap_t=10497 source_png_sha256=06628F9CEF88520DA742AB280A01677CE17C99717F964ED89ED791673121094C exact_gpu_rgba_sha256=C1C3474985ECD2C523CA53E9126A365348B39C7D6A3A03ADF896041C8D1C3C69actual_survival_inventory_shared_PIP=true source_skin_index=15 source_builtin_texture=minecraft:textures/entity/player/wide/steve.png original_source_no_held_projected_cases=5 original_source_dynamic_held_cases=9 diagnostic_normal_actual_walk_swim_ticks=34 previous_shift_source_crouch=true real_pose_and_local_tick_age=true actual_raw_FBO=true actual_owned_window_resize_scale3_2_3_same_logical_cursor=true actual_shared_camera_recapture_preserves_yaw_pitch=true no_user_save=true no_full_client_or_gui_claim=truesource_skin_index=6 width=64 height=64 blur=false clamp=false min=9728 mag=9728 wrap_s=10497 wrap_t=10497 source_png_sha256=1FF866CB8418B18D0052089CFF27DFB90F8FC9727A8CEA83E0E876819B58CE19 exact_gpu_rgba_sha256=6FC2EA5AA6C6CCC2DE7177F61BE91B2D454CA5D884C4BFCE7ED23C4431F05D28actual_survival_inventory_shared_PIP=true source_skin_index=6 source_builtin_texture=minecraft:textures/entity/player/slim/steve.png original_source_no_held_projected_cases=5 original_source_dynamic_held_cases=9 diagnostic_normal_actual_walk_swim_ticks=34 previous_shift_source_crouch=true real_pose_and_local_tick_age=true actual_raw_FBO=true actual_owned_window_resize_scale3_2_3_same_logical_cursor=true actual_shared_camera_recapture_preserves_yaw_pitch=true no_user_save=true no_full_client_or_gui_claim=truesource_skin_index=15 width=128 height=128 blur=false clamp=false min=9728 mag=9728 wrap_s=10497 wrap_t=10497 source_png_sha256=29ABAA0A9FB2546CB0CEAA56C0A5F23441E7ECFE62F60371233CB556D0302A9D exact_gpu_rgba_sha256=073387934D35F3DEE6EBA6EB475B745C5511FA059A48814D0BE7C3E16F5480B1actual_inventory_selected_pack_skin_GPU_source=true original_local_visual_index15=true FBO=147x210 alpha0_partial_full=[19680, 0, 11190] synthetic_pack_only=true no_user_pack_edit=truesource_skin_index=15 width=128 height=128 blur=true clamp=false min=9729 mag=9729 wrap_s=10497 wrap_t=10497 source_png_sha256=29ABAA0A9FB2546CB0CEAA56C0A5F23441E7ECFE62F60371233CB556D0302A9D exact_gpu_rgba_sha256=073387934D35F3DEE6EBA6EB475B745C5511FA059A48814D0BE7C3E16F5480B1actual_inventory_selected_pack_skin_GPU_source=true original_local_visual_index15=true FBO=147x210 alpha0_partial_full=[19680, 0, 11190] synthetic_pack_only=true no_user_pack_edit=truesource_skin_index=15 width=96 height=128 blur=false clamp=true min=9728 mag=9728 wrap_s=33071 wrap_t=33071 source_png_sha256=14CEA968F8157947513300A01212F9C0774EA17448638F12B1B33E9C5B81887A exact_gpu_rgba_sha256=18937A9A9256F6F488A2EC7E9AC23CD413776FEC9CEC231FC41326C9B9D1E4C5actual_inventory_selected_pack_skin_GPU_source=true original_local_visual_index15=true FBO=147x210 alpha0_partial_full=[19680, 11054, 136] synthetic_pack_only=true no_user_pack_edit=true",
+    "limitations": [
+      "Original built-in local profile visual selection, Survival inventory portrait only. Actual wide/slim skin, source camera/cursor, dynamic body/held poses and selected synthetic resource-pack texture/metadata. Scope source-derived geometry/raster stable interior, not whole original Java client frame or GUI; global source pack regex filters, downloaded online skins, armor and unspecified player/client features remain outside this checkpoint."
+    ]
   }
 }
