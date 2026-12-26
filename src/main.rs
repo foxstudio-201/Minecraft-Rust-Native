@@ -1394,6 +1394,13 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             fs::write(dir.join("drop-fall-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
         }
         // Private isolated diagnostic only. Real gameplay death dispatch/rule creation unchanged.
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_GROUPED_V35_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            natural_spore_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            natural_standalone_vine_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            natural_classic_vine_proof(&cfg,&mut renderer,dir,env,sky,moon)?;
+            fs::write(dir.join("grouped-v35-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_VOID_ONLY_QA").is_some()){
             let ui=startup_ui.as_ref().ok_or("Source death UI unavailable")?;let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             source_void_live_proof(&cfg,&mut renderer,dir,ui,env,sky,moon)?;fs::write(dir.join("void-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
@@ -20221,3 +20228,213 @@ unsafe fn source_void_live_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::pa
  loss_world.save(&loss_save,&loss_player).map_err(|e|e.to_string())?;let(mut loss_world,loss_player)=World::restore_with_source(&loss_save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;assert!(loss_world.drops.is_empty());assert_eq!(loss_player.inventory_stack(27),ItemStack::EMPTY);live.refresh(renderer,&mut loss_world,&loss_player,env,sky,moon)?;renderer.sync(&mut loss_world,&loss_player);renderer.draw(&loss_world,&loss_player,1280,720);Renderer::capture(&dir.join("native-void-default-loss-respawn.bmp"),1280,720).map_err(|e|e.to_string())?;
  assert_eq!(camera_rows.len(),3);assert!(max_error<5e-11);fs::write(dir.join("native-void-source-trace.tsv"),log.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-void-camera-projection-proof.tsv"),camera_rows.join("\n")).map_err(|e|e.to_string())?;fs::write(dir.join("native-void-runtime-proof.txt"),format!("normal_source_world=true terrain_unmodified=true actual_server_player_source_default_regen52_ticks_damage4_t1_11_21_31_41_51_fatal51=true max_movement={max_error} true_default_food20_saturation5=true source_void_living_hurt_and_death_projection_actual3=true no_instant_teleport=true midfall_save_reopen_hurt_only=true death_ui_click_respawn=true explicit_keep_rule_diagnostic=true supported_inventory_preserved=true shared_damage_sources_deferred=true actual_fresh_default_false_two_source_drops_discarded_next_tick_after_dead_save_reopen=true actual_empty_respawn_save_reopen=true")).map_err(|e|e.to_string())?;Ok(())
 }}
+
+// PRIVATE GROUPED QA DRAFT ONLY after exact canonical death/void predecessor.
+// All three scenes use the FINAL v35 generator. Original feature-stage source
+// comparison and older v32/v33/v34 migrations must all pass the same candidate.
+// Before release add actual same-view reopen/inspection light checks and source fixture identity guards.
+unsafe fn natural_spore_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ let mut w=new_normal_world(cfg,2641)?;assert_eq!(w.source_generator_marker(),Some("overworld_source_classic_vines_v35"));let target=(7104,-2,3412);w.stream(target.0 as f32+0.5,target.2 as f32+0.5,2);assert_eq!(w.get(target.0,target.1,target.2),crate::spore_blossom::BLOCK);assert!(crate::spore_blossom::support(w.get(target.0,target.1+1,target.2))?);
+ let aim=[target.0 as f32+0.5,target.1 as f32+0.94,target.2 as f32+0.5];let mut pick=None;let mut p=w.spawn_survival();p.motion_position=None;p.motion_velocity=None;p.grounded=false;
+ 'camera:for radius in [3.,4.,5.,6.,8.]{for sector in 0..24{let a=sector as f32*std::f32::consts::TAU/24.;for h in [-2.,-3.,-4.,-1.,-5.]{let eye=[aim[0]+radius*a.sin(),aim[1]+h,aim[2]+radius*a.cos()];let cell=(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32);if w.get(cell.0,cell.1,cell.2)!=AIR{continue}let d=[aim[0]-eye[0],aim[1]-eye[1],aim[2]-eye[2]];let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();if !w.hit(eye,d.map(|v|v/len),len+0.02).is_some_and(|hit|hit.block==target){continue}p.x=eye[0];p.y=eye[1]-1.62;p.z=eye[2];p.yaw=d[0].atan2(-d[2]).to_degrees();p.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();if !crate::collision::pose_fits(&w,p.physical_position(),p.pose){continue}pick=Some(eye);break 'camera;}}}
+ let eye=pick.ok_or("No unclipped natural spore camera")?;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);let natural_light=renderer.proof_levels(target).ok_or("Native source light missing")?;renderer.reset_spore_particles(2641);renderer.set_spore_partial(1.);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-spore-natural-unmodified.bmp"),1280,720).map_err(|e|e.to_string())?;
+ let save=dir.join("spore-v35-natural-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);assert_eq!(w.source_generator_marker(),Some("overworld_source_classic_vines_v35"));assert_eq!(w.get(target.0,target.1,target.2),crate::spore_blossom::BLOCK);
+ // First capture the untouched, same-view source reopen; never save the inspection edit into this witness.
+ renderer.reset_spore_particles(2641);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);assert_eq!(renderer.proof_levels(target),Some(natural_light));renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-spore-natural-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+ // Only in a reopened QA copy: ordinary glowstone in AIR, strictly behind the actual camera.
+ let cell=(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32);let f=[aim[0]-eye[0],aim[1]-eye[1],aim[2]-eye[2]];let mut options=Vec::new();for x in -3i32..=3{for y in -2i32..=2{for z in -3i32..=3{let p0=(cell.0+x,cell.1+y,cell.2+z);let d=[p0.0 as f32+0.5-eye[0],p0.1 as f32+0.5-eye[1],p0.2 as f32+0.5-eye[2]];let projection=d.iter().zip(f).map(|(a,b)|a*b).sum::<f32>();if projection < -2. && x.abs()+y.abs()+z.abs()>=2 && w.get(p0.0,p0.1,p0.2)==AIR&&p0!=target&&p0!=(target.0,target.1+1,target.2)&&(p0.0-target.0).abs()+(p0.1-target.1).abs()+(p0.2-target.2).abs()<10{options.push((p0,(p0.0-target.0).abs()+(p0.1-target.1).abs()+(p0.2-target.2).abs()));}}}}options.sort_by_key(|e|(e.1,e.0));let light=options.first().ok_or("No offscreen natural cave inspection-light space")?.0;assert!(w.set(light,GLOWSTONE));assert_eq!(w.get(target.0,target.1,target.2),crate::spore_blossom::BLOCK);assert!(crate::spore_blossom::support(w.get(target.0,target.1+1,target.2))?);
+ live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);let lit=renderer.proof_levels(target).ok_or("Native source light missing after inspection light")?;renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-spore-natural-inspection-lit.bmp"),1280,720).map_err(|e|e.to_string())?;for _ in 0..900{renderer.tick_spore_particles(&w,&p)?;}let(f,a,emitted,seen)=renderer.spore_particle_stats();assert!(a>0&&emitted[0]>0&&emitted[1]>0&&seen>0);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-spore-natural-particles.bmp"),1280,720).map_err(|e|e.to_string())?;
+ fs::write(dir.join("native-spore-natural-proof.txt"),format!("normal_source_world=true worldgen_version=v35 source_seed=2641 natural_stage9_index=35 target={target:?} original_support=true source_natural_unmodified_frame=true save_reopen_exact=true same_view_reopened_frame=true inspection_light_behind_camera_only=true camera={eye:?} natural_light={natural_light:?} inspection_glowstone_only={light:?} inspection_light={lit:?} live_falling={f} live_air={a} emitted={emitted:?} source_animate_ticks={seen}\n")).map_err(|e|e.to_string())?;Ok(())
+}}
+
+unsafe fn natural_standalone_vine_proof(
+    cfg: &Launch,
+    renderer: &mut Renderer,
+    dir: &std::path::Path,
+    env: &environment::Environment,
+    sky: &environment::SkyEnvironment,
+    moon: &stars::MoonTimeline,
+) -> Result<(), String> {
+    unsafe {
+        let mut w = new_normal_world(cfg,2641)?;
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_classic_vines_v35")
+        );
+        let target = (7106, -2, 3409);
+        let expected = crate::cave_vines::encode(crate::cave_vines::Vine {
+            age: Some(23),
+            berries: true,
+        });
+        let mut p = w.spawn_survival();
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.grounded = false;
+        w.stream(target.0 as f32 + 0.5, target.2 as f32 + 0.5, 2);
+        assert_eq!(
+            w.get(target.0, target.1, target.2),
+            expected,
+            "Original source ripe cave vine target"
+        );
+        let mut sample = std::collections::BTreeMap::new();
+        for dx in -8..=8 {
+            for dz in -8..=8 {
+                for dy in -6..=9 {
+                    let q = (target.0 + dx, target.1 + dy, target.2 + dz);
+                    let b = w.get(q.0, q.1, q.2);
+                    if crate::cave_vines::decode(b).is_some() {
+                        sample.insert(q, b);
+                    }
+                }
+            }
+        }
+        assert!(!sample.is_empty());
+        let aim = [
+            target.0 as f32 + 0.5,
+            target.1 as f32 + 0.8,
+            target.2 as f32 + 0.5,
+        ];
+        let mut best = None;
+        let mut close = None;
+        for radius in [3., 4., 5., 6., 8., 10.] {
+            for sector in 0..24 {
+                let a = sector as f32 * std::f32::consts::TAU / 24.;
+                for h in [-6., -4., -3., -2., -1., 0., 1., 2.] {
+                    let eye = [
+                        aim[0] + radius * a.sin(),
+                        aim[1] + h,
+                        aim[2] + radius * a.cos(),
+                    ];
+                    let cell = (
+                        eye[0].floor() as i32,
+                        eye[1].floor() as i32,
+                        eye[2].floor() as i32,
+                    );
+                    if w.get(cell.0, cell.1, cell.2) != AIR {
+                        continue;
+                    }
+                    let feet=[eye[0] as f64,(eye[1]-p.pose.eye()) as f64,eye[2] as f64];
+                    if !crate::collision::pose_fits(&w,feet,p.pose){continue;}
+
+                    let (mut count, mut ripe, mut target_visible) = (0, 0, false);
+                    for (&(x, y, z), &b) in &sample {
+                        let d = [
+                            x as f32 + 0.5 - eye[0],
+                            y as f32 + 0.5 - eye[1],
+                            z as f32 + 0.5 - eye[2],
+                        ];
+                        let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                        if len < 0.1 || len > 18. {
+                            continue;
+                        }
+                        if w.hit(eye, d.map(|v| v / len), len + 0.02)
+                            .is_some_and(|hit| hit.block == (x, y, z))
+                        {
+                            count += 1;
+                            ripe += usize::from(crate::cave_vines::decode(b).unwrap().berries);
+                            target_visible |= (x, y, z) == target;
+                        }
+                    }
+                    if target_visible {
+                        let score = count + 2 * ripe;
+                        if best.as_ref().is_none_or(|(n, _, _, _)| score > *n) {
+                            best = Some((score, count, ripe, eye));
+                        }
+                        if radius <= 4. && close.as_ref().is_none_or(|(n, _, _, _)| score > *n) {
+                            close = Some((score, count, ripe, eye));
+                        }
+                    }
+                }
+            }
+        }
+        let (_, visible, ripe, eye) = best.ok_or("No view of original natural cave vine")?;
+        if visible < 2 || ripe < 1 {
+            return Err(format!("Natural vine visibility {visible} ripe {ripe}"));
+        }
+        let position = |p: &mut Player, eye: [f32; 3]| {
+            let d = [aim[0] - eye[0], aim[1] - eye[1], aim[2] - eye[2]];
+            p.x = eye[0];
+            p.y = eye[1] - p.pose.eye();
+            p.z = eye[2];
+            p.yaw = d[0].atan2(-d[2]).to_degrees();
+            p.pitch = d[1].atan2((d[0] * d[0] + d[2] * d[2]).sqrt()).to_degrees();
+        };
+        position(&mut p, eye);
+        renderer.reset_spore_particles(2641);renderer.set_spore_partial(1.);
+        let mut live = LiveEnvironment::new(
+            lightblocks::installed_profiles()?,
+            lightblocks::installed_profiles()?,
+        );
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        let light = renderer
+            .proof_levels(target)
+            .ok_or("Missing original natural ripe light")?
+            .0;
+        assert_eq!(light, 14);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-standalone-cave-vines-natural.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        let save = dir.join("standalone-vines-v35-natural-isolated.xyo");
+        w.save(&save, &p).map_err(|e| e.to_string())?;
+        let (mut w, mut p) =
+            World::restore_with_source(&save, |seed| open_source_terrain(cfg, seed))
+                .map_err(|e| e.to_string())?;
+        w.stream(p.x, p.z, 2);
+        assert_eq!(
+            w.source_generator_marker(),
+            Some("overworld_source_classic_vines_v35")
+        );
+        for (&(x, y, z), &b) in &sample {
+            assert_eq!(w.get(x, y, z), b);
+        }
+        live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+        renderer.sync(&mut w, &p);
+        renderer.draw(&w, &p, 1280, 720);
+        Renderer::capture(
+            &dir.join("native-standalone-cave-vines-reopened.bmp"),
+            1280,
+            720,
+        )
+        .map_err(|e| e.to_string())?;
+        if let Some((_, n, _, eye)) = close {
+            if n >= 2 {
+                position(&mut p, eye);
+                live.refresh(renderer, &mut w, &p, env, sky, moon)?;
+                renderer.sync(&mut w, &p);
+                renderer.draw(&w, &p, 1280, 720);
+                Renderer::capture(&dir.join("native-standalone-cave-vines-close.bmp"), 1280, 720)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        fs::write(dir.join("native-standalone-cave-vines-proof.txt"),format!("normal_source_world=true worldgen_version=v35 natural_stage9_index=31 terrain_unmodified=true source_seed=2641 target={target:?} source_state={expected} natural_vine_sample={} original_ripe_light={light} visible_vines={visible} visible_ripe={ripe} actual_camera={eye:?} camera_body_pose_fits=true save_reopen_exact=true extra_light=false\n",sample.len())).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+}
+
+
+unsafe fn natural_classic_vine_proof(
+ cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline
+)->Result<(),String>{unsafe{
+ let mut w=new_normal_world(cfg,2641)?;
+ assert_eq!(w.source_generator_marker(),Some("overworld_source_classic_vines_v35"));
+ let targets=[(7104,1,3401),(7130,-3,3395)];
+ let expected=crate::decorators::vine_id(2);
+ let mut p=w.spawn_survival();p.motion_position=None;p.motion_velocity=None;p.grounded=false;
+ w.stream(7117.5,3398.5,2);
+ for &(x,y,z) in &targets{assert_eq!(w.get(x,y,z),expected,"Original natural vine");assert!(crate::decorators::source_sturdy_face_checked(w.get(x,y+1,z),1)?,"Natural vine support");}
+ let mut view=None;
+ for target in targets{let aim=[target.0 as f32+0.5,target.1 as f32+0.95,target.2 as f32+0.5];for radius in [2.,3.,4.,5.,6.]{for sector in 0..24{let a=sector as f32*std::f32::consts::TAU/24.;for dy in [-1.5,-2.,-3.,-4.]{let eye=[aim[0]+radius*a.sin(),aim[1]+dy,aim[2]+radius*a.cos()];let c=(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32);if w.get(c.0,c.1,c.2)!=AIR{continue}let feet=[eye[0]as f64,(eye[1]-p.pose.eye())as f64,eye[2]as f64];if !crate::collision::pose_fits(&w,feet,p.pose){continue}let d=std::array::from_fn::<_,3,_>(|i|aim[i]-eye[i]);let len=d.iter().map(|v|v*v).sum::<f32>().sqrt();if w.hit(eye,d.map(|v|v/len),len+0.1).is_some_and(|hit|hit.block==target){view=Some((target,aim,eye));break}}if view.is_some(){break}}if view.is_some(){break}}if view.is_some(){break}}
+ let(target,aim,eye)=view.ok_or("No actual natural classic vine visibility")?;let d=std::array::from_fn::<_,3,_>(|i|aim[i]-eye[i]);p.x=eye[0];p.y=eye[1]-p.pose.eye();p.z=eye[2];p.yaw=d[0].atan2(-d[2]).to_degrees();p.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();
+ renderer.reset_spore_particles(2641);renderer.set_spore_partial(1.);let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);let levels=renderer.proof_levels(target).ok_or("No natural source light data")?;renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-classic-vine-natural.bmp"),1280,720).map_err(|e|e.to_string())?;
+ let save=dir.join("classic-vines-v35-natural-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut w,p)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;w.stream(p.x,p.z,2);for &(x,y,z) in &targets{assert_eq!(w.get(x,y,z),expected)}
+ live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);assert_eq!(renderer.proof_levels(target),Some(levels));renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-classic-vine-natural-reopened.bmp"),1280,720).map_err(|e|e.to_string())?;
+ // Additional clearly labelled inspection lighting in isolated QA only; the original natural frame remains untouched.
+ let cell=(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32);let mut options=Vec::new();for x in -3i32..=3{for y in -2i32..=2{for z in -3i32..=3{let pos=(cell.0+x,cell.1+y,cell.2+z);let a=[pos.0 as f32+0.5-eye[0],pos.1 as f32+0.5-eye[1],pos.2 as f32+0.5-eye[2]];if a.iter().zip(d).map(|(a,b)|a*b).sum::<f32>()< -2.&&x.abs()+y.abs()+z.abs()>=2&&w.get(pos.0,pos.1,pos.2)==AIR&&!targets.contains(&pos)&&!targets.iter().any(|&(x,y,z)|pos==(x,y+1,z)){options.push((pos,(pos.0-target.0).abs()+(pos.1-target.1).abs()+(pos.2-target.2).abs()));}}}}options.sort_by_key(|e|(e.1,e.0));let inspection=options.first().map(|e|e.0);if let Some(pos)=inspection{assert!(w.set(pos,GLOWSTONE));for &(x,y,z) in &targets{assert_eq!(w.get(x,y,z),expected);assert!(crate::decorators::source_sturdy_face_checked(w.get(x,y+1,z),1)?);}live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw(&w,&p,1280,720);Renderer::capture(&dir.join("native-classic-vine-inspection-lit.bmp"),1280,720).map_err(|e|e.to_string())?;}
+ fs::write(dir.join("native-classic-vine-natural-proof.txt"),format!("normal_source_world=true worldgen_version=v35 source_seed=2641 stage9_index=36 source_targets={targets:?} target={target:?} vine_mask=2 source_natural_unmodified_frame=true camera_body_pose_fits=true camera={eye:?} natural_light={levels:?} save_reopen_exact=true inspection_glowstone_behind_camera_only={inspection:?}\n")).map_err(|e|e.to_string())?;Ok(())
+}}
+

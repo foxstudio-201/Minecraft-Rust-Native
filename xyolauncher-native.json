@@ -3419,5 +3419,54 @@
     "limitations": [
       "Source actual ServerPlayer Survival void movement, default regeneration and separate explicit disabled control, equal-damage cooldown, source camera projection, below-world item discard and explicit/legacy keep behavior. No other simultaneous damage/lastHurt dominance, spectator/creative full runtime, complete Java NBT/GUI/client parity. Actual Normal diagnostic positions only."
     ]
+  },
+  "sourceGroupedNaturalVegetationRuntime": {
+    "checkpoint": "18.6-dev",
+    "verifiedExeSha256": "3A7CBA7E594360F17504A2F7856570DF4E2ABB2455F50529402B4ECCB49028F4",
+    "nativeTests": 364,
+    "sourceBlockProfiles": 862,
+    "sourceGroundModels": 164,
+    "sourceWorldgenVersions": [
+      "v33",
+      "v34",
+      "v35"
+    ],
+    "sourceStage9Indices": [
+      35,
+      31,
+      36
+    ],
+    "sourceCombinedChangedCells": [
+      97968,
+      98180,
+      98187
+    ],
+    "sourceMigrationPreservedCellsPerVersion": 196608,
+    "sourceSporeActualTarget": [
+      7104,
+      -2,
+      3412
+    ],
+    "sourceStandaloneActualTarget": [
+      7106,
+      -2,
+      3409
+    ],
+    "sourceClassicActualTargets": [
+      [
+        7104,
+        1,
+        3401
+      ],
+      [
+        7130,
+        -3,
+        3395
+      ]
+    ],
+    "runtimeProof": "normal_source_world=true worldgen_version=v35 source_seed=2641 natural_stage9_index=35 target=(7104, -2, 3412) original_support=true source_natural_unmodified_frame=true save_reopen_exact=true same_view_reopened_frame=true inspection_light_behind_camera_only=true camera=[7106.0, -6.06, 3415.0981] natural_light=(11, 0) inspection_glowstone_only=(7104, -9, 3412) inspection_light=(11, 0) live_falling=11 live_air=529 emitted=[96, 625] source_animate_ticks=96\n\nnormal_source_world=true worldgen_version=v35 natural_stage9_index=31 terrain_unmodified=true source_seed=2641 target=(7106, -2, 3409) source_state=101305 natural_vine_sample=95 original_ripe_light=14 visible_vines=62 visible_ripe=15 actual_camera=[7114.2275, -3.2, 3411.5706] camera_body_pose_fits=true save_reopen_exact=true extra_light=false\n\nnormal_source_world=true worldgen_version=v35 source_seed=2641 stage9_index=36 source_targets=[(7104, 1, 3401), (7130, -3, 3395)] target=(7104, 1, 3401) vine_mask=2 source_natural_unmodified_frame=true camera_body_pose_fits=true camera=[7104.5, -1.05, 3403.5] natural_light=(12, 0) save_reopen_exact=true inspection_glowstone_behind_camera_only=Some((7104, -4, 3401))\n",
+    "limitations": [
+      "Original source grouped natural spore blossom, standalone cave vine column, classic UP-facing vine placement and v32-v35 migrations only. Natural Normal witnesses saved unchanged; distinct diagnostic inspection light and client particles not persisted. Not all world generation, full material/render-distance/client parity."
+    ]
   }
 }

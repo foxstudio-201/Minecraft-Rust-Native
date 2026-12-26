@@ -960,6 +960,9 @@ pub struct MossGen {
     specs: [Spec; 2],
     profiles: BTreeMap<NativeId, (bool, bool)>,
     ceiling: Option<CeilingMoss>,
+    spore: bool,
+    standalone: bool,
+    classic: bool,
 }
 impl MossGen {
     pub fn load(reference: &mut crate::assets::Reference) -> Result<Self, String> {
@@ -1028,6 +1031,9 @@ impl MossGen {
             ],
             profiles,
             ceiling: None,
+            spore: false,
+            standalone: false,
+            classic: false,
         })
     }
     #[cfg(test)]
@@ -1045,6 +1051,13 @@ impl MossGen {
     pub fn ceiling_enabled(&self) -> bool {
         self.ceiling.is_some()
     }
+ pub fn enable_spore(mut self,reference:&mut crate::assets::Reference)->Result<Self,String>{if !self.ceiling_enabled(){return Err("Spore needs v32".into())}validate_spore_placed(reference)?;self.spore=true;Ok(self)}
+ pub fn spore_enabled(&self)->bool{self.spore}
+ pub fn enable_standalone(mut self,reference:&mut crate::assets::Reference)->Result<Self,String>{if !self.spore_enabled(){return Err("Standalone cave vines need v33".into())}validate_standalone_vines(reference)?;self.standalone=true;Ok(self)}
+ pub fn standalone_enabled(&self)->bool{self.standalone}
+ pub fn enable_classic(mut self,reference:&mut crate::assets::Reference)->Result<Self,String>{if !self.standalone_enabled(){return Err("Classic vines need v34".into())}validate_classic_vines(reference)?;self.classic=true;Ok(self)}
+ pub fn classic_enabled(&self)->bool{self.classic}
+ pub fn spore_placed(&self,k:Key,r:&mut impl OreRandom,base:&impl Fn(Pos)->NativeId,mut biome:impl FnMut(Pos)->bool)->Result<(bool,BTreeMap<Pos,NativeId>),String>{if !self.spore{return Err("Spore feature not enabled".into())}spore_placed((k.0*16,k.1*16),r,base,&|b|self.profiles.get(&b).map(|v|v.0),&mut biome)}
     pub fn ceiling_placed(
         &self,
         k: Key,
@@ -1536,3 +1549,46 @@ fn source_ceiling_moss_placed_when_supplied() {
         "source_ceiling_placed_cases={n} final_cells={cells} cave_vine_states={vines} source_scan_stage9_index30_exact_both_rng=true"
     );
 }
+
+/// Original spore_blossom SimpleBlockFeature and placed feature, Stage 9 index 35.
+pub fn validate_spore_placed(reference:&mut crate::assets::Reference)->Result<(),String>{
+ let placed=serde_json::json!({"feature":"minecraft:spore_blossom","placement":[{"type":"minecraft:count","count":25},{"type":"minecraft:in_square"},{"type":"minecraft:height_range","height":{"type":"minecraft:uniform","max_inclusive":{"absolute":256},"min_inclusive":{"above_bottom":0}}},{"type":"minecraft:environment_scan","allowed_search_condition":{"type":"minecraft:matching_block_tag","tag":"minecraft:air"},"direction_of_search":"up","max_steps":12,"target_condition":{"type":"minecraft:solid"}},{"type":"minecraft:offset","x":0,"y":-1,"z":0},{"type":"minecraft:biome"}]});
+ if reference.base_json("data/minecraft/worldgen/placed_feature/spore_blossom.json")?!=placed{return Err("Original spore placed feature changed".into())}
+ let feature=reference.base_json("data/minecraft/worldgen/feature/spore_blossom.json")?;
+ if feature!=serde_json::json!({"type":"minecraft:simple_block","to_place":{"id":"minecraft:spore_blossom"}}){return Err(format!("Original spore feature changed: {feature}"))} Ok(())
+}
+pub fn spore_placed(origin:(i32,i32),r:&mut impl OreRandom,base:&impl Fn(Pos)->NativeId,solid:&impl Fn(NativeId)->Option<bool>,biome:&mut impl FnMut(Pos)->bool)->Result<(bool,BTreeMap<Pos,NativeId>),String>{
+ let mut all=BTreeMap::new();for _ in 0..25{
+ let x=origin.0+r.next_int(16)as i32;let z=origin.1+r.next_int(16)as i32;let y=-64+r.next_int(321)as i32;
+ let get=|p|read(&all,base,p);let mut p=(x,y,z);if get(p)!=AIR{continue}
+ for _ in 0..12{if solid(get(p)).ok_or("Missing original spore solid profile")?{break}p.1+=1;if p.1>=320||get(p)!=AIR{break}}
+ if p.1>=320||!solid(get(p)).ok_or("Missing original spore target profile")?{continue}
+ let above=get(p);p.1-=1;if !biome(p)||get(p)!=AIR||!crate::spore_blossom::can_survive(above,false)?{continue}all.insert(p,crate::spore_blossom::BLOCK);
+ }Ok((!all.is_empty(),all))
+}
+#[test]fn source_spore_placed_when_supplied(){
+ let Ok(d)=std::env::var("XYO_SPORE_PLACED_REFERENCE")else{return};let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut reference=crate::assets::Reference::open(&jar,None,&[]).unwrap();validate_spore_placed(&mut reference).unwrap();let catalog=crate::source_catalog::installed().unwrap();
+ let mut profiles=BTreeMap::new();for l in std::fs::read_to_string(std::path::Path::new(&std::env::var("XYO_PLACED_MOSS_PATCH_REFERENCE").unwrap()).join("source-placed-moss-profiles.tsv")).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();let name=v[0].strip_prefix("Block{").unwrap().replace('}',"");if let Ok(s)=crate::lightblocks::parse_state(&name){if let Some(id)=crate::palette::gameplay(&s).or_else(||catalog.source_block_id(&s)){let entry=v[1]=="true";if let Some(old)=profiles.insert(id,entry){assert_eq!(old,entry,"source conflicting solid ID {id}");}}}}
+ fn fixture((x,y,z):Pos,scene:i32)->NativeId{let h=if scene==1{65-(x+z).rem_euclid(4)}else{65};if y>h{return STONE}if y==h{return if scene==2{match(x+z).rem_euclid(5){0=>DIRT,1=>SAND,2=>STONE,3=>FARMLAND_START,_=>GRASS}}else{STONE}}if scene==3&&y==h-1&&(x+z).rem_euclid(5)==0{return WATER_START}if scene==4&&y==h-2&&(x+z).rem_euclid(5)==0{return STONE}if y<40{return STONE}AIR}
+ let(mut n,mut cells)=(0,0);let mut expected=BTreeMap::new();let mut got=BTreeMap::new();let mut prev=String::new();
+ for l in std::fs::read_to_string(std::path::Path::new(&d).join("source-spore-placed.tsv")).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="F"{assert_eq!(got,expected,"{prev}");expected.clear();let scene=v[3].parse().unwrap();let seed=v[4].parse().unwrap();let ox=v[5].parse().unwrap();let oz=v[6].parse().unwrap();let mut r=crate::ore_feature::DecorationRandom::new(seed);let mut region=crate::worldgen::region_random(2641,[ox,0,oz]);
+ let(ok,changes)=spore_placed((ox,oz),&mut r,&|p|fixture(p,scene),&|b|profiles.get(&b).copied(),&mut |_|true).unwrap();assert_eq!(ok,v[7]=="true","{l}");assert_eq!(r.next_long()as i64,v[8].parse::<i64>().unwrap(),"{l}");assert_eq!(changes.len(),v[9].parse::<usize>().unwrap(),"{l}");assert_eq!(region.next_long()as i64,v[10].parse::<i64>().unwrap(),"{l}");got=changes;n+=1;prev=l.to_owned();
+ }else{assert_eq!(v[4],"Block{minecraft:spore_blossom}");expected.insert((v[1].parse().unwrap(),v[2].parse().unwrap(),v[3].parse().unwrap()),crate::spore_blossom::BLOCK);cells+=1;}}
+ assert_eq!(got,expected,"{prev}");assert_eq!((n,cells),(640,512));println!("source_spore_placed_cases={n} final_cells={cells} source_scan_stage9_index35_exact_both_rng=true");
+}
+
+pub fn validate_standalone_vines(reference:&mut crate::assets::Reference)->Result<(),String>{let j=reference.base_json("data/minecraft/worldgen/placed_feature/cave_vines.json")?;if j!=serde_json::json!({"feature":"minecraft:cave_vine","placement":[{"type":"minecraft:count","count":188},{"type":"minecraft:in_square"},{"type":"minecraft:height_range","height":{"type":"minecraft:uniform","max_inclusive":{"absolute":256},"min_inclusive":{"above_bottom":0}}},{"type":"minecraft:environment_scan","allowed_search_condition":{"type":"minecraft:matching_block_tag","tag":"minecraft:air"},"direction_of_search":"up","max_steps":12,"target_condition":{"type":"minecraft:has_sturdy_face","direction":"down"}},{"type":"minecraft:offset","x":0,"y":-1,"z":0},{"type":"minecraft:biome"}]}){return Err("Original standalone cave vines placement changed".into())}let j=reference.base_json("data/minecraft/worldgen/feature/cave_vine.json")?;if j!=serde_json::json!({"type":"minecraft:block_column","allowed_placement":{"type":"minecraft:matching_block_tag","tag":"minecraft:air"},"direction":"down","layers":[{"height":{"type":"minecraft:weighted_list","distribution":[{"data":{"type":"minecraft:uniform","max_inclusive":19,"min_inclusive":0},"weight":2},{"data":{"type":"minecraft:uniform","max_inclusive":2,"min_inclusive":0},"weight":3},{"data":{"type":"minecraft:uniform","max_inclusive":6,"min_inclusive":0},"weight":10}]},"provider":"minecraft:cave_vines_body"},{"height":1,"provider":"minecraft:cave_vines_head"}],"prioritize_tip":true}){return Err("Original cave vine column changed".into())}Ok(())}
+pub fn standalone_cave_vines_placed(origin:(i32,i32),r:&mut impl OreRandom,base:&impl Fn(Pos)->NativeId,biome:&mut impl FnMut(Pos)->bool)->Result<(bool,BTreeMap<Pos,NativeId>),String>{let mut all=BTreeMap::new();let mut success=false;for _ in 0..188{
+ let x=origin.0+r.next_int(16)as i32;let z=origin.1+r.next_int(16)as i32;let y=-64+r.next_int(321)as i32;let get=|p|read(&all,base,p);let mut p=(x,y,z);if get(p)!=AIR{continue}
+ for _ in 0..12 {if crate::ice_placement::source_sturdy_face(get(p),5).ok_or("Missing original cave vine sturdy face")?{break}p.1+=1;if p.1>=320||get(p)!=AIR{break}}
+ if p.1>=320||!crate::ice_placement::source_sturdy_face(get(p),5).ok_or("Missing original cave vine target sturdy face")?{continue}p.1-=1;if !biome(p){continue}success=true;let changes=crate::cave_vines::standalone_column(p,r,&|q|get(q)==AIR);all.extend(changes);
+ }Ok((success,all))}
+#[test]fn source_standalone_cave_vine_placed_when_supplied(){let Ok(d)=std::env::var("XYO_STANDALONE_CAVE_VINE_PLACED_REFERENCE")else{return};let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut reference=crate::assets::Reference::open(&jar,None,&[]).unwrap();validate_standalone_vines(&mut reference).unwrap();let catalog=crate::source_catalog::installed().unwrap();
+ fn fixture((x,y,z):Pos,scene:i32)->NativeId{let h=if scene==1{65-(x+z).rem_euclid(4)}else{65};if y>h{return STONE}if y==h{return if scene==2{match(x+z).rem_euclid(5){0=>DIRT,1=>SAND,2=>STONE,3=>FARMLAND_START,_=>GRASS}}else{STONE}}if scene==3&&y==h-1&&(x+z).rem_euclid(5)==0{return WATER_START}if scene==4&&y==h-2&&(x+z).rem_euclid(5)==0{return STONE}if y<40{return STONE}AIR}
+ let(mut n,mut cells)=(0,0);let mut expected=BTreeMap::new();let mut got=BTreeMap::new();let mut prev=String::new();for l in std::fs::read_to_string(std::path::Path::new(&d).join("source-standalone-cave-vine-placed.tsv")).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="F"{assert_eq!(got,expected,"{prev}");expected.clear();let scene=v[3].parse().unwrap();let seed=v[4].parse().unwrap();let ox=v[5].parse().unwrap();let oz=v[6].parse().unwrap();let mut r=crate::ore_feature::DecorationRandom::new(seed);let mut region=crate::worldgen::region_random(2641,[ox,0,oz]);let(ok,changes)=standalone_cave_vines_placed((ox,oz),&mut r,&|p|fixture(p,scene),&mut |_|true).unwrap();assert_eq!(ok,v[7]=="true","{l}");assert_eq!(r.next_long()as i64,v[8].parse::<i64>().unwrap(),"{l}");assert_eq!(changes.len(),v[9].parse::<usize>().unwrap(),"{l}");assert_eq!(region.next_long()as i64,v[10].parse::<i64>().unwrap(),"{l}");got=changes;n+=1;prev=l.to_owned();}else{let name=v[4].strip_prefix("Block{").unwrap().replace('}',"");let st=crate::lightblocks::parse_state(&name).unwrap();assert!(matches!(st.name.as_str(),"minecraft:cave_vines"|"minecraft:cave_vines_plant"));expected.insert((v[1].parse().unwrap(),v[2].parse().unwrap(),v[3].parse().unwrap()),catalog.source_block_id(&st).unwrap());cells+=1;}}assert_eq!(got,expected,"{prev}");assert_eq!((n,cells),(320,10189));println!("source_standalone_cave_vine_placed_cases={n} final_cells={cells} exact_stage9_index31_both_rng=true");}
+
+pub fn validate_classic_vines(reference:&mut crate::assets::Reference)->Result<(),String>{let placed=serde_json::json!({"feature":"minecraft:vines","placement":[{"type":"minecraft:count","count":256},{"type":"minecraft:in_square"},{"type":"minecraft:height_range","height":{"type":"minecraft:uniform","max_inclusive":{"absolute":256},"min_inclusive":{"above_bottom":0}}},{"type":"minecraft:biome"}]});if reference.base_json("data/minecraft/worldgen/placed_feature/classic_vines_cave_feature.json")?!=placed||reference.base_json("data/minecraft/worldgen/feature/vines.json")?!=serde_json::json!({"type":"minecraft:vines"}){return Err("Original classic vine placement changed".into())}Ok(())}
+pub fn classic_vines_placed(origin:(i32,i32),r:&mut impl OreRandom,base:&impl Fn(Pos)->NativeId,biome:&mut impl FnMut(Pos)->bool)->Result<(bool,BTreeMap<Pos,NativeId>),String>{let mut all=BTreeMap::new();for _ in 0..256{let x=origin.0+r.next_int(16)as i32;let z=origin.1+r.next_int(16)as i32;let y=-64+r.next_int(321)as i32;let p=(x,y,z);if !biome(p){continue}if let Some(id)=crate::decorators::classic_vine_feature(p,&|p|read(&all,base,p))?{all.insert(p,id);}}Ok((!all.is_empty(),all))}
+#[test]fn source_classic_vine_placed_when_supplied(){let Ok(d)=std::env::var("XYO_CLASSIC_VINE_PLACED_REFERENCE")else{return};let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut reference=crate::assets::Reference::open(&jar,None,&[]).unwrap();validate_classic_vines(&mut reference).unwrap();let catalog=crate::source_catalog::installed().unwrap();
+ fn fixture((x,y,z):Pos,scene:i32)->NativeId{let h=if scene==1{65-(x+z).rem_euclid(4)}else{65};if y>h{return STONE}if y==h{return if scene==2{match(x+z).rem_euclid(5){0=>DIRT,1=>SAND,2=>STONE,3=>FARMLAND_START,_=>GRASS}}else{STONE}}if scene==3&&y==h-1&&(x+z).rem_euclid(5)==0{return WATER_START}if scene==4&&y==h-2&&(x+z).rem_euclid(5)==0{return STONE}if scene==5&&y>=40&&y<=65&&(x.rem_euclid(4)==0||z.rem_euclid(5)==0){return STONE}if y<40{return STONE}AIR}
+ let(mut n,mut cells)=(0,0);let mut expected=BTreeMap::new();let mut got=BTreeMap::new();let mut prev=String::new();for l in std::fs::read_to_string(std::path::Path::new(&d).join("source-classic-vine-placed.tsv")).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="F"{assert_eq!(got,expected,"{prev}");expected.clear();let scene=v[3].parse().unwrap();let seed=v[4].parse().unwrap();let ox=v[5].parse().unwrap();let oz=v[6].parse().unwrap();let mut r=crate::ore_feature::DecorationRandom::new(seed);let mut region=crate::worldgen::region_random(2641,[ox,0,oz]);let(ok,changes)=classic_vines_placed((ox,oz),&mut r,&|p|fixture(p,scene),&mut |_|true).unwrap();assert_eq!(ok,v[7]=="true","{l}");assert_eq!(r.next_long()as i64,v[8].parse::<i64>().unwrap(),"{l}");assert_eq!(changes.len(),v[9].parse::<usize>().unwrap(),"{l}");assert_eq!(region.next_long()as i64,v[10].parse::<i64>().unwrap(),"{l}");got=changes;n+=1;prev=l.to_owned();}else{let name=v[4].strip_prefix("Block{").unwrap().replace('}',"");let st=crate::lightblocks::parse_state(&name).unwrap();assert_eq!(st.name,"minecraft:vine");expected.insert((v[1].parse().unwrap(),v[2].parse().unwrap(),v[3].parse().unwrap()),catalog.source_block_id(&st).unwrap());cells+=1;}}assert_eq!(got,expected,"{prev}");assert_eq!((n,cells),(384,969));println!("source_classic_vine_placed_cases={n} final_cells={cells} exact_stage9_index36_both_rng=true");}
