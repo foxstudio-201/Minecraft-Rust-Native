@@ -3643,5 +3643,20 @@
     "limitations": [
       "Natural seed2641 scoped two cane stands, five original corresponding states, no terrain edits. Normal variable water frame differs; separate QA-only fixed identical phase whole frame exact. No full world generation/client parity."
     ]
+  },
+  "sourceCactusRuntime": {
+    "checkpoint": "19.5-dev",
+    "verifiedExeSha256": "72934F3F96C56B3AECDFA71EF30F8EB427A2BC7B62B039B42FF8BDA956498205",
+    "nativeTests": 428,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceSurvivalContactRows": 344,
+    "sourceFlowerSelectionRows": 64,
+    "sourceBiasedMipRows": 40,
+    "runtimeProof": "normal_source_diagnostic_sand_platform=true actual_right_click_cactus_and_flower_two_each_counts3_to1=true cactus_blocked_no_mutation_then_clear_actual_click2=true original_flower_edge_outline_hit_miss_actual_brk_copy_drop1_original_unchanged=true actual_survival_gameplay_controller_cardinal42_ticks_four_routes=true inset_collision_stop_and_full_inside_damage_contact_graze_exact_scope=true clear_and_flower_no_damage=true sustained_contact10_tick_interval=true native_contact_save_health_position_hurt_and_transient_cooldown_exact=true fixed_witness_camera_and_actual_player_view_distinct=true not_full_client_damage_or_natural_claim=true",
+    "sourceNonlethalCameraCausalComparisonSha256": "DB9ACAF5985403FDA11A7EA39B7AA0E30C996E79834A0AD7376224AC222BAE16",
+    "limitations": [
+      "Direct source cactus and cactus flower, genuine Normal diagnostic platform placement/contact/graze/pick/break. No natural generation, full client/damage/graphics parity. Matched hurt state entire actual RGB exact; original source restored hurtDuration reset causes expected camera variation."
+    ]
   }
 }

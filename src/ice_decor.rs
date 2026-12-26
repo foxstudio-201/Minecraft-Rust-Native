@@ -43,7 +43,7 @@ fn triangle(r: &mut impl OreRandom, n: i32) -> i32 {
     r.next_int((n + 1) as u32) as i32 - r.next_int((n + 1) as u32) as i32
 }
 fn profile_path() -> Result<std::path::PathBuf, String> {
-    #[cfg(test)] if let Ok(d)=std::env::var("XYO_SUGAR_CANE_REFERENCE").or_else(|_|std::env::var("XYO_DRIPLEAF_POWER_REFERENCE")).or_else(|_|std::env::var("XYO_BIG_DRIPLEAF_REFERENCE")).or_else(|_|std::env::var("XYO_HANGING_ROOTS_REFERENCE")).or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE")).or_else(|_|std::env::var("XYO_CAVE_VINES_REFERENCE")).or_else(|_|std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_VEGETATION_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_BLOCK_REFERENCE")).or_else(|_|std::env::var("XYO_SINGLE_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
+    #[cfg(test)] if let Ok(d)=std::env::var("XYO_CACTUS_REFERENCE").or_else(|_|std::env::var("XYO_SUGAR_CANE_REFERENCE")).or_else(|_|std::env::var("XYO_DRIPLEAF_POWER_REFERENCE")).or_else(|_|std::env::var("XYO_BIG_DRIPLEAF_REFERENCE")).or_else(|_|std::env::var("XYO_HANGING_ROOTS_REFERENCE")).or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE")).or_else(|_|std::env::var("XYO_CAVE_VINES_REFERENCE")).or_else(|_|std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_VEGETATION_REFERENCE")).or_else(|_|std::env::var("XYO_MOSS_BLOCK_REFERENCE")).or_else(|_|std::env::var("XYO_SINGLE_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_FOREST_FLOWER_REFERENCE")).or_else(|_|std::env::var("XYO_SPRUCE_PINE_REFERENCE")).or_else(|_|std::env::var("XYO_BIRCH_REFERENCE")).or_else(|_|std::env::var("XYO_SAPLING_GROWTH_REFERENCE")).or_else(|_|std::env::var("XYO_HIVE_REFERENCE")).or_else(|_|std::env::var("XYO_FALLEN_OAK_REFERENCE")).or_else(|_|std::env::var("XYO_FERN_REFERENCE")).or_else(|_|std::env::var("XYO_TALL_GRASS_REFERENCE")){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
     #[cfg(test)] if let Ok(d)=std::env::var("XYO_FREEZE_SURFACE_REFERENCE"){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
     #[cfg(test)]if let Ok(d)=std::env::var("XYO_POINTED_REFERENCE"){return Ok(std::path::PathBuf::from(d).join("source-ice-decor-shapes.tsv"))}
     #[cfg(test)]
@@ -170,7 +170,7 @@ impl IceDecor {
         }
         let data = std::fs::read(profile_path()?).map_err(|e| e.to_string())?;
         if format!("{:x}", Sha256::digest(&data))
-            != "b0afb31c27d6a0895aad6df11d456844d746c9b963a20165b02fc3aaef91ac3b"
+            != "f45cf6d7f76ea59298c6784b2643be3d7f319828956f1cf87fb45c397e63fed4"
         {
             return Err("Ice decor support source hash mismatch".into());
         }
@@ -192,7 +192,7 @@ impl IceDecor {
                 return Err("Duplicate ice decor profile".into());
             }
         }
-        if all.len() != 994 {
+        if all.len() != 1011 {
             return Err("Missing source ice decor profiles".into());
         }
         let mut solid = BTreeMap::new();
@@ -469,6 +469,8 @@ fn source_ice_decor_existing_tools_when_supplied() {
 }
 
 use crate::world::NativeId;
+
+
 
 
 

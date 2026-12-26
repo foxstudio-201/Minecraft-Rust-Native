@@ -1527,7 +1527,20 @@ fn source_cube(
             return Err("Invalid source cube model weight".into());
         }
         let mesh = bake_variant(r, v, tiles, grass)?;
-        if let Some((model,angle,faces,culls))=dripleaf_source_variant(b){
+        if name == "cactus" {
+            if v["model"].as_str()!=Some("minecraft:block/cactus")||v["x"].as_u64().unwrap_or(0)!=0||
+                v["y"].as_u64().unwrap_or(0)!=0||v["uvlock"].as_bool().unwrap_or(false)||w!=1||
+                mesh.len()!=6||mesh.iter().filter(|q|q.cull_face.is_some()).count()!=2||
+                mesh.iter().any(|q|q.tint_index.is_some()||q.cull_face.is_some_and(|f|f!=2&&f!=3)){
+                return Err("Original cactus full caps and inset four side planes mismatch".into())
+            }
+        } else if name == "cactus_flower" {
+            if v["model"].as_str()!=Some("minecraft:block/cactus_flower")||v["x"].as_u64().unwrap_or(0)!=0||
+                v["y"].as_u64().unwrap_or(0)!=0||v["uvlock"].as_bool().unwrap_or(false)||w!=1||
+                mesh.len()!=4||mesh.iter().any(|q|q.cull_face.is_some()||q.tint_index.is_some()||q.ambient_occlusion){
+                return Err("Original cactus flower untinted four-cross model mismatch".into())
+            }
+        } else if let Some((model,angle,faces,culls))=dripleaf_source_variant(b){
             let authored=format!("minecraft:block/{model}");
             if v["model"].as_str()!=Some(authored.as_str())||v["y"].as_u64().unwrap_or(0)!=angle as u64||
                 v["x"].as_u64().unwrap_or(0)!=0||v["uvlock"].as_bool().unwrap_or(false)||w!=1||
@@ -1767,7 +1780,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain([crate::spruce_tree::LEAF_END]).chain([crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END])
         .chain(crate::moss::BLOCKS)
         .chain(crate::moss_veg::BLOCKS)
-        .chain([crate::spore_blossom::BLOCK,crate::hanging_roots::DRY,crate::hanging_roots::DIRT]).chain(crate::big_dripleaf::HEAD..=crate::small_dripleaf::END).chain([crate::redstone_power::BLOCK,crate::sugar_cane::START])
+        .chain([crate::spore_blossom::BLOCK,crate::hanging_roots::DRY,crate::hanging_roots::DIRT]).chain(crate::big_dripleaf::HEAD..=crate::small_dripleaf::END).chain([crate::redstone_power::BLOCK,crate::sugar_cane::START,crate::cactus::START,crate::cactus::FLOWER])
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(
@@ -1926,6 +1939,9 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             .map(|p| std::fs::read_to_string(p))
             .transpose()
             .map_err(|e| e.to_string())?;
+        let cactus_bias_expected=std::env::var("XYO_CACTUS_BIASED_MIP_REFERENCE").ok().map(|p|std::fs::read_to_string(p)).transpose().map_err(|e|e.to_string())?;
+        if let Some(rows)=&cactus_bias_expected{if format!("{:X}",Sha256::digest(rows.as_bytes()))!="8F76DE4066CE3935BD196F079F2057B24BBA60D587D4E11C17624A713D48D5A6"{return Err("Original cactus biased mip oracle hash mismatch".into())}}
+        let mut cactus_bias_count=0usize;
         let mut count = 0;
         let mut mean_count = 0;
         for (tile, layers) in tile_keys.iter().enumerate() {
@@ -1958,6 +1974,9 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 .as_ref()
                 .and_then(|j| j["texture"]["alpha_cutoff_bias"].as_f64())
                 .unwrap_or(0.) as f32;
+            // Original Java cactus top/side AUTO→CUTOUT have authored alpha
+            // bias .1 after coverage scale each mip; not a shader cutoff change.
+            let cactus_bias=matches!(path.as_str(),"assets/minecraft/textures/block/cactus_side.png"|"assets/minecraft/textures/block/cactus_top.png")&&strategy==Strategy::Cutout&&bias.to_bits()==0.1f32.to_bits();
             let mean = strategy == Strategy::Mean && img.rgba.chunks_exact(4).all(|p| p[3] == 255);
             if !mean
                 && !matches!(
@@ -1969,7 +1988,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 || img.width < 16
                 || (img.rgba.chunks_exact(4).any(|p| p[3] != 0 && p[3] != 255)
                     && !(strategy == Strategy::DarkCutout && path.ends_with("_leaves.png")))
-                || bias != 0.
+                || (bias != 0. && !cactus_bias)
             {
                 continue;
             }
@@ -1979,7 +1998,13 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 .and_then(|p| p.strip_suffix(".png"));
             for (level, src) in mip.iter().enumerate() {
                 if r.packs.is_empty() {
-                    if let Some(rows) = if mean {
+                    if cactus_bias{
+                        if let Some(rows)=&cactus_bias_expected{
+                            let id=name.ok_or("Source cactus texture name absent")?;
+                            let want=rows.lines().find_map(|line|{let f=line.split('\t').collect::<Vec<_>>();(f.len()==8&&f[0]=="L"&&f[1]==id&&f[2]=="0"&&f[3]==level.to_string()).then(||f[6])}).ok_or("Missing exact original cactus biased mip row")?;
+                            let actual=format!("{:x}",Sha256::digest(src));if actual!=want{return Err(format!("Original cactus biased mip mismatch {path} {level}: {actual} {want}"))}
+                        }
+                    } else if let Some(rows) = if mean {
                         mean_expected.as_ref()
                     } else {
                         all_expected.as_ref()
@@ -2042,6 +2067,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                     Sha256::digest(src)
                 ));
             }
+            if cactus_bias{cactus_bias_count+=1;report.push_str(&format!("source_cactus_biased_cutout_atlas_tile={path} bias=0.1 source_generated_levels=5\n"));}
             leaf_mip_tiles[tile] = true;
             if mean {
                 mean_count += 1
@@ -2049,6 +2075,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 count += 1;
             }
         }
+        if cactus_bias_expected.is_some()&&r.packs.is_empty(){if cactus_bias_count!=2{return Err(format!("Original two cactus biased atlas tiles expected, got {cactus_bias_count}"))}eprintln!("source_cactus_biased_cutout_java_match_tiles={cactus_bias_count} levels={}",cactus_bias_count*5);}
         report.push_str(&format!(
             "source_static_single_layer_opaque_mean_atlas_tiles={mean_count}\n"
         ));
@@ -2830,7 +2857,7 @@ assert_eq!((grouped.len(),count,total),(3,40,160));println!("source_gui_item_pro
  for (j,source) in expected{assert_eq!(source.verts.len(),4);let mut matched=None;let mut best=f32::INFINITY;let mut bestidx=0;
  for (i,q) in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue;}assert_eq!(tiles[q.tile][0].tint,[255;3]);let v:Vec<[f32;5]>=(0..4).map(|i|[q.pos[i][0],q.pos[i][1],q.pos[i][2],q.uv[i][0],q.uv[i][1]]).collect();for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let b=if reverse{(offset+4-k)%4}else{(offset+k)%4};for n in 0..5{d=d.max((source.verts[k][n]-v[b][n]).abs());}}if d<best{best=d;bestidx=i;}if d<0.000002{matched=Some((i,d));break;}}if matched.is_some(){break;}}if matched.is_some(){break;}}
  let Some((i,d))=matched else{panic!("source geometry mismatch {model} angle={angle} quad={j} tex={} closest={bestidx} max_error={best} expected={:?} native pos={:?} uv={:?}",source.texture,source.verts,mesh[bestidx].pos,mesh[bestidx].uv)};used.insert(i);max=max.max(d);count+=1;}}
-  // Bind all 56 actual raw state routes through the precise production loader,
+ // Bind all 56 actual raw state routes through the precise production loader,
  // not only direct bake_variant. Compare each routed mesh against the same
  // original Java FaceBakery source quads matched by texture/UV/geometry.
  let(mut state_count,mut route_quads)=(0usize,0usize);
@@ -2862,7 +2889,7 @@ assert_eq!((groups.len(),count,total),(24,264,1056));println!("source_dripleaf_a
  for (j,source) in expected{assert_eq!(source.verts.len(),4);let mut matched=None;let mut best=f32::INFINITY;let mut bestidx=0;
  for (i,q) in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue;}assert_eq!(tiles[q.tile][0].tint,[255;3]);assert_eq!(q.tint_index,Some(0));assert!(q.cull_face.is_none());assert!(!q.ambient_occlusion);let v:Vec<[f32;5]>=(0..4).map(|i|[q.pos[i][0],q.pos[i][1],q.pos[i][2],q.uv[i][0],q.uv[i][1]]).collect();for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let b=if reverse{(offset+4-k)%4}else{(offset+k)%4};for n in 0..5{d=d.max((source.verts[k][n]-v[b][n]).abs());}}if d<best{best=d;bestidx=i;}if d<0.000002{matched=Some((i,d));break;}}if matched.is_some(){break;}}if matched.is_some(){break;}}
  let Some((i,d))=matched else{panic!("source geometry mismatch {model} angle={angle} quad={j} tex={} closest={bestidx} max_error={best} expected={:?} native pos={:?} uv={:?}",source.texture,source.verts,mesh[bestidx].pos,mesh[bestidx].uv)};used.insert(i);max=max.max(d);count+=1;}}
-  let expected=&groups[&("sugar_cane".to_owned(),0)];let mut route_quads=0usize;
+ let expected=&groups[&("sugar_cane".to_owned(),0)];let mut route_quads=0usize;
  for b in crate::sugar_cane::START..=crate::sugar_cane::END{
    let mut tiles=Vec::new();let routed=source_cube(&mut r,b,&mut tiles,[255;3]).expect("Actual source cane atlas path");
    assert_eq!(routed.len(),1);assert_eq!(routed[0].0,1);let mesh=&routed[0].1;assert_eq!(mesh.len(),4);
@@ -2879,3 +2906,40 @@ assert_eq!((groups.len(),count,total),(24,264,1056));println!("source_dripleaf_a
  }
  assert_eq!(route_quads,64);println!("source_sugar_cane_production_atlas16_states64_quads_actual_route_exact=true");
 assert_eq!((groups.len(),count,total),(1,4,16));println!("source_sugar_cane_actual_FaceBakery={} model variants exact paired positions+textureUV={} vertex_count={} max_error={max}",groups.len(),count,total);}
+
+#[test]fn source_cactus_world_geometry_when_supplied(){
+ use sha2::{Digest,Sha256};let Ok(dir)=std::env::var("XYO_CACTUS_MODEL_GEOMETRY_REFERENCE")else{return};let raw=std::fs::read(std::path::Path::new(&dir).join("source-cactus-model.tsv")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"0CBF5A27B615DD33310B9157BC59700BF7338CFC4FF049BFC22FA2267821B575");
+ let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();#[derive(Default)]struct Q{texture:String,verts:Vec<[f32;5]>}
+ let mut groups=std::collections::BTreeMap::<String,std::collections::BTreeMap<usize,Q>>::new();let mut total=0;
+ for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();assert_eq!(v[2],"0");let group=groups.entry(v[1].to_owned()).or_default();match v[0]{"Q"=>{assert_eq!(v[7],"-1");assert_eq!(v[9],"0");let id=v[6].strip_prefix("minecraft:").unwrap_or(v[6]);group.entry(v[3].parse().unwrap()).or_default().texture=format!("assets/minecraft/textures/{id}.png");},"V"=>{let n=v[3].parse().unwrap();let a=std::array::from_fn(|i|v[5+i].parse::<f32>().unwrap());group.entry(n).or_default().verts.push(a);total+=1;},"M"=>assert_eq!(group.len(),v[3].parse::<usize>().unwrap()),_=>panic!("{l}")}}
+ let mut route_quads=0usize;let mut max=0f32;
+ for b in crate::cactus::START..=crate::cactus::FLOWER{
+   let is_flower=b==crate::cactus::FLOWER;let expected=&groups[if is_flower{"cactus_flower"}else{"cactus"}];
+   let mut tiles=Vec::new();let routed=source_cube(&mut r,b,&mut tiles,[255;3]).expect("Actual source cactus atlas path");
+   assert_eq!(routed.len(),1);assert_eq!(routed[0].0,1);let mesh=&routed[0].1;assert_eq!(mesh.len(),if is_flower{4}else{6});assert_eq!(mesh.iter().filter(|q|q.cull_face.is_some()).count(),if is_flower{0}else{2});
+   let mut used=std::collections::BTreeSet::new();
+   for (j,source) in expected{let mut matched=None;assert_eq!(source.verts.len(),4);
+     for(i,q)in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue}
+       assert_eq!(tiles[q.tile][0].tint,[255;3]);assert!(q.tint_index.is_none());if is_flower{assert!(q.cull_face.is_none());assert!(!q.ambient_occlusion)}
+       let verts:Vec<[f32;5]>=(0..4).map(|k|[q.pos[k][0],q.pos[k][1],q.pos[k][2],q.uv[k][0],q.uv[k][1]]).collect();
+       for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let n=if reverse{(offset+4-k)%4}else{(offset+k)%4};for c in 0..5{d=d.max((source.verts[k][c]-verts[n][c]).abs());}}if d<0.000002{matched=Some((i,d));break}}if matched.is_some(){break}}
+       if matched.is_some(){break}
+     }
+     let(i,d)=matched.unwrap_or_else(||panic!("Actual source cactus atlas state {b} quad {j}"));assert!(used.insert(i));route_quads+=1;max=max.max(d);
+   }
+ }
+ assert_eq!((groups.len(),total,route_quads),(2,40,100));println!("source_cactus_production_atlas17_states100_quads_actual_source_FaceBakery_exact_max={max}");
+}
+
+#[test]fn source_cactus_biased_mips_when_supplied(){
+ use sha2::{Digest,Sha256};use crate::leaf_mipmap::{Strategy,source_mips};
+ let Ok(path)=std::env::var("XYO_CACTUS_BIASED_MIP_REFERENCE")else{return};let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"8F76DE4066CE3935BD196F079F2057B24BBA60D587D4E11C17624A713D48D5A6");
+ let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();let(mut cases,mut levels)=(0usize,0usize);let mut current=None;let mut alpha4=std::collections::BTreeMap::new();
+ for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="C"{
+   let id=v[1];let control=v[2].parse::<u8>().unwrap();let path=format!("assets/minecraft/textures/block/{id}.png");let img=png(r.read(&path).unwrap()).unwrap();assert_eq!(format!("{:x}",Sha256::digest(&img.rgba)),v[6]);
+   let meta=r.read(&format!("{path}.mcmeta")).ok().map(|raw|serde_json::from_slice::<Value>(&raw).unwrap());let strat=meta.as_ref().and_then(|j|j["texture"]["mipmap_strategy"].as_str());let s=Strategy::parse(strat).unwrap();
+   assert_eq!(format!("{s:?}").to_ascii_uppercase().replace("STRICTCUTOUT","STRICT_CUTOUT"),v[3]);let original=meta.as_ref().and_then(|j|j["texture"]["alpha_cutoff_bias"].as_f64()).unwrap_or(0.) as f32;let bias=if control==0{original}else{0.};assert_eq!(bias,v[4].parse::<f32>().unwrap());assert!(img.rgba.chunks_exact(4).any(|p|p[3]==0));assert!(img.rgba.chunks_exact(4).all(|p|p[3]==0||p[3]==255));
+   current=Some((id.to_owned(),control,source_mips(&img.rgba,img.width,img.height,4,s,bias)));cases+=1;
+ }else{assert_eq!(v[0],"L");let(id,control,ms)=current.as_ref().unwrap();assert_eq!(v[1],id);assert_eq!(*control,v[2].parse::<u8>().unwrap());let i=v[3].parse::<usize>().unwrap();assert_eq!(format!("{:x}",Sha256::digest(&ms[i])),v[6],"Original Java cactus source mip {l}");assert_eq!(ms[i].len(),v[4].parse::<usize>().unwrap()*v[5].parse::<usize>().unwrap()*4);if i==4{alpha4.insert((id.clone(),*control),ms[i][3]);}levels+=1;}}
+ assert_eq!((cases,levels),(8,40));assert_eq!(alpha4[&("cactus_side".into(),0)],232);assert_eq!(alpha4[&("cactus_side".into(),1)],160);assert_eq!(alpha4[&("cactus_top".into(),0)],232);assert_eq!(alpha4[&("cactus_top".into(),1)],150);println!("source_cactus_biased_mips_original4_control2_levels40_exact_side_top232_zero_bias160_150=true");
+}

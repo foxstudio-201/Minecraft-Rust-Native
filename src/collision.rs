@@ -132,7 +132,7 @@ fn groups_snow(
                     }
                     continue;
                 }
-                if plant(v) {
+                if plant(v) && !crate::cactus::is_cactus(v) {
                     continue;
                 }
                 let g = w

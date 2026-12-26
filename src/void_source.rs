@@ -18,6 +18,10 @@ impl IsolatedVoidDamage{
 #[derive(Clone,Copy,Debug,Default,PartialEq)]pub struct IsolatedVoidCooldown{pub hurt:u32,pub cooldown:u32,pub last_hurt:f32,pub attempts:u64}
 impl IsolatedVoidCooldown{
  pub fn load_hurt_only(hurt:u32)->Self{Self{hurt,..Self::default()}}
+ pub fn observe_cactus_post_movement(&mut self,health:&mut f32)->bool{
+  if *health<=0.{return false}let amount=1.0f32;if self.cooldown>10{if amount<=self.last_hurt{return false}*health=(*health-(amount-self.last_hurt)).max(0.);self.last_hurt=amount;return true}
+  *health=(*health-amount).max(0.);self.cooldown=20;self.hurt=10;self.last_hurt=amount;true
+ }
  // Actual ServerPlayer.tick decrements cooldown before doTick; the generic
  // Player probe's post-tick cooldown order is retained in observe for its oracle.
  pub fn observe_server_tick(&mut self,min_y:i32,y:f64,health:&mut f32)->bool{

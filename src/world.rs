@@ -142,6 +142,7 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::dripleaf_runtime::is(b)
         || b == crate::redstone_power::BLOCK
         || crate::sugar_cane::is(b)
+        || crate::cactus::is(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
     (0..=MAX_STATE)
@@ -183,7 +184,7 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
             crate::hanging_roots::DIRT,
         ])
         .chain(crate::big_dripleaf::HEAD..=crate::small_dripleaf::END)
-        .chain(crate::sugar_cane::START..=crate::sugar_cane::END)
+        .chain(crate::sugar_cane::START..=crate::sugar_cane::END).chain(crate::cactus::START..=crate::cactus::FLOWER)
         .chain([crate::redstone_power::BLOCK])
         .chain(crate::azalea_leaf::START..=crate::azalea_leaf::FLOWER_END)
 }
@@ -364,7 +365,7 @@ pub fn furnace_id(f: usize, lit: bool) -> NativeId {
     FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
 pub fn generic_cube_key(b: NativeId) -> Option<String> {
-    if crate::sugar_cane::is(b){return Some("cube/sugar_cane".into())}
+    if crate::cactus::is_cactus(b)||b==crate::cactus::ITEM{return Some("cube/cactus".into())}if b==crate::cactus::FLOWER||b==crate::cactus::FLOWER_ITEM{return Some("cube/cactus_flower".into())}if crate::sugar_cane::is(b){return Some("cube/sugar_cane".into())}
     if b==crate::redstone_power::BLOCK{return Some("cube/redstone_block".into())}
     if crate::dripleaf_runtime::is(b){return Some(format!("cube/dripleaf/{b}"))}
     if b==crate::small_dripleaf::ITEM{return Some(format!("cube/dripleaf/{}",crate::small_dripleaf::Small{facing:0,upper:true,wet:false}.encode()))}
@@ -515,7 +516,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 172] = [
+pub const CATALOG: [NativeId; 174] = [
     GRASS,
     DIRT,
     STONE,
@@ -684,7 +685,7 @@ pub const CATALOG: [NativeId; 172] = [
     crate::azalea_leaf::FLOWER_END,
     crate::hanging_roots::ITEM,
     crate::hanging_roots::DIRT,
-    crate::small_dripleaf::ITEM,crate::big_dripleaf::ITEM,crate::redstone_power::BLOCK,crate::sugar_cane::ITEM,
+    crate::small_dripleaf::ITEM,crate::big_dripleaf::ITEM,crate::redstone_power::BLOCK,crate::sugar_cane::ITEM,crate::cactus::ITEM,crate::cactus::FLOWER_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -713,6 +714,7 @@ pub fn plant(b: NativeId) -> bool {
         || crate::fern::is_fern(b)
         || crate::forest_flower::is_flower(b)
         || crate::sugar_cane::is(b)
+        || crate::cactus::is(b)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemStack {
@@ -852,7 +854,7 @@ pub fn slab_model(b: NativeId) -> Option<&'static str> {
     }
 }
 pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
-    if crate::sugar_cane::is(b){return Some(crate::sugar_cane::selection())}
+    if crate::cactus::is(b){return crate::cactus::selection(b)}if crate::sugar_cane::is(b){return Some(crate::sugar_cane::selection())}
     if b==crate::redstone_power::BLOCK{return Some(([0.;3],[1.;3]))}
     if crate::small_dripleaf::Small::decode(b).is_some(){return Some(crate::small_dripleaf::selection())}
     if let Some(s)=crate::big_dripleaf::Big::decode(b){let boxes=s.shapes().0;let mut a=boxes[0];for b in boxes{for i in 0..3{a.0[i]=a.0[i].min(b.0[i]);a.1[i]=a.1[i].max(b.1[i]);}}return Some(a)}
@@ -881,7 +883,7 @@ pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
     }
 }
 pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
-    if b == crate::spore_blossom::BLOCK || crate::hanging_roots::is_root(b)||crate::dripleaf_runtime::is(b)||crate::sugar_cane::is(b) {
+    if b == crate::spore_blossom::BLOCK || crate::hanging_roots::is_root(b)||crate::dripleaf_runtime::is(b)||crate::sugar_cane::is(b)||crate::cactus::is(b) {
         return false;
     }
     if crate::cave_vines::decode(b).is_some() {
@@ -2028,7 +2030,7 @@ impl World {
                     self.spawn_drop(v, ItemStack::new(crate::pale_carpet::START, 1));
                 }
             }
-            if crate::sugar_cane::is(id){crate::sugar_cane::neighbor(self,v,id);}
+            if crate::sugar_cane::is(id){crate::sugar_cane::neighbor(self,v,id);}if crate::cactus::is(id){crate::cactus::neighbor(self,v,id);}
             if crate::dripleaf_runtime::is(id){crate::dripleaf_runtime::neighbor(self,v,id,p);}
             if crate::hanging_roots::is_root(id) {
                 if let Ok((next, tick)) =
@@ -2099,6 +2101,7 @@ impl World {
             && !crate::fern::is_large(above)
             && !crate::forest_flower::is_flower(above)
             && !crate::sugar_cane::is(above)
+            && !crate::cactus::is(above)
             && !(if matches!(above, SHORT_GRASS | crate::fern::FERN) {
                 crate::grass_gen::supports_short_grass(b)
             } else if wheat(above) {
@@ -2601,7 +2604,7 @@ impl World {
     pub fn boxes(&self,p:Pos)->[Option<Box3>;8]{self.boxes_query(p,|q|self.get(q.0,q.1,q.2))}
     fn boxes_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->[Option<Box3>;8]{
         let b=read(p);
-        if crate::sugar_cane::is(b){let mut out=[None;8];out[0]=Some(crate::sugar_cane::selection());return out;}
+        if crate::cactus::is(b){let mut out=[None;8];out[0]=crate::cactus::selection(b);return out;}if crate::sugar_cane::is(b){let mut out=[None;8];out[0]=Some(crate::sugar_cane::selection());return out;}
         if crate::small_dripleaf::Small::decode(b).is_some(){let mut out=[None;8];out[0]=Some(crate::small_dripleaf::selection());return out;}if let Some(s)=crate::big_dripleaf::Big::decode(b){let mut out=[None;8];for(i,b)in s.shapes().0.into_iter().enumerate(){out[i]=Some(b);}return out;}
         if crate::hanging_roots::is_root(b){let mut out=[None;8];out[0]=Some(crate::hanging_roots::selection());return out;}
         if b == crate::spore_blossom::BLOCK {
@@ -2685,7 +2688,7 @@ impl World {
     pub fn client_collision_boxes(&self,p:Pos)->[Option<Box3>;8]{self.collision_boxes_query(p,|q|self.client_render_get(q.0,q.1,q.2))}
     fn collision_boxes_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->[Option<Box3>;8]{
         let b=read(p);
-        if crate::sugar_cane::is(b){return [None;8]}
+        if crate::cactus::is(b){let mut out=[None;8];out[0]=crate::cactus::collision(b);return out;}if crate::sugar_cane::is(b){return [None;8]}
         if crate::small_dripleaf::Small::decode(b).is_some(){return [None;8]}if let Some(s)=crate::big_dripleaf::Big::decode(b){let mut out=[None;8];for(i,b)in s.shapes().1.into_iter().enumerate(){out[i]=Some(b);}return out;}
         if b == crate::spore_blossom::BLOCK || crate::hanging_roots::is_root(b) {
             return [None; 8];
@@ -2929,6 +2932,7 @@ impl World {
             - crate::powder::freeze_damage(state.snow.frozen, state.snow.clock, !state.snow.walks))
         .max(0.);
         if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Freeze;}
+        if authoritative&&p.health>0. {let d=[state.pos[0]-pos[0],state.pos[1]-pos[1],state.pos[2]-pos[2]];crate::cactus::apply_player_contact(self,p,pos,state.pos,d[0].abs()<d[2].abs());}
         p.snow = state.snow;
         state.pose = crate::travel::choose_pose(self, state.pos, state.pose, state.swimming, shift);
         p.motion_position = Some(state.pos);
@@ -3461,7 +3465,7 @@ impl World {
             );
         }
         let held = p.hotbar[p.selected];
-        if held==crate::sugar_cane::ITEM{return crate::sugar_cane::place(self,h.block,h.face)}
+        if held==crate::cactus::ITEM||held==crate::cactus::FLOWER_ITEM{return crate::cactus::place(self,p,h.block,h.face,held)}if held==crate::sugar_cane::ITEM{return crate::sugar_cane::place(self,h.block,h.face)}
         if held==crate::small_dripleaf::ITEM||held==crate::big_dripleaf::ITEM{return crate::dripleaf_runtime::place(self,p,h.block,h.face,held==crate::small_dripleaf::ITEM)}
         if held == crate::hanging_roots::ITEM {
             return crate::hanging_roots::place(self, h.block, h.face);
@@ -3671,7 +3675,7 @@ impl World {
     pub fn spawn_drop(&mut self, pos: Pos, stack: ItemStack) {
         self.drop_sequence = self.drop_sequence.wrapping_add(1);
         let mut entity=crate::drops::spawn_block(pos,stack,self.drop_sequence,self.seed);
-        if stack.id==crate::sugar_cane::ITEM {
+        if matches!(stack.id,crate::sugar_cane::ITEM|crate::cactus::ITEM|crate::cactus::FLOWER_ITEM) {
             // Original Block.popResource consumes Level.random three nextDouble
             // calls in XYZ order. ItemEntity has a separate RNG; existing
             // independent constructor seed remains Native-specific.
@@ -3854,7 +3858,7 @@ impl World {
             .begin_tick_species(|p| self.chunks.contains_key(&Self::key(p.0, p.2)));
         for (p, kind) in ready {
             let b = self.get(p.0, p.1, p.2);
-            if kind==crate::sugar_cane::START{crate::sugar_cane::scheduled(self,p);continue;}
+            if kind==crate::cactus::START{crate::cactus::scheduled(self,p);continue;}if kind==crate::sugar_cane::START{crate::sugar_cane::scheduled(self,p);continue;}
             if kind==crate::big_dripleaf::STEM||kind==crate::big_dripleaf::HEAD{crate::dripleaf_runtime::tick(self,p,kind);continue;}
             if crate::cave_vines::kind(b) == Some(kind) {
                 if !crate::cave_vines::support(self.get(p.0, p.1 + 1, p.2))
@@ -4054,7 +4058,7 @@ impl World {
     /// Current native subset does not claim full server RNG equivalence (other callbacks not yet ported).
     pub fn has_sapling_random_sections(&self) -> bool {
         self.edits.iter().any(|(&(x, _, z), &b)| {
-            (sapling(b) || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)||crate::sugar_cane::is(b))
+            (sapling(b) || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)||crate::sugar_cane::is(b)||crate::cactus::is_cactus(b))
                 && self.chunks.contains_key(&Self::key(x, z))
         })
     }
@@ -4128,7 +4132,7 @@ impl World {
                 || wheat(b)
                 || redstone_lit(b)
                 || sapling(b)
-                || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)||crate::sugar_cane::is(b)
+                || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)||crate::sugar_cane::is(b)||crate::cactus::is_cactus(b)
             {
                 edited
                     .entry(Self::key(x, z))
@@ -4184,7 +4188,7 @@ impl World {
                     if self.leaf_queue.tracked.contains(&p) && self.decay_leaf_at(p) {
                         continue;
                     }
-                    if crate::sugar_cane::is(state){crate::sugar_cane::random_at(self,p);continue;}
+                    if crate::cactus::is_cactus(state){crate::cactus::random_at(self,p,&mut rng);continue;}if crate::sugar_cane::is(state){crate::sugar_cane::random_at(self,p);continue;}
                     if crate::cave_vines::decode(state).is_some() {
                         self.tick_cave_vine_at(p, &mut rng);
                         continue;
@@ -4244,7 +4248,7 @@ impl World {
                     || wheat(b)
                     || redstone_lit(b)
                     || sapling(b)
-                    || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)||crate::sugar_cane::is(b))
+                    || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)||crate::sugar_cane::is(b)||crate::cactus::is_cactus(b))
                     && self.chunks.contains_key(&Self::key(x, z))
             })
             .map(|(&(x, y, z), _)| {
@@ -4294,7 +4298,7 @@ impl World {
                     changes += 1;
                     continue;
                 }
-                if crate::sugar_cane::is(state){changes+=usize::from(crate::sugar_cane::random_at(self,p));continue;}
+                if crate::cactus::is_cactus(state){changes+=usize::from(crate::cactus::random_at(self,p,&mut rng));continue;}if crate::sugar_cane::is(state){changes+=usize::from(crate::sugar_cane::random_at(self,p));continue;}
                 if crate::cave_vines::decode(state).is_some() {
                     changes += usize::from(self.tick_cave_vine_at(p, &mut rng));
                     continue;
@@ -12871,4 +12875,7 @@ fn source_actual_weather_frozen_fresh_and_restore_original_one_mib_when_supplied
  let queue=new.leaf_queue.encode();let path=std::env::temp_dir().join(format!("sugar-v38-{}-isolated.xyo",std::process::id()));let p=new.spawn();new.save(&path,&p).unwrap();let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);assert_eq!(reopened.source_generator_marker(),Some("overworld_source_sugar_cane_v38"));assert_eq!(reopened.leaf_queue.encode(),queue);for (&(x,y,z),&id)in &actual{assert_eq!(reopened.get(x,y,z),id);}
  let mut old=World::new_source(open(2641).unwrap().enable_v37().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_lush_clay_v37"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);let mut compared=0;for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(restored.get(x,y,z),id,"Old v37 generator border");compared+=1;}}}}assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);for &(x,y,z)in &expected{assert!(!crate::sugar_cane::is(restored.get(x,y,z)));}std::fs::remove_file(path).unwrap();println!("source_v38_natural_cane_source_coordinates={} actual_sample={} old_v37_border_cells_preserved={compared} save_reopen_and_queue_exact=true",expected.len(),actual.len());
 }
+
+
+
 
