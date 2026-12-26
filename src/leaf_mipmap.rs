@@ -1,4 +1,7 @@
 pub fn dark_cutout(input:&[u8],width:usize,height:usize,levels:usize)->Vec<Vec<u8>>{
+    dark_cutout_with_bias(input,width,height,levels,0.)
+}
+fn dark_cutout_with_bias(input:&[u8],width:usize,height:usize,levels:usize,bias:f32)->Vec<Vec<u8>>{
     let sl:Vec<f32>=(0..256).map(|i|{
         let x=i as f32/255.;
         let y=if x>=0.04045 {(((x as f64+0.055)/1.055).powf(2.4)) as f32}else{x/12.92};
@@ -49,7 +52,7 @@ pub fn dark_cutout(input:&[u8],width:usize,height:usize,levels:usize)->Vec<Vec<u
             if c<base{lo=scale;}else if c>base{hi=scale;}else{break;}
             scale=(lo+hi)*0.5;
         }
-        for p in next.chunks_exact_mut(4){p[3]=((p[3] as f32/255.*best+0.025).clamp(0.,1.)*255.).floor() as u8;}
+        for p in next.chunks_exact_mut(4){p[3]=((p[3] as f32/255.*best+bias+0.025).clamp(0.,1.)*255.).floor() as u8;}
         out.push(next);w=w1;h=h1;
     }
     out
@@ -70,8 +73,7 @@ fn solidify(input:&[u8],w:usize,h:usize)->Vec<u8>{
  out
 }
 pub fn source_mips(input:&[u8],width:usize,height:usize,levels:usize,strategy:Strategy,bias:f32)->Vec<Vec<u8>>{
- let strategy=strategy.resolved(input);if strategy==Strategy::DarkCutout&&bias==0.{return dark_cutout(input,width,height,levels)}
- assert!(strategy!=Strategy::DarkCutout,"Non-zero dark-cutout bias requires source validation");
+ let strategy=strategy.resolved(input);if strategy==Strategy::DarkCutout{return dark_cutout_with_bias(input,width,height,levels,bias)}
  let sl:Vec<usize>=(0..256).map(|i|{let x=i as f32/255.;let y=if x>=0.04045{(((x as f64+0.055)/1.055).powf(2.4))as f32}else{x/12.92};(y*1023.+0.5).floor()as usize}).collect();
  let ls:Vec<u8>=(0..1024).map(|i|{let x=i as f32/1023.;let y=if x>=0.0031308{(1.055*(x as f64).powf(0.4166666666666667)-0.055)as f32}else{12.92*x};(y*255.+0.5).floor()as u8}).collect();
  let cutoff=match strategy{Strategy::StrictCutout=>Some(0.3f32),Strategy::Cutout=>Some(0.5f32),_=>None};

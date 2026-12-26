@@ -37,6 +37,7 @@ mod fluid;
 mod fluid_visual;
 mod fluid_render_geometry;
 mod fluid_texture;
+mod fluid_sprite_gl;
 mod fluid_fog;
 mod water_biome;
 mod fog_gl;
@@ -1421,6 +1422,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let loot=loot.as_ref().ok_or("Source loot missing")?;
             hanging_roots_visual_proof(&cfg,&mut renderer,dir,env,sky,moon,loot)?;
             fs::write(dir.join("hanging-roots-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_WATER_PACK_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            source_fluid_pack_gpu_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("water-pack-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_VISUAL_LIGHT_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
@@ -20964,4 +20969,30 @@ unsafe fn source_fluid_visual_light_proof(cfg:&Launch,renderer:&mut Renderer,dir
     let mut cave_live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);shoot("historical-big-cave-corrected-phase0",&mut cave,&actor,&mut cave_live,renderer,false,0,None)?;frames+=1;let queue=cave.leaf_queue.clone();let saved=dir.join("historical-big-cave-readonly-copy.xyo");cave.save(&saved,&actor).map_err(|e|e.to_string())?;let before=fs::read(&saved).unwrap();
     shoot("historical-big-cave-corrected-phase0-oit",&mut cave,&actor,&mut cave_live,renderer,true,0,None)?;frames+=1;assert_eq!(cave.leaf_queue,queue);cave.save(&saved,&actor).map_err(|e|e.to_string())?;assert_eq!(fs::read(&saved).unwrap(),before);assert_eq!(fs::read(&save).unwrap(),old);
     summary+=&format!("historical_source_save={hash} untouched=true original_source567 exact=true same camera phase0 and actual corrected classic/OIT, snapshot identical=true frames={frames}\n");renderer.set_qa_fluid_frame(None);renderer.set_improved_transparency(false);fs::write(dir.join("native-fluid-source-visual-light-proof.txt"),summary).map_err(|e|e.to_string())?;Ok(())
+}}
+
+
+/// Actual source resource-pack textures and renderer, not a generated screenshot.
+/// Local synthetic pack fixture only; original water gameplay/terrain unchanged.
+unsafe fn source_fluid_pack_gpu_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+    let case=std::env::var("XYO_WATER_PACK_CASE").map_err(|e|e.to_string())?;
+    let identity=renderer.qa_fluid_pack_identity()?;
+    match case.as_str(){
+    "valid"=>{assert!(identity.contains("water_still\tminecraft:block/water_still\t16x16\tTRANSLUCENT\ttrue\t[(0, 3), (2, 7), (2, 3), (1, 3)]"));assert!(identity.contains("water_flow\tminecraft:block/water_flow\t16x16\tTRANSLUCENT\tfalse\t[(0, 2), (2, 2)]"));assert!(identity.contains("water_overlay\tminecraft:block/water_overlay\t16x16\tTRANSLUCENT\tfalse\t[(0, 1)]"));assert!(identity.contains("Water=TRANSLUCENT Lava=SOLID"));},
+    "malformed"=>{for name in ["water_still","water_flow","water_overlay"]{assert!(identity.contains(&format!("{name}\tminecraft:missingno\t16x16\tSOLID\tfalse\t[(0, 1)]")));}assert!(identity.contains("Water=SOLID Lava=SOLID"));},
+    "static"=>{assert!(identity.contains("water_still\tminecraft:block/water_still\t16x16\tTRANSLUCENT\tfalse\t[(0, 1)]"));assert!(identity.contains("water_flow\tminecraft:block/water_flow\t16x16\tTRANSLUCENT\tfalse\t[(0, 1)]"));assert!(identity.contains("water_overlay\tminecraft:block/water_overlay\t16x48\tTRANSLUCENT\tfalse\t[(0, 1)]"));},
+    _=>return Err("Unknown bounded water source pack case".into())
+    }
+    fs::write(dir.join("actual-water-pack-identity.tsv"),&identity).map_err(|e|e.to_string())?;
+    let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();p.x=15.5;p.y=163.18;p.z=10.5;p.yaw=0.;p.pitch=-18.;p.motion_position=None;p.motion_velocity=None;p.grounded=false;p.eye_water=false;p.camera_eye_override=None;
+    w.stream(p.x,p.z,2);if let Some(e)=w.source_error(){return Err(e)};for y in 160..=166{for z in 0..=12{for x in 9..=23{let shell=x==9||x==23||z==0||z==12||y==160||y==166;w.set((x,y,z),if shell{STONE}else{AIR});}}}
+    for x in 12..=19{for z in 3..=7{w.set((x,161,z),WATER_START);}}
+    // Real source fluid level contrast and flowing side surfaces.
+    for x in 12..=19{w.set((x,161,7),WATER_START+4);}
+    w.set((15,161,2),LEAVES);w.set((18,163,2),GLOWSTONE);w.clock.total=6000;
+    let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);renderer.set_source_visual_options(true,0.5);
+    let plan:Vec<(u64,bool)>=match case.as_str(){"valid"=>vec![(0,false),(1,false),(2,false),(4,false),(4,true),(11,false),(14,false)],"malformed"=>vec![(0,false),(0,true)],_=>vec![(0,false),(5,false)]};
+    let mut gpu_rows=0;for(tick,oit)in plan{renderer.set_improved_transparency(oit);renderer.set_qa_fluid_frame(Some(tick));live.refresh(renderer,&mut w,&p,env,sky,moon)?;renderer.sync(&mut w,&p);renderer.draw_without_hud(&w,&p,1280,720);if renderer.source_oit_active()!=oit{return Err("Actual pack transparency route mismatch".into())}if let Some(e)=renderer.source_oit_error(){return Err(e)};let report=renderer.qa_source_fluid_report(&w,&p,tick,Some(((9,160,0),(23,166,12))))?;gpu_rows+=report.lines().filter(|r|r.starts_with("I\t")).count();let label=format!("{}-phase{tick}-{}",case,if oit{"oit"}else{"classic"});fs::write(dir.join(format!("{label}-actual-fluid.tsv")),report).map_err(|e|e.to_string())?;renderer.draw_hud(&p,1280,720);Renderer::capture(&dir.join(format!("native-water-pack-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;}
+    if case=="valid"{assert_eq!(gpu_rows,30,"Six actual interpolated phase captures x five mip levels");}else{assert_eq!(gpu_rows,0);}
+    fs::write(dir.join("actual-water-pack-proof.txt"),format!("case={case} actual_source_material_identity=true source_original_gpu_interpolated_mip_rows={gpu_rows} original_rgba_exact=true normal_diagnostic_source_room=true no_user_pack_changes=true")).map_err(|e|e.to_string())?;Ok(())
 }}

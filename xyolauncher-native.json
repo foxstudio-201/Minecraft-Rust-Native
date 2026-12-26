@@ -3677,5 +3677,27 @@
     "limitations": [
       "Source default water and lava visual correction: local source light, biome tint, geometry, alpha/material, original texture timer, camera medium/fog/FOV/screen overlay; matched source room, historical source save read only. Not whole original Java GPU screen parity or all fluid gameplay. Native source translucent scheduler runs synchronously; full Java async latency/visibility graph not claimed. Malformed pack animation and GPU interpolation correction follows water-only checkpoint. Unimplemented wet stairs, Conduit/spectator and future dimensions excluded."
     ]
+  },
+  "sourceWaterPackVisual": {
+    "checkpoint": "19.5.2-dev",
+    "verifiedExeSha256": "BCB6FF3525072DA34BDFC3C78BE6FFD0E2E4D2968625D6779963D9438B398ED9",
+    "nativeTests": 445,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourcePackResourceCodecCases": 54,
+    "sourcePackMissingCodecCases": 21,
+    "sourcePackAnimationRows": 285,
+    "sourceMissingSpritePixels": 256,
+    "sourceMissingSpriteMipLevels": 5,
+    "sourceMissingMaterialMasks": 32,
+    "sourceValidDarkCutoutBiasMipRows": 165,
+    "actualOriginalGpuInterpolationMipRows": 30,
+    "actualMissingSpriteMipRows": 30,
+    "actualDarkCutoutMipRows": 10,
+    "actualBinaryCutoutMipRows": 345,
+    "runtimeProof": "case=valid actual_source_material_identity=true source_original_gpu_interpolated_mip_rows=30 original_rgba_exact=true normal_diagnostic_source_room=true no_user_pack_changes=true\r\ncase=malformed actual_source_material_identity=true source_original_gpu_interpolated_mip_rows=0 original_rgba_exact=true normal_diagnostic_source_room=true no_user_pack_changes=true\r\ncase=static actual_source_material_identity=true source_original_gpu_interpolated_mip_rows=0 original_rgba_exact=true normal_diagnostic_source_room=true no_user_pack_changes=true\r\nEXACT_WATER_PACK_ACTUAL_PASS BCB6FF3525072DA34BDFC3C78BE6FFD0E2E4D2968625D6779963D9438B398ED9 BMP=14 source_dark_bias_mips10_exact=true source_missing_mips30_exact=true original_gpu_interpolation30_exact=true\r\nroom stage=0 exact1365_original_source_state_and_light_cells=true source_lightmap_max=1 classic_and_oit=true\r\nroom stage=1 exact1365_original_source_state_and_light_cells=true source_lightmap_max=1 classic_and_oit=true\r\nroom emitter save/reopen same_phase=0 whole_RGB_raw_exact=true original_diagnostic_save_unchanged=true\r\nroom stage=2 exact1365_original_source_state_and_light_cells=true source_lightmap_max=1 classic_and_oit=true\r\nroom stage=3 exact1365_original_source_state_and_light_cells=true source_lightmap_max=1 classic_and_oit=true\r\nclient texture timer actual positive-frame count exact no-step/catchup4/frozen/disabled source controls all exact\r\nunderwater source medium=WATER, original fov70to60 and source_overlay, vision0end=24 vision100end=57.600002, above surface NONE, no effect/conduit claim\r\nhistorical_source_save=3F188862E1F18D53C1D0B2144334FAD9A681260EE412A6657DDB993E1BD05079 untouched=true original_source567 exact=true same camera phase0 and actual corrected classic/OIT, snapshot identical=true frames=23\r\n\r\nEXACT_FLUID_SOURCE_ACTUAL_FOCUS_PASS BCB6FF3525072DA34BDFC3C78BE6FFD0E2E4D2968625D6779963D9438B398ED9 BMP=25\r\nEXACT_WATER_CUTOUT_SUPPLEMENT_PASS BCB6FF3525072DA34BDFC3C78BE6FFD0E2E4D2968625D6779963D9438B398ED9 original_C7_binary_mips345_exact=true rendered_water_cutout_faces=15392 actual_BMP=25 both_routes=true\r\n",
+    "limitations": [
+      "Original water sprite metadata filtering/static/missing sprite, valid texture layer and biased mip generation, actual GPU interpolation exact across tested frames, actual binary cutoff and normal default water regressions. Synthetic pack QA scenes explicitly separate from original texture gameplay. No claim entire Java resource-pack system or full raster parity. Source Java asynchronous sorting latency, unimplemented wet stairs/conduit/spectator and other dimensions excluded. Current water runtime propagation around supported mixed neighbors requires separate source audit/correction; water gameplay not declared finished."
+    ]
   }
 }

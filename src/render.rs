@@ -418,12 +418,16 @@ pub struct FluidVisuals {
     water_colors: crate::fluid_visual::WaterColors,
     tint_cache: std::cell::RefCell<Option<(std::rc::Weak<Vec<FluidFace>>,Option<u64>,std::rc::Rc<Vec<[u8;3]>>) >>,
     texture_cache: std::cell::RefCell<Option<([u32;5],[u64;5])>>,
+    interpolation:Option<crate::fluid_sprite_gl::Mixer>,
+    qa_original_interpolation:Option<crate::fluid_sprite_gl::Mixer>,
 }
 impl FluidVisuals {
     pub fn load(src: &mut assets::Reference) -> Result<Self, String> {
         let water_colors = crate::fluid_visual::WaterColors::load(src)?;
         let sprites=crate::fluid_texture::NAMES.iter().map(|name|crate::fluid_texture::Sprite::load(src,name,*name!="water_overlay")).collect::<Result<Vec<_>,_>>()?;
         let layers=crate::fluid_texture::layers(std::array::from_fn(|i|sprites[i].layer));
+        let interpolation=if sprites.iter().any(|s|s.animation.interpolate){Some(unsafe{crate::fluid_sprite_gl::Mixer::native()?})}else{None};
+        let qa_original_interpolation=if std::env::var_os("XYO_WATER_PACK_ONLY_QA").is_some()&&interpolation.is_some(){Some(unsafe{crate::fluid_sprite_gl::Mixer::original(src)?})}else{None};
         let (overlay_bytes,overlay_meta)=src.selected_texture_pair("assets/minecraft/textures/misc/underwater.png")?;let overlay_meta=overlay_meta.map(|v|serde_json::from_slice::<serde_json::Value>(&v)).transpose().map_err(|e|e.to_string())?;let overlay_sampler=(overlay_meta.as_ref().and_then(|v|v["texture"]["blur"].as_bool()).unwrap_or(false),overlay_meta.as_ref().and_then(|v|v["texture"]["clamp"].as_bool()).unwrap_or(false));
         Ok(Self {
             sprites,
@@ -432,6 +436,7 @@ impl FluidVisuals {
             water_colors,
             tint_cache: std::cell::RefCell::new(None),
             texture_cache: std::cell::RefCell::new(None),
+            interpolation,qa_original_interpolation,
         })
     }
     fn face_tints(&self, faces:&std::rc::Rc<Vec<FluidFace>>, world:Option<&World>)->std::rc::Rc<Vec<[u8;3]>> {
@@ -455,7 +460,10 @@ impl FluidVisuals {
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR as i32);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR as i32);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);glTexParameteri(GL_TEXTURE_2D,0x813D,s.levels as i32);
             glPixelStorei(GL_UNPACK_ALIGNMENT,1);
-            for l in 0..=s.levels{let rgba=s.pixels(tick,l);glTexImage2D(GL_TEXTURE_2D,l as i32,GL_RGBA as i32,(s.animation.width>>l)as i32,(s.animation.height>>l)as i32,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.as_ptr().cast());}
+            let state=s.state(tick);for l in 0..=s.levels{let(w,h)=((s.animation.width>>l)as i32,(s.animation.height>>l)as i32);
+                if s.animation.interpolate&&state.subframe!=0{let next=s.animation.sequence[(state.sequence+1)%s.animation.sequence.len()].0;let mix=((state.subframe as f32/state.duration as f32)*1000.)as u32;
+                    self.interpolation.as_ref().expect("Source fluid animation GPU").draw(textures[i],l as i32,w,h,&s.frames[state.frame][l],&s.frames[next][l],mix).expect("Source fluid sprite interpolation");
+                }else{let rgba=&s.frames[state.frame][l];glTexImage2D(GL_TEXTURE_2D,l as i32,0x8058,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.as_ptr().cast());}}
             keys[i]=key;
         }}}
         *cache=Some((textures,keys));(textures,std::array::from_fn(|i|self.sprites[i].state(tick).frame))
@@ -1817,6 +1825,9 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             camera.camera_eye_override=Some(eye[1] as f32-camera.y);camera.motion_position=None;}
         let p=&camera;
         unsafe {
+            // Source custom interpolated sprites update before terrain passes
+            // so actual per-mip GPU animation does not interrupt OIT/fog.
+            if let Some(v)=self.fluid_visuals.as_ref(){if v.interpolation.is_some(){v.textures_at(self.qa_fluid_frame.unwrap_or(self.fluid_texture_tick()));}}
             self.update_atlas_tick(self.qa_atlas_tick.get().unwrap_or(w.clock.game_time as u64));
             self.update_ground_tick(self.qa_atlas_tick.get().unwrap_or(w.clock.game_time as u64));
             let (width, height) = (width.max(1), height.max(1));
@@ -2583,13 +2594,17 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
         }
     }
     /// Read-only actual production mesh, color, shader-input and uploaded mip proof.
+    pub fn qa_fluid_pack_identity(&self)->Result<String,String>{
+        let v=self.fluid_visuals.as_ref().ok_or("Source fluid sprites missing")?;
+        let mut out=String::new();for(i,s)in v.sprites.iter().enumerate(){out+=&format!("{}\t{}\t{}x{}\t{}\t{}\t{:?}\t{}\n",crate::fluid_texture::NAMES[i],s.source_name,s.animation.width,s.animation.height,s.layer.label(),s.animation.interpolate,s.animation.sequence,s.levels);}out+=&format!("Water={} Lava={}\n",v.layers[0].label(),v.layers[1].label());Ok(out)
+    }
     pub unsafe fn qa_source_fluid_report(&self,w:&World,p:&Player,tick:u64,bounds:Option<(Pos,Pos)>)->Result<String,String>{unsafe{
         use sha2::{Digest,Sha256};let visual=self.fluid_visuals.as_ref().ok_or("Original fluid textures missing")?;let lights=self.proof_lighting.as_ref().ok_or("Original fluid light volume missing")?;
         let faces=self.live_fluid_geometry(w,p);let tints=visual.face_tints(&faces,Some(w));let prepared=Self::prepare_fluid_draw(visual,faces.clone(),p,tick,true,Some(w),Some(lights));
         let mut out=String::new();let(mut proj,mut mv)=([0f32;16],[0f32;16]);glGetFloatv(GL_PROJECTION_MATRIX,proj.as_mut_ptr());glGetFloatv(GL_MODELVIEW_MATRIX,mv.as_mut_ptr());
         out+=&format!("C\t{:?}\t{}\t{}\t{:?}\t{:?}\t{:?}\t{}\t{}\t{:?}\n",p.eye(),p.yaw,p.pitch,proj,mv,self.medium,self.source_oit_active(),tick,self.water_overlay);
         for(i,(kind,pos,face,tex,uv))in faces.iter().enumerate(){if bounds.is_some_and(|(lo,hi)|pos.0<lo.0||pos.0>hi.0||pos.1<lo.1||pos.1>hi.1||pos.2<lo.2||pos.2>hi.2){continue}let packed=crate::fluid_visual::packed_face(*pos,face,|q|lights.fluid_light(q));let rgb=lights.sample_color(packed,1.,1.);out+=&format!("F\t{}\t{}\t{}\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}\t{:?}\t{:?}\t{}",i,pos.0,pos.1,pos.2,kind,face.normal,face.reversed,face.overlay,tex,packed,face.shade,tints[i],rgb,prepared.colors[i],crate::fluid_texture::layer_for(visual.layers,*kind).label());for j in 0..4{let v=face.vertices[j];out+=&format!("\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.9}",v[0],v[1],v[2],uv[j][0],uv[j][1]);}out.push('\n');}
-        for(i,sprite)in visual.sprites.iter().enumerate(){glBindTexture(GL_TEXTURE_2D,prepared.textures[i]);let(mut min,mut mag,mut max)=(0i32,0i32,0i32);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,&mut min);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,&mut mag);glGetTexParameteriv(GL_TEXTURE_2D,0x813D,&mut max);assert_eq!((min,mag,max),(GL_LINEAR_MIPMAP_LINEAR as i32,GL_LINEAR as i32,sprite.levels as i32));for l in 0..=sprite.levels{let expected=sprite.pixels(tick,l);let mut actual=vec![0;expected.len()];glGetTexImage(GL_TEXTURE_2D,l as i32,GL_RGBA,GL_UNSIGNED_BYTE,actual.as_mut_ptr().cast());if glGetError()!=GL_NO_ERROR||actual!=expected.as_ref(){return Err(format!("Actual source fluid texture GPU mismatch {i} level{l}"))}out+=&format!("T\t{}\t{}\t{}\t{}\t{}\t{}\t{:x}\n",crate::fluid_texture::NAMES[i],prepared.frames[i],l,min,mag,max,Sha256::digest(&actual));}}
+        for(i,sprite)in visual.sprites.iter().enumerate(){glBindTexture(GL_TEXTURE_2D,prepared.textures[i]);let(mut min,mut mag,mut max)=(0i32,0i32,0i32);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,&mut min);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,&mut mag);glGetTexParameteriv(GL_TEXTURE_2D,0x813D,&mut max);assert_eq!((min,mag,max),(GL_LINEAR_MIPMAP_LINEAR as i32,GL_LINEAR as i32,sprite.levels as i32));for l in 0..=sprite.levels{let st=sprite.state(tick);let expected=if sprite.animation.interpolate&&st.subframe!=0{let next=sprite.animation.sequence[(st.sequence+1)%sprite.animation.sequence.len()].0;let mix=((st.subframe as f32/st.duration as f32)*1000.)as u32;std::borrow::Cow::Owned(visual.qa_original_interpolation.as_ref().ok_or("Original source animation GPU proof unavailable")?.original_pixels((sprite.animation.width>>l)as i32,(sprite.animation.height>>l)as i32,&sprite.frames[st.frame][l],&sprite.frames[next][l],mix)?)}else{std::borrow::Cow::Borrowed(sprite.frames[st.frame][l].as_slice())};glBindTexture(GL_TEXTURE_2D,prepared.textures[i]);let mut actual=vec![0;expected.len()];glGetTexImage(GL_TEXTURE_2D,l as i32,GL_RGBA,GL_UNSIGNED_BYTE,actual.as_mut_ptr().cast());if glGetError()!=GL_NO_ERROR||actual!=expected.as_ref(){return Err(format!("Actual source fluid texture GPU mismatch {i} level{l}"))}out+=&format!("T\t{}\t{}\t{}\t{}\t{}\t{}\t{:x}\n",crate::fluid_texture::NAMES[i],prepared.frames[i],l,min,mag,max,Sha256::digest(&actual));if sprite.animation.interpolate&&st.subframe!=0{let mix=((st.subframe as f32/st.duration as f32)*1000.)as u32;out+=&format!("I\t{}\t{}\t{}\t{}\t{}\t{:x}\tactual_original_shader_rgba_exact=true\n",sprite.source_name,tick,l,st.frame,mix,Sha256::digest(&actual));}}}
         if !self.source_oit_active(){let sections=self.source_section_draw_order(w,p.eye());for(index,(pos,section,quad))in self.classic_mixed_order(w,p,Some(&prepared),&sections,false).into_iter().enumerate(){if bounds.is_some_and(|(lo,hi)|pos.0<lo.0||pos.0>hi.0||pos.1<lo.1||pos.1>hi.1||pos.2<lo.2||pos.2>hi.2){continue}let(kind,center)=match quad{ClassicQuad::Fluid(f,i)=>{let(_,pos,q,_,_)=&f.faces[i];("fluid",crate::fluid_visual::section_quad_center([pos.0,pos.1,pos.2],q.vertices[0],q.vertices[2]))},ClassicQuad::Ice(vs)=>("ice",std::array::from_fn::<f32,3,_>(|k|((vs[0].pos[k]-section[k]as f32*16.)+(vs[2].pos[k]-section[k]as f32*16.))*0.5))};let camera=std::array::from_fn(|i|p.eye()[i]-section[i]as f32*16.);out+=&format!("O\t{index}\t{kind}\t{}\t{}\t{}\t{:?}\t{:?}\t{}\n",pos.0,pos.1,pos.2,section,center,crate::fluid_visual::distance_squared(center,camera));}}
         if self.water_overlay.is_some(){let tex=visual.overlay_texture();glBindTexture(GL_TEXTURE_2D,tex);let mut actual=vec![0u8;visual.overlay_image.rgba.len()];glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,actual.as_mut_ptr().cast());if glGetError()!=GL_NO_ERROR||actual!=visual.overlay_image.rgba{return Err("Actual underwater overlay GPU RGBA differs from source".into())}out+=&format!("W\t{}\t{}\t{:x}\t{:?}\n",visual.overlay_image.width,visual.overlay_image.height,Sha256::digest(&actual),visual.overlay_sampler);}
         glBindTexture(GL_TEXTURE_2D,self.tex);Ok(out)
