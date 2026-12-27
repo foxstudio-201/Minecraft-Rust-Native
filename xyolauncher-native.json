@@ -3974,5 +3974,38 @@
     "limitations": [
       "Scoped ordinary dropped item original flame billboard, animation and self-light, rain extinguish and solid-wall controls. Controlled QA-only derivative reproduces eight original captures, matched fog/render age difference only source flame and dirt cube self-light union, no blanket tolerance. One original local nonmusic rain-extinguish cue actual process-only output; no broad Java mixer/PCM identity. Earlier particle differences source-mask scoped, no matched particle RNG. No standalone world flame, full weather/mob/client or full water parity."
     ]
+  },
+  "sourceFluidAmbient": {
+    "checkpoint": "19.5.13-dev",
+    "verifiedExeSha256": "6271C4FBA6F74914B249B1E029E2725006E74A8D5487AE25E53F699C884ECF00",
+    "nativeTests": 494,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceAmbientCases": 36,
+    "sourceAmbientSchedule": 2668,
+    "sourceAmbientDrip": 72,
+    "sourceAmbientParticles": 736,
+    "sourceAmbientCues": 91,
+    "sourceAmbientSha256": "85634F4FCEFF28D5C25D7D100145FAF31FAED16BB8AEAC699973530BE3494715",
+    "sourceAmbientParticleCases": 80,
+    "sourceAmbientParticleTicks": 2473,
+    "sourceAmbientChildEvents": 130,
+    "sourceAmbientParticleSha256": "53652E8A5FA49A13851C08691E16B946B20370D54D35274B0D7885569DD19AAF",
+    "sourceAmbientSpriteSets": 8,
+    "sourceAmbientOriginalPngs": 12,
+    "actualSourceAudioProcessOnly": true,
+    "actualAmbientAudioEvents": 3,
+    "sourceAmbientOggSha1": [
+      "e75c6077b1bfa4a791d62d9951d6e8891757ad1c",
+      "9297374242fa6116dbc30ef6778d30d1e73b5f8b",
+      "fac082b27d0637fec11f0f150c440a44b13afa8a"
+    ],
+    "actualFluidAmbientCaptures": 10,
+    "actualInheritedAndCurrentPhases": 15,
+    "verifiedLosslessExports": 158,
+    "independentAmbientRuntimeReviewSha256": "11B298EE319409F78491E1685941B9C534574B6DC7A0C76645BED8E5D5CD2F0C",
+    "limitations": [
+      "Scoped supported fluid ambient sample cadence, compatible water/lava particle definitions, source original local nonmusic ambient cues actual process-only output and controlled Normal observations; no broad Java mixer/PCM identity, full client, resource-pack particle or matched particle RNG parity. Drip hang under original opaque support is occluded, no visible hang claim. Prior random weather particle family variations scoped. No blanket pixel tolerance or full water/client claim."
+    ]
   }
 }

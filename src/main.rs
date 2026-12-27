@@ -46,6 +46,7 @@ mod wet_fence_stairs;
 mod manual_bucket;
 mod fluid_scheduler;
 mod fluid_visual;
+mod fluid_ambient;
 mod fluid_render_geometry;
 mod fluid_texture;
 mod fluid_sprite_gl;
@@ -824,7 +825,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut stack_font = None;
         let mut spore_assets = None;
         let mut bubble_assets = None;
-        let mut splash_assets=None;
+        let mut splash_assets=None;let mut ambient_assets=None;
         let mut water_sound_bank = None;
         let mut crack_images: Option<[assets::Image; 10]> = None;
         let mut flat_source = None;
@@ -847,7 +848,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             stack_font = Some(startup::Font::load(&mut reference)?);
             spore_assets = Some(spore_particle::Assets::load(&mut reference)?);
             bubble_assets=Some(wet_effects::load_bubble_sprites(&mut reference)?);
-            splash_assets=Some(splash_particle::load_sprites(&mut reference)?);
+            splash_assets=Some(splash_particle::load_sprites(&mut reference)?);ambient_assets=Some(fluid_ambient::Assets::load(&mut reference)?);
             if cfg.proof.is_none(){match water_sound::SoundBank::load(&mut reference){Ok(bank)=>water_sound_bank=Some(bank),Err(e)=>eprintln!("Water SFX source unavailable: {e}")}}
             crack_images = Some(
                 (0..10)
@@ -947,7 +948,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         renderer.set_fluid_visuals(fluid_visuals);
         renderer.set_stack_font(stack_font);
         if let Some(a)=bubble_assets{renderer.load_bubble_visuals(a);}
-        if let Some(a)=splash_assets{renderer.load_splash_visuals(a);}
+        if let Some(a)=splash_assets{renderer.load_splash_visuals(a);}if let Some(a)=ambient_assets{renderer.load_ambient_visuals(a);}
         if let Some(a) = spore_assets {
             renderer.load_spore_visuals(a);
         }
@@ -1445,6 +1446,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_WATER_PACK_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             source_fluid_pack_gpu_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("water-pack-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_AMBIENT_ACTUAL_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            source_fluid_ambient_actual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fluid-ambient-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_ITEM_FLAME_RAIN_ACTUAL_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
@@ -9030,7 +9035,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             death_clock -= 0.05;
                             death_flow.tick();
                             w.tick_dead_player(&mut p);
-                            renderer.tick_spore_particles(&w,&p)?;
+                            for cue in renderer.tick_client_ambient(&w,&p)?{water_audio.play_ambient(cue,&p);}renderer.tick_splashes(&w);
                             w.tick_drops(&mut p);
                             w.tick_snowballs();
                             w.tick_environment();
@@ -9576,7 +9581,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             dripleaf_runtime::contact(&mut w,&p);
                             w.advance_leaf_tick();
                             w.advance_falling_tick();
-                            renderer.tick_spore_particles(&w, &p)?;
+                            for cue in renderer.tick_client_ambient(&w,&p)?{water_audio.play_ambient(cue,&p);}
                             renderer.tick_bubbles(&w);
                             renderer.tick_splashes(&w);
                             if let Some(r) = smelt_recipes.as_ref() {
@@ -10416,6 +10421,9 @@ fn main() {
             std::process::exit(2)
         }
     };
+    if let Some(dir)=cfg.proof.as_deref().filter(|_|std::env::var_os("XYO_FLUID_AMBIENT_AUDIO_QA").is_some()) {
+        if let Err(e)=source_fluid_ambient_audio_process_proof(&cfg,dir){let _=fs::write(dir.join("audio-error.txt"),e);std::process::exit(1)}return;
+    }
     if let Some(dir)=cfg.proof.as_deref().filter(|_|std::env::var_os("XYO_ITEM_RAIN_AUDIO_QA").is_some()) {
         if let Err(e)=source_item_rain_audio_process_proof(&cfg,dir){let _=fs::write(dir.join("audio-error.txt"),e);std::process::exit(1)}return;
     }
@@ -21433,5 +21441,43 @@ fn source_item_rain_audio_process_proof(cfg:&Launch,dir:&std::path::Path)->Resul
  let item=|pos:[f64;3]|{let mut d=drops::spawn_block((pos[0].floor()as i32,160,8),ItemStack::new(DIRT,1),0,2641);d.body.pos=pos;d.body.velocity=[0.;3];d.body.grounded=true;d.body.delay=10;d.fire_ticks=299;d.water_effect_random=Some(weather::LegacyWeatherRng::seeded(2641));d};w.drops.push(item([8.5,160.,8.5]));w.drops.push(item([12.5,160.,8.5]));assert!(runtime.item_in_rain(&w,&light,w.drops[0].body.pos)?&&!runtime.item_in_rain(&w,&light,w.drops[1].body.pos)?);let mut cues=Vec::new();w.tick_drops_with_weather(&mut p,&mut cues,Some((&runtime,&light)))?;assert_eq!(w.drops.len(),2);assert_eq!((w.drops[0].health,w.drops[1].health,w.drops[0].fire_ticks,w.drops[1].fire_ticks,cues.len()),(5,5,0,298,1));let cue=cues[0].cue;assert_eq!((cue.sound,cue.volume,cue.pitch,cue.position),(MotionSound::ItemExtinguish,0.7,1.6334567,[8.5,160.,8.5]));
  let ready=dir.join("audio-ready.txt");let active=dir.join("capture-active.txt");if active.exists()||ready.exists(){return Err("Audio proof requires unused controls".into())}let mut log=std::fs::OpenOptions::new().create_new(true).write(true).open(dir.join("audio-event-ledger.tsv")).map_err(|e|e.to_string())?;let mut note=|text:&str|->Result<(),String>{writeln!(log,"{}\t{text}",stamp()).and_then(|_|log.flush()).map_err(|e|e.to_string())};note("idle_openal_context_no_event")?;note("SOURCE_ACTUAL_ITEM_RAIN_CONTROL\topen_fire=0\tcovered_fire=298\tstacks_survive=true\tcues=1")?;fs::write(&ready,std::process::id().to_string()).map_err(|e|e.to_string())?;let wait=Instant::now();while !active.exists(){if wait.elapsed()>Duration::from_secs(30){return Err("Process-only audio capture not activated".into())}std::thread::sleep(Duration::from_millis(20));}
  let start=Instant::now();note("capture_active_no_event_control")?;for t in 0..=1100{let elapsed=start.elapsed();if t==200{note(&format!("ITEM_RAIN_EXTINGUISH_BEGIN\t{}\t{}",cue.volume,cue.pitch))?;let sha=playback.play_motion_exact(cue,&p)?;note(&format!("ITEM_RAIN_EXTINGUISH_SUBMITTED\t{sha}"))?;}playback.update(&p);let next=Duration::from_millis((t as u64+1)*10);if next>elapsed{std::thread::sleep(next-elapsed);}}
+ note("actual_playback_calls_end")?;fs::write(dir.join("audio-process-pass.txt"),"PASS_SOURCE_EVENT_SUBMISSION_ONLY_CAPTURE_REVIEW_REQUIRED").map_err(|e|e.to_string())?;Ok(())
+}
+
+
+/// Genuine Normal diagnostic source ambient samples. No world fluid mutation,
+/// no synthetic particle placement; only source client read/event RNG advances.
+unsafe fn source_fluid_ambient_actual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use crate::fluid_ambient::{Event,Kind,Sound};use sha2::{Digest,Sha256};use crate::farm::FarmRandom;
+ for (key,hash) in [("XYO_SOURCE_FLUID_AMBIENT","85634F4FCEFF28D5C25D7D100145FAF31FAED16BB8AEAC699973530BE3494715"),("XYO_SOURCE_FLUID_AMBIENT_PARTICLE","53652E8A5FA49A13851C08691E16B946B20370D54D35274B0D7885569DD19AAF")]{let bytes=fs::read(std::env::var(key).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(bytes)),hash);}
+ let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Original fluid particle assets absent")?;let mut reference=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;let source=fluid_ambient::Assets::load(&mut reference)?;let mut ledger=renderer.qa_ambient_texture_readback(&source)?;let mut frames=0;renderer.set_source_visual_options(true,0.5);renderer.set_improved_transparency(false);renderer.set_qa_fluid_frame(Some(0));renderer.set_qa_hud_tick(0);renderer.set_spore_partial(1.);renderer.qa_ambient_hidden(false);
+ let actor=|w:&World,pos:[f64;3],pitch:f32,wet:bool|{let mut p=w.spawn();p.x=pos[0]as f32;p.y=pos[1]as f32;p.z=pos[2]as f32;p.motion_position=Some(pos);p.motion_velocity=Some([0.;3]);p.health=20.;p.air=300;p.fire_ticks=0;p.eye_water=wet;p.pose=PlayerPose::Standing;p.grounded=false;p.yaw=0.;p.pitch=pitch;p.camera_eye_override=None;p};
+ let make_world=||->Result<(World,String),String>{let mut w=new_normal_world(cfg,0)?;let prest=source_entity_prestream(&mut w)?;w.clock.total=6000;w.water_running=false;for x in 9..=23{for z in 3..=13{for y in 158..=166{w.set((x,y,z),if y<=159{STONE}else{AIR});}}}Ok((w,prest))};
+ let sync=|w:&mut World,p:&Player,live:&mut LiveEnvironment,renderer:&mut Renderer|->Result<(),String>{let keys=w.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>();let q=(w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick,w.water_deferred);live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);assert_eq!(keys,w.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>());assert_eq!(q,(w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick,w.water_deferred));renderer.prepare_weather(w,p,1.)?;Ok(())};
+ let shot=|label:&str,w:&World,p:&Player,renderer:&mut Renderer|->Result<(),String>{renderer.draw_without_hud(w,p,1280,720);renderer.draw_hud(p,1280,720);Renderer::capture(&dir.join(format!("native-fluid-ambient-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;Ok(())};
+ let snapshot=|label:&str,w:&World,p:&Player|->Result<String,String>{let f=dir.join(format!("ambient-state-{label}.xyo"));w.save(&f,p).map_err(|e|e.to_string())?;Ok(format!("{:X}",Sha256::digest(fs::read(&f).map_err(|e|e.to_string())?)))};
+ let row=|label:&str,t:usize,events:Vec<Event>,ledger:&mut String|{for e in events{*ledger+=&format!("EVENT\t{label}\t{t}\t{e:?}\n");}};
+ // Ordinary shared live sampler, actual source water volume with source-bound light.
+ let(mut w,pre)=make_world()?;ledger+=&pre;for x in 11..=21{for z in 4..=11{for y in 160..=162{w.set((x,y,z),WATER_START);}}}let p=actor(&w,[16.5,160.05,10.8],0.,true);let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);sync(&mut w,&p,&mut live,renderer)?;renderer.qa_reset_ambient(&w,2641);let before=snapshot("underwater-before",&w,&p)?;let mut source_particles=0usize;for t in 0..45{let _=renderer.tick_client_ambient(&w,&p)?;let events=renderer.qa_ambient_events();source_particles+=events.iter().filter(|e|matches!(e,Event::Particle(v)if v.kind==Kind::Underwater)).count();row("ordinary-water",t,events,&mut ledger);}assert!(source_particles>0);let after=snapshot("underwater-after",&w,&p)?;assert_eq!(before,after);let state=renderer.qa_ambient_particle_rows(&w,"underwater-ordinary-on");assert!(state.contains("minecraft:underwater"));assert_eq!(renderer.bubble_stats(),(0,0));assert_eq!(renderer.splash_stats(),(0,0));let(fall,air,_,_)=renderer.spore_particle_stats();assert_eq!((fall,air),(0,0));ledger+="AMBIENT_ONLY`tspore=0`tbubble=0`tsplash=0`tactive_underwater=true`n";ledger+=&state;ledger+=&format!("CAMERA\tunderwater-ordinary-on\t{:?}\t{}\t{}\tpartial=1\nSTATE\twater\t{before}\t{after}\tordinary_shared_ticks=45\tunderwater_source_count={source_particles}\n",p.eye(),p.yaw,p.pitch);shot("underwater-ordinary-on",&w,&p,renderer)?;frames+=1;renderer.qa_ambient_hidden(true);shot("underwater-ordinary-off",&w,&p,renderer)?;frames+=1;renderer.qa_ambient_hidden(false);shot("underwater-ordinary-repeat",&w,&p,renderer)?;frames+=1;
+ let exact=|a:&str,b:&str|->bool{fs::read(dir.join(format!("native-fluid-ambient-{a}.bmp"))).unwrap()==fs::read(dir.join(format!("native-fluid-ambient-{b}.bmp"))).unwrap()};assert!(exact("underwater-ordinary-on","underwater-ordinary-repeat")&&!exact("underwater-ordinary-on","underwater-ordinary-off"));
+ // Actual source eligible exposed lava vs covered lava, identical source random inputs.
+ let(mut w,pre)=make_world()?;ledger+=&pre;for x in 13..=15{for z in 7..=9{w.set((x,160,z),LAVA_START);w.set((x,161,z),STONE);}}for x in 17..=19{for z in 7..=9{w.set((x,160,z),LAVA_START);}}let p=actor(&w,[16.5,159.75,12.1],-11.5,false);let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);sync(&mut w,&p,&mut live,renderer)?;renderer.qa_reset_ambient(&w,2641);let before=snapshot("lava-before",&w,&p)?;let(mut effect,mut sample)=(FarmRandom::new(14952),FarmRandom::new(2641));for t in 0..256{let cues=renderer.qa_ambient_sample(&w,&p,(14,160,8),&mut effect,&mut sample)?;assert!(cues.is_empty()&&renderer.qa_ambient_events().is_empty(),"Covered lava quiet source");row("roof-quiet",t,renderer.qa_ambient_events(),&mut ledger);}assert!(renderer.qa_ambient_particle_rows(&w,"roof-quiet").is_empty());shot("lava-roof-quiet",&w,&p,renderer)?;frames+=1;
+ let(mut effect,mut sample)=(FarmRandom::new(14952),FarmRandom::new(2641));let mut pop=false;for t in 0..1024{let cues=renderer.qa_ambient_sample(&w,&p,(18,160,8),&mut effect,&mut sample)?;row("open-lava",t,renderer.qa_ambient_events(),&mut ledger);if cues.iter().any(|c|c.sound==Sound::LavaPop){pop=true;break}}assert!(pop);let state=renderer.qa_ambient_particle_rows(&w,"lava-open-on");assert!(state.contains("minecraft:lava"));ledger+=&state;ledger+=&format!("CAMERA\tlava-open-on\t{:?}\t{}\t{}\tpartial=1\n",p.eye(),p.yaw,p.pitch);shot("lava-open-on",&w,&p,renderer)?;frames+=1;renderer.qa_ambient_hidden(true);shot("lava-open-off",&w,&p,renderer)?;frames+=1;renderer.qa_ambient_hidden(false);shot("lava-open-repeat",&w,&p,renderer)?;frames+=1;assert!(exact("lava-open-on","lava-open-repeat")&&!exact("lava-open-on","lava-open-off"));let mut smoke=false;for t in 0..30{let _=renderer.qa_ambient_sample(&w,&p,(16,165,8),&mut effect,&mut sample)?;let events=renderer.qa_ambient_events();smoke|=events.iter().any(|e|matches!(e,Event::Particle(x)if x.kind==Kind::Smoke));row("lava-child",t,events,&mut ledger);if smoke{break}}assert!(smoke);ledger+=&renderer.qa_ambient_particle_rows(&w,"lava-smoke");shot("lava-smoke",&w,&p,renderer)?;frames+=1;let after=snapshot("lava-after",&w,&p)?;assert_eq!(before,after);ledger+=&format!("STATE\tlava\t{before}\t{after}\troof_quiet_calls=256\tactual_lava_pop_and_smoke=true\n");
+ // Source dripping water through stone underside; source lower solid obstruction negative (glass source-only in data).
+ let(mut w,pre)=make_world()?;ledger+=&pre;w.set((15,163,8),STONE);w.set((15,164,8),WATER_START);w.set((19,163,8),STONE);w.set((19,162,8),STONE);w.set((19,164,8),WATER_START);let p=actor(&w,[16.5,160.05,10.9],20.,false);let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);sync(&mut w,&p,&mut live,renderer)?;renderer.qa_reset_ambient(&w,2641);let before=snapshot("drip-before",&w,&p)?;let(mut effect,mut sample)=(FarmRandom::new(14952),FarmRandom::new(2641));for t in 0..100{let _=renderer.qa_ambient_sample(&w,&p,(19,164,8),&mut effect,&mut sample)?;let events=renderer.qa_ambient_events();assert!(!events.iter().any(|e|matches!(e,Event::Particle(x)if matches!(x.kind,Kind::DrippingWater|Kind::FallingWater))),"Source lower full stone obstruction");row("double-stone-quiet-drip",t,events,&mut ledger);}renderer.qa_reset_ambient(&w,2641);let(mut effect,mut sample)=(FarmRandom::new(14952),FarmRandom::new(2641));let mut found=false;for t in 0..128{let _=renderer.qa_ambient_sample(&w,&p,(15,164,8),&mut effect,&mut sample)?;let events=renderer.qa_ambient_events();found|=events.iter().any(|e|matches!(e,Event::Particle(x)if x.kind==Kind::DrippingWater));row("stone-drip",t,events,&mut ledger);if found{break}}assert!(found);let state=renderer.qa_ambient_particle_rows(&w,"water-drip-hang");assert!(state.contains("minecraft:dripping_water"));ledger+=&state;ledger+=&format!("CAMERA\twater-drip-hang\t{:?}\t{}\t{}\tpartial=1\n",p.eye(),p.yaw,p.pitch);shot("water-drip-hang",&w,&p,renderer)?;frames+=1;let mut falling=false;for t in 0..45{let _=renderer.qa_ambient_sample(&w,&p,(16,166,8),&mut effect,&mut sample)?;let events=renderer.qa_ambient_events();falling|=events.iter().any(|e|matches!(e,Event::Particle(x)if x.kind==Kind::FallingWater));row("stone-drip-child",t,events,&mut ledger);if falling{break}}assert!(falling);ledger+=&renderer.qa_ambient_particle_rows(&w,"water-drip-fall");shot("water-drip-fall",&w,&p,renderer)?;frames+=1;let mut landed=false;for t in 0..80{let _=renderer.qa_ambient_sample(&w,&p,(16,166,8),&mut effect,&mut sample)?;let events=renderer.qa_ambient_events();landed|=events.iter().any(|e|matches!(e,Event::Particle(x)if x.kind==Kind::Splash));row("stone-drip-landing",t,events,&mut ledger);renderer.tick_splashes(&w);if landed{assert!(renderer.splash_stats().0>0);break}}assert!(landed);ledger+="DRIP_CHILD\tactual_source_falling_water_landed_splash=true\n";let after=snapshot("drip-after",&w,&p)?;assert_eq!(before,after);ledger+=&format!("STATE\tdrip\t{before}\t{after}\tdouble_stone_quiet_drip_calls=100\tactual_hang_and_fall=true\n");assert_eq!(frames,10);ledger+="S\tactual_normal_fluid_ambient_shared_sample_eligible_quiet_observation_only_exact=true\n";fs::write(dir.join("actual-fluid-ambient-ledger.tsv"),ledger).map_err(|e|e.to_string())?;Ok(())
+}}
+
+
+/// Explicit original direct fluid display event source cue controls with real
+/// source OGG playback on a process-only capture. No music or other app audio.
+fn source_fluid_ambient_audio_process_proof(cfg:&Launch,dir:&std::path::Path)->Result<(),String>{
+ use std::io::Write;use std::time::{Duration,Instant,SystemTime,UNIX_EPOCH};use crate::fluid_ambient::{Event,Sound,Cue};use crate::farm::FarmRandom;
+ let stamp=||SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Original source sound reference missing")?;let mut reference=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;let bank=water_sound::SoundBank::load(&mut reference)?;let mut playback=water_sound::Playback::new(Some(bank));
+ let mut w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![AIR]});for x in -1..=1{for z in -1..=1{w.load_chunk((x,z));}}let center=(8,160,8);let above=(8,161,8);let mut p=w.spawn();p.x=8.5;p.y=159.;p.z=8.5;p.motion_position=Some([8.5,159.,8.5]);p.yaw=0.;p.pitch=0.;p.pose=PlayerPose::Standing;playback.prepare(&p)?;
+ let source=|w:&World,effect:&mut FarmRandom,sample:&mut FarmRandom,events:&mut Vec<Event>|{let(k,l)=contained_fluid(w.client_render_get(center.0,center.1,center.2)).unwrap();let air=w.client_render_get(above.0,above.1,above.2)==AIR;fluid_ambient::direct(center,k,l,air,!air,effect,sample,events)};
+ w.set(center,WATER_START+3);let(mut effect,mut sample)=(FarmRandom::new(14952),FarmRandom::new(2641));let mut water=None;for t in 0..1024{let mut events=Vec::new();source(&w,&mut effect,&mut sample,&mut events);if let Some(Event::Sound(cue))=events.iter().find(|v|matches!(v,Event::Sound(c)if c.sound==Sound::WaterAmbient)){assert_eq!(t,38);water=Some(*cue);break}}let water=water.ok_or("Source water ambient positive absent")?;assert_eq!((water.volume,water.pitch,water.sound_seed as i64),(0.852547824f32,0.546657443f32,-2505524844430292203));
+ w.set(center,LAVA_START);w.set(above,STONE);let(mut effect,mut sample)=(FarmRandom::new(14952),FarmRandom::new(2641));let e=effect;let s=sample;for _ in 0..256{let mut events=Vec::new();source(&w,&mut effect,&mut sample,&mut events);assert!(events.is_empty());}assert_eq!((effect,sample),(e,s));w.set(above,AIR);let(mut effect,mut sample)=(FarmRandom::new(14952),FarmRandom::new(2641));let(mut pop,mut lava)=(None::<Cue>,None::<Cue>);for t in 0..1024{let mut events=Vec::new();source(&w,&mut effect,&mut sample,&mut events);for e in events{if let Event::Sound(c)=e{if c.sound==Sound::LavaPop&&pop.is_none(){assert_eq!(t,119);pop=Some(c);}if c.sound==Sound::LavaAmbient&&lava.is_none(){assert_eq!(t,206);lava=Some(c);}}}if pop.is_some()&&lava.is_some(){break}}let pop=pop.ok_or("Source lava pop positive absent")?;let lava=lava.ok_or("Source lava ambient positive absent")?;assert_eq!((pop.volume,pop.pitch,pop.sound_seed as i64),(0.293734759f32,0.903807700f32,-2505524844430292203));assert_eq!((lava.volume,lava.pitch,lava.sound_seed as i64),(0.388326198f32,1.04411924f32,-7283665669609482991));
+ let ready=dir.join("audio-ready.txt");let active=dir.join("capture-active.txt");if active.exists()||ready.exists(){return Err("Audio proof requires unused controls".into())}let mut log=std::fs::OpenOptions::new().create_new(true).write(true).open(dir.join("audio-event-ledger.tsv")).map_err(|e|e.to_string())?;let mut note=|text:&str|->Result<(),String>{writeln!(log,"{}\t{text}",stamp()).and_then(|_|log.flush()).map_err(|e|e.to_string())};note("idle_openal_context_no_event")?;note("SOURCE_ACTUAL_FLUID_AMBIENT_CONTROL\twater_flow3_t38\topen_lava_pop_t119\topen_lava_ambient_t206\tcovered_lava_256_calls_no_event_rng_exact=true\tcategory=AMBIENT")?;fs::write(&ready,std::process::id().to_string()).map_err(|e|e.to_string())?;let wait=Instant::now();while !active.exists(){if wait.elapsed()>Duration::from_secs(30){return Err("Process-only audio capture not activated".into())}std::thread::sleep(Duration::from_millis(20));}
+ let start=Instant::now();note("capture_active_no_event_control")?;for t in 0..=2500{let elapsed=start.elapsed();for(at,name,cue)in [(200,"WATER_AMBIENT",water),(900,"LAVA_POP",pop),(1200,"LAVA_AMBIENT",lava)]{if t==at{note(&format!("{name}_BEGIN\t{}\t{}\t{}\t{:?}",cue.volume,cue.pitch,cue.sound_seed as i64,cue.pos))?;let sha=playback.play_ambient_exact(cue,&p)?;note(&format!("{name}_SUBMITTED\t{sha}"))?;}}playback.update(&p);let next=Duration::from_millis((t as u64+1)*10);if next>elapsed{std::thread::sleep(next-elapsed);}}
  note("actual_playback_calls_end")?;fs::write(dir.join("audio-process-pass.txt"),"PASS_SOURCE_EVENT_SUBMISSION_ONLY_CAPTURE_REVIEW_REQUIRED").map_err(|e|e.to_string())?;Ok(())
 }

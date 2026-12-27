@@ -119,15 +119,16 @@ pub struct RenderParticle{pub motion:Motion,pub sprite:usize}
 pub struct Runtime{pub particles:Vec<RenderParticle>,sample:FarmRandom,animation:FarmRandom,provider:FarmRandom,particle_seed:FarmRandom,pub ticks:u64,pub emitted:[u64;2],pub sampled_blossoms:u64,pub rejected:u64}
 impl Runtime{
  pub fn new(seed:u64)->Self{let mut r=FarmRandom::new(seed);Self{particles:vec![],sample:FarmRandom::new(r.next_long()),animation:FarmRandom::new(r.next_long()),provider:FarmRandom::new(r.next_long()),particle_seed:FarmRandom::new(r.next_long()),ticks:0,emitted:[0;2],sampled_blossoms:0,rejected:0}}
- pub fn tick(&mut self,w:&World,center:Pos,camera:[f64;3],counts:[u32;2])->Result<(),String>{
+ pub fn tick(&mut self,w:&World,center:Pos,camera:[f64;3],counts:[u32;2])->Result<(),String>{self.tick_sampled(w,center,camera,counts,None,|_,_,_|{})}
+ pub fn tick_sampled(&mut self,w:&World,center:Pos,camera:[f64;3],counts:[u32;2],effect_seed:Option<u64>,mut fluid:impl FnMut(Pos,&mut FarmRandom,&mut FarmRandom))->Result<(),String>{
+  if let Some(seed)=effect_seed{self.animation=FarmRandom::new(seed);}
   // Minecraft.tick calls ClientLevel.animateTick BEFORE ParticleEngine.tick.
   // Providers create particles before the per-type limiter; group acceptance happens AFTER
   // the existing particles tick and all providers have consumed their random sequence.
   self.ticks+=1;let mut pending=Vec::new();let mut air=self.particles.iter().filter(|p|!p.motion.falling).count();
   for _ in 0..667{for range in [16,32]{
-   let mut off=||self.sample.next_int(range)as i32-self.sample.next_int(range)as i32;
-   let p=(center.0+off(),center.1+off(),center.2+off());
-   if !w.chunks.contains_key(&World::key(p.0,p.2))||w.client_render_get(p.0,p.1,p.2)!=crate::spore_blossom::BLOCK{continue}
+   let p=crate::fluid_ambient::sample_pos(center,range,&mut self.sample);
+   if w.chunks.contains_key(&World::key(p.0,p.2))&&w.client_render_get(p.0,p.1,p.2)==crate::spore_blossom::BLOCK {
    self.sampled_blossoms+=1;for spawn in emit(p,&mut self.animation,&|q|{if !w.chunks.contains_key(&World::key(q.0,q.2)){Ok(false)}else{crate::spore_blossom::full_collision(w.client_render_get(q.0,q.1,q.2))}})?{
     // Both spore particle types have overrideLimiter=false. Default ALL still respects
     // ClientLevel.doAddParticle's squared camera-distance cutoff (1024 inclusive).
@@ -138,6 +139,8 @@ impl Runtime{
     if kind==1&&air>=AIR_PARTICLE_LIMIT{self.rejected+=1;continue}
     pending.push(RenderParticle{motion,sprite});if kind==1{air+=1;}
    }
+   }
+   fluid(p,&mut self.animation,&mut self.sample);
   }}
   for p in &mut self.particles{p.motion.tick(|min,max,dy|clip_down(w,min,max,dy));}
   self.particles.retain(|p|!p.motion.removed);
