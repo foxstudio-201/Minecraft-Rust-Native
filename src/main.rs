@@ -34,6 +34,7 @@ mod ground_sort;
 mod shadow_geometry;
 mod shadow_support;
 mod fluid;
+mod fluid_survival;
 mod fluid_runtime;
 mod wet_fence_stairs;
 mod manual_bucket;
@@ -1430,6 +1431,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_WATER_PACK_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             source_fluid_pack_gpu_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("water-pack-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_SURVIVAL_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            source_fluid_survival_actual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fluid-survival-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_ENTITY_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
@@ -6177,7 +6182,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6266,7 +6271,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 16.,
@@ -6367,7 +6372,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6445,7 +6450,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6521,7 +6526,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 90.,
@@ -6621,7 +6626,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 1.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         pitch: 0.,
@@ -6670,7 +6675,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 1.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -6732,7 +6737,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 1.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -6811,7 +6816,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 3.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -7831,7 +7836,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let camera = Player {
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -7908,7 +7913,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut actor = Player {
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -8011,7 +8016,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut actor = Player {
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -21218,3 +21223,25 @@ unsafe fn source_fluid_entity_actual_proof(cfg:&Launch,renderer:&mut Renderer,di
  w.spawn_drop((15,160,8),ItemStack::new(APPLE,1));assert_eq!(w.drops.len(),1);w.drops[0].body.pos=[15.5,160.02,8.5];w.drops[0].body.velocity=[0.;3];w.drops[0].body.delay=10;let mut observer=w.spawn();observer.x=14.2;observer.y=161.1;observer.z=8.5;observer.motion_position=None;observer.motion_velocity=None;observer.yaw=90.;observer.pitch=-25.;observer.eye_water=false;observer.pose=PlayerPose::Standing;for tick in 0..4{let before=w.drops[0].body.pos;let sample=w.drops[0].body.immersion(&w);assert!(sample.water&&sample.impulse[0]>0.);w.tick_drops(&mut observer);assert_eq!(w.drops.len(),1);let after=w.drops[0].body.pos;assert!(after[0]>before[0]);ledger+=&format!("I\t{tick}\tbefore={before:?}\tafter={after:?}\tcurrent={:?}\n",sample.impulse);}shoot("actual-item-current-motion",&mut w,&observer,&mut live,renderer,Medium::None,false)?;frames+=1;}
  }
  assert_eq!((n,state_cells,frames),(204,720,8));ledger+="S\tactual_normal_source_204_samples_720_states_exact=true\tactual_zero_input_motion4=true\tactual_item_motion4=true\tframes=8\tcontrolled_sensor_positions_not_java_integrated_trajectory=true\n";fs::write(dir.join("actual-fluid-entity-source-ledger.tsv"),ledger).map_err(|e|e.to_string())?;Ok(())}}
+
+// Actual Normal source-controlled Survival positions, separate from ordinary
+// integrated input controls. No terrain generation or fluid ticks in fixture.
+unsafe fn source_fluid_survival_actual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use sha2::{Sha256,Digest}; use std::collections::BTreeSet;
+ let path=std::env::var("XYO_SOURCE_SURVIVAL_LAVA_EXTINGUISH_PAIR").map_err(|e|e.to_string())?;let source=fs::read(path).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&source)),"2D08C9526A03B0F22406C40DA332F62D9F76B8D6054267C54F5BF0D89F8348CE");
+ let rows=std::str::from_utf8(&source).unwrap().lines().map(|l|l.split('\t').collect::<Vec<_>>()).collect::<Vec<_>>();
+ let f=|r:&[&str],i:usize|r[i].parse::<f64>().unwrap();let n=|r:&[&str],i:usize|r[i].parse::<usize>().unwrap();
+ let mut frames=0;let mut ledger=String::new();renderer.set_source_visual_options(true,0.5);renderer.set_improved_transparency(false);renderer.set_qa_fluid_frame(Some(0));ledger+=&renderer.qa_fire_texture_readback()?;
+ let actor=|w:&World,pos:[f64;3]|{let mut p=w.spawn();p.x=pos[0]as f32;p.y=pos[1]as f32;p.z=pos[2]as f32;p.motion_position=Some(pos);p.motion_velocity=Some([0.;3]);p.health=20.;p.air=300;p.fire_ticks=0;p.eye_water=false;p.exhaustion=0.;p.pose=PlayerPose::Standing;p.grounded=true;p.yaw=90.;p.pitch=-22.;p.camera_eye_override=None;p};
+ let shoot=|label:&str,w:&mut World,p:&Player,live:&mut LiveEnvironment,renderer:&mut Renderer|->Result<(),String>{let keys=w.chunks.keys().copied().collect::<BTreeSet<_>>();let queue=(w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick,w.water_deferred);live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);assert_eq!(w.chunks.keys().copied().collect::<BTreeSet<_>>(),keys);assert_eq!((w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick,w.water_deferred),queue);renderer.draw_without_hud(w,p,1280,720);renderer.draw_hud(p,1280,720);Renderer::capture(&dir.join(format!("native-fluid-survival-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;Ok(())};
+ for c in 0..2{let mut w=new_normal_world(cfg,0)?;ledger+=&source_entity_prestream(&mut w)?;w.clock.total=6000;w.water_running=false;for x in 11..=21{for z in 5..=11{for y in 159..=164{let b=if y==159{STONE}else if y==160&&(15..=16).contains(&x){LAVA_START}else if c==1&&y==160&&(18..=19).contains(&x){WATER_START}else{AIR};w.set((x,y,z),b);}}}let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut p=actor(&w,[14.1,160.,8.5]);let mut calls=0;let mut accepted=0;let mut states=0;let mut events=0;
+ for r in rows.iter().filter(|r|r[0]=="T"&&n(r,1)==c){let t=n(r,2);let from=p.physical_position();let pre=p.fire_ticks;let prior=p.void_damage.hurt;assert!(!p.void_damage.observe_server_tick(w.min_y(),from[1],&mut p.health));if prior>0{p.death_view.hurt_time=p.void_damage.hurt as u8;}let dx=if from[0]>=19.1{0.}else{0.12};let d=collision::resolve(&w,collision::Bounds::player_pose(from[0],from[1],from[2],p.pose),[dx,0.,0.],true,0.6);let to=std::array::from_fn(|i|from[i]+d[i]);p.motion_position=Some(to);p.x=to[0]as f32;p.y=to[1]as f32;p.z=to[2]as f32;let m=travel::immersion_pose(&w,to,[0.;3],p.pose);let mut ev=fluid_survival::base_tick(&mut p,m,from);let pose=p.pose;ev.extend(fluid_survival::apply_movement(&w,&mut p,from,to,pose,false));let exp=rows.iter().filter(|v|v[0]=="H"&&n(v,1)==c&&n(v,2)==t).collect::<Vec<_>>();assert_eq!(ev.len(),exp.len(),"actual case{c} tick{t}");for(a,r)in ev.iter().zip(exp){assert_eq!((a.kind.id(),a.accepted,a.before_cd,a.after_cd,a.fire),(r[3],r[7]=="true",n(r,5)as u32,n(r,8)as u32,r[10].parse().unwrap()));assert_eq!((a.before_hp,a.after_hp),(f(r,6)as f32,f(r,9)as f32));}calls+=ev.len();accepted+=ev.iter().filter(|e|e.accepted).count();events+=ev.len();assert!((to[0]-7.-f(r,3)).abs()<2e-8);assert_eq!((m.water,m.lava,pre,p.fire_ticks,p.health,p.void_damage.cooldown,p.death_view.hurt_time,calls,accepted),(r[6]=="true",r[7]=="true",r[8].parse().unwrap(),r[9].parse().unwrap(),f(r,11)as f32,n(r,12)as u32,n(r,13)as u8,n(r,14),n(r,15)),"actual source case{c} tick{t}");states+=1;ledger+=&format!("T\t{c}\t{t}\t{to:?}\t{}\t{}\t{}\t{}\t{}\n",p.health,p.fire_ticks,p.air,m.water,m.lava);
+ let label=match(c,t){(0,1)=>Some("dry-control-before-contact"),(0,26)=>Some("dry-control-lava-burning"),(0,48)=>Some("dry-control-after-burning-damage"),(1,26)=>Some("water-treatment-lava-burning"),(1,31)=>Some("water-treatment-extinguished"),(1,120)=>Some("water-treatment-still-extinguished"),_=>None};if let Some(label)=label{shoot(label,&mut w,&p,&mut live,renderer)?;frames+=1;}
+ if c==0&&t==26{let mut control=p;control.fire_ticks=0;shoot("diagnostic-fire-disabled-same-state",&mut w,&control,&mut live,renderer)?;frames+=1;ledger+="S\tdiagnostic_fire_disabled_only_render_copy_same_source_pose=true\n";}if c==0&&t==48{let save=dir.join("burning-survival.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut reopened,rp)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;ledger+=&source_entity_prestream(&mut reopened)?;assert_eq!((rp.fire_ticks,rp.health,rp.air,rp.void_damage.cooldown,rp.death_view.hurt_duration),(p.fire_ticks,p.health,p.air,0,0));let mut rl=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);shoot("dry-control-burning-reopened",&mut reopened,&rp,&mut rl,renderer)?;frames+=1;ledger+="S\tactual_burning_save_reopen_fire_health_air_retained_cooldown_reset=true\n";}
+ }assert_eq!(states,120);ledger+=&format!("SOURCE_PAIR\t{c}\t{states}\t{events}\n");
+ }
+ // Normal fixture, actual ordinary input/travel stationary immersion and breathing.
+ let mut w=new_normal_world(cfg,0)?;ledger+=&source_entity_prestream(&mut w)?;w.clock.total=6000;w.water_running=false;for x in 12..=19{for z in 5..=11{for y in 159..=164{w.set((x,y,z),if y==159{STONE}else if y<=161{WATER_START}else{AIR});}}}let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut p=actor(&w,[15.5,160.,8.5]);p.air=1;p.pitch=0.;for t in 1..=21{w.travel_tick_controls_with_regen(&mut p,0.,0.,false,false,false,true,false);assert!(p.eye_water,"Ordinary stationary eye submerged {t}");if t==1{assert_eq!(p.air,0);shoot("ordinary-underwater-empty-air",&mut w,&p,&mut live,renderer)?;frames+=1;let overlay=renderer.water_overlay().expect("Actual submerged source overlay");ledger+=&format!("WATER_OVERLAY\t{:?}\t{:?}\t{:?}\n",overlay,renderer.camera_medium(),p.physical_position());renderer.set_water_overlay(None);renderer.draw_without_hud(&w,&p,1280,720);renderer.draw_hud(&p,1280,720);Renderer::capture(&dir.join("native-fluid-survival-diagnostic-water-overlay-disabled-same-state.bmp"),1280,720).map_err(|e|e.to_string())?;renderer.set_water_overlay(Some(overlay));frames+=1;}if t==21{assert_eq!((p.air,p.health),(0,18.));shoot("ordinary-underwater-drown-damage",&mut w,&p,&mut live,renderer)?;frames+=1;}}
+ ledger+="S\tactual_ordinary_travel_21_eye_submerged_ticks_air1_to0_drown2=true\n";
+ assert_eq!(frames,11);ledger+=&format!("S\tactual_survival_pair240_source_rows_exact=true\tframes={frames}\n");fs::write(dir.join("actual-fluid-survival-ledger.tsv"),ledger).map_err(|e|e.to_string())?;Ok(())
+}}

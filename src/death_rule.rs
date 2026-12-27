@@ -30,12 +30,12 @@ impl DeathRule{
 
 
 // Source scoped ordinary isolated damage messages, no attacker/assisted-fall inference.
-#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]pub enum Cause{#[default]Unknown,Generic,Fall,FallHigh,Drown,Freeze,Starve,Void,Cactus}
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]pub enum Cause{#[default]Unknown,Generic,Fall,FallHigh,Drown,Freeze,Starve,Void,Cactus,Lava,OnFire}
 impl Cause {
- pub fn token(self)->&'static str{match self{Self::Unknown=>"unknown",Self::Generic=>"generic",Self::Fall=>"fall",Self::FallHigh=>"fall_high",Self::Drown=>"drown",Self::Freeze=>"freeze",Self::Starve=>"starve",Self::Void=>"void",Self::Cactus=>"cactus"}}
- pub fn parse(s:&str)->Option<Self>{Some(match s{"unknown"=>Self::Unknown,"generic"=>Self::Generic,"fall"=>Self::Fall,"fall_high"=>Self::FallHigh,"drown"=>Self::Drown,"freeze"=>Self::Freeze,"starve"=>Self::Starve,"void"=>Self::Void,"cactus"=>Self::Cactus,_=>return None})}
+ pub fn token(self)->&'static str{match self{Self::Unknown=>"unknown",Self::Generic=>"generic",Self::Fall=>"fall",Self::FallHigh=>"fall_high",Self::Drown=>"drown",Self::Freeze=>"freeze",Self::Starve=>"starve",Self::Void=>"void",Self::Cactus=>"cactus",Self::Lava=>"lava",Self::OnFire=>"on_fire"}}
+ pub fn parse(s:&str)->Option<Self>{Some(match s{"unknown"=>Self::Unknown,"generic"=>Self::Generic,"fall"=>Self::Fall,"fall_high"=>Self::FallHigh,"drown"=>Self::Drown,"freeze"=>Self::Freeze,"starve"=>Self::Starve,"void"=>Self::Void,"cactus"=>Self::Cactus,"lava"=>Self::Lava,"on_fire"=>Self::OnFire,_=>return None})}
  pub fn ordinary_fall(distance:f64)->Self{if distance>5.{Self::FallHigh}else{Self::Fall}}
- pub fn key(self)->Option<&'static str>{Some(match self{Self::Unknown=>return None,Self::Generic=>"death.attack.generic",Self::Fall=>"death.attack.fall",Self::FallHigh=>"death.fell.accident.generic",Self::Drown=>"death.attack.drown",Self::Freeze=>"death.attack.freeze",Self::Starve=>"death.attack.starve",Self::Void=>"death.attack.outOfWorld",Self::Cactus=>"death.attack.cactus"})}
+ pub fn key(self)->Option<&'static str>{Some(match self{Self::Unknown=>return None,Self::Generic=>"death.attack.generic",Self::Fall=>"death.attack.fall",Self::FallHigh=>"death.fell.accident.generic",Self::Drown=>"death.attack.drown",Self::Freeze=>"death.attack.freeze",Self::Starve=>"death.attack.starve",Self::Void=>"death.attack.outOfWorld",Self::Cactus=>"death.attack.cactus",Self::Lava=>"death.attack.lava",Self::OnFire=>"death.attack.onFire"})}
 }
 #[test]
 fn actual_death_cause_source_language_and_legacy_rule_storage_when_supplied(){

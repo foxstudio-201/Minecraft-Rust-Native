@@ -3827,5 +3827,35 @@
     "limitations": [
       "Supported player and item source fluid sensor/current/loaded-boundary, camera medium and eye distinct, real Native controlled diagnostic source positions and zero-input motion. Actual submerged/reopened matched phase exact. Item movement source ledger only, partial visual. No full original integrated Java movement, Survival lava/fire/drowning or all entities claim."
     ]
+  },
+  "sourceFluidSurvival": {
+    "checkpoint": "19.5.8-dev",
+    "verifiedExeSha256": "5AAC5210DF1127D80A77539941E163416E450478BE8818E3684718D8E5748B1F",
+    "nativeTests": 477,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceDamageCases": 7,
+    "sourceDamageRows": 952,
+    "sourceDamageAttempts": 128,
+    "sourceResolvedMoves": 906,
+    "sourceBreathCases": 7,
+    "sourceBreathRows": 2860,
+    "sourceBreathDamageAttempts": 37,
+    "sourceLavaPairRows": 240,
+    "sourceLavaPairAttempts": 64,
+    "sourceReopenRows": 396,
+    "sourceReopenAttempts": 139,
+    "actualNativeSourceSaveReopens": 3,
+    "sourceFireOverlayVertices": 16,
+    "sourceDamageSha256": "74D7F5765719B6A5B14D75C3B0FEC855A14980B1CC758CB55995BEF2A2D114F3",
+    "sourceBreathSha256": "4BFA3E74B53E0FAE75EFBCB8EC7AF30558D3D8C0AAC023C075CD0F2D1C6FF435",
+    "sourceLavaPairSha256": "2D08C9526A03B0F22406C40DA332F62D9F76B8D6054267C54F5BF0D89F8348CE",
+    "sourceReopenSha256": "BDECA5A0B1FACF0A968475D4BCA3B4528189CFA9BB8E393F80BA8321589F2307",
+    "sourceFireOverlaySha256": "5460918011C82302AFE03A9C0167C9A184DADB6CBE60671D05A31149856645F5",
+    "actualSurvivalCaptures": 11,
+    "actualSurvivalLedgerSha256": "0DAB5E110148F3F3771FE6184FB503635123951BE305A350A1ECE89850CFF3CF",
+    "limitations": [
+      "Source controlled ordinary Survival lava/fire/water extinguish, drowning and air recovery, shared cooldown/Fire persistence; genuine Normal Native actual 21 submerged travel ticks and source controlled pair. Source HUD perspective water/fire, actual texture alpha nearest and same-state overlay controls; three source-nearest fire texel-boundary crossings. No full Java integrated trajectory or framebuffer, rain extinguish, event67 bubbles/HUD audio lifecycle, armor/potions/all entities claim."
+    ]
   }
 }
