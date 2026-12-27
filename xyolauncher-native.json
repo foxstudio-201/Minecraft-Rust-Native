@@ -4007,5 +4007,30 @@
     "limitations": [
       "Scoped supported fluid ambient sample cadence, compatible water/lava particle definitions, source original local nonmusic ambient cues actual process-only output and controlled Normal observations; no broad Java mixer/PCM identity, full client, resource-pack particle or matched particle RNG parity. Drip hang under original opaque support is occluded, no visible hang claim. Prior random weather particle family variations scoped. No blanket pixel tolerance or full water/client claim."
     ]
+  },
+  "sourceInsideFluidRay": {
+    "checkpoint": "19.5.14-dev",
+    "verifiedExeSha256": "122BF7D3E06B427B32677B389EFC84E962151011073C90B2C16E71C546ADD427",
+    "nativeTests": 495,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceInsideFluidRayCases": 243,
+    "sourceCombinedRays": 729,
+    "sourceClearCases": 198,
+    "sourceStateChanges": 201,
+    "sourceQueueRows": 218,
+    "sourceInsideFluidRaySha256": "3B6AA6E67D475801D6AD03C27BF73E00D1B534D0213480E12E7C1E1B915E34DE",
+    "baselineRayMismatches": 57,
+    "baselineGameplayMismatches": 111,
+    "baselineFailedCases": 29,
+    "actualSourceAudioProcessOnly": true,
+    "actualInheritedAmbientAudioEvents": 3,
+    "actualInsideFluidRayCaptures": 9,
+    "actualInheritedAndCurrentPhases": 16,
+    "verifiedLosslessExports": 168,
+    "independentInsideFluidRayRuntimeReviewSha256": "C3DBC40438D39099D3477B9241F834D4ED6C5DF24EE572AC7A2CA81AF2F12A18",
+    "limitations": [
+      "Scoped original source-only own-cell ray versus ordinary rear block when eye inside supported water/lava and wet top slab; actual empty and filled bucket interaction, flow control and exact save/reopen. Lava before is opaque and rear target is not claimed visible; no bottom slab clear, broad raycasting or full Java parity. Fresh inherited ambient audio process-only, no broad Java mixer/PCM identity. Inherited random particle variations source-mask scoped, no arbitrary tolerance."
+    ]
   }
 }

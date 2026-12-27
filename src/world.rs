@@ -3000,10 +3000,18 @@ impl World {
         distance: f32,
         sources: bool,
     ) -> Option<Hit> {
+        self.hit_with_sources_precise(origin.map(f64::from),dir.map(f64::from),f64::from(distance),sources)
+    }
+    // Original VoxelShape.clip tests a point .001 along the full ray before
+    // AABB entrance faces. Apply this inside case to fluid-cell independent
+    // block shapes and eligible SOURCE_ONLY fluid shape only. The ordinary
+    // exterior selection and traversal remain unchanged.
+    fn hit_with_sources_precise(&self, precise_origin:[f64;3], precise_dir:[f64;3], precise_distance:f64, sources:bool) -> Option<Hit> {
+        let origin=precise_origin.map(|v|v as f32);let dir=precise_dir.map(|v|v as f32);let distance=precise_distance as f32;
         let mut pos = (
-            origin[0].floor() as i32,
-            origin[1].floor() as i32,
-            origin[2].floor() as i32,
+            precise_origin[0].floor() as i32,
+            precise_origin[1].floor() as i32,
+            precise_origin[2].floor() as i32,
         );
         let origin = origin;
         let d = dir;
@@ -3037,6 +3045,21 @@ impl World {
                         crate::fluid::own_height(0)
                     };
                     shapes[7] = Some(([0.; 3], [1., top, 1.]));
+                }
+            }
+            if contained_fluid(self.get(pos.0,pos.1,pos.2)).is_some() {
+                let delta=precise_dir.map(|d|d*precise_distance);
+                if delta.iter().map(|d|d*d).sum::<f64>()>=1.0e-7 {
+                    let probe=std::array::from_fn::<_,3,_>(|i|precise_origin[i]+delta[i]*0.001-[pos.0,pos.1,pos.2][i]as f64);
+                    // Block/eligible-fluid occupancy is a half-open discrete source shape.
+                    // If both include the probe their source hit location and face coincide.
+                    if shapes.iter().flatten().any(|(a,b)|(0..3).all(|i|probe[i]>=f64::from(a[i])&&probe[i]<f64::from(b[i]))) {
+                        // Original Direction enum order DOWN,UP,NORTH,SOUTH,WEST,EAST.
+                        // Strict comparison retains the first equal dominant component.
+                        let mut score=f64::NEG_INFINITY;let mut face=(0,1,0);
+                        for (v,f) in [(-delta[1],(0,1,0)),(delta[1],(0,-1,0)),(-delta[2],(0,0,1)),(delta[2],(0,0,-1)),(-delta[0],(1,0,0)),(delta[0],(-1,0,0))] {if v>score{score=v;face=f;}}
+                        return Some(Hit{block:pos,face,local_y:probe[1] as f32});
+                    }
                 }
             }
             for (a, b) in shapes.into_iter().flatten() {
@@ -3337,7 +3360,10 @@ impl World {
             p.set_inventory_stack(27 + p.selected, ItemStack::new(item, count));
             return true;
         }
-        let Some(h) = self.hit_with_sources(p.eye(), p.direction(), 4.5, item == BUCKET) else {
+        // Original Item.getPlayerPOVHitResult uses a double-precision eye;
+        // preserve the source surface and +/-1e-5 boundary distinction.
+        let mut eye=p.physical_position();eye[1]+=f64::from(p.camera_eye_override.unwrap_or(p.pose.eye()));
+        let Some(h) = self.hit_with_sources_precise(eye,p.direction().map(f64::from),4.5,item == BUCKET) else {
             return false;
         };
         if item == BUCKET {
@@ -13111,6 +13137,47 @@ mod source_manual_bucket_controls{
  let key=v[15];let mut rng=w.random_loot.get(&original).copied().unwrap_or_else(||crate::worldgen::Xoroshiro::keyed_sequence(w.seed,key));if rng.next_long()as i64!=v[16].parse::<i64>().unwrap(){errors.push("keyed source RNG".into())}
  bad+=usize::from(!errors.is_empty());report+=&format!("{i}\t{errors:?}\n");}
  if let Ok(path)=std::env::var("XYO_MANUAL_BUCKET_REPORT"){std::fs::write(path,&report).unwrap()}println!("source_manual_bucket_pure_plant=180 failures={bad}");assert_eq!(bad,0,"{report}")}
+
+ #[test]fn source_inside_fluid_ray_when_supplied(){
+  use sha2::{Sha256,Digest};
+  let Ok(path)=std::env::var("XYO_SOURCE_INSIDE_FLUID_RAY")else{return};
+  let bytes=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&bytes)),"3B6AA6E67D475801D6AD03C27BF73E00D1B534D0213480E12E7C1E1B915E34DE");
+  let mut cases=BTreeMap::<usize,Expected>::new();let mut rays=BTreeMap::<usize,Vec<String>>::new();let mut results=BTreeMap::<usize,bool>::new();let mut count=[0;7];
+  for line in String::from_utf8(bytes).unwrap().lines(){let v=line.split('\t').collect::<Vec<_>>();if matches!(v[0],"WORLD"|"END"){continue}let id=v[1].parse::<usize>().unwrap();let pos=|j:usize|(v[j].parse().unwrap(),v[j+1].parse().unwrap(),v[j+2].parse().unwrap());let n=|j:usize|v[j].parse::<u32>().unwrap();match v[0]{
+   "C"=>{assert!(cases.insert(id,Expected{row:line.into(),..Default::default()}).is_none());count[0]+=1},
+   "H"=>{rays.entry(id).or_default().push(line.into());count[1]+=1},
+   "B"=>{assert!(results.insert(id,v[2].starts_with("Success")).is_none());count[2]+=1},
+   "D"=>{cases.get_mut(&id).unwrap().changes.insert(pos(2),(n(5),n(6)));count[3]+=1},
+   "Q"=>{let c=cases.get_mut(&id).unwrap();assert_eq!(v[9],"NORMAL");if v[2]=="fluid"{c.fluid.push((n(8)as u64,pos(4),v[7]=="minecraft:lava"))}else{c.block.push((n(8)as u64,pos(4),v[7].into()))}count[4]+=1},
+   "I"=>{cases.get_mut(&id).unwrap().drops.push((v[2].into(),n(3)as u8,[v[4].parse().unwrap(),v[5].parse().unwrap(),v[6].parse().unwrap()]));count[5]+=1},
+   "R"=>{let c=cases.get_mut(&id).unwrap();c.target=n(2);assert_eq!((c.fluid.len(),c.block.len(),c.drops.len()),(n(3)as usize,n(4)as usize,n(5)as usize));c.rng=v[6].parse().unwrap();c.item=v[7].into();c.count=n(8)as u8;count[6]+=1},
+   _=>panic!("{line}")}}
+  assert_eq!((count[0],count[1],count[2],count[3],count[4],count[6]),(243,1215,243,201,218,243));
+  let mut report=String::new();let(mut bad,mut clear,mut ray_bad,mut game_bad)=(0,0,0,0);
+  for(i,c)in cases{let v=c.row.split('\t').collect::<Vec<_>>();let b=v[4].parse::<usize>().unwrap();let(mut w,mut before)=fixture(v[5].parse().unwrap(),false,STONE,false);
+   for y in [-1,-2]{for x in -1..=1{for z in -1..=1{reset_raw(&mut w,&mut before,(x,y,z),AIR)}}}
+   for q in [(0,-3,0),(0,0,2),(0,0,-2),(0,2,0)]{reset_raw(&mut w,&mut before,q,STONE)}
+   let eye=[v[9].parse::<f64>().unwrap()+16.,v[10].parse::<f64>().unwrap()+160.,v[11].parse::<f64>().unwrap()+8.];
+   let end=[v[12].parse::<f64>().unwrap()+16.,v[13].parse::<f64>().unwrap()+160.,v[14].parse::<f64>().unwrap()+8.];
+   let reach=v[17].parse::<f64>().unwrap();let dir=std::array::from_fn::<_,3,_>(|k|(end[k]-eye[k])/reach);
+   let mut p=player([BUCKET,WATER_BUCKET,LAVA_BUCKET][b],1);p.yaw=v[15].parse::<f32>().unwrap()+180.;p.pitch=-v[16].parse::<f32>().unwrap();
+   let pos=[eye[0],eye[1]-p.pose.eye()as f64,eye[2]];p.x=pos[0]as f32;p.y=pos[1]as f32;p.z=pos[2]as f32;p.motion_position=Some(pos);
+   clear+=usize::from(v[8]=="true");
+   let mut errors=Vec::new();let mut rb=0;
+   for h in &rays[&i]{let h=h.split('\t').collect::<Vec<_>>();if !matches!(h[2],"SOURCE_ONLY"|"NONE"|"ITEM_POV"){continue}
+    let source=h[2]=="SOURCE_ONLY"||(h[2]=="ITEM_POV"&&b==0);
+    let actual=w.hit_with_sources_precise(eye,dir,reach,source);
+    let expected=if h[3]=="BLOCK"{Some(((h[4].parse().unwrap(),h[5].parse().unwrap(),h[6].parse().unwrap()),match h[7]{"north"=>(0,0,-1),"south"=>(0,0,1),"east"=>(1,0,0),"west"=>(-1,0,0),"up"=>(0,1,0),"down"=>(0,-1,0),_=>panic!("{h:?}")},h[9].parse::<f64>().unwrap()-h[5].parse::<f64>().unwrap()))}else{None};
+    let eq=match(actual,expected){(None,None)=>true,(Some(a),Some((p,f,y)))=>rel(a.block)==p&&a.face==f&&(f64::from(a.local_y)-y).abs()<0.000025,_=>false};
+    if !eq{rb+=1;errors.push(format!("{} ray {:?} expected {:?} inside={}",h[2],actual,expected,h[11]));}
+   }
+   ray_bad+=rb;
+   let result=w.interact_item(&mut p,true);let mut g=inventory(&w,&p,&c,&before);if result!=results[&i]{g.push(format!("result {result} != {}",results[&i]));}game_bad+=usize::from(!g.is_empty());errors.extend(g);
+   bad+=usize::from(!errors.is_empty());report+=&format!("{i}\tmode={}\ttest={}\tbucket={b}\tclear={}\t{errors:?}\n",v[2],v[3],v[8]);
+  }
+  assert_eq!(clear,198);if let Ok(out)=std::env::var("XYO_INSIDE_FLUID_RAY_REPORT"){std::fs::write(out,&report).unwrap()}
+  println!("source_inside_fluid_ray243_cases729_combined_rays198_clear201_changes218_ticks_exact ray_mismatches={ray_bad} gameplay_mismatches={game_bad} cases_failed={bad}");assert_eq!((bad,ray_bad,game_bad),(0,0,0),"{report}");
+ }
  fn reset_raw(w:&mut World,before:&mut BTreeMap<Pos,u32>,q:Pos,b:NativeId){let p=at(q);w.edits.insert(p,b);w.chunks.get_mut(&World::key(p.0,p.2)).unwrap().set(p.0.rem_euclid(16),p.1,p.2.rem_euclid(16),b);before.insert(q,raw(w,p));}
  #[test]fn source_manual_contained_bucket_when_supplied(){let Some(cases)=parse("XYO_SOURCE_MANUAL_CONTAINED_BUCKET","6EA6003405CA66629893605CD65EDA766583EFF70772A30923B0FF12634436B4")else{return};assert_eq!(cases.len(),48);let mut bad=0;let mut report=String::new();for(i,c)in cases{let v=c.row.split('\t').collect::<Vec<_>>();let k=v[2].parse::<usize>().unwrap();let wet=v[3]=="true";let kind=if v[4]=="0"{crate::fluid::FluidKind::Water}else{crate::fluid::FluidKind::Lava};let source=native(v[6].parse().unwrap());let(mut w,mut before)=fixture(v[6].parse().unwrap(),k==0,if k>=3{CLAY}else{STONE},false);
  if k==1{reset_raw(&mut w,&mut before,(0,1,0),STONE)}if k==3{let mut s=crate::small_dripleaf::Small::decode(source).unwrap();s.upper=true;reset_raw(&mut w,&mut before,(0,1,0),s.encode());}if k==5{let mut s=crate::big_dripleaf::Big::decode(source).unwrap();s.wet=false;s.tilt=Some(crate::big_dripleaf::Tilt::None);reset_raw(&mut w,&mut before,(0,1,0),s.encode());}
