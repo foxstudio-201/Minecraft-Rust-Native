@@ -3889,5 +3889,34 @@
     "limitations": [
       "Source ordinary rain extinguish including roof/biome negatives, event67 drowning particles, source HUD air jitter and bounded original local HUD bubble-pop/extinguish SFX. Process-only actual audio capture confirms two event bursts and no extra audible event, not full Java mixer/audio parity. Supplemental QA-only observer derivative shows genuine source bubble raster with exact production renderer/alpha projection, no claim visible bubbles in original first-person drowning scene. Water-entry splash/swim stroke events and other supported fluid effects remain separate; no all-water/all-mob/full-client parity."
     ]
+  },
+  "sourceFluidMotionEffects": {
+    "checkpoint": "19.5.10-dev",
+    "verifiedExeSha256": "AD24AE498E02B772674B7E21D5ECDFA6372E4CFF5AE85D6A6735AC9BB9207022",
+    "nativeTests": 486,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceEntryCases": 100,
+    "sourceEntryUpdateStates": 600,
+    "sourceEntryParticles": 2280,
+    "sourceEntrySoundCueEvents": 120,
+    "sourceStrokeCases": 14,
+    "sourceStrokeRows": 672,
+    "sourceSwimCues": 34,
+    "sourceSwimEvents": 17,
+    "sourceSplashParticleCases": 30,
+    "sourceSplashParticleRows": 362,
+    "sourceSoundVariants": 25,
+    "sourceUniqueLocalOgg": 23,
+    "actualMotionEffectsCaptures": 8,
+    "actualSourceAudioProcessOnly": true,
+    "actualOriginalWaterMotionAudioEvents": 5,
+    "actualObserverExactProjectedChangedPixels": 1926,
+    "sourceWaterEntrySha256": "EAEE18D56A3A91AB866A44C6F2202989E8C54B8BAAEA451844426AF99494DDE4",
+    "sourceWaterStrokeSha256": "369E8263E56655CFF5DAECDCBF2DB3C6B9D094EF311073E6D132AB333150426D",
+    "sourceSplashParticleSha256": "3907E048F7A8DD477D0BB17CA4BF95415A3B018D204F32DCFBBCC5D421D5075D",
+    "limitations": [
+      "Scoped source entry splash and stroke cue, current supported player/item, wet stone muffled step, actual motion and source projected alpha observer mask. Five original local nonmusic SFX actual process-only output, no broad Java mixer/PCM identity or general footsteps. Diagnostic separate observer does not render full actor body. Two inherited random drowning bubble frames scoped source random variation, no matched RNG projection. Remaining actual supported item swept fluid/ambient animateTick source audit before all current water parity; no full client/mob parity."
+    ]
   }
 }

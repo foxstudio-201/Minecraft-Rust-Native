@@ -1332,7 +1332,7 @@ pub fn verify_world_scheduler_kind(
     let camera = Player {
         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
         death_cause: crate::death_rule::Cause::Unknown,
-        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
         motion_position: None,
         motion_velocity: None,
         jump_delay: 0,

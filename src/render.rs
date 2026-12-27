@@ -554,6 +554,7 @@ impl PreparedFluid {
     }
 }
 pub(crate) struct GroundGpuItem {pub(crate) quads:Vec<ModelQuad>,pub(crate) texture_ids:Vec<u32>,pub(crate) tints:Vec<[u8;3]>,pub(crate) alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,pub(crate) held:[crate::item_transform::Transform;2],gui:crate::item_transform::Transform,bounds:([f32;3],[f32;3]),seed:u64}
+struct SplashVisuals {sprites:Vec<u32>,rng:std::cell::RefCell<crate::weather::LegacyWeatherRng>,particles:std::cell::RefCell<Vec<(crate::splash_particle::SplashParticle,usize)>>,pending:std::cell::RefCell<Vec<(crate::splash_particle::SplashParticle,usize)>>}
 struct BubbleVisuals { sprites:Vec<u32>, rng:std::cell::RefCell<crate::weather::LegacyWeatherRng>, particles:std::cell::RefCell<Vec<(crate::wet_effects::BubbleParticle,usize)>>, pending:std::cell::RefCell<Vec<(crate::wet_effects::BubbleParticle,usize)>> }
 struct SporeVisuals {
     runtime: std::cell::RefCell<crate::spore_particle::Runtime>,
@@ -584,6 +585,8 @@ pub struct Renderer {
     stack_font: Option<crate::startup::Font>,
     spore_visuals: Option<SporeVisuals>,
     bubble_visuals: Option<BubbleVisuals>,
+    splash_visuals:Option<SplashVisuals>,
+    qa_motion_particles_hidden:std::cell::Cell<bool>,
     spore_partial: std::cell::Cell<f32>,
     death_partial: std::cell::Cell<f32>,
     death_projection: std::cell::Cell<Option<crate::death_camera::ProjectionProof>>,
@@ -799,6 +802,8 @@ impl Renderer {
                 ground_tick:std::cell::Cell::new(None),
                 spore_visuals: None,
                 bubble_visuals: None,
+            splash_visuals:None,
+            qa_motion_particles_hidden:std::cell::Cell::new(false),
                 spore_partial: std::cell::Cell::new(1.),
                 death_partial: std::cell::Cell::new(0.),
                 death_projection: std::cell::Cell::new(None),
@@ -1547,13 +1552,35 @@ impl Renderer {
     pub fn spawn_drowning_bubbles(&self,p:&Player,count:usize){if let Some(b)=&self.bubble_visuals{let mut rng=b.rng.borrow_mut();for _ in 0..count{for spawn in crate::wet_effects::drowning_event67(p.physical_position(),p.pose.eye(),p.motion_velocity.unwrap_or([0.,p.vy as f64,0.]),&mut rng){if spawn.pos.iter().zip(p.eye()).map(|(a,b)|(a-b as f64).powi(2)).sum::<f64>()>1024.{continue}let sprite=rng.bounded(b.sprites.len() as u32)as usize;let mut random=crate::wet_effects::independent_effect_rng();b.pending.borrow_mut().push((crate::wet_effects::BubbleParticle::spawn(spawn,&mut random),sprite));}}}}
     pub fn tick_bubbles(&self,w:&World){if let Some(b)=&self.bubble_visuals{let mut particles=b.particles.borrow_mut();for (p,_) in particles.iter_mut(){p.tick(w)}particles.retain(|(p,_)|!p.removed);particles.append(&mut b.pending.borrow_mut());}}
     pub fn bubble_stats(&self)->(usize,usize){self.bubble_visuals.as_ref().map_or((0,0),|b|(b.particles.borrow().len(),b.pending.borrow().len()))}
-    unsafe fn draw_bubbles(&self,w:&World,p:&Player){unsafe{let(Some(b),Some(lights))=(&self.bubble_visuals,&self.proof_lighting)else{return};let particles=b.particles.borrow();if particles.is_empty(){return}
+    unsafe fn draw_bubbles(&self,w:&World,p:&Player){if self.qa_motion_particles_hidden.get(){return}unsafe{let(Some(b),Some(lights))=(&self.bubble_visuals,&self.proof_lighting)else{return};let particles=b.particles.borrow();if particles.is_empty(){return}
       let camera=crate::spore_particle::source_camera_quaternion(p.yaw+180.,-p.pitch);let eye=p.eye().map(f64::from);let partial=self.spore_partial.get();
       glPushMatrix();glLoadIdentity();glRotatef(-p.pitch,1.,0.,0.);glRotatef(p.yaw,0.,1.,0.);
       glEnable(GL_TEXTURE_2D);glEnable(GL_ALPHA_TEST);glAlphaFunc(GL_GEQUAL,0.1);glDisable(GL_BLEND);glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CCW);glDepthMask(1);
       for(m,sprite)in particles.iter(){let cell=(m.position[0].floor()as i32,m.position[1].floor()as i32,m.position[2].floor()as i32);let packed=lights.particle_light(cell,w.chunks.contains_key(&World::key(cell.0,cell.2)));let color=lights.sample_color(packed,255.,255.);glColor4f(color[0],color[1],color[2],1.);glBindTexture(GL_TEXTURE_2D,b.sprites[*sprite]);glBegin(GL_QUADS);for(at,uv)in crate::spore_particle::source_billboard(m.previous,m.position,eye,partial,m.size,camera){glTexCoord2f(uv[0],uv[1]);glVertex3f(at[0],at[1],at[2]);}glEnd();}
       glColor4f(1.,1.,1.,1.);glAlphaFunc(GL_GREATER,0.5);glDisable(GL_ALPHA_TEST);glDisable(GL_TEXTURE_2D);glDisable(GL_CULL_FACE);glFrontFace(GL_CCW);glPopMatrix();
     }}
+    pub unsafe fn load_splash_visuals(&mut self,images:Vec<assets::Image>){let sprites=images.iter().map(|img|unsafe{let tex=upload(img);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);tex}).collect();self.splash_visuals=Some(SplashVisuals{sprites,rng:std::cell::RefCell::new(crate::wet_effects::independent_effect_rng()),particles:std::cell::RefCell::new(Vec::new()),pending:std::cell::RefCell::new(Vec::new())});}
+    pub fn spawn_water_entry(&self,p:&Player,event:&crate::water_motion_effects::EntryEvent){
+      use crate::water_motion_effects::EntryParticleKind;
+      for part in &event.particles{let spawn=part.spawn;if spawn.pos.iter().zip(p.eye()).map(|(a,b)|(a-b as f64).powi(2)).sum::<f64>()>1024.{continue}match part.kind{
+        EntryParticleKind::Bubble=>if let Some(b)=&self.bubble_visuals{let sprite=b.rng.borrow_mut().bounded(b.sprites.len()as u32)as usize;let mut rng=crate::wet_effects::independent_effect_rng();b.pending.borrow_mut().push((crate::wet_effects::BubbleParticle::spawn(spawn,&mut rng),sprite));},
+        EntryParticleKind::Splash=>if let Some(b)=&self.splash_visuals{let sprite=b.rng.borrow_mut().bounded(b.sprites.len()as u32)as usize;b.pending.borrow_mut().push((crate::splash_particle::SplashParticle::spawn(spawn,crate::wet_effects::independent_effect_rng()),sprite));},
+      }}
+    }
+    pub fn tick_splashes(&self,w:&World){if let Some(b)=&self.splash_visuals{let mut particles=b.particles.borrow_mut();for (p,_) in particles.iter_mut(){p.tick(w)}particles.retain(|(p,_)|!p.removed);particles.append(&mut b.pending.borrow_mut());}}
+    pub fn splash_stats(&self)->(usize,usize){self.splash_visuals.as_ref().map_or((0,0),|b|(b.particles.borrow().len(),b.pending.borrow().len()))}
+    unsafe fn draw_splashes(&self,w:&World,p:&Player){if self.qa_motion_particles_hidden.get(){return}unsafe{let(Some(b),Some(lights))=(&self.splash_visuals,&self.proof_lighting)else{return};let particles=b.particles.borrow();if particles.is_empty(){return}
+      let camera=crate::spore_particle::source_camera_quaternion(p.yaw+180.,-p.pitch);let eye=p.eye().map(f64::from);let partial=self.spore_partial.get();
+      glPushMatrix();glLoadIdentity();glRotatef(-p.pitch,1.,0.,0.);glRotatef(p.yaw,0.,1.,0.);
+      glEnable(GL_TEXTURE_2D);glEnable(GL_ALPHA_TEST);glAlphaFunc(GL_GEQUAL,0.1);glDisable(GL_BLEND);glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CCW);glDepthMask(1);
+      for(m,sprite)in particles.iter(){let cell=(m.position[0].floor()as i32,m.position[1].floor()as i32,m.position[2].floor()as i32);let packed=lights.particle_light(cell,w.chunks.contains_key(&World::key(cell.0,cell.2)));let color=lights.sample_color(packed,255.,255.);glColor4f(color[0],color[1],color[2],1.);glBindTexture(GL_TEXTURE_2D,b.sprites[*sprite]);glBegin(GL_QUADS);for(at,uv)in crate::spore_particle::source_billboard(m.previous,m.position,eye,partial,m.size,camera){glTexCoord2f(uv[0],uv[1]);glVertex3f(at[0],at[1],at[2]);}glEnd();}
+      glColor4f(1.,1.,1.,1.);glAlphaFunc(GL_GREATER,0.5);glDisable(GL_ALPHA_TEST);glDisable(GL_TEXTURE_2D);glDisable(GL_CULL_FACE);glFrontFace(GL_CCW);glPopMatrix();
+    }}
+    // Explicit render-only diagnostics. Real event state and source geometry stay unchanged.
+    pub fn qa_motion_particles_hidden(&self,hidden:bool){self.qa_motion_particles_hidden.set(hidden)}
+    pub fn qa_reset_water_motion_particles(&self){if let Some(b)=&self.bubble_visuals{b.particles.borrow_mut().clear();b.pending.borrow_mut().clear();}if let Some(b)=&self.splash_visuals{b.particles.borrow_mut().clear();b.pending.borrow_mut().clear();}}
+    pub fn qa_water_motion_particle_rows(&self,w:&World,label:&str)->String{let mut out=String::new();let lights=self.proof_lighting.as_ref();let mut row=|kind:&str,i:usize,previous:[f64;3],position:[f64;3],size:f32,sprite:usize|{let cell=(position[0].floor()as i32,position[1].floor()as i32,position[2].floor()as i32);let packed=lights.map_or(0,|l|l.particle_light(cell,w.chunks.contains_key(&World::key(cell.0,cell.2))));out+=&format!("P\t{label}\t{kind}\t{i}\t{previous:?}\t{position:?}\t{size}\t{sprite}\t{packed}\n");};if let Some(b)=&self.bubble_visuals{for(i,(p,s))in b.particles.borrow().iter().enumerate(){row("bubble",i,p.previous,p.position,p.size,*s);}}if let Some(b)=&self.splash_visuals{for(i,(p,s))in b.particles.borrow().iter().enumerate(){row("splash",i,p.previous,p.position,p.size,*s);}}out}
+    pub unsafe fn qa_splash_texture_readback(&self,source:&[assets::Image])->Result<String,String>{unsafe{use sha2::{Digest,Sha256};let visuals=self.splash_visuals.as_ref().ok_or("Original splash textures unavailable")?;if visuals.sprites.len()!=source.len(){return Err("Splash sprite count mismatch".into())}let mut out=String::new();for(i,(&tex,im))in visuals.sprites.iter().zip(source).enumerate(){let(mut min,mut mag,mut ws,mut wt)=(0,0,0,0);glBindTexture(GL_TEXTURE_2D,tex);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,&mut min);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,&mut mag);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,&mut ws);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,&mut wt);assert_eq!((min,mag,ws,wt),(GL_NEAREST as i32,GL_NEAREST as i32,0x812F,0x812F));let mut actual=vec![0u8;im.rgba.len()];glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,actual.as_mut_ptr().cast());if glGetError()!=GL_NO_ERROR||actual!=im.rgba{return Err(format!("Splash texture {i} GPU mismatch"))}out+=&format!("SPLASH_GPU\t{i}\t{}\t{}\t{:X}\n",im.width,im.height,Sha256::digest(&actual));}Ok(out)}}
     pub fn reset_spore_particles(&self, seed: u64) {
         if let Some(v) = &self.spore_visuals {
             *v.runtime.borrow_mut() = crate::spore_particle::Runtime::new(seed);
@@ -2166,6 +2193,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                 health: 5,
                 fire_ticks: 0,
                 tick_count: 0,
+                water_entry:Default::default(),water_effect_random:None,
             });
             // Original ordinary phase: solid item quads precede all translucent item quads.
             // Prototype legacy path remains only when no source catalog was loaded.
@@ -2326,6 +2354,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                 }
                 self.draw_spore_particles(w, p);
                 self.draw_bubbles(w,p);
+        self.draw_splashes(w,p);
                 if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
                     gl.terrain_end();
                 }

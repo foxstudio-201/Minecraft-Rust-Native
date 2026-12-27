@@ -77,7 +77,7 @@ pub fn step(
     jump: bool,
     authoritative: bool,
     shift: bool,
-) {
+) -> [f64;3] {
     let speed = if state.snow.frozen == 0 {
         if sprint { 0.13000001f32 } else { 0.1f32 }
     } else {
@@ -111,10 +111,12 @@ pub fn step(
     state.velocity[0] += a[0];
     state.velocity[2] += a[1];
     move_entity(w, state, authoritative, shift);
+    let motion_velocity=state.velocity;
     let horizontal = (friction * modified(0.91f32)) as f64;
     state.velocity[0] *= horizontal;
     state.velocity[1] = (state.velocity[1] - 0.08) * modified(0.98f32) as f64;
     state.velocity[2] *= horizontal;
+    motion_velocity
 }
 fn move_entity(w: &World, state: &mut Travel, authoritative: bool, shift: bool) -> bool {
     let mut input = state.velocity;
@@ -181,6 +183,8 @@ pub struct Immersion {
     pub eye_water: bool,
     pub eye_lava: bool,
     pub water_height: f64,
+    pub water_cell: Option<crate::world::Pos>,
+    pub water_surface: Option<f32>,
     pub lava_height: f64,
     pub impulse: [f64; 3],
 }
@@ -206,6 +210,7 @@ pub fn immersion_bounds(
     // before reading any cell. Normal must never generate a missing neighbor.
     if w.has_source_terrain(){for cz in (min[2]-1).div_euclid(16)..=(max[2]+1).div_euclid(16){for cx in (min[0]-1).div_euclid(16)..=(max[0]+1).div_euclid(16){if !w.chunks.contains_key(&(cx,cz)){return Immersion::default()}}}}
     let mut h = [0f64; 2];
+    let mut water_cell=None;let mut water_surface=None;
     let mut eye = [false; 2];
     let mut seen = [false; 2];
     let mut sum = [[0f64; 3]; 2];
@@ -223,6 +228,7 @@ pub fn immersion_bounds(
                     continue;
                 }
                 seen[i] = true;
+                if i==0 {water_cell=Some((x,y,z));water_surface=Some(y as f32+sample.body_height);}
                 h[i] = h[i].max(surface - b.min[1]);
                 if x == pos[0].floor() as i32 && z == pos[2].floor() as i32 && eye_y >= y as f64 {
                     let camera_height=sample.camera_height as f64;
@@ -267,6 +273,7 @@ pub fn immersion_bounds(
         eye_water: eye[0],
         eye_lava: eye[1],
         water_height: h[0],
+        water_cell,water_surface,
         lava_height: h[1],
         impulse,
     }
@@ -293,7 +300,19 @@ pub fn fluid_or_air(
     authoritative: bool,
     pitch: f32,
     shift: bool,
-) -> Immersion {
+) -> Immersion {fluid_or_air_with_motion(w,state,yaw,input,sprint,jump,ground_fire,authoritative,pitch,shift).0}
+pub fn fluid_or_air_with_motion(
+    w: &World,
+    state: &mut Travel,
+    yaw: f32,
+    input: [f64; 2],
+    sprint: bool,
+    jump: bool,
+    ground_fire: bool,
+    authoritative: bool,
+    pitch: f32,
+    shift: bool,
+) -> (Immersion,[f64;3]) {
     let wet = immersion_pose(w, state.pos, state.velocity, state.pose);
     for i in 0..3 {
         state.velocity[i] += wet.impulse[i];
@@ -313,7 +332,7 @@ pub fn fluid_or_air(
         ground_jump(state, yaw, sprint);
     }
     if !wet.water && !wet.lava {
-        step(
+        let motion_velocity=step(
             w,
             state,
             yaw,
@@ -323,7 +342,7 @@ pub fn fluid_or_air(
             authoritative,
             shift,
         );
-        return wet;
+        return (wet,motion_velocity);
     }
     if state.swimming {
         let look = trig(pitch).0;
@@ -347,6 +366,7 @@ pub fn fluid_or_air(
     state.velocity[0] += a[0];
     state.velocity[2] += a[1];
     let horizontal = move_entity(w, state, authoritative, shift);
+    let motion_velocity=state.velocity;
     if wet.water {
         let drag = if sprint { 0.9f32 } else { 0.8f32 };
         state.velocity[0] *= drag as f64;
@@ -375,7 +395,7 @@ pub fn fluid_or_air(
             state.velocity[1] = 0.3f32 as f64;
         }
     }
-    wet
+    (wet,motion_velocity)
 }
 pub fn verify_fluid_travel(path: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -894,7 +914,7 @@ pub fn verify_runtime(path: &Path, out: &Path) -> Result<String, String> {
             player = Player {
                 death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                 death_cause: crate::death_rule::Cause::Unknown,
-                fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                 motion_position: Some([0.5, 101., 0.5]),
                 motion_velocity: Some([0., -0.08 * (0.98f32 as f64), 0.]),
                 jump_delay: 0,
@@ -1058,7 +1078,7 @@ pub fn verify_pose_travel(dir: &Path) -> Result<String, String> {
                 z: 0.5,
                 death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                 death_cause: crate::death_rule::Cause::Unknown,
-                fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                 motion_position: None,
                 motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                 yaw: 0.,

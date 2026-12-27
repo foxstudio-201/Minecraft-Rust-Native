@@ -120,7 +120,8 @@ impl DropBody {
         if self.pos[1]<old_y{self.fall_distance+=old_y-self.pos[1];}
         self.fall_distance*=multiplier;if self.grounded{self.fall_distance=0.;}
     }
-    pub fn fluid_tick(&mut self, w: &World) -> crate::travel::Immersion {
+    pub fn fluid_tick(&mut self, w: &World) -> crate::travel::Immersion {self.fluid_tick_with_entry(w,None)}
+    fn fluid_tick_with_entry(&mut self,w:&World,entry:Option<(&mut crate::water_motion_effects::EntryTracker,&mut crate::weather::LegacyWeatherRng,&mut Vec<crate::water_motion_effects::EntryEvent>)>)->crate::travel::Immersion{
         let info =
             self.immersion(w);
         for i in 0..3 {
@@ -156,6 +157,7 @@ impl DropBody {
         if !self.no_physics{if let Some((start,bounds))=last{let (powder,water,reset)=source_inside_contacts(w,bounds,start,self.pos,old_fall,self.last_motion_z_first,self.last_motion_axis_dependent);let factor=if water||info.water{0.}else if info.lava{0.5}else{1.};self.finish_fall(start[1],powder,reset,factor);}}
         let info =
             self.immersion(w);
+        if let Some((tracker,rng,events))=entry{if let Some(event)=tracker.update(crate::water_motion_effects::WaterActor::Item,self.pos,self.velocity,info,rng){events.push(event);}}
         for i in 0..3 {
             self.velocity[i] += info.impulse[i]
         }
@@ -207,6 +209,8 @@ pub struct DropEntity {
     pub health: i8,
     pub fire_ticks: u16,
     pub tick_count: u32,
+    pub water_entry:crate::water_motion_effects::EntryTracker,
+    pub water_effect_random:Option<crate::weather::LegacyWeatherRng>,
 }
 pub fn supported_item(id: NativeId) -> bool { id!=AIR && item_valid(id) }
 
@@ -243,14 +247,19 @@ pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> Drop
         health: 5,
         fire_ticks: 0,
         tick_count: 0,
+        water_entry:Default::default(),water_effect_random:None,
     }
 }
 impl DropEntity {
     /// Source baseTick fire damage precedes ItemEntity movement; contact with lava
     /// after movement ignites 300 ticks and deals 4 damage. Water extinguishes
     /// surviving items. Only supported current items (none is fireproof) use this live.
-    pub fn life_tick(&mut self, w: &World, fireproof: bool) {
+    pub fn life_tick(&mut self,w:&World,fireproof:bool){self.life_tick_with_entries(w,fireproof,&mut Vec::new())}
+    fn life_tick_with_entries(&mut self, w: &World, fireproof: bool,entries:&mut Vec<crate::water_motion_effects::EntryEvent>) {
         let old = self.body.immersion(w);
+        let rng=self.water_effect_random.get_or_insert_with(crate::wet_effects::independent_effect_rng);
+        if let Some(event)=self.water_entry.update(crate::water_motion_effects::WaterActor::Item,self.body.pos,self.body.velocity,old,rng){entries.push(event);}
+        self.water_entry.finish_first_tick();
         if self.fire_ticks > 0 {
             if fireproof {
                 self.fire_ticks = 0;
@@ -264,7 +273,7 @@ impl DropEntity {
         let phase = self.body.phase;
         self.body.phase =
             ((phase as u32 + self.tick_count % 4 + 4 - self.body.age as u32 % 4) % 4) as u8;
-        let post = self.body.fluid_tick(w);
+        let post = self.body.fluid_tick_with_entry(w,Some((&mut self.water_entry,rng,entries)));
         // Source skipped movement ticks reuse the last actual Movement effects.
         // Before first movement there is no recorded path; noPhysics bypasses
         // source applyEffectsFromBlocks. Full cactus inside shape damages once
@@ -384,6 +393,7 @@ impl DropEntity {
             health,
             fire_ticks,
             tick_count,
+            water_entry:Default::default(),water_effect_random:None,
         })
     }
 }
@@ -392,7 +402,7 @@ impl DropEntity {
 pub(crate) fn reset_reopened_runtime(drops:&mut[DropEntity])->u64{
  static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(1);
  let first=NEXT.fetch_add(drops.len()as u64,std::sync::atomic::Ordering::Relaxed);
- for(i,d)in drops.iter_mut().enumerate(){d.tick_count=0;d.body.phase=((first+i as u64)%4)as u8;d.body.powder_stuck=false;d.body.last_motion_start=None;d.body.last_motion_z_first=false;d.body.last_motion_axis_dependent=true;d.body.no_physics=false;d.body.escape_random=crate::farm::FarmRandom::new((first+i as u64)^0x9e3779b97f4a7c15);}first
+ for(i,d)in drops.iter_mut().enumerate(){d.tick_count=0;d.water_entry=Default::default();d.water_effect_random=None;d.body.phase=((first+i as u64)%4)as u8;d.body.powder_stuck=false;d.body.last_motion_start=None;d.body.last_motion_z_first=false;d.body.last_motion_axis_dependent=true;d.body.no_physics=false;d.body.escape_random=crate::farm::FarmRandom::new((first+i as u64)^0x9e3779b97f4a7c15);}first
 }
 pub fn try_pickup(body: DropBody, p: &mut Player, stack: ItemStack) -> ItemStack {
     if body.delay != 0 || p.health <= 0. {
@@ -973,7 +983,8 @@ pub fn cluster_offsets(id: NativeId, count: u8) -> Vec<[f32; 3]> {
     }
     out
 }
-pub fn tick_entities(world: &World, list: &mut [DropEntity]) {
+pub fn tick_entities(world:&World,list:&mut[DropEntity]){tick_entities_with_entries(world,list,&mut Vec::new())}
+ pub fn tick_entities_with_entries(world: &World, list: &mut [DropEntity],entries:&mut Vec<crate::water_motion_effects::EntryEvent>) {
     for i in 0..list.len() {
         if list[i].stack.id == AIR || list[i].health <= 0 {
             continue;
@@ -982,7 +993,7 @@ pub fn tick_entities(world: &World, list: &mut [DropEntity]) {
         // Mark this entity absent for later source-order merge queries; a crossing after movement survives this tick.
         if list[i].body.pos[1] < world.min_y() as f64-64. {list[i].health=0;list[i].stack=ItemStack::EMPTY;continue;}
         let old = list[i].body.pos.map(f64::floor);
-        list[i].life_tick(world, false);
+        list[i].life_tick_with_entries(world, false,entries);
         if list[i].health <= 0 {
             continue;
         }

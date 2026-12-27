@@ -36,6 +36,8 @@ mod shadow_support;
 mod fluid;
 mod fluid_survival;
 mod wet_effects;
+mod water_motion_effects;
+mod splash_particle;
 mod water_sound;
 mod water_audio_backend;
 mod fluid_runtime;
@@ -821,6 +823,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         let mut stack_font = None;
         let mut spore_assets = None;
         let mut bubble_assets = None;
+        let mut splash_assets=None;
         let mut water_sound_bank = None;
         let mut crack_images: Option<[assets::Image; 10]> = None;
         let mut flat_source = None;
@@ -843,6 +846,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             stack_font = Some(startup::Font::load(&mut reference)?);
             spore_assets = Some(spore_particle::Assets::load(&mut reference)?);
             bubble_assets=Some(wet_effects::load_bubble_sprites(&mut reference)?);
+            splash_assets=Some(splash_particle::load_sprites(&mut reference)?);
             if cfg.proof.is_none(){match water_sound::SoundBank::load(&mut reference){Ok(bank)=>water_sound_bank=Some(bank),Err(e)=>eprintln!("Water SFX source unavailable: {e}")}}
             crack_images = Some(
                 (0..10)
@@ -942,6 +946,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         renderer.set_fluid_visuals(fluid_visuals);
         renderer.set_stack_font(stack_font);
         if let Some(a)=bubble_assets{renderer.load_bubble_visuals(a);}
+        if let Some(a)=splash_assets{renderer.load_splash_visuals(a);}
         if let Some(a) = spore_assets {
             renderer.load_spore_visuals(a);
         }
@@ -1439,6 +1444,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_WATER_PACK_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             source_fluid_pack_gpu_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("water-pack-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_MOTION_EFFECTS_ACTUAL_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            source_fluid_motion_effects_actual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fluid-motion-effects-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_WEATHER_EFFECTS_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
@@ -6194,7 +6203,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6283,7 +6292,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 16.,
@@ -6384,7 +6393,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6462,7 +6471,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., 0., 0.]),
                         health: 20.,
@@ -6538,7 +6547,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 0.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 90.,
@@ -6638,7 +6647,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 1.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         pitch: 0.,
@@ -6687,7 +6696,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 1.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -6749,7 +6758,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 1.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -6828,7 +6837,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                         z: 3.5,
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: Some([0., -0.08 * 0.98f32 as f64, 0.]),
                         yaw: 0.,
@@ -7848,7 +7857,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let camera = Player {
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -7925,7 +7934,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut actor = Player {
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -8028,7 +8037,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                     let mut actor = Player {
                         death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                         death_cause: crate::death_rule::Cause::Unknown,
-                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                        fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                         motion_position: None,
                         motion_velocity: None,
                         jump_delay: 0,
@@ -9493,6 +9502,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                                 precipitation_runtime.as_ref().zip(ice_light_sampler.as_ref()),
                             )?;
                             renderer.spawn_drowning_bubbles(&p,fluid_effects.drown_events as usize);
+                            for e in &fluid_effects.water_entries{renderer.spawn_water_entry(&p,e);water_audio.play_motion(e.cue,&p);}
+                            for cue in fluid_effects.swim_cues{water_audio.play_motion(cue,&p);}
                             if let Some(cue)=fluid_effects.extinguish_cue{water_audio.play(water_sound::WaterSound::Extinguish,&p,cue.volume,cue.pitch);}
                             renderer.portrait_tick_end(previous_player_position,p.physical_position(),p.health>0.);
                             camera_eye_old = camera_eye;
@@ -9500,7 +9511,8 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             if !r { berry_block_interaction=false; }
                             if p.health>0. {
                                 food_use.tick(&mut p, active && r && !berry_block_interaction);
-                                w.tick_drops(&mut p);
+                                let mut item_entries=Vec::new();w.tick_drops_with_entries(&mut p,&mut item_entries);
+                                for e in item_entries{renderer.spawn_water_entry(&p,&e);water_audio.play_motion(e.cue,&p);}
                                 w.tick_snowballs();
                                 if let Some(loot) = loot.as_ref() {
                                     mining_control.tick(&mut w, &mut p, active && l, loot);
@@ -9557,6 +9569,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             w.advance_falling_tick();
                             renderer.tick_spore_particles(&w, &p)?;
                             renderer.tick_bubbles(&w);
+                            renderer.tick_splashes(&w);
                             if let Some(r) = smelt_recipes.as_ref() {
                                 w.advance_furnaces(r);
                             }
@@ -10394,6 +10407,9 @@ fn main() {
             std::process::exit(2)
         }
     };
+    if let Some(dir)=cfg.proof.as_deref().filter(|_|std::env::var_os("XYO_WATER_MOTION_AUDIO_PROCESS_ONLY_QA").is_some()) {
+        if let Err(e)=source_water_motion_audio_process_proof(&cfg,dir){let _=fs::write(dir.join("audio-error.txt"),e);std::process::exit(1)}return;
+    }
     if let Some(dir)=cfg.proof.as_deref().filter(|_|std::env::var_os("XYO_WATER_AUDIO_PROCESS_ONLY_QA").is_some()) {
         if let Err(e)=source_water_audio_process_proof(&cfg,dir){let _=fs::write(dir.join("audio-error.txt"),e);std::process::exit(1)}return;
     }
@@ -21304,5 +21320,42 @@ fn source_water_audio_process_proof(cfg:&Launch,dir:&std::path::Path)->Result<()
  for t in 0..=1200{let elapsed=start.elapsed();if t==200{let (_,cue)=hud.extract(272,true,28,200.,110.);let a=cue.ok_or("Original source bubble pop cue missing")?;note(&format!("HUD_POP_BEGIN\t{}\t{}",a.volume,a.pitch))?;let sha=playback.play_exact(water_sound::WaterSound::HudBubble,&p,a.volume,a.pitch)?;note(&format!("HUD_POP_SUBMITTED\t{sha}"))?;assert!(hud.extract(272,true,28,200.,110.).1.is_none());}
  if t==500{let mut rng=weather::LegacyWeatherRng::seeded(17);let mut cooldown=0;let a=wet_effects::extinguish_cue(&mut cooldown,&mut rng).ok_or("Original source fizz cue missing")?;note(&format!("FIZZ_BEGIN\t{}\t{}",a.volume,a.pitch))?;let sha=playback.play_exact(water_sound::WaterSound::Extinguish,&p,a.volume,a.pitch)?;note(&format!("FIZZ_SUBMITTED\t{sha}"))?;assert!(wet_effects::extinguish_cue(&mut cooldown,&mut rng).is_none());}
  playback.update(&p);let next=Duration::from_millis((t+1)*10);if next>elapsed{std::thread::sleep(next-elapsed);}}
+ note("actual_playback_calls_end")?;fs::write(dir.join("audio-process-pass.txt"),"PASS_SOURCE_EVENT_SUBMISSION_ONLY_CAPTURE_REVIEW_REQUIRED").map_err(|e|e.to_string())?;Ok(())
+}
+unsafe fn source_fluid_motion_effects_actual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use water_motion_effects::{MotionSound,EntryParticleKind};use sha2::{Digest,Sha256};
+ let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Original source missing")?;let mut reference=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;
+ let sprite_hashes=["B6D56AD365460E43A1863DD977D3EC624E0649250361EAA603ABA84AF423EB7E","AE61A754AC6C169586CDE25F42343B5AE31B3219D254912A1E4400BFDC49C6D0","CE332458D7F4CA92E3EC52EBC0A5B56FE741DDB765440932D190842C6850E0FD","D1E5AE65DCFBAC5407BB0D913722A20F1E24072C3732C03DA4FD95C2C876FB09"];
+ let mut ledger=String::new();for(i,h)in sprite_hashes.iter().enumerate(){let raw=reference.read(&format!("assets/minecraft/textures/particle/splash_{i}.png"))?;assert_eq!(format!("{:X}",Sha256::digest(&raw)),*h);ledger+=&format!("SPRITE_SOURCE\t{i}\t{h}\n");}let original=splash_particle::load_sprites(&mut reference)?;assert_eq!(original.len(),4);ledger+=&renderer.qa_splash_texture_readback(&original)?;
+ renderer.set_source_visual_options(true,0.5);renderer.set_improved_transparency(false);renderer.set_qa_fluid_frame(Some(0));renderer.set_qa_hud_tick(0);renderer.set_spore_partial(1.);
+ let actor=|w:&World,pos:[f64;3],vel:[f64;3]|{let mut p=w.spawn();p.x=pos[0]as f32;p.y=pos[1]as f32;p.z=pos[2]as f32;p.motion_position=Some(pos);p.motion_velocity=Some(vel);p.health=20.;p.air=300;p.fire_ticks=0;p.eye_water=false;p.exhaustion=0.;p.pose=PlayerPose::Standing;p.grounded=false;p.yaw=90.;p.pitch=0.;p.camera_eye_override=None;p.water_entry=Default::default();p.water_effect_random=Some(weather::LegacyWeatherRng::seeded(2641));p};
+ let observer=|w:&World|{let mut p=actor(w,[12.9,161.2,8.5],[0.;3]);p.pitch=-24.;p};
+ let make_room=|deep:bool|->Result<(World,String),String>{let mut w=new_normal_world(cfg,0)?;let prest=source_entity_prestream(&mut w)?;w.clock.total=6000;w.water_running=false;for x in 11..=21{for z in 5..=11{for y in 155..=164{let b=if deep&&y==155||!deep&&y==159{STONE}else if (15..=19).contains(&x)&&(6..=10).contains(&z)&&((deep&&(156..=160).contains(&y))||!deep&&y==160){WATER_START}else{AIR};w.set((x,y,z),b);}}}Ok((w,prest))};
+ let shoot=|label:&str,w:&mut World,p:&Player,live:&mut LiveEnvironment,renderer:&mut Renderer|->Result<(),String>{let keys=w.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>();let q=(w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick,w.water_deferred);live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);assert_eq!(w.chunks.keys().copied().collect::<std::collections::BTreeSet<_>>(),keys);assert_eq!((w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick,w.water_deferred),q);renderer.draw_without_hud(w,p,1280,720);renderer.draw_hud(p,1280,720);Renderer::capture(&dir.join(format!("native-fluid-motion-effects-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;Ok(())};
+ let(mut w,pre)=make_room(true)?;ledger+=&pre;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut p=actor(&w,[16.5,163.5,8.5],[0.,-1.65,0.]);let view=observer(&w);shoot("player-fall-before",&mut w,&view,&mut live,renderer)?;let mut frames=1;assert_eq!(renderer.splash_stats(),(0,0));let mut found=false;
+ for t in 0..6{let from=p.physical_position();let vel=p.motion_velocity.unwrap();let effects=w.travel_tick_controls_with_weather(&mut p,0.,0.,false,false,false,true,false,None)?;ledger+=&format!("PLAYER_FALL\t{t}\t{from:?}\t{vel:?}\t{:?}\t{}\t{:?}\n",p.physical_position(),effects.water_entries.len(),p.motion_velocity);if let Some(e)=effects.water_entries.first(){assert!(!found);assert_eq!(e.cue.sound,MotionSound::PlayerSplashHigh);assert_eq!(e.particles.iter().filter(|p|p.kind==EntryParticleKind::Bubble).count(),13);assert_eq!(e.particles.iter().filter(|p|p.kind==EntryParticleKind::Splash).count(),13);renderer.spawn_water_entry(&view,e);assert_eq!((renderer.bubble_stats(),renderer.splash_stats()),((0,13),(0,13)));renderer.tick_bubbles(&w);renderer.tick_splashes(&w);assert_eq!((renderer.bubble_stats(),renderer.splash_stats()),((13,0),(13,0)));ledger+=&format!("ENTRY\tplayer\t{t}\t{:?}\t{}\n",e.cue,e.particles.len());shoot("player-entry-observer-on",&mut w,&view,&mut live,renderer)?;frames+=1;let state=renderer.qa_water_motion_particle_rows(&w,"player");ledger+=&state;ledger+=&format!("CAMERA\tplayer\t{:?}\t{}\t{}\n",view.eye(),view.yaw,view.pitch);renderer.qa_motion_particles_hidden(true);shoot("player-entry-observer-off",&mut w,&view,&mut live,renderer)?;frames+=1;renderer.qa_motion_particles_hidden(false);shoot("player-entry-observer-repeat",&mut w,&view,&mut live,renderer)?;frames+=1;assert_eq!(state,renderer.qa_water_motion_particle_rows(&w,"player"));found=true;break;}}
+ assert!(found,"Actual ordinary fall never entered source water");let on=fs::read(dir.join("native-fluid-motion-effects-player-entry-observer-on.bmp")).map_err(|e|e.to_string())?;let off=fs::read(dir.join("native-fluid-motion-effects-player-entry-observer-off.bmp")).map_err(|e|e.to_string())?;let again=fs::read(dir.join("native-fluid-motion-effects-player-entry-observer-repeat.bmp")).map_err(|e|e.to_string())?;assert_eq!(on,again,"Same-state particle-on replay changed");assert_ne!(on,off,"Actual source particles not visible in diagnostic observer");renderer.qa_reset_water_motion_particles();
+ let(mut w,pre)=make_room(true)?;ledger+=&pre;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut view=observer(&w);let mut item=drops::spawn_block((16,163,8),ItemStack::new(APPLE,1),0,2641);item.body.pos=[16.5,162.3,8.5];item.body.velocity=[0.,-1.3,0.];item.water_effect_random=Some(weather::LegacyWeatherRng::seeded(17));w.drops.push(item);shoot("item-fall-before",&mut w,&view,&mut live,renderer)?;frames+=1;let mut found=false;
+ for t in 0..6{let from=w.drops[0].body.pos;let mut entries=Vec::new();w.tick_drops_with_entries(&mut view,&mut entries);assert_eq!(w.drops.len(),1);ledger+=&format!("ITEM_FALL\t{t}\t{from:?}\t{:?}\t{}\n",w.drops[0].body.pos,entries.len());if let Some(e)=entries.first(){assert!(!found);assert_eq!(e.cue.sound,MotionSound::GenericSplash);assert_eq!(e.particles.iter().filter(|p|p.kind==EntryParticleKind::Bubble).count(),6);assert_eq!(e.particles.iter().filter(|p|p.kind==EntryParticleKind::Splash).count(),6);renderer.spawn_water_entry(&view,e);renderer.tick_bubbles(&w);renderer.tick_splashes(&w);assert_eq!((renderer.bubble_stats(),renderer.splash_stats()),((6,0),(6,0)));ledger+=&format!("ENTRY\titem\t{t}\t{:?}\t{}\n",e.cue,e.particles.len());shoot("item-entry-observer",&mut w,&view,&mut live,renderer)?;frames+=1;ledger+=&renderer.qa_water_motion_particle_rows(&w,"item");found=true;break;}}
+ assert!(found,"Actual item fall never entered source water");renderer.qa_reset_water_motion_particles();
+ for deep in [true,false]{let(mut w,pre)=make_room(deep)?;ledger+=&pre;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);let mut p=actor(&w,[17.0,if deep{158.8}else{160.},8.5],[0.;3]);p.grounded=!deep;p.swimming=deep;if deep{p.pose=PlayerPose::Swimming;}let mut found=false;
+ for t in 0..160{let direction=if(t/12)%2==0{1.}else{-1.};let effects=w.travel_tick_controls_with_weather(&mut p,direction,0.,false,deep,false,true,false,None)?;assert!(effects.water_entries.is_empty(),"FirstTick wet initial should not emit entry (staying in pool)");ledger+=&format!("STROKE\t{deep}\t{t}\t{:?}\t{}\t{}\t{}\t{:?}\n",p.physical_position(),p.water_entry.stroke.move_dist,p.water_entry.stroke.next_step,p.grounded,effects.swim_cues);if !effects.swim_cues.is_empty(){assert_eq!(effects.swim_cues[0].sound,MotionSound::PlayerSwim);if deep{assert_eq!(effects.swim_cues.len(),1);}else{assert_eq!(effects.swim_cues.len(),2);assert_eq!(effects.swim_cues[1].sound,MotionSound::WetStoneStep);}let label=if deep{"swim-stroke-ordinary"}else{"wet-stone-wading-ordinary"};shoot(label,&mut w,&p,&mut live,renderer)?;frames+=1;found=true;break;}}
+ assert!(found,"Actual ordinary water movement never emitted stroke {deep}");}
+ assert_eq!(frames,8);ledger+="S\tactual_normal_water_entry_splash_observer_repeat_item_and_swim_wading_controls=true\n";fs::write(dir.join("actual-fluid-motion-effects-ledger.tsv"),ledger).map_err(|e|e.to_string())?;Ok(())
+}}
+
+fn source_water_motion_audio_process_proof(cfg:&Launch,dir:&std::path::Path)->Result<(),String>{
+ use std::io::Write;use std::time::{Duration,Instant,SystemTime,UNIX_EPOCH};use water_motion_effects::{WaterActor,MotionCue,MotionSound};
+ let stamp=||SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();let jar=cfg.reference.clone().or_else(assets::default_reference).ok_or("Original sound reference missing")?;let mut source=assets::Reference::open(&jar,cfg.assets_root.as_deref(),&[])?;let bank=water_sound::SoundBank::load(&mut source)?;let mut playback=water_sound::Playback::new(Some(bank));
+ let w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![AIR]});let mut p=w.spawn();let position=[8.5,160.,8.5];p.x=8.5;p.y=160.;p.z=8.5;p.motion_position=Some(position);p.pose=PlayerPose::Standing;p.yaw=0.;p.pitch=0.;playback.prepare(&p)?;
+ let ready=dir.join("audio-ready.txt");let active=dir.join("capture-active.txt");if active.exists()||ready.exists(){return Err("Audio proof requires unused controls".into())}let mut log=std::fs::OpenOptions::new().create_new(true).write(true).open(dir.join("audio-event-ledger.tsv")).map_err(|e|e.to_string())?;let mut note=|text:&str|->Result<(),String>{writeln!(log,"{}\t{text}",stamp()).and_then(|_|log.flush()).map_err(|e|e.to_string())};
+ note("idle_openal_context_no_event")?;fs::write(&ready,std::process::id().to_string()).map_err(|e|e.to_string())?;let wait=Instant::now();while !active.exists(){if wait.elapsed()>Duration::from_secs(30){return Err("Process-only audio capture not activated".into())}std::thread::sleep(Duration::from_millis(20));}
+ let start=Instant::now();note("capture_active_no_event_control")?;let mut rng=weather::LegacyWeatherRng::seeded(2641);
+ let low=water_motion_effects::entry(WaterActor::Player,position,[0.,-1.249,0.],160.88888549804688f32,&mut rng).cue;
+ let high=water_motion_effects::entry(WaterActor::Player,position,[0.,-1.25,0.],160.88888549804688f32,&mut rng).cue;
+ let generic=water_motion_effects::entry(WaterActor::Item,position,[0.,-1.25,0.],160.88888549804688f32,&mut rng).cue;
+ let mut stroke=water_motion_effects::StrokeState::default();let mut sw=None;let mut stone=None;let mut stroke_rng=weather::LegacyWeatherRng::seeded(2641);for _ in 0..8{let e=stroke.observe(position,[0.23,0.,0.],[0.23,0.,0.],true,false,false,true,true,true,&mut stroke_rng);if e.water.is_some(){sw=e.water;stone=e.wet_stone;}}let swim=sw.ok_or("Source stroke control omitted")?;let stone=stone.ok_or("Source wet stone cue omitted")?;assert_eq!([low.sound,high.sound,generic.sound,swim.sound,stone.sound],[MotionSound::PlayerSplash,MotionSound::PlayerSplashHigh,MotionSound::GenericSplash,MotionSound::PlayerSwim,MotionSound::WetStoneStep]);
+ let cues:[(usize,&str,MotionCue);5]=[(200,"LOW_SPLASH",low),(500,"HIGH_SPLASH",high),(800,"ITEM_SPLASH",generic),(1100,"SWIM",swim),(1400,"WET_STONE",stone)];
+ for t in 0..=1900{let elapsed=start.elapsed();for(_,name,cue)in cues.iter().filter(|(at,_,_)|*at==t){note(&format!("{name}_BEGIN\t{}\t{}",cue.volume,cue.pitch))?;let sha=playback.play_motion_exact(*cue,&p)?;note(&format!("{name}_SUBMITTED\t{sha}"))?;}playback.update(&p);let next=Duration::from_millis((t as u64+1)*10);if next>elapsed{std::thread::sleep(next-elapsed);}}
  note("actual_playback_calls_end")?;fs::write(dir.join("audio-process-pass.txt"),"PASS_SOURCE_EVENT_SUBMISSION_ONLY_CAPTURE_REVIEW_REQUIRED").map_err(|e|e.to_string())?;Ok(())
 }

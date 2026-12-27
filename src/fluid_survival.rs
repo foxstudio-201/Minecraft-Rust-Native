@@ -57,7 +57,7 @@ fn contact_steps(w:&World,from:[f64;3],to:[f64;3],pose:PlayerPose,z_first:bool)-
 /// Source StepBasedCollector order for the fluid-only supported effects:
 /// clear freeze, ignite lava, each after-ignite damage, then extinguish.
 #[derive(Default,Debug)]pub struct MovementEffects{pub attempts:Vec<Attempt>,pub extinguished:bool,pub extinguish_cue:Option<crate::wet_effects::ExtinguishCue>}
-#[derive(Default,Debug)]pub struct FluidTickEffects{pub attempts:Vec<Attempt>,pub drown_events:usize,pub extinguished:bool,pub extinguish_cue:Option<crate::wet_effects::ExtinguishCue>}
+#[derive(Default,Debug)]pub struct FluidTickEffects{pub attempts:Vec<Attempt>,pub drown_events:usize,pub extinguished:bool,pub extinguish_cue:Option<crate::wet_effects::ExtinguishCue>,pub water_entries:Vec<crate::water_motion_effects::EntryEvent>,pub swim_cues:Vec<crate::water_motion_effects::MotionCue>}
 pub fn apply_movement(w:&World,p:&mut Player,from:[f64;3],to:[f64;3],pose:PlayerPose,z_first:bool)->Vec<Attempt>{apply_movement_with_rain(w,p,from,to,pose,z_first,||Ok(false)).expect("No-rain controlled source route").attempts}
 /// Original rain extinguish follows the block/fluid collector, before the
 /// source fire-immune negative reset. Query loaded rain only if still burning.
