@@ -9,7 +9,7 @@ impl WaterActor {
     pub fn width(self)->f32 {match self{Self::Player=>0.6,Self::Item=>0.25}}
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum MotionSound { PlayerSplash,PlayerSplashHigh,GenericSplash,PlayerSwim,WetStoneStep }
+pub enum MotionSound { PlayerSplash,PlayerSplashHigh,GenericSplash,PlayerSwim,WetStoneStep,ItemBurn,ItemExtinguish }
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct MotionCue {pub sound:MotionSound,pub position:[f64;3],pub volume:f32,pub pitch:f32}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]

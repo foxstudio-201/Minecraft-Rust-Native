@@ -3918,5 +3918,31 @@
     "limitations": [
       "Scoped source entry splash and stroke cue, current supported player/item, wet stone muffled step, actual motion and source projected alpha observer mask. Five original local nonmusic SFX actual process-only output, no broad Java mixer/PCM identity or general footsteps. Diagnostic separate observer does not render full actor body. Two inherited random drowning bubble frames scoped source random variation, no matched RNG projection. Remaining actual supported item swept fluid/ambient animateTick source audit before all current water parity; no full client/mob parity."
     ]
+  },
+  "sourceItemFluidSwept": {
+    "checkpoint": "19.5.11-dev",
+    "verifiedExeSha256": "0F17978D3036E9A7F2CBF784F37E8FCBC9AA029123D7748DCF9CEC42C21127CC",
+    "nativeTests": 487,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceSweptItemCases": 32,
+    "sourceSweptItemStates": 218,
+    "sourceSweptItemMoves": 152,
+    "sourceSweptItemEffects": 434,
+    "sourceSweptItemRngRecords": 32,
+    "sourceSweptItemNbtFields": 53,
+    "sourceSweptItemSha256": "8FE2A7B7889D969BA5B2B66A604B86F347B16C92254E790E2E286246EF2752B3",
+    "sourceOldDropLifecycleTicks": 51,
+    "sourceOldDropMergePairs": 512,
+    "sourceOldDropLifecycleSha256": "114E0ECDF0C9A212891E773A84675864985B032FF241D270A9E793DEE7395641",
+    "actualSourceAudioProcessOnly": true,
+    "actualOriginalSweptItemAudioEvents": 2,
+    "sourceItemBurnExtinguishOggSha1": "bd76df5c882dc4b65925a8b25c0e7dbebef9bb2e",
+    "actualSweptItemCaptures": 7,
+    "actualInheritedAndCurrentPhases": 13,
+    "verifiedLosslessExports": 138,
+    "limitations": [
+      "Scoped ordinary supported dropped item swept volume and ordered water/lava contacts with dry endpoints, clear-above control, double lava removal, exact source RNG, persisted item state and actual reopen. Two original local nonmusic item burn/extinguish SFX process-only output; no broad Java mixer/PCM identity. Actual images show item present/absent and state ledger, not standalone item flame renderer or whole movement parity. Inherited random particle frames accepted only scoped original alpha/palette evidence, no blanket tolerance or matched weather RNG. No standalone world flame, rain, mob, general client or full water parity; ambient animateTick source audit remains separate."
+    ]
   }
 }

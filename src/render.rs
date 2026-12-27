@@ -2193,7 +2193,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                 health: 5,
                 fire_ticks: 0,
                 tick_count: 0,
-                water_entry:Default::default(),water_effect_random:None,
+                water_entry:Default::default(),water_effect_random:None,extinguish_sound_cooldown:0,
             });
             // Original ordinary phase: solid item quads precede all translucent item quads.
             // Prototype legacy path remains only when no source catalog was loaded.

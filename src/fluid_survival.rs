@@ -20,7 +20,7 @@ pub fn base_tick(p:&mut Player,at:Immersion,from:[f64;3])->Vec<Attempt>{
  if p.health>0.{let(air,damage)=crate::travel::air_tick(p.air,at.eye_water);p.air=air;if damage>0.{events.push(hurt(p,Kind::Drown,true,from));}}
  events
 }
-#[derive(Clone,Copy,Default,Debug)]struct Step{lava:usize,water:bool}
+#[derive(Clone,Copy,Default,Debug)]pub(crate) struct Step{pub(crate) lava:usize,pub(crate) water:bool}
 /// Source movement contact shape is the deflated swept entity AABB, not
 /// eye/body immersion. Ordinary resolved movement splits Y then X/Z.
 fn swept_overlap(a:Bounds,b:Bounds,d:[f64;3])->Option<f64>{
@@ -44,7 +44,10 @@ fn source_motion_candidates(startbox:Bounds,d:[f64;3])->Vec<(usize,Pos)>{
  append(n+1,directional(floor3(endbox.min),floor3(endbox.max),d));out
 }
 fn contact_steps(w:&World,from:[f64;3],to:[f64;3],pose:PlayerPose,z_first:bool)->Vec<Step>{
- use std::collections::BTreeSet;let mut a=Bounds::player_pose(from[0],from[1],from[2],pose);let eps=1e-5f32 as f64;for i in 0..3{a.min[i]+=eps;a.max[i]-=eps;}
+ contact_steps_bounds(w,Bounds::player_pose(from[0],from[1],from[2],pose),from,to,z_first)
+}
+pub(crate) fn contact_steps_bounds(w:&World,mut a:Bounds,from:[f64;3],to:[f64;3],z_first:bool)->Vec<Step>{
+ use std::collections::BTreeSet;let eps=1e-5f32 as f64;for i in 0..3{a.min[i]+=eps;a.max[i]-=eps;}
  let delta=std::array::from_fn::<_,3,_>(|i|to[i]-from[i]);let order=if z_first{[1,2,0]}else{[1,0,2]};let mut visited=BTreeSet::<Pos>::new();let mut result=Vec::<Step>::new();let mut last_step=None;let stationary=delta==[0.;3];let mut budget=16usize;
  // The original supported ordinary block path uses a full entity-inside
  // shape, independent of its physical collision/outline geometry. Fluid
