@@ -40,3 +40,30 @@ impl Drop for Portrait{fn drop(&mut self){unsafe{if let Some(t)=self.target.get_
 
 
 
+
+/// Source GuiItemAtlas equivalent for an ordinary translucent 3D item. Keep
+/// this separate from the player's PIP and legacy opaque GUI icon route.
+pub(crate) struct ItemAtlas{api:Api,target:Option<Target>,last_blit:Option<[i32;2]>}
+impl ItemAtlas{
+ pub(crate) unsafe fn new()->Result<Self,String>{unsafe{Ok(Self{api:Api::load()?,target:None,last_blit:None})}}
+ pub(crate) unsafe fn render_composite(&mut self,model:&crate::render::GroundGpuItem,scale:u32,anchor:[f32;2],sort_quads:bool)->Result<(),String>{unsafe{
+  if scale==0{return Err("Invalid source GUI item scale".into())}let size=16*scale as i32;let mut viewport=[0i32;4];glGetIntegerv(GL_VIEWPORT,viewport.as_mut_ptr());let mut projection=[0f32;16];glGetFloatv(GL_PROJECTION_MATRIX,projection.as_mut_ptr());let x=((anchor[0]-8.)*projection[0]+projection[12]+1.)*viewport[2]as f32*0.5+viewport[0]as f32;let wy=((anchor[1]-8.)*projection[5]+projection[13]+1.)*viewport[3]as f32*0.5+viewport[1]as f32;self.last_blit=Some([x.round()as i32,(viewport[1]+viewport[3])-(wy.round()as i32)]);
+  if self.target.as_ref().is_none_or(|t|t.w!=size||t.h!=size){if let Some(t)=self.target.take(){t.delete(&self.api)}self.target=Some(Target::new(&self.api,size,size)?)}let t=self.target.as_ref().unwrap();
+  let mut old_fb=0;glGetIntegerv(FBB,&mut old_fb);glPushAttrib(GL_ALL_ATTRIB_BITS);let mut old_matrix=0;glGetIntegerv(GL_MATRIX_MODE,&mut old_matrix);
+  (self.api.bind_fb)(FB,t.fb);glViewport(0,0,size,size);glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glDepthMask(1);glClearColor(0.,0.,0.,0.);glClearDepth(1.);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+  glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDisable(GL_LIGHTING);glDisable(GL_FOG);glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CW);glEnable(GL_TEXTURE_2D);glEnable(GL_ALPHA_TEST);glAlphaFunc(GL_GEQUAL,0.1);
+  glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();glOrtho(0.,16.,16.,0.,-1000.,1000.);glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
+  for translucent in [false,true]{
+   if translucent{glEnable(GL_BLEND);(self.api.blend)(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);}else{glDisable(GL_BLEND)}
+   let mut faces=model.quads.iter().enumerate().filter(|(i,_)|model.alpha[*i].1==translucent).map(|(i,q)|{let q=crate::gui_item_geometry::project(q,model.gui);((q.pos[0][2]+q.pos[2][2])*0.5,model.texture_ids[q.tile],model.tints[i],q)}).collect::<Vec<_>>();
+   if translucent&&sort_quads{faces.sort_by(|a,b|a.0.total_cmp(&b.0));}
+   for(_,tex,tint,q)in faces{glBindTexture(GL_TEXTURE_2D,tex);glColor4f(q.shade*tint[0]as f32/255.,q.shade*tint[1]as f32/255.,q.shade*tint[2]as f32/255.,1.);glBegin(GL_QUADS);for i in 0..4{glTexCoord2f(q.uv[i][0],q.uv[i][1]);glVertex3f(q.pos[i][0],q.pos[i][1],q.pos[i][2]);}glEnd();}
+  }
+  glMatrixMode(GL_MODELVIEW);glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();glMatrixMode(old_matrix as u32);(self.api.bind_fb)(FB,old_fb as u32);glPopAttrib();
+  // Original TEXTURED_PREMULTIPLIED_ALPHA atlas blit, logical16, nearest.
+  glPushAttrib(GL_ALL_ATTRIB_BITS);glDisable(GL_DEPTH_TEST);glDisable(GL_ALPHA_TEST);glEnable(GL_BLEND);(self.api.blend)(GL_ONE,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glEnable(GL_TEXTURE_2D);glBindTexture(GL_TEXTURE_2D,t.tex);glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CW);glColor4f(1.,1.,1.,1.);
+  glBegin(GL_QUADS);for(x,y,u,v)in[(0.,0.,0.,1.),(16.,0.,1.,1.),(16.,16.,1.,0.),(0.,16.,0.,0.)]{glTexCoord2f(u,v);glVertex2f(anchor[0]-8.+x,anchor[1]-8.+y);}glEnd();glPopAttrib();Ok(())
+ }}
+ pub(crate) unsafe fn rgba(&self)->Option<(i32,i32,Vec<u8>,[i32;2])>{unsafe{let t=self.target.as_ref()?;let mut old=0;glGetIntegerv(GL_TEXTURE_BINDING_2D,&mut old);glBindTexture(GL_TEXTURE_2D,t.tex);let mut rgba=vec![0u8;(t.w*t.h*4)as usize];glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.as_mut_ptr().cast());glBindTexture(GL_TEXTURE_2D,old as u32);Some((t.w,t.h,rgba,self.last_blit?))}}
+}
+impl Drop for ItemAtlas{fn drop(&mut self){unsafe{if let Some(t)=self.target.take(){t.delete(&self.api)}}}}

@@ -338,7 +338,7 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     if matches!(local, "tall_grass" | "fern" | "large_fern") {
         return Some((1.0, false));
     }
-    if local == "ice" {
+    if local=="frosted_ice"{return Some((1.,true))} if local=="brittle_ice"{return Some((match id{WOODEN_PICKAXE=>2.,STONE_PICKAXE=>4.,IRON_PICKAXE=>6.,_=>1.},true))} if local == "ice" {
         return Some((
             match id {
                 WOODEN_PICKAXE => 2.,

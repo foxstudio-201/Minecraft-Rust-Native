@@ -250,8 +250,8 @@ fn mesh(
                                 .iter()
                                 .map(|p| p[1])
                                 .fold((1.0f32, 0.0f32), |(a, b), v| (a.min(v), b.max(v)));
-                            if (b == crate::ice_block::BLOCK
-                                && crate::ice_block::skip_face(
+                            if ((b == crate::ice_block::BLOCK||crate::cracking_ice::is(b))
+                                && crate::ice_block::client_skip_face(
                                     w,
                                     (x + n[0], y + n[1], z + n[2]),
                                     f,
@@ -263,7 +263,7 @@ fn mesh(
                                 continue;
                             }
                         }
-                        if !leaf_mip_tiles.get(q.tile).copied().unwrap_or(false)&&b==crate::ice_block::BLOCK&&translucent_tiles[q.tile]{ice_quad_cells.push((x,y,z));}
+                        if !leaf_mip_tiles.get(q.tile).copied().unwrap_or(false)&&(b==crate::ice_block::BLOCK||crate::cracking_ice::is(b))&&translucent_tiles[q.tile]{ice_quad_cells.push((x,y,z));}
                         for i in [0, 1, 2, 0, 2, 3] {
                             let v = q.pos[i];
                             let uv = q.uv[i];
@@ -286,7 +286,7 @@ fn mesh(
                             });
                             let output = if leaf_mip_tiles.get(q.tile) == Some(&true) {
                                 &mut leaf_mesh
-                            } else if b == crate::ice_block::BLOCK && translucent_tiles[q.tile] {
+                            } else if (b == crate::ice_block::BLOCK||crate::cracking_ice::is(b)) && translucent_tiles[q.tile] {
                                 &mut ice_mesh
                             } else {
                                 &mut out
@@ -568,7 +568,7 @@ impl PreparedFluid {
         }
     }
 }
-pub(crate) struct GroundGpuItem {pub(crate) quads:Vec<ModelQuad>,pub(crate) texture_ids:Vec<u32>,pub(crate) tints:Vec<[u8;3]>,pub(crate) alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,pub(crate) held:[crate::item_transform::Transform;2],gui:crate::item_transform::Transform,bounds:([f32;3],[f32;3]),seed:u64}
+pub(crate) struct GroundGpuItem {pub(crate) quads:Vec<ModelQuad>,pub(crate) texture_ids:Vec<u32>,pub(crate) tints:Vec<[u8;3]>,pub(crate) alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,pub(crate) held:[crate::item_transform::Transform;2],pub(crate) gui:crate::item_transform::Transform,bounds:([f32;3],[f32;3]),seed:u64}
 struct SplashVisuals {sprites:Vec<u32>,rng:std::cell::RefCell<crate::weather::LegacyWeatherRng>,particles:std::cell::RefCell<Vec<(crate::splash_particle::SplashParticle,usize)>>,pending:std::cell::RefCell<Vec<(crate::splash_particle::SplashParticle,usize)>>}
 struct BubbleVisuals { sprites:Vec<u32>, rng:std::cell::RefCell<crate::weather::LegacyWeatherRng>, particles:std::cell::RefCell<Vec<(crate::wet_effects::BubbleParticle,usize)>>, pending:std::cell::RefCell<Vec<(crate::wet_effects::BubbleParticle,usize)>> }
 struct AmbientVisuals{sprites:[Vec<u32>;8],provider:std::cell::RefCell<crate::weather::LegacyWeatherRng>,seed:std::cell::RefCell<crate::weather::LegacyWeatherRng>,particles:std::cell::RefCell<Vec<(crate::fluid_ambient::Particle,usize)>>,world:std::cell::Cell<Option<u64>>,events:std::cell::RefCell<Vec<crate::fluid_ambient::Event>>,hidden:std::cell::Cell<bool>}
@@ -621,7 +621,7 @@ pub struct Renderer {
     cracks: Option<[u32; 10]>,
     crack_stage: Option<(Pos, u8)>,
     ground_models:BTreeMap<NativeId,GroundGpuItem>,
-    portrait:Option<(crate::portrait_gl::Portrait,bool)>,
+    portrait:Option<(crate::portrait_gl::Portrait,bool)>, gui_item_atlas:std::cell::RefCell<Option<crate::portrait_gl::ItemAtlas>>,
     portrait_motion:crate::portrait_motion::PortraitMotion,
     portrait_prior_shift:bool,
     ground_shadow:Option<(u32,crate::fog_gl::CoreProgram,crate::shadow_support::ShadowProfiles)>,
@@ -810,7 +810,7 @@ impl Renderer {
                 crack_stage: None,
                 stack_font: None,
                 ground_models:BTreeMap::new(),
-                portrait:None,
+                portrait:None,gui_item_atlas:std::cell::RefCell::new(None),
                 portrait_motion:Default::default(),
                 portrait_prior_shift:false,
                 ground_shadow:None,
@@ -2878,6 +2878,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
     /// Original authored GUI transform/quad lighting for the newly installed 3D items.
     /// Keep the per-slot depth and clip local; older HUD routes remain unchanged.
     unsafe fn source_new_3d_item_icon(&self,b:NativeId,anchor:[f32;2])->bool {unsafe{
+        if b==crate::cracking_ice::BRITTLE_ITEM{let item=self.ground_models.get(&b).expect("Missing original brittle GUI item");let mut vp=[0i32;4];glGetIntegerv(GL_VIEWPORT,vp.as_mut_ptr());let mut projection=[0f32;16];glGetFloatv(GL_PROJECTION_MATRIX,projection.as_mut_ptr());let scale=(projection[0].abs()*vp[2]as f32*0.5).round().max(1.)as u32;let mut atlas=self.gui_item_atlas.borrow_mut();if atlas.is_none(){*atlas=Some(crate::portrait_gl::ItemAtlas::new().expect("Original brittle GUI atlas required"))}atlas.as_mut().unwrap().render_composite(item,scale,anchor,!self.improved_transparency).expect("Original brittle GUI atlas failed");return true}
         if !matches!(b,crate::small_dripleaf::ITEM|crate::big_dripleaf::ITEM|crate::redstone_power::BLOCK){return false}
         let item=self.ground_models.get(&b).expect("Missing original new 3D GUI item route");
         let mut vp=[0i32;4];glGetIntegerv(GL_VIEWPORT,vp.as_mut_ptr());let mut projection=[0f32;16];glGetFloatv(GL_PROJECTION_MATRIX,projection.as_mut_ptr());
@@ -3458,10 +3459,11 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             fs::write(path, bmp)
         }
     }
+    pub(crate) unsafe fn brittle_gui_atlas_rgba(&self)->Option<(i32,i32,Vec<u8>,[i32;2])>{unsafe{self.gui_item_atlas.borrow().as_ref()?.rgba()}}
     pub unsafe fn dispose(&mut self) {
         unsafe {
             // Delete PIP FBO/skin while the actual GL context is still current.
-            self.portrait.take();
+            self.portrait.take();self.gui_item_atlas.get_mut().take();
             if let Some((tex,_,_))=&self.ground_shadow{glDeleteTextures(1,tex);}
             glDeleteTextures(1, &self.tex);
             if self.leaf_tex != 0 {

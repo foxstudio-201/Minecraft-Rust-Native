@@ -14,7 +14,7 @@ const SOURCE_ICE_PROFILE_ROWS: usize = 1019;
 static TABLE: OnceLock<Result<BTreeMap<String, State>, String>> = OnceLock::new();
 fn load() -> Result<BTreeMap<String, State>, String> {
     #[cfg(test)]
-    let dir = std::env::var("XYO_CACTUS_REFERENCE").or_else(|_|std::env::var("XYO_SUGAR_CANE_REFERENCE")).or_else(|_|std::env::var("XYO_DRIPLEAF_POWER_REFERENCE")).or_else(|_|std::env::var("XYO_BIG_DRIPLEAF_REFERENCE")).or_else(|_|std::env::var("XYO_HANGING_ROOTS_REFERENCE")).or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE"))
+    let dir = std::env::var("XYO_CRACKING_ICE_REFERENCE").or_else(|_|std::env::var("XYO_CACTUS_REFERENCE").or_else(|_|std::env::var("XYO_SUGAR_CANE_REFERENCE"))).or_else(|_|std::env::var("XYO_DRIPLEAF_POWER_REFERENCE")).or_else(|_|std::env::var("XYO_BIG_DRIPLEAF_REFERENCE")).or_else(|_|std::env::var("XYO_HANGING_ROOTS_REFERENCE")).or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE"))
         .or_else(|_| std::env::var("XYO_CAVE_VINES_REFERENCE"))
         .or_else(|_| std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE"))
         .or_else(|_| std::env::var("XYO_MOSS_VEGETATION_REFERENCE"))
@@ -43,7 +43,7 @@ fn load() -> Result<BTreeMap<String, State>, String> {
     };
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&bytes))
-        != "9b89c00ca5e0da07d52c8f2342c063925329e02607460afafc20b6c8b7be05fd"
+        != "984de7ff59e7dd89e94a296722cdb37182d0241d2bff3886823a079eafd25b32"
     {
         return Err("Source ice profile hash".into());
     }
@@ -104,6 +104,9 @@ pub fn break_result(w: &World, p: Pos) -> Result<NativeId, String> {
     } else {
         AIR
     })
+}
+pub fn client_skip_face(w:&World,p:Pos,f:usize)->Result<bool,String>{
+    let b=w.client_render_get(p.0,p.1,p.2);let s=crate::palette::client_effective_state(w,p,b);let key=crate::registry::key(&s.name,&s.properties);let table=TABLE.get_or_init(load).as_ref().map_err(Clone::clone)?;let value=table.get(&key).ok_or_else(||format!("Missing source ice client state {b} {key} at {p:?}"))?;Ok(value.skip[[5,4,1,0,3,2][f]])
 }
 pub fn skip_face(w: &World, p: Pos, f: usize) -> Result<bool, String> {
     let s = profile(w, p)?;

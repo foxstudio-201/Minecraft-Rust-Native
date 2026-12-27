@@ -132,7 +132,8 @@ impl RuntimeProfile{
         let i=(dir as usize)*33+fluid_index(f);let bits=if same_above{&self.replace_same}else{&self.replace_air};bits[i/64]&(1u64<<(i%64))!=0
     }
 }
-const SHA:&str="0487BDCE943DC80761B708FB71A5CBCE294AB9FD8EE09800106693D760248F31";
+const LEGACY_SHA:&str="0487BDCE943DC80761B708FB71A5CBCE294AB9FD8EE09800106693D760248F31";
+const SHA:&str="2233EDF6DD5E52508B8950577986C044A2C8421AF4C291EE08841F7CE51DE690";
 struct ProfileSet{raw:Vec<Option<RuntimeProfile>>,shapes:Vec<CollisionShape>,wall_matrix:Vec<bool>}
 fn fluid_index(f:Fluid)->usize{match f{None=>0,Some(f)=>1+f.level as usize+if f.kind==FluidKind::Lava{16}else{0}}}
 fn source_fluid(s:&str,amount:u8,falling:bool)->Fluid{let kind=match s{"minecraft:water"=>FluidKind::Water,"minecraft:lava"=>FluidKind::Lava,"minecraft:empty"=>return None,_=>panic!("Unknown source runtime fluid {s}")};Some(Liquid{kind,level:if falling{8}else{8-amount}})}
@@ -143,16 +144,17 @@ fn dynamic_collision(b:RuntimeBlock,p:Pos)->Option<[[f64;6];1]>{
     Some([[0.5-half+d[0],lo,0.5-half+d[2],0.5+half+d[0],hi,0.5+half+d[2]]])
 }
 impl ProfileSet{
-    fn parse(raw:&str,verify:bool)->Self{
+    fn parse(raw:&str,verify:bool,expected_states:usize)->Self{
+        assert!(matches!(expected_states,1011|1019));
         let mut data=Self{raw:vec![None;37840],shapes:Vec::new(),wall_matrix:Vec::new()};let(mut states,mut inputs,mut dyns,mut matrix,mut comps)=(0,0,0,0,0);let mut end=false;let mut pending_dynamic=Vec::<(u32,Pos,usize)>::new();
         for l in raw.lines(){let v=l.split('\t').collect::<Vec<_>>();let flag=|i:usize|v[i].parse::<bool>().unwrap();let n=|i:usize|v[i].parse::<usize>().unwrap();match v[0]{
             "I"=>{assert_eq!(n(1),inputs);let f=source_fluid(v[2],n(3)as u8,flag(6));let canonical=if inputs==0{0}else if inputs<=16{1+(inputs-1).min(8)}else{17+(inputs-17).min(8)};assert_eq!(fluid_index(f),canonical);assert_eq!(f.is_some_and(|x|x.is_source()),flag(5));inputs+=1;},
-            "B"=>{let raw=n(1);assert!(flag(2));assert_eq!(v.len(),17);let prof=RuntimeProfile{solid:flag(4),dynamic:flag(5),may_hold:flag(6),container:flag(7),washed:flag(8),liquid:source_fluid(v[9],n(10)as u8,flag(12)),shape:n(13),holds:bitset::<1>(v[14],33)[0],replace_air:bitset(v[15],198),replace_same:bitset(v[16],198)};assert!(data.raw[raw].replace(prof).is_none());states+=1;},
+            "B"=>{let raw=n(1);let added=(17647..=17654).contains(&raw);assert_eq!(flag(2),!added);assert!(!added||expected_states==1019);assert_eq!(v.len(),17);let prof=RuntimeProfile{solid:flag(4),dynamic:flag(5),may_hold:flag(6),container:flag(7),washed:flag(8),liquid:source_fluid(v[9],n(10)as u8,flag(12)),shape:n(13),holds:bitset::<1>(v[14],33)[0],replace_air:bitset(v[15],198),replace_same:bitset(v[16],198)};if added{assert!(prof.solid&&!prof.dynamic&&!prof.may_hold&&!prof.container&&!prof.washed&&prof.liquid.is_none()&&prof.shape==1);}assert!(data.raw[raw].replace(prof).is_none());states+=1;},
             "S"=>{assert_eq!(n(1),data.shapes.len());let boxes=v[4..4+n(3)].iter().map(|s|s.split(',').map(|x|x.parse::<f64>().unwrap()).collect::<Vec<_>>().try_into().unwrap()).collect::<Vec<[f64;6]>>();assert_eq!(boxes.is_empty(),v[2]=="EMPTY");data.shapes.push(CollisionShape{full:v[2]=="FULL",boxes});},
             "P"=>{if verify{pending_dynamic.push((n(1)as u32,(v[2].parse().unwrap(),v[3].parse().unwrap(),v[4].parse().unwrap()),n(5)))}dyns+=1;},
             "W"=>{let d=direction(v[3]);assert_eq!(matrix,(n(1)*98+n(2))*6+d as usize);let source=flag(4);data.wall_matrix.push(source);if verify&&flag(5){assert_eq!(source,flag(6));comps+=1}matrix+=1;},
-            "END"=>{assert_eq!((n(1),n(2),n(3),n(4),n(5)),(1011,1011,21,98,57624));end=true;},_=>panic!("Unexpected source fluid runtime profile row {l}")
-        }}assert!(end);assert_eq!((states,inputs,dyns,data.shapes.len(),matrix),(1011,33,105,98,57624));if verify{for(raw,p,shape)in pending_dynamic{let b=RuntimeBlock{native:crate::source_catalog::BLOCK_BASE+raw,raw};let actual=dynamic_collision(b,p);let expected=&data.shapes[shape].boxes;match actual{Some(a)=>{assert_eq!(expected.len(),1);for k in 0..6{assert!((a[0][k]-expected[0][k]).abs()<=1e-12,"Original dynamic collision {raw} {p:?} coord{k}: {} != {}",a[0][k],expected[0][k]);}},None=>assert!(expected.is_empty())}}assert_eq!(comps,26928);println!("source_runtime_collision_profiles=1011 shape_dedup=98 dynamic_positions=105 exact_merged_wall_pairs=57624 actual_source_wall_comparable=26928");}data
+            "END"=>{assert_eq!((n(1),n(2),n(3),n(4),n(5)),(1011,expected_states,21,98,57624));end=true;},_=>panic!("Unexpected source fluid runtime profile row {l}")
+        }}assert!(end);assert_eq!((states,inputs,dyns,data.shapes.len(),matrix),(expected_states,33,105,98,57624));for raw in 17647..=17654{assert_eq!(data.raw[raw].is_some(),expected_states==1019);}if verify{for(raw,p,shape)in pending_dynamic{let b=RuntimeBlock{native:crate::source_catalog::BLOCK_BASE+raw,raw};let actual=dynamic_collision(b,p);let expected=&data.shapes[shape].boxes;match actual{Some(a)=>{assert_eq!(expected.len(),1);for k in 0..6{assert!((a[0][k]-expected[0][k]).abs()<=1e-12,"Original dynamic collision {raw} {p:?} coord{k}: {} != {}",a[0][k],expected[0][k]);}},None=>assert!(expected.is_empty())}}assert_eq!(comps,26928);println!("source_runtime_collision_profiles={expected_states} shape_dedup=98 dynamic_positions=105 exact_merged_wall_pairs=57624 actual_source_wall_comparable=26928");}data
     }
     fn profile(&self,b:RuntimeBlock)->&RuntimeProfile{self.raw[b.raw as usize].as_ref().unwrap_or_else(||panic!("Original runtime fluid profile missing raw {} Native {}",b.raw,b.native))}
 }
@@ -161,7 +163,7 @@ fn installed()->&'static ProfileSet{static SOURCE:std::sync::OnceLock<ProfileSet
     #[cfg(test)]let override_path=std::env::var_os("XYO_SOURCE_FLUID_RUNTIME_PROFILE").map(std::path::PathBuf::from);
     #[cfg(not(test))]let override_path:Option<std::path::PathBuf>=None;
     let p=override_path.unwrap_or_else(||std::env::current_exe().unwrap().parent().unwrap().join("source-data/fluid-runtime-2641/source-fluid-runtime-profile.tsv"));
-    let raw=std::fs::read(p).expect("Exact source fluid runtime profile required");assert_eq!(format!("{:X}",Sha256::digest(&raw)),SHA);ProfileSet::parse(std::str::from_utf8(&raw).unwrap(),false)
+    let raw=std::fs::read(p).expect("Exact source fluid runtime profile required");assert_eq!(format!("{:X}",Sha256::digest(&raw)),SHA);ProfileSet::parse(std::str::from_utf8(&raw).unwrap(),false,1019)
 })}
 pub fn profile(b:RuntimeBlock)->&'static RuntimeProfile{let p=installed().profile(b);assert_eq!(p.liquid,b.liquid(),"Original contained fluid state {}",b.raw);p}
 // The original Shapes.mergedFaceOccludes checks shape identity, then actual
@@ -197,7 +199,7 @@ fn boundary_installed()->&'static BoundarySet{static SOURCE:std::sync::OnceLock<
 pub fn wall(a:RuntimeBlock,p:Pos,b:RuntimeBlock,q:Pos,d:Direction)->bool{
     let source=installed();let boundary=boundary_installed();let(ap,bp)=(source.profile(a),source.profile(b));boundary.pass(boundary.signature(a,p,ap),boundary.signature(b,q,bp),d)
 }
-#[test]fn source_fluid_runtime_collision_profile_when_supplied(){let Ok(path)=std::env::var("XYO_SOURCE_FLUID_RUNTIME_PROFILE")else{return};use sha2::{Sha256,Digest};let data=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&data)),SHA);let data=ProfileSet::parse(std::str::from_utf8(&data).unwrap(),true);let boundary=boundary_installed();
+#[test]fn source_fluid_runtime_collision_profile_when_supplied(){let Ok(path)=std::env::var("XYO_SOURCE_FLUID_RUNTIME_PROFILE")else{return};use sha2::{Sha256,Digest};let data=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&data)),SHA);let source=std::str::from_utf8(&data).unwrap();let old=std::fs::read(std::env::var("XYO_SOURCE_FLUID_RUNTIME_PROFILE_LEGACY").expect("Exact historical original fluid profile required")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&old)),LEGACY_SHA);let legacy=std::str::from_utf8(&old).unwrap();let added=|line:&str|line.starts_with("B\t")&&line.split('\t').nth(1).and_then(|v|v.parse::<u32>().ok()).is_some_and(|raw|(17647..=17654).contains(&raw));assert_eq!(source.lines().filter(|l|added(l)).count(),8);assert_eq!(source.lines().filter(|l|!added(l)&&!l.starts_with("END\t")).collect::<Vec<_>>(),legacy.lines().filter(|l|!l.starts_with("END\t")).collect::<Vec<_>>());let _history=ProfileSet::parse(legacy,true,1011);let data=ProfileSet::parse(source,true,1019);assert!(data.shapes[1].full);println!("source_fluid_runtime1019_historical1011_rows_and98_shapes_57624_wall_pairs_exact_new8_cracking_ice_full_identity=true");let boundary=boundary_installed();
     let dirs=[Direction::Down,Direction::Up,Direction::North,Direction::South,Direction::West,Direction::East];for a in 0..98{for b in 0..98{for d in dirs{assert_eq!(boundary.pass(boundary.statics[a],boundary.statics[b],d),data.wall_matrix[(a*98+b)*6+d as usize],"Original static collision cross-source profile {a}/{b}/{d:?}")}}}
     // Verify exact original dynamic lookup at the independent profile anchor
     // and all sampled positions (not merely its geometric occupied AABBs).

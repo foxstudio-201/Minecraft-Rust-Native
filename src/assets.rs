@@ -1776,7 +1776,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain(crate::world::CLAY..=crate::world::DEEPSLATE_EMERALD_ORE)
         .chain([crate::dripstone::BLOCK])
         .chain(crate::snowy::STATES)
-        .chain([crate::ice_block::BLOCK])
+        .chain([crate::ice_block::BLOCK]).chain(crate::cracking_ice::FROSTED..=crate::cracking_ice::END)
         .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
         .chain([crate::birch_tree::LEAF_END])
         .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
@@ -2850,6 +2850,16 @@ for(j,q)in expected{let mut best=f32::INFINITY;let mut near=0;let mut hit=None;f
 let Some((i,d))=hit else{panic!("GUI source projection mismatch {name}/{j} nearest={near} max_error={best}")};used.insert(i);max=max.max(d);let p=projected[i];for n in 0..3{assert!((p.normal[n]-q.normal[n]).abs()<0.000002,"GUI normal {name}/{j} got {:?} expected {:?}",p.normal,q.normal)}assert!((p.shade-q.shade).abs()<0.000002,"GUI shade {name}/{j} got {} expected {}",p.shade,q.shade);count+=1;}}
 assert_eq!((grouped.len(),count,total),(3,40,160));println!("source_gui_item_projection models={} exact_quads={} projected_vertices={} source_lighting_and_normals_exact=true max_error={max}",grouped.len(),count,total);}
 
+#[test]fn source_cracking_ice_gui_projection_when_supplied(){let Ok(dir)=std::env::var("XYO_BRITTLE_GUI_SOURCE_FILE")else{return};let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();use crate::gui_item_geometry as gui;let models=load_ground_catalog(&mut r).unwrap();
+#[derive(Default)]struct Q{normal:[f32;3],shade:f32,verts:Vec<[f32;5]>}
+let mut grouped=std::collections::BTreeMap::<String,std::collections::BTreeMap<usize,Q>>::new();let mut total=0;let mut max=0f32;
+let raw=std::fs::read(&dir).unwrap();use sha2::{Digest,Sha256};assert_eq!(format!("{:X}",Sha256::digest(&raw)),"C8E6D3DF3D6994D0ABA4701211C09B729BA9786618A5200C52FBD862FC09C112");for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();match v[0]{"L"=>{let got=gui::light_vectors();for i in 0..6{let delta=(got[i/3][i%3]-v[i+1].parse::<f32>().unwrap()).abs();max=max.max(delta);assert!(delta<0.000002,"{l} actual {got:?}");}},"Q"=>{let q=grouped.entry(v[1].to_owned()).or_default().entry(v[2].parse().unwrap()).or_default();q.normal=std::array::from_fn(|i|v[i+4].parse().unwrap());q.shade=v[7].parse().unwrap();},"V"=>{grouped.entry(v[1].to_owned()).or_default().entry(v[2].parse().unwrap()).or_default().verts.push(std::array::from_fn(|i|v[4+i].parse().unwrap()));total+=1;},_=>panic!("{l}")}}
+let mut count=0;
+for(name,expected)in &grouped{let id=crate::craft::item_id(&format!("minecraft:{name}")).unwrap();let m=&models[&id];let projected=m.quads.iter().map(|q|gui::project(q,m.gui)).collect::<Vec<_>>();assert_eq!(projected.len(),expected.len());let mut used=std::collections::BTreeSet::new();
+for(j,q)in expected{let mut best=f32::INFINITY;let mut near=0;let mut hit=None;for(i,p)in projected.iter().enumerate(){if used.contains(&i)||(0..3).any(|n|(p.normal[n]-q.normal[n]).abs()>=0.000002){continue}let v:Vec<[f32;5]>=(0..4).map(|n|[p.pos[n][0],p.pos[n][1],p.pos[n][2],p.uv[n][0],p.uv[n][1]]).collect();for rev in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let b=if rev{(offset+4-k)%4}else{(offset+k)%4};for n in 0..5{d=d.max((q.verts[k][n]-v[b][n]).abs());}}if d<best{best=d;near=i;}if d<0.00001{hit=Some((i,d));break}}if hit.is_some(){break}}if hit.is_some(){break}}
+let Some((i,d))=hit else{panic!("GUI source projection mismatch {name}/{j} nearest={near} max_error={best}")};used.insert(i);max=max.max(d);let p=projected[i];for n in 0..3{assert!((p.normal[n]-q.normal[n]).abs()<0.000002,"GUI normal {name}/{j} got {:?} expected {:?}",p.normal,q.normal)}assert!((p.shade-q.shade).abs()<0.000002,"GUI shade {name}/{j} got {} expected {}",p.shade,q.shade);count+=1;}}
+assert_eq!((grouped.len(),count,total),(1,6,24));println!("source_cracking_ice_gui_projection models={} exact_quads={} projected_vertices={} source_lighting_and_normals_exact=true max_error={max}",grouped.len(),count,total);}
+
 #[test]fn source_dripleaf_model_geometry_when_supplied(){
  let Ok(dir)=std::env::var("XYO_DRIPLEAF_MODEL_GEOMETRY_REFERENCE")else{return};let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();
  #[derive(Default)]struct Q{texture:String,verts:Vec<[f32;5]>}
@@ -2945,4 +2955,41 @@ assert_eq!((groups.len(),count,total),(1,4,16));println!("source_sugar_cane_actu
    current=Some((id.to_owned(),control,source_mips(&img.rgba,img.width,img.height,4,s,bias)));cases+=1;
  }else{assert_eq!(v[0],"L");let(id,control,ms)=current.as_ref().unwrap();assert_eq!(v[1],id);assert_eq!(*control,v[2].parse::<u8>().unwrap());let i=v[3].parse::<usize>().unwrap();assert_eq!(format!("{:x}",Sha256::digest(&ms[i])),v[6],"Original Java cactus source mip {l}");assert_eq!(ms[i].len(),v[4].parse::<usize>().unwrap()*v[5].parse::<usize>().unwrap()*4);if i==4{alpha4.insert((id.clone(),*control),ms[i][3]);}levels+=1;}}
  assert_eq!((cases,levels),(8,40));assert_eq!(alpha4[&("cactus_side".into(),0)],232);assert_eq!(alpha4[&("cactus_side".into(),1)],160);assert_eq!(alpha4[&("cactus_top".into(),0)],232);assert_eq!(alpha4[&("cactus_top".into(),1)],150);println!("source_cactus_biased_mips_original4_control2_levels40_exact_side_top232_zero_bias160_150=true");
+}
+
+#[test]fn source_cracking_ice_world_geometry_when_supplied(){
+ use sha2::{Digest,Sha256};let Ok(dir)=std::env::var("XYO_CRACKING_ICE_MODEL_DIR")else{return};let raw=std::fs::read(std::path::Path::new(&dir).join("source-cracking-ice-model.tsv")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"F252A7BA1C9858A8770E92996BB4585049C64205113745F299FB9ADA007D256F");
+ let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();#[derive(Default)]struct Q{texture:String,verts:Vec<[f32;5]>}
+ let mut groups=std::collections::BTreeMap::<String,std::collections::BTreeMap<usize,Q>>::new();let mut total=0;
+ for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();assert_eq!(v[2],"0");let group=groups.entry(v[1].to_owned()).or_default();match v[0]{"Q"=>{assert_eq!(v[7],"-1");assert_eq!(v[9],"0");let id=v[6].strip_prefix("minecraft:").unwrap_or(v[6]);group.entry(v[3].parse().unwrap()).or_default().texture=format!("assets/minecraft/textures/{id}.png");},"V"=>{let n=v[3].parse().unwrap();let a=std::array::from_fn(|i|v[5+i].parse::<f32>().unwrap());group.entry(n).or_default().verts.push(a);total+=1;},"M"=>assert_eq!(group.len(),v[3].parse::<usize>().unwrap()),_=>panic!("{l}")}}
+ let mut route_quads=0usize;let mut max=0f32;
+ for b in crate::cracking_ice::FROSTED..=crate::cracking_ice::END{
+   let k=crate::cracking_ice::kind(b).unwrap();let name=format!("{}_{}",if k==crate::cracking_ice::FROSTED{"frosted_ice"}else{"brittle_ice"},crate::cracking_ice::age(b).unwrap());let expected=&groups[&name];
+   let mut tiles=Vec::new();let routed=source_cube(&mut r,b,&mut tiles,[255;3]).expect("Actual source cracking ice atlas path");
+   assert_eq!(routed.len(),1);assert_eq!(routed[0].0,1);let mesh=&routed[0].1;assert_eq!(mesh.len(),6);assert_eq!(mesh.iter().filter(|q|q.cull_face.is_some()).count(),6);
+   let mut used=std::collections::BTreeSet::new();
+   for (j,source) in expected{let mut matched=None;assert_eq!(source.verts.len(),4);
+     for(i,q)in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue}
+       assert_eq!(tiles[q.tile][0].tint,[255;3]);assert!(q.tint_index.is_none());assert!(q.cull_face.is_some());
+       let verts:Vec<[f32;5]>=(0..4).map(|k|[q.pos[k][0],q.pos[k][1],q.pos[k][2],q.uv[k][0],q.uv[k][1]]).collect();
+       for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let n=if reverse{(offset+4-k)%4}else{(offset+k)%4};for c in 0..5{d=d.max((source.verts[k][c]-verts[n][c]).abs());}}if d<0.000002{matched=Some((i,d));break}}if matched.is_some(){break}}
+       if matched.is_some(){break}
+     }
+     let(i,d)=matched.unwrap_or_else(||panic!("Actual source cracking ice atlas state {b} quad {j}"));assert!(used.insert(i));route_quads+=1;max=max.max(d);
+   }
+ }
+ assert_eq!((groups.len(),total,route_quads),(8,192,48));println!("source_cracking_ice_production_atlas8_states48_quads_actual_source_FaceBakery_exact_max={max}");
+}
+
+#[test]fn source_cracking_ice_mips_when_supplied(){
+ use sha2::{Digest,Sha256};use crate::leaf_mipmap::{Strategy,source_mips};
+ let Ok(path)=std::env::var("XYO_CRACKING_ICE_MIP_FILE")else{return};let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"9D5556A39A2F8758DD6B34EA31F833F44BF963A4A3FC65E05F01D1A3137D70B5");
+ let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();let(mut cases,mut levels)=(0usize,0usize);let mut current=None;let mut alpha4=std::collections::BTreeMap::new();
+ for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="C"{
+   let id=v[1];let control=v[2].parse::<u8>().unwrap();let path=format!("assets/minecraft/textures/block/{id}.png");let img=png(r.read(&path).unwrap()).unwrap();assert_eq!(format!("{:x}",Sha256::digest(&img.rgba)),v[6]);
+   let meta=r.read(&format!("{path}.mcmeta")).ok().map(|raw|serde_json::from_slice::<Value>(&raw).unwrap());let strat=meta.as_ref().and_then(|j|j["texture"]["mipmap_strategy"].as_str());let s=Strategy::parse(strat).unwrap();
+   assert_eq!(format!("{s:?}").to_ascii_uppercase().replace("STRICTCUTOUT","STRICT_CUTOUT"),v[3]);let original=meta.as_ref().and_then(|j|j["texture"]["alpha_cutoff_bias"].as_f64()).unwrap_or(0.) as f32;let bias=if control==0{original}else{0.};assert_eq!(bias,v[4].parse::<f32>().unwrap());assert!(meta.is_none());assert_eq!(s.resolved(&img.rgba),Strategy::Mean);assert_eq!(v[5],"Transparency[hasTransparent=false, hasTranslucent=true]");assert!(img.rgba.chunks_exact(4).all(|p|p[3]>0));assert!(img.rgba.chunks_exact(4).any(|p|p[3]<255));
+   current=Some((id.to_owned(),control,source_mips(&img.rgba,img.width,img.height,4,s,bias)));cases+=1;
+ }else{assert_eq!(v[0],"L");let(id,control,ms)=current.as_ref().unwrap();assert_eq!(v[1],id);assert_eq!(*control,v[2].parse::<u8>().unwrap());let i=v[3].parse::<usize>().unwrap();assert_eq!(format!("{:x}",Sha256::digest(&ms[i])),v[6],"Original Java cracking ice source mip {l}");assert_eq!(ms[i].len(),v[4].parse::<usize>().unwrap()*v[5].parse::<usize>().unwrap()*4);if i==4{alpha4.insert((id.clone(),*control),ms[i][3]);}levels+=1;}}
+ assert_eq!((cases,levels),(8,40));assert_eq!(alpha4.len(),8);println!("source_cracking_ice_mips_original8_levels40_exact_auto_mean_partial_alpha=true");
 }

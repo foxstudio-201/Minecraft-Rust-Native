@@ -31,7 +31,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "rooted_dirt"=>Some((0.5,true)),
         "moss_block" | "pale_moss_block" | "moss_carpet" | "pale_moss_carpet" => Some((0.1, true)),
         "azalea" | "flowering_azalea" => Some((0., true)),
-        "ice" => Some((0.5, true)),
+        "ice" | "frosted_ice" | "brittle_ice" => Some((0.5, true)),
         "snow" => Some((0.1, false)),
         "glow_lichen" => Some((0.2, true)),
         "dripstone_block" => Some((1.5, false)),
@@ -153,7 +153,7 @@ pub struct Loot {
     hanging_roots:bool,
     dripleaf:bool,
     sugar_cane:bool,
-    cactus:bool,
+    cactus:bool, cracking_ice:bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
     by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
@@ -642,7 +642,7 @@ impl Loot {
             hanging_roots:crate::hanging_roots::verify_loot(r),
             dripleaf:crate::dripleaf_runtime::verify(r),
             sugar_cane:crate::sugar_cane::verify(r),
-            cactus:crate::cactus::verify_loot(r),
+            cactus:crate::cactus::verify_loot(r), cracking_ice:crate::cracking_ice::verify_loot(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
@@ -820,7 +820,7 @@ impl Loot {
                 &[]
             });
         }
-        if crate::pointed::profile(b).is_some() || b == crate::ice_block::BLOCK {
+        if crate::cracking_ice::is(b){return self.drops(b)} if crate::pointed::profile(b).is_some() || b == crate::ice_block::BLOCK {
             return self.drops(b);
         }
         if id == crate::lichen::SHEARS {
@@ -845,7 +845,7 @@ impl Loot {
             self.by_tool.get(&b)?.as_deref()
         }
     }
-    pub fn drops(&self, b: NativeId) -> Option<&[ItemStack]> {
+    pub fn drops(&self, b: NativeId) -> Option<&[ItemStack]> { if crate::cracking_ice::is(b){return self.cracking_ice.then_some(&[][..])}
         let b=crate::wet_fence_stairs::with_water(b,false).unwrap_or(b);
         if crate::lichen::is_lichen(b) {
             return Some(&[]);
@@ -1069,7 +1069,7 @@ impl Controller {
         } else {
             ItemStack::EMPTY
         };
-        let ice_out = if state == crate::ice_block::BLOCK {
+        let ice_out = if state == crate::ice_block::BLOCK || crate::cracking_ice::kind(state)==Some(crate::cracking_ice::FROSTED) {
             match crate::ice_block::break_result(w, pos) {
                 Ok(x) => Some(x),
                 Err(e) => {

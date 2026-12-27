@@ -4032,5 +4032,34 @@
     "limitations": [
       "Scoped original source-only own-cell ray versus ordinary rear block when eye inside supported water/lava and wet top slab; actual empty and filled bucket interaction, flow control and exact save/reopen. Lava before is opaque and rear target is not claimed visible; no bottom slab clear, broad raycasting or full Java parity. Fresh inherited ambient audio process-only, no broad Java mixer/PCM identity. Inherited random particle variations source-mask scoped, no arbitrary tolerance."
     ]
+  },
+  "sourceGroupedCactusCrackingIce": {
+    "checkpoint": "19.7-dev",
+    "verifiedExeSha256": "7C1816D0390679BAF2A842CCFEBC19D992BDCCE9CA675490D1887F6854663DB6",
+    "nativeTests": 509,
+    "sourceBlockProfiles": 1019,
+    "historicalSourceFluidRuntimeProfiles": 1011,
+    "sourceFluidRuntimeProfiles": 1019,
+    "sourceManualBucketProfiles": 1019,
+    "sourceGroundModels": 175,
+    "actualNaturalCactusSourceStates": 7,
+    "sourceCactusNaturalWorldgenOrders": 7,
+    "sourceCrackingIceStates": 8,
+    "sourceIceMeltBridgeCases": 12,
+    "sourceIceMeltBridgeStates": 96,
+    "sourceIceMeltBridgeDeltas": 88,
+    "sourceIceMeltBridgeQueues": 106,
+    "sourceIceMeltBridgeCallbacks": 8,
+    "sourceIceMeltBridgeSha256": "B45CC10A9A75AE209AEB8CDFBF67E02C427809A4FA31B51917692270E4145CD5",
+    "actualGroupedCaptures": 44,
+    "actualInheritedAndCurrentPhases": 21,
+    "verifiedLosslessExports": 212,
+    "sourceMetadataFiles": 23,
+    "changedMetadataFiles": 11,
+    "actualInheritedAmbientAudioEvents": 3,
+    "actualSourceAudioProcessOnly": true,
+    "limitations": [
+      "Natural source age0 cactus north4/south3, no naturally generated flower claim; direct frosted/brittle ages, pending ticks/real stepping and melt to water/first due flow across seam, source bridge and old/new runtime/manual profile checks. No Silk Touch enchantment implementation. Source-derived GUI/ground and cold/historical cave local source causal comparison, no broad exact Java framebuffer or water client parity. Metadata-only old world/cactus runner recoveries preserved. No full worldgen or unsupported future block parity."
+    ]
   }
 }
