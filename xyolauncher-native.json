@@ -3749,5 +3749,34 @@
     "limitations": [
       "Original legal wet oak fence/stair placement, water source vs flowing/falling/lava, source original manual bucket eligibility, supported pure/plant/contained interactions, drop, stack/full inventory, source endpoint camera and save validation; genuine Native Normal diagnostic actual interaction with source state and matched-phase persistence. Source hand completion state/drop/RNG exact; not elapsed Java mining time parity. Source mixed fluid scheduler combined ordering/budget and cross-chunk restored order remain the next water-only correction. No full natural placement, all-fluid/gameplay or full Java client parity claim."
     ]
+  },
+  "sourceMixedFluidScheduler": {
+    "checkpoint": "19.5.5-dev",
+    "verifiedExeSha256": "BF1737F1A3D022BC73CFC37F40C6902CD4D89B3248C2CF027F0E08C1385DEE9F",
+    "nativeTests": 463,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceMixedLevelTicksCases": 16,
+    "sourceMixedCallbacks": 144,
+    "sourceFastUtilSnapshots": 153,
+    "sourceWorldCases": 24,
+    "sourceWorldCallbacks": 429,
+    "sourceWorldStateDeltas": 565,
+    "sourceWorldPackedTicks": 48,
+    "sourceWorldDropSnapshots": 280,
+    "sourceWorldTimeSnapshots": 312,
+    "sourceMixedFluidSaveVersions": [
+      94,
+      95
+    ],
+    "sourceLegacyQueueMigration": "known per-kind order; deterministic water then lava; no fabricated historical cross-fluid order",
+    "actualMixedCaptures": 5,
+    "sourceMixedWorldSha256": "FFDA32FA039B47BE95FEF818524FF850308164A38DDD19240921635727A9189B",
+    "sourceMixedTickSha256": "E3FBDDAEA3EB29EBD3F84BA0FFABAAD6BC7844F604D2CF4F8BF54A31BA43B9F2",
+    "sourceFastUtilSha256": "1A3B3B1103EE5D9006CFF6412749CC1E97003175788BDE1E913FA85836F68880",
+    "actualDeferredLocationProofSha256": "2C23A297FE94F803E0C869C9E12241B21829C58BA7DDD6E194541DABC847AE6E",
+    "limitations": [
+      "Mixed water/lava source LevelTicks scheduler, signed per-chunk restore order, source duplicate/stale/inactive registered queue semantics and per-fluid combined budget. Actual Normal diagnostic source raw one-gap contact (not legal placement or natural terrain); source lava-first cobblestone vs water-first/restored obsidian. Fully unloaded chunk reentry relative delay and supported entity fluid currents/immersion/lava damage/fire/drowning follow separately; no complete water, source chunk lifecycle or full Java parity claim."
+    ]
   }
 }

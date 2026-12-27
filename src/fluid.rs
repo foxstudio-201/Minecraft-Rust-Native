@@ -1071,68 +1071,21 @@ pub fn verify_slab_scheduler(dir: &Path, out: &Path) -> Result<String> {
 /// use trigger time and insertion order, deduplicate per position, drain due entries before invoking them.
 #[derive(Debug)]
 pub(crate) struct WaterQueue {
-    pub(crate) pending: std::collections::BTreeMap<(u64, u64), (i32, i32, i32)>,
-    pub(crate) positions: std::collections::BTreeSet<(i32, i32, i32)>,
-    pub(crate) sequence: u64,
+    pub(crate) pending: std::collections::BTreeMap<(u64,u64), (i32,i32,i32)>,
+    pub(crate) positions: std::collections::BTreeSet<(i32,i32,i32)>,
+    pub(crate) sequence:u64,
+    by_pos:std::collections::BTreeMap<(i32,i32,i32),(u64,u64)>,
+    pub(crate) revision:u64,
 }
 impl WaterQueue {
-    pub(crate) fn new() -> Self {
-        Self {
-            pending: Default::default(),
-            positions: Default::default(),
-            sequence: 0,
-        }
-    }
-    pub(crate) fn schedule(&mut self, p: (i32, i32, i32), time: u64) {
-        if self.positions.insert(p) {
-            self.pending.insert((time, self.sequence), p);
-            self.sequence += 1;
-        }
-    }
-    pub(crate) fn drain_active(
-        &mut self,
-        time: u64,
-        active: impl Fn((i32, i32, i32)) -> bool,
-    ) -> Vec<(i32, i32, i32)> {
-        let keys: Vec<_> = self
-            .pending
-            .range(..=(time, u64::MAX))
-            .filter(|(_, p)| active(**p))
-            .map(|(k, _)| *k)
-            .collect();
-        keys.into_iter()
-            .map(|k| {
-                let p = self.pending.remove(&k).unwrap();
-                self.positions.remove(&p);
-                p
-            })
-            .collect()
-    }
-    pub(crate) fn restore_event(&mut self, due: u64, order: u64, p: (i32, i32, i32)) -> bool {
-        if order >= self.sequence
-            || self.positions.contains(&p)
-            || self.pending.keys().any(|&(_, o)| o == order)
-        {
-            return false;
-        }
-        self.positions.insert(p);
-        self.pending.insert((due, order), p);
-        true
-    }
-    fn drain(&mut self, time: u64) -> Vec<(i32, i32, i32)> {
-        let keys: Vec<_> = self
-            .pending
-            .range(..=(time, u64::MAX))
-            .map(|(k, _)| *k)
-            .collect();
-        keys.into_iter()
-            .map(|k| {
-                let p = self.pending.remove(&k).unwrap();
-                self.positions.remove(&p);
-                p
-            })
-            .collect()
-    }
+    fn next_revision()->u64 { static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(1); NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed) }
+    pub(crate) fn new()->Self {Self{pending:Default::default(),positions:Default::default(),sequence:0,by_pos:Default::default(),revision:Self::next_revision()}}
+    pub(crate) fn schedule(&mut self,p:(i32,i32,i32),time:u64){if self.positions.insert(p){let key=(time,self.sequence);self.pending.insert(key,p);self.by_pos.insert(p,key);self.sequence+=1;self.revision=Self::next_revision();}}
+    pub(crate) fn pending_key(&self,p:(i32,i32,i32))->Option<(u64,u64)>{self.by_pos.get(&p).copied()}
+    pub(crate) fn remove_pos(&mut self,p:(i32,i32,i32))->Option<(u64,u64)>{let key=self.by_pos.remove(&p)?;assert_eq!(self.pending.remove(&key),Some(p));assert!(self.positions.remove(&p));self.revision=Self::next_revision();Some(key)}
+    pub(crate) fn drain_active(&mut self,time:u64,active:impl Fn((i32,i32,i32))->bool)->Vec<(i32,i32,i32)>{let positions=self.pending.range(..=(time,u64::MAX)).filter_map(|(_,p)|active(*p).then_some(*p)).collect::<Vec<_>>();for &p in &positions{self.remove_pos(p).unwrap();}positions}
+    pub(crate) fn restore_event(&mut self,due:u64,order:u64,p:(i32,i32,i32))->bool{if order>=self.sequence||self.positions.contains(&p)||self.pending.keys().any(|&(_,o)|o==order){return false}self.positions.insert(p);self.pending.insert((due,order),p);self.by_pos.insert(p,(due,order));self.revision=Self::next_revision();true}
+    fn drain(&mut self,time:u64)->Vec<(i32,i32,i32)>{self.drain_active(time,|_|true)}
 }
 fn scheduler_set(
     grid: &mut std::collections::BTreeMap<(i32, i32, i32), Cell>,
