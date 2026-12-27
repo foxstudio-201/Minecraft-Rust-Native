@@ -1313,6 +1313,8 @@ pub struct World {
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
     mixed_fluid:crate::fluid_scheduler::MixedFluidTicks,
+    // Actual original LevelChunkTicks pending SavedTick list while the chunk is unregistered.
+    parked_fluid:BTreeMap<crate::fluid_scheduler::ChunkKey,Vec<crate::fluid_scheduler::Saved>>,
     mixed_fluid_sequence:i64,
     mixed_fluid_revisions:(u64,u64),
     pub(crate) fast_lava: bool,
@@ -1546,7 +1548,7 @@ impl World {
             furnaces: BTreeMap::new(),
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
-            mixed_fluid:Default::default(),mixed_fluid_sequence:0,mixed_fluid_revisions:(0,0),
+            mixed_fluid:Default::default(),parked_fluid:Default::default(),mixed_fluid_sequence:0,mixed_fluid_revisions:(0,0),
             fast_lava: false,
             water_tick: 0,
             water_running: false,
@@ -1670,6 +1672,7 @@ impl World {
         }
         self.flush_source_tree_runtime();
         self.chunks.insert(k, c);
+        self.reenter_fluid_container(k);
         self.region_revision=self.region_revision.wrapping_add(1);
         // A copied client region changes its border when a neighbor arrives.
         for dx in -1..=1{for dz in -1..=1{let q=(k.0+dx,k.1+dz);if self.chunks.contains_key(&q){self.dirty.insert(q);}}}
@@ -1687,8 +1690,10 @@ impl World {
         self.flush_source_tree_runtime();
         self.process_ready_source_postprocessing(k, radius);
         let old_count=self.chunks.len();
-        self.chunks
-            .retain(|&(a, b), _| (a - k.0).abs() <= radius + 1 && (b - k.1).abs() <= radius + 1);
+        // Real Native eviction, not merely an inactive registered scheduler predicate.
+        let mut evicted=self.chunks.keys().copied().filter(|&(a,b)|(a-k.0).abs()>radius+1||(b-k.1).abs()>radius+1).collect::<Vec<_>>();evicted.sort();
+        for key in evicted{self.park_fluid_container(key);self.chunks.remove(&key);}
+
         if self.chunks.len()!=old_count{self.region_revision=self.region_revision.wrapping_add(1);}
         self.dirty.retain(|k| self.chunks.contains_key(k));
     }
@@ -1781,7 +1786,7 @@ impl World {
                         // Source BlockColumn may mark blocks replaced by later decoration.
                         // Preserve nonfluid source state until equivalent neighbour-shape function exists.
                         self.water_deferred += 1;
-                        if std::env::var_os("XYO_MIXED_FLUID_ONLY_QA").is_some(){let state=self.get(p.0,p.1,p.2);eprintln!("MIXED_DEFER\tpostprocess_nonfluid\t{}\t{}\t{}\t{}\t{}",p.0,p.1,p.2,state,self.water_deferred);}
+                        if (std::env::var_os("XYO_MIXED_FLUID_ONLY_QA").is_some()||std::env::var_os("XYO_FLUID_UNLOAD_ONLY_QA").is_some()){let state=self.get(p.0,p.1,p.2);eprintln!("MIXED_DEFER\tpostprocess_nonfluid\t{}\t{}\t{}\t{}\t{}",p.0,p.1,p.2,state,self.water_deferred);}
                     }
                 }
                 if self.source_error().is_some() {
@@ -2197,9 +2202,26 @@ impl World {
             for(_,d,p)in rows{let due=i64::try_from(d).map_err(|_|"Fluid due outside source signed range")?;core.ensure_container(chunk_key(p));assert!(core.schedule(Tick{kind,pos:p,due,priority:Priority::Normal,order:next}));next+=1;}
         }Ok((core,next))
     }
-    fn sync_mixed_fluid(&mut self){if self.mixed_fluid_revisions!=self.fluid_revisions(){let(core,next)=self.legacy_fluid_core().expect("Validated fluid due range");self.mixed_fluid=core;self.mixed_fluid_sequence=next;self.mixed_fluid_revisions=self.fluid_revisions();}}
+    fn sync_mixed_fluid(&mut self){if self.mixed_fluid_revisions!=self.fluid_revisions(){let(core,next)=self.legacy_fluid_core().expect("Validated fluid due range");self.mixed_fluid=core;self.parked_fluid.clear();self.mixed_fluid_sequence=next;self.mixed_fluid_revisions=self.fluid_revisions();}}
+    fn park_fluid_container(&mut self,key:Key){
+        use crate::fluid_scheduler::pack_chunk;self.sync_mixed_fluid();let key=pack_chunk(key.0,key.1);if let Some(queue)=self.mixed_fluid.remove_container(key){let now=i64::try_from(self.water_tick).expect("Fluid clock source range");let saved=queue.pack(now);if !saved.is_empty(){assert!(self.parked_fluid.insert(key,saved).is_none());}}
+    }
+    fn reenter_fluid_container(&mut self,key:Key){
+        use crate::fluid_scheduler::{pack_chunk,ChunkTicks};self.sync_mixed_fluid();let key=pack_chunk(key.0,key.1);let Some(rows)=self.parked_fluid.remove(&key)else{return};let now=i64::try_from(self.water_tick).expect("Fluid clock source range");let container=ChunkTicks::unpack(&rows,now).expect("Validated original parked source list");
+        for t in container.drain_order(){let due=u64::try_from(t.due).expect("Validated source due");let q=if t.kind==crate::fluid::FluidKind::Water{&mut self.water_queue}else{&mut self.lava_queue};assert!(q.retime_pos(t.pos,due));}
+        // Original LevelTicks rejects schedules while this known container is unregistered.
+        assert!(self.mixed_fluid.remove_container(key).is_none(),"Parked source identity cannot also be registered");
+        assert!(self.mixed_fluid.add_container(key,container));self.mixed_fluid_revisions=self.fluid_revisions();
+    }
+    fn packed_fluid_save(&self)->io::Result<(BTreeMap<u64,Vec<crate::fluid_scheduler::Saved>>,BTreeMap<(bool,Pos),u64>)>{
+        use crate::fluid_scheduler::Saved;let invalid=||io::Error::new(io::ErrorKind::InvalidData,"Mixed fluid source save mismatch/range");let now=i64::try_from(self.water_tick).map_err(|_|invalid())?;
+        let legacy;let current=self.mixed_fluid_revisions==self.fluid_revisions();let core=if current{&self.mixed_fluid}else{legacy=self.legacy_fluid_core().map_err(|_|invalid())?.0;&legacy};let mut lists=if current{self.parked_fluid.clone()}else{BTreeMap::new()};
+        for key in core.keys(){if lists.contains_key(&key){return Err(invalid())}let mut rows=core.drain_order(key).unwrap();rows.sort_by_key(|t|t.order);for t in rows{let delay=i32::try_from(t.due.checked_sub(now).ok_or_else(invalid)?).map_err(|_|invalid())?;let q=if t.kind==crate::fluid::FluidKind::Water{&self.water_queue}else{&self.lava_queue};if q.pending_key(t.pos).map(|x|x.0)!=Some(t.due as u64){return Err(invalid())}lists.entry(key).or_default().push(Saved{kind:t.kind,pos:t.pos,delay,priority:t.priority});}}
+        let mut due=BTreeMap::new();for rows in lists.values(){for t in rows{let lava=t.kind==crate::fluid::FluidKind::Lava;let q=if lava{&self.lava_queue}else{&self.water_queue};if q.pending_key(t.pos).is_none(){return Err(invalid())}let time=now.checked_add(t.delay as i64).and_then(|t|u64::try_from(t).ok()).ok_or_else(invalid)?;if due.insert((lava,t.pos),time).is_some(){return Err(invalid())}}}
+        if due.len()!=self.pending_water_ticks(){return Err(invalid())}Ok((lists,due))
+    }
     pub(crate) fn schedule_fluid_at(&mut self,p:Pos,k:crate::fluid::FluidKind,due:u64,priority:crate::fluid_scheduler::Priority){
-        use crate::fluid_scheduler::{Tick,chunk_key};self.sync_mixed_fluid();let order=self.mixed_fluid_sequence;self.mixed_fluid_sequence=order.checked_add(1).expect("Fluid sequence overflow");self.mixed_fluid.ensure_container(chunk_key(p));
+        use crate::fluid_scheduler::{Tick,chunk_key};self.sync_mixed_fluid();let order=self.mixed_fluid_sequence;self.mixed_fluid_sequence=order.checked_add(1).expect("Fluid sequence overflow");let key=chunk_key(p);if self.parked_fluid.contains_key(&key)&&!self.chunks.contains_key(&Self::key(p.0,p.2)){return}let mirror=if k==crate::fluid::FluidKind::Water{&self.water_queue}else{&self.lava_queue};if mirror.positions.contains(&p){return}self.mixed_fluid.ensure_container(chunk_key(p));
         let accepted=self.mixed_fluid.schedule(Tick{kind:k,pos:p,due:i64::try_from(due).expect("Fluid due outside source signed range"),priority,order});
         let q=if k==crate::fluid::FluidKind::Water{&mut self.water_queue}else{&mut self.lava_queue};assert_eq!(accepted,!q.positions.contains(&p));if accepted{q.schedule(p,due);}self.mixed_fluid_revisions=self.fluid_revisions();
     }
@@ -2248,13 +2270,17 @@ impl World {
             self.begin_water_clock();
         }
         self.water_tick += 1;
-        self.sync_mixed_fluid();
-        let chunks=&self.chunks;let selected=self.mixed_fluid.collect(i64::try_from(self.water_tick).expect("Fluid clock outside source signed range"),crate::fluid_scheduler::SOURCE_SERVER_FLUID_BUDGET,|key|chunks.contains_key(&(key as u32 as i32,(key>>32)as u32 as i32)));
-        // Remove the entire selected batch before any callbacks, including stale identities.
-        self.drain_fluid_mirrors(&selected);
-        let mut due=Vec::with_capacity(selected.len());for event in selected{due.push(event.pos);self.process_fluid_event(event.kind,event.pos);}
-        due
+        self.dispatch_mixed_fluid_current(None,|_,_|{})
     }
+    // The game and source diagnostics share the same current-time scheduler dispatch. The
+    // optional inactive registered key and observer are only supplied by the explicit QA path.
+    pub(crate) fn dispatch_mixed_fluid_current(&mut self,inactive:Option<Key>,mut observe:impl FnMut(&World,crate::fluid_scheduler::Tick))->Vec<Pos>{
+        self.sync_mixed_fluid();let chunks=&self.chunks;let selected=self.mixed_fluid.collect(i64::try_from(self.water_tick).expect("Fluid clock outside source signed range"),crate::fluid_scheduler::SOURCE_SERVER_FLUID_BUDGET,|key|{let k=(key as u32 as i32,(key>>32)as u32 as i32);chunks.contains_key(&k)&&inactive!=Some(k)});
+        self.drain_fluid_mirrors(&selected);let mut due=Vec::with_capacity(selected.len());for event in selected{observe(self,event);due.push(event.pos);self.process_fluid_event(event.kind,event.pos);}due
+    }
+    pub(crate) fn registered_fluid_count(&self)->usize{self.mixed_fluid.count()}
+    pub(crate) fn fluid_scheduler_chunk(&self,key:Key)->Vec<crate::fluid_scheduler::Tick>{self.mixed_fluid.drain_order(crate::fluid_scheduler::pack_chunk(key.0,key.1)).unwrap_or_default()}
+    pub(crate) fn fluid_parked_chunk(&self,key:Key)->Option<&[crate::fluid_scheduler::Saved]>{self.parked_fluid.get(&crate::fluid_scheduler::pack_chunk(key.0,key.1)).map(Vec::as_slice)}
     pub(crate) fn process_fluid_event(&mut self, kind: crate::fluid::FluidKind, p: Pos) {
         // Source FlowingFluid examines only queried wall/target/height/slope
         // states. A distant supported plant or partial block must not defer
@@ -4331,6 +4357,7 @@ impl World {
         // An explicitly active, cleared initial fluid scheduler is a valid source state even at time zero.
         let explicit_empty_initial_fluid=self.water_running&&self.water_tick==0&&self.water_queue.sequence==0&&self.lava_queue.sequence==0&&self.water_queue.pending.is_empty()&&self.lava_queue.pending.is_empty()&&self.edits.values().any(|&b|contained_fluid(b).is_some());
         let with_mixed_fluid=self.water_running&&self.pending_water_ticks()>0;
+        let packed_fluid=if with_mixed_fluid{Some(self.packed_fluid_save()?)}else{None};
         let y=p.physical_position()[1];let with_void_state=with_mixed_fluid||explicit_empty_initial_fluid||p.void_damage.hurt>0||y<self.min_y() as f64-5.||y>self.max_y() as f64+64.;
         let with_source_drop_runtime=with_void_state||!self.drops.is_empty()||self.death_rule.is_some()||with_death_cause;
         let with_farmland = with_source_drop_runtime || self.leaf_queue.has_farmland_pending();
@@ -4569,7 +4596,7 @@ impl World {
                 self.water_queue.pending.len()
             ));
             for (&(due, order), &(x, y, z)) in &self.water_queue.pending {
-                s.push_str(&format!("water_pending {due} {order} {x} {y} {z}\n"));
+                let due=packed_fluid.as_ref().map_or(due,|(_,times)|times[&(false,(x,y,z))]);s.push_str(&format!("water_pending {due} {order} {x} {y} {z}\n"));
             }
             s.push_str(&format!(
                 "lava_clock {} {} {}\n",
@@ -4578,13 +4605,12 @@ impl World {
                 self.lava_queue.pending.len()
             ));
             for (&(due, order), &(x, y, z)) in &self.lava_queue.pending {
-                s.push_str(&format!("lava_pending {due} {order} {x} {y} {z}\n"));
+                let due=packed_fluid.as_ref().map_or(due,|(_,times)|times[&(true,(x,y,z))]);s.push_str(&format!("lava_pending {due} {order} {x} {y} {z}\n"));
             }
-            if with_mixed_fluid {
-                // Source saves per-chunk signed sub-tick order. Reference existing mirror rows by kind and local sequence.
-                let legacy;let core=if self.mixed_fluid_revisions==self.fluid_revisions(){&self.mixed_fluid}else{legacy=self.legacy_fluid_core().map_err(|e|io::Error::new(io::ErrorKind::InvalidData,e))?.0;&legacy};
-                let count=core.count();if count!=self.pending_water_ticks(){return Err(io::Error::new(io::ErrorKind::InvalidData,"Mixed fluid mirror count mismatch"));}
-                s.push_str(&format!("mixed_fluid {count}\n"));for key in core.keys(){let mut rows=core.drain_order(key).unwrap();rows.sort_by_key(|t|t.order);for t in rows{let (kind,q)=if t.kind==crate::fluid::FluidKind::Water{("water",&self.water_queue)}else{("lava",&self.lava_queue)};let (due,local)=q.pending_key(t.pos).ok_or_else(||io::Error::new(io::ErrorKind::InvalidData,"Mixed fluid mirror missing"))?;if due!=t.due as u64||i32::try_from(t.due-i64::try_from(self.water_tick).map_err(|_|io::Error::new(io::ErrorKind::InvalidData,"Mixed fluid clock range"))?).is_err(){return Err(io::Error::new(io::ErrorKind::InvalidData,"Mixed fluid source delay outside range"));}s.push_str(&format!("mixed_fluid_pending {kind} {local} {}\n",t.priority.source_name()));}}
+            if let Some((lists,times))=&packed_fluid {
+                // Same v94/95 format: due in each mirror row is relative to this save time. A parked row keeps its previous packed relative delay; do not age it while absent.
+                s.push_str(&format!("mixed_fluid {}\n",times.len()));for rows in lists.values(){for t in rows{let(kind,q)=if t.kind==crate::fluid::FluidKind::Water{("water",&self.water_queue)}else{("lava",&self.lava_queue)};let(_,local)=q.pending_key(t.pos).ok_or_else(||io::Error::new(io::ErrorKind::InvalidData,"Mixed fluid mirror missing"))?;s.push_str(&format!("mixed_fluid_pending {kind} {local} {}\n",t.priority.source_name()));}}
+
             }
         }
         if has_tools || self.drop_sequence != 0 || !self.drops.is_empty() {
@@ -6387,8 +6413,8 @@ impl World {
             let mut refs=BTreeMap::new();for(kind,q)in [(0,&w.water_queue),(1,&w.lava_queue)]{for(&(due,local),&p)in &q.pending{refs.insert((kind,local),(due,p));}}
             let mut by_chunk=BTreeMap::<u64,Vec<Saved>>::new();let now=w.water_tick as i64;let mut previous_key=None;
             for _ in 0..count{let row=it.next().ok_or_else(invalid)?.split_whitespace().collect::<Vec<_>>();if row.len()!=4||row[0]!="mixed_fluid_pending"{return Err(invalid())}let(k,kind)=match row[1]{"water"=>(0,FluidKind::Water),"lava"=>(1,FluidKind::Lava),_=>return Err(invalid())};let local=row[2].parse::<u64>().map_err(|_|invalid())?;let priority=Priority::parse(row[3]).ok_or_else(invalid)?;let (due,pos)=refs.remove(&(k,local)).ok_or_else(invalid)?;let key=chunk_key(pos);if previous_key.is_some_and(|prev|prev>key){return Err(invalid())}previous_key=Some(key);let delay=i32::try_from(due as i64-now).map_err(|_|invalid())?;by_chunk.entry(key).or_default().push(Saved{kind,pos,delay,priority});}
-            if !refs.is_empty(){return Err(invalid())}let mut core=MixedFluidTicks::default();for(key,rows)in by_chunk{let c=ChunkTicks::unpack(&rows,now).map_err(|_|invalid())?;assert!(core.add_container(key,c));}w.mixed_fluid=core;w.mixed_fluid_sequence=0;w.mixed_fluid_revisions=w.fluid_revisions();
-        }else{let(core,next)=w.legacy_fluid_core().map_err(|_|invalid())?;w.mixed_fluid=core;w.mixed_fluid_sequence=next;w.mixed_fluid_revisions=w.fluid_revisions();}
+            if !refs.is_empty(){return Err(invalid())}for rows in by_chunk.values(){ChunkTicks::unpack(rows,now).map_err(|_|invalid())?;}w.parked_fluid=by_chunk;w.mixed_fluid=MixedFluidTicks::default();w.mixed_fluid_sequence=0;w.mixed_fluid_revisions=w.fluid_revisions();
+        }else{let(core,next)=w.legacy_fluid_core().map_err(|_|invalid())?;let now=w.water_tick as i64;for key in core.keys(){let ticks=core.drain_order(key).unwrap();if ticks.iter().any(|t|i32::try_from(t.due-now).is_err()){return Err(invalid())}let rows=core.pack(key,now).unwrap();if !rows.is_empty(){w.parked_fluid.insert(key,rows);}}w.mixed_fluid=Default::default();w.mixed_fluid_sequence=next;w.mixed_fluid_revisions=w.fluid_revisions();}
         if with_drops {
             let row = it
                 .next()
@@ -12905,7 +12931,7 @@ impl crate::fluid_runtime::Runtime for World{
         if profile.container{
             if new.is_some_and(|n|n.kind==FluidKind::Water&&n.level==0)&&target.liquid().is_none(){
                 if let Some(id)=target.with_source_water(){if self.set_with_fluid_schedule(p,id,false){self.schedule_fluid(p,FluidKind::Water);}}
-                else{self.water_deferred+=1;if std::env::var_os("XYO_MIXED_FLUID_ONLY_QA").is_some(){eprintln!("MIXED_DEFER\tunsupported_container\t{}\t{}\t{}\t{}\t{}",p.0,p.1,p.2,old,self.water_deferred);}/* Explicit unsupported new wet block state; never replace its host with pure water. */}
+                else{self.water_deferred+=1;if (std::env::var_os("XYO_MIXED_FLUID_ONLY_QA").is_some()||std::env::var_os("XYO_FLUID_UNLOAD_ONLY_QA").is_some()){eprintln!("MIXED_DEFER\tunsupported_container\t{}\t{}\t{}\t{}\t{}",p.0,p.1,p.2,old,self.water_deferred);}/* Explicit unsupported new wet block state; never replace its host with pure water. */}
             }return
         }
         // Source 26.4.1 FlowingFluid.spreadTo invokes beforeDestroyingBlock
@@ -13075,3 +13101,6 @@ mod source_manual_bucket_controls{
 
 #[cfg(test)]
 #[path="world_mixed_scheduler_tests.rs"] mod source_mixed_scheduler_tests;
+
+#[cfg(test)]
+#[path="world_fluid_unload_tests.rs"] mod source_fluid_unload_tests;

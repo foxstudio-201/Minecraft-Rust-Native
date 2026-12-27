@@ -3778,5 +3778,30 @@
     "limitations": [
       "Mixed water/lava source LevelTicks scheduler, signed per-chunk restore order, source duplicate/stale/inactive registered queue semantics and per-fluid combined budget. Actual Normal diagnostic source raw one-gap contact (not legal placement or natural terrain); source lava-first cobblestone vs water-first/restored obsidian. Fully unloaded chunk reentry relative delay and supported entity fluid currents/immersion/lava damage/fire/drowning follow separately; no complete water, source chunk lifecycle or full Java parity claim."
     ]
+  },
+  "sourceFluidChunkUnload": {
+    "checkpoint": "19.5.6-dev",
+    "verifiedExeSha256": "D514BE5DDC3B565E8C8C7FBE484EA3F845A2FAADF82C2A4038F648A4D9637295",
+    "nativeTests": 467,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceUnloadedInactiveCases": 8,
+    "sourceAlwaysActiveCases": 4,
+    "sourceUnloadedStateDeltas": 336,
+    "sourceUnloadedCallbacks": 240,
+    "sourceAlwaysCallbacks": 184,
+    "sourceAlwaysStateDeltas": 216,
+    "sourceParkedCases": 4,
+    "sourceAbsentAttempts": 12,
+    "sourceParkedRepackRows": 36,
+    "sourceParkedRestoreEvents": 14,
+    "sourceUnloadSha256": "DECED6A19428F828C52F4D0F9082509FB6DD15018D8725DFD98EF7439DF01A7A",
+    "sourceAlwaysSha256": "D434920F10554041D393447C5819B39504C293C7E35EA6A412ABAD6235D0F459",
+    "sourceParkedSha256": "585A77384572E3A40D1A80DE1472C5B849503812EFA1BAB86AEF36E84BE003A3",
+    "actualUnloadCaptures": 6,
+    "actualDeferredLocationProofSha256": "965044DEF525908372B110E718CD0FB7F138AE99AE4C1752D37FD5BF540B8930",
+    "limitations": [
+      "Real Native streaming unload/reentry, parked relative pending delays and original serializer/tick container source cases. Actual Normal diagnostic source targets W/L/O fully visible; remote active B callback verified in source ledger, partial visual only. No whole source async ChunkMap ticket/cache/region IO or never-loaded mutation claim; supported entity current/immersion/lava damage/fire/drowning follow separately."
+    ]
   }
 }
