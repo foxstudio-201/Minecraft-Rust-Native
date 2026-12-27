@@ -4335,9 +4335,10 @@ impl World {
         self.snowballs = bodies;
     }
     pub fn tick_drops(&mut self,p:&mut Player){self.tick_drops_with_entries(p,&mut Vec::new())}
-    pub fn tick_drops_with_entries(&mut self, p: &mut Player,entries:&mut Vec<crate::water_motion_effects::EntryEvent>) {
+    pub fn tick_drops_with_entries(&mut self,p:&mut Player,entries:&mut Vec<crate::water_motion_effects::EntryEvent>){self.tick_drops_with_weather(p,entries,None).expect("No-rain compatibility drop route")}
+    pub fn tick_drops_with_weather(&mut self,p:&mut Player,entries:&mut Vec<crate::water_motion_effects::EntryEvent>,weather:Option<(&crate::precipitation_tick::Runtime,&crate::lightblocks::LocalBlockLight)>)->Result<(),String>{
         let mut entities = std::mem::take(&mut self.drops);
-        crate::drops::tick_entities_with_entries(self, &mut entities,entries);
+        if let Err(e)=crate::drops::tick_entities_with_weather(self,&mut entities,entries,weather){self.drops=entities;return Err(e)}
         for mut item in entities {
             if item.health > 0 && item.stack.id != AIR {
                 item.stack = crate::drops::try_pickup(item.body, p, item.stack);
@@ -4349,6 +4350,7 @@ impl World {
                 self.drops.push(item);
             }
         }
+        Ok(())
     }
     pub fn save(&self, path: &Path, p: &Player) -> io::Result<()> {
         if let Some(e) = self.source_error() {

@@ -417,6 +417,9 @@ pub struct FluidVisuals {
     overlay_texture:std::cell::Cell<u32>,
     overlay_sampler:(bool,bool),
     fire_sprite:crate::fluid_texture::Sprite,
+    item_fire0_sprite:crate::fluid_texture::Sprite,
+    item_fire0_texture:std::cell::Cell<Option<(u32,u64)>>,
+    item_flame_program:crate::fog_gl::CoreProgram,
     fire_texture:std::cell::Cell<Option<(u32,u64)>>,
     water_colors: crate::fluid_visual::WaterColors,
     tint_cache: std::cell::RefCell<Option<(std::rc::Weak<Vec<FluidFace>>,Option<u64>,std::rc::Rc<Vec<[u8;3]>>) >>,
@@ -430,14 +433,25 @@ impl FluidVisuals {
         let sprites=crate::fluid_texture::NAMES.iter().map(|name|crate::fluid_texture::Sprite::load(src,name,*name!="water_overlay")).collect::<Result<Vec<_>,_>>()?;
         let layers=crate::fluid_texture::layers(std::array::from_fn(|i|sprites[i].layer));
         let fire_sprite=crate::fluid_texture::Sprite::load(src,"fire_1",true)?;
-        let interpolation=if sprites.iter().any(|s|s.animation.interpolate)||fire_sprite.animation.interpolate{Some(unsafe{crate::fluid_sprite_gl::Mixer::native()?})}else{None};
+        let item_fire0_sprite=crate::fluid_texture::Sprite::load(src,"fire_0",true)?;
+        // Original entity cutout: NO_OVERLAY and source lightmap/diffuse per vertex.
+        // Source entity spherical/cylindrical fog, not terrain OIT.
+        let item_flame_program=unsafe{crate::fog_gl::CoreProgram::link(r#"#version 120
+varying vec2 uv;varying vec4 tint;varying float sphere;varying float cylinder;
+void main(){vec3 p=gl_Vertex.xyz;gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex;sphere=length(p);cylinder=max(length(p.xz),abs(p.y));uv=gl_MultiTexCoord0.st;tint=gl_Color;}
+"#,r#"#version 120
+uniform sampler2D colorTex;uniform vec4 fogColor;uniform vec4 fogRanges;varying vec2 uv;varying vec4 tint;varying float sphere;varying float cylinder;
+float ramp(float x,float a,float b){if(x<=a)return 0.;if(x>=b)return 1.;return (x-a)/(b-a);}
+void main(){vec4 c=texture2D(colorTex,uv);if(c.a<.1)discard;c*=tint;float f=max(ramp(sphere,fogRanges.x,fogRanges.y),ramp(cylinder,fogRanges.z,fogRanges.w));gl_FragColor=vec4(mix(c.rgb,fogColor.rgb,f*fogColor.a),c.a);}
+"#)?};
+        let interpolation=if sprites.iter().any(|s|s.animation.interpolate)||fire_sprite.animation.interpolate||item_fire0_sprite.animation.interpolate{Some(unsafe{crate::fluid_sprite_gl::Mixer::native()?})}else{None};
         let qa_original_interpolation=if std::env::var_os("XYO_WATER_PACK_ONLY_QA").is_some()&&interpolation.is_some(){Some(unsafe{crate::fluid_sprite_gl::Mixer::original(src)?})}else{None};
         let (overlay_bytes,overlay_meta)=src.selected_texture_pair("assets/minecraft/textures/misc/underwater.png")?;let overlay_meta=overlay_meta.map(|v|serde_json::from_slice::<serde_json::Value>(&v)).transpose().map_err(|e|e.to_string())?;let overlay_sampler=(overlay_meta.as_ref().and_then(|v|v["texture"]["blur"].as_bool()).unwrap_or(false),overlay_meta.as_ref().and_then(|v|v["texture"]["clamp"].as_bool()).unwrap_or(false));
         Ok(Self {
             sprites,
             layers,
             overlay_image:assets::png(overlay_bytes)?,overlay_texture:std::cell::Cell::new(0),overlay_sampler,
-            fire_sprite,fire_texture:std::cell::Cell::new(None),
+            fire_sprite,fire_texture:std::cell::Cell::new(None),item_fire0_sprite,item_fire0_texture:std::cell::Cell::new(None),item_flame_program,
             water_colors,
             tint_cache: std::cell::RefCell::new(None),
             texture_cache: std::cell::RefCell::new(None),
@@ -474,9 +488,10 @@ impl FluidVisuals {
         *cache=Some((textures,keys));(textures,std::array::from_fn(|i|self.sprites[i].state(tick).frame))
     }
     unsafe fn overlay_texture(&self)->u32{unsafe{let old=self.overlay_texture.get();if old!=0{return old}let tex=upload(&self.overlay_image);let wrap=if self.overlay_sampler.1{0x812F}else{GL_REPEAT as i32};let filter=if self.overlay_sampler.0{GL_LINEAR}else{GL_NEAREST};glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,wrap);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,wrap);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,filter as i32);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,filter as i32);self.overlay_texture.set(tex);tex}}
-    unsafe fn fire_texture_at(&self,tick:u64)->u32{unsafe{
-        let s=&self.fire_sprite;let key=s.key(tick);let(mut tex,old_key)=self.fire_texture.get().unwrap_or((0,u64::MAX));if old_key==key&&tex!=0{return tex}if tex==0{glGenTextures(1,&mut tex);}glBindTexture(GL_TEXTURE_2D,tex);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST as i32);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST as i32);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
-        let state=s.state(tick);let(w,h)=(s.animation.width as i32,s.animation.height as i32);if s.animation.interpolate&&state.subframe!=0{let next=s.animation.sequence[(state.sequence+1)%s.animation.sequence.len()].0;let mix=((state.subframe as f32/state.duration as f32)*1000.)as u32;self.interpolation.as_ref().expect("Original fire sprite interpolation").draw(tex,0,w,h,&s.frames[state.frame][0],&s.frames[next][0],mix).expect("Original fire sprite interpolation");}else{let rgba=&s.frames[state.frame][0];glTexImage2D(GL_TEXTURE_2D,0,0x8058,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.as_ptr().cast());}self.fire_texture.set(Some((tex,key)));tex
+    unsafe fn fire_texture_at(&self,tick:u64)->u32{unsafe{self.item_fire_texture_at(1,tick)}}
+    unsafe fn item_fire_texture_at(&self,layer:usize,tick:u64)->u32{unsafe{
+        let(s,cache)=if layer==0{(&self.item_fire0_sprite,&self.item_fire0_texture)}else{(&self.fire_sprite,&self.fire_texture)};let key=s.key(tick);let(mut tex,old_key)=cache.get().unwrap_or((0,u64::MAX));if old_key==key&&tex!=0{return tex}if tex==0{glGenTextures(1,&mut tex);}glBindTexture(GL_TEXTURE_2D,tex);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST as i32);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST as i32);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812F);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812F);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+        let state=s.state(tick);let(w,h)=(s.animation.width as i32,s.animation.height as i32);if s.animation.interpolate&&state.subframe!=0{let next=s.animation.sequence[(state.sequence+1)%s.animation.sequence.len()].0;let mix=((state.subframe as f32/state.duration as f32)*1000.)as u32;self.interpolation.as_ref().expect("Original fire sprite interpolation").draw(tex,0,w,h,&s.frames[state.frame][0],&s.frames[next][0],mix).expect("Original fire sprite interpolation");}else{let rgba=&s.frames[state.frame][0];glTexImage2D(GL_TEXTURE_2D,0,0x8058,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.as_ptr().cast());}cache.set(Some((tex,key)));tex
     }}
     fn pixel_sizes(&self)->[[f32;2];5]{std::array::from_fn(|i|[1./self.sprites[i].animation.width as f32,1./self.sprites[i].animation.height as f32])}
 
@@ -484,7 +499,7 @@ impl FluidVisuals {
 impl Drop for FluidVisuals {
     fn drop(&mut self) {
         let overlay=self.overlay_texture.get();if overlay!=0{unsafe{glDeleteTextures(1,&overlay);}}
-        if let Some((fire,_))=self.fire_texture.get(){unsafe{glDeleteTextures(1,&fire);}}
+        if let Some((fire,_))=self.fire_texture.get(){unsafe{glDeleteTextures(1,&fire);}}if let Some((fire,_))=self.item_fire0_texture.get(){unsafe{glDeleteTextures(1,&fire);}}
         if let Some((textures, _)) = self.texture_cache.get_mut().take() {
             unsafe {
                 glDeleteTextures(5, textures.as_ptr());
@@ -586,7 +601,7 @@ pub struct Renderer {
     spore_visuals: Option<SporeVisuals>,
     bubble_visuals: Option<BubbleVisuals>,
     splash_visuals:Option<SplashVisuals>,
-    qa_motion_particles_hidden:std::cell::Cell<bool>,
+    qa_motion_particles_hidden:std::cell::Cell<bool>,qa_item_flame_hidden:std::cell::Cell<bool>,
     spore_partial: std::cell::Cell<f32>,
     death_partial: std::cell::Cell<f32>,
     death_projection: std::cell::Cell<Option<crate::death_camera::ProjectionProof>>,
@@ -803,7 +818,7 @@ impl Renderer {
                 spore_visuals: None,
                 bubble_visuals: None,
             splash_visuals:None,
-            qa_motion_particles_hidden:std::cell::Cell::new(false),
+            qa_motion_particles_hidden:std::cell::Cell::new(false),qa_item_flame_hidden:std::cell::Cell::new(false),
                 spore_partial: std::cell::Cell::new(1.),
                 death_partial: std::cell::Cell::new(0.),
                 death_projection: std::cell::Cell::new(None),
@@ -1765,6 +1780,20 @@ impl Renderer {
         }
         glDisable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDisable(GL_CULL_FACE);glFrontFace(GL_CCW);glAlphaFunc(GL_GREATER,0.5);glBindTexture(GL_TEXTURE_2D,self.tex);glPopMatrix();
     }}
+    // Original entityCutoutCull item FlameFeatureRenderer, not player fire overlay.
+    // Two opaque depth-writing cutout quads, pre-translucent. The current ground
+    // item meshes and flame share source item-relative position/light.
+    unsafe fn draw_source_item_flames(&self,p:&Player,drops:&[crate::drops::DropEntity]){unsafe{
+        if self.qa_item_flame_hidden.get()||!drops.iter().any(crate::item_flame::display){return}let(Some(v),Some(l),Some(frame))=(&self.fluid_visuals,&self.proof_lighting,self.atmospheric)else{return};
+        let tick=self.qa_fluid_frame.unwrap_or_else(||self.fluid_texture_tick());let tex=[v.item_fire_texture_at(0,tick),v.item_fire_texture_at(1,tick)];
+        glPushMatrix();glLoadIdentity();glRotatef(-p.pitch,1.,0.,0.);glRotatef(p.yaw,0.,1.,0.);glEnable(GL_TEXTURE_2D);glDisable(GL_BLEND);glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CCW);glDepthMask(1);glDepthFunc(GL_LEQUAL);glEnable(GL_ALPHA_TEST);glAlphaFunc(GL_GEQUAL,0.1);glDisable(GL_FOG);
+        let shader=&v.item_flame_program;shader.bind();shader.i("colorTex",0);shader.v4("fogColor",frame.color);shader.v4("fogRanges",[frame.ranges.environmental_start,frame.ranges.environmental_end,frame.ranges.distance_start,frame.ranges.distance_end]);
+        for d in drops.iter().filter(|d|crate::item_flame::display(d)){let(b,s)=l.levels(crate::ground_item_geometry::light_probe(d.body.pos));let vertices=crate::item_flame::camera_relative(d,p,crate::lightdata::pack(b as u32,s as u32));let light=l.sample_color(vertices[0].packed,1.,1.);let shade=crate::item_flame::source_diffuse(vertices[0].normal);glColor4f(light[0]*shade,light[1]*shade,light[2]*shade,1.);for layer in 0..2{glBindTexture(GL_TEXTURE_2D,tex[layer]);glBegin(GL_QUADS);for a in &vertices[layer*4..layer*4+4]{glTexCoord2f(a.uv[0],a.uv[1]);glVertex3f(a.pos[0],a.pos[1],a.pos[2]);}glEnd();}}
+        shader.end();glColor4f(1.,1.,1.,1.);glDisable(GL_CULL_FACE);glFrontFace(GL_CCW);glAlphaFunc(GL_GREATER,0.5);glEnable(GL_FOG);glBindTexture(GL_TEXTURE_2D,self.tex);glPopMatrix();
+    }}
+    pub fn qa_item_flame_hidden(&self,hidden:bool){self.qa_item_flame_hidden.set(hidden)}
+    pub fn qa_item_flame_rows(&self,p:&Player,drops:&[crate::drops::DropEntity],label:&str)->String{let Some(l)=self.proof_lighting.as_ref()else{return String::new()};let mut out=String::new();for(i,d)in drops.iter().enumerate().filter(|(_,d)|crate::item_flame::display(d)){let(b,s)=l.levels(crate::ground_item_geometry::light_probe(d.body.pos));let verts=crate::item_flame::camera_relative(d,p,crate::lightdata::pack(b as u32,s as u32));let color=l.sample_color(verts[0].packed,1.,1.);out+=&format!("ITEM_FLAME\t{label}\t{i}\t{:?}\t{}\t{}\t{}\t{:?}\t{:?}\n",d.body.pos,d.fire_ticks,b,s,color,p.eye());for(j,a)in verts.iter().enumerate(){out+=&format!("ITEM_FLAME_VERTEX\t{label}\t{i}\t{j}\t{}\t{:?}\t{:?}\t{}\t{:?}\n",a.layer,a.pos,a.uv,a.packed,a.normal);}}out}
+    pub unsafe fn qa_item_flame_texture_readback(&self)->Result<String,String>{unsafe{use sha2::{Digest,Sha256};let v=self.fluid_visuals.as_ref().ok_or("Original item flame sprite absent")?;let mut out=String::new();for layer in 0..2{let s=if layer==0{&v.item_fire0_sprite}else{&v.fire_sprite};for tick in [0u64,1,15,16,31,32]{let state=s.state(tick);let tex=v.item_fire_texture_at(layer,tick);glBindTexture(GL_TEXTURE_2D,tex);let(mut min,mut mag,mut ws,mut wt)=(0,0,0,0);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,&mut min);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,&mut mag);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,&mut ws);glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,&mut wt);assert_eq!((min,mag,ws,wt),(GL_NEAREST as i32,GL_NEAREST as i32,0x812F,0x812F));let expected=&s.frames[state.frame][0];let mut actual=vec![0;expected.len()];glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,actual.as_mut_ptr().cast());if glGetError()!=GL_NO_ERROR||actual!=*expected{return Err("Actual source item flame GPU mismatch".into())}out+=&format!("ITEM_FIRE_GPU\t{layer}\t{tick}\t{}\t{}\t{}\t{min}\t{mag}\t{ws}\t{wt}\t{:X}\n",state.frame,s.animation.width,s.animation.height,Sha256::digest(&actual));}}Ok(out)}}
     // Source ordinary entity-shadow material, with exact source fog ramps and view-depth
     // offset. P*(scale*V.xyz,1) = scale*(P*V)+(1-scale)*P.col3; evaluate
     // the equivalent expression using terrain MVP to avoid separate matrix rounding
@@ -2200,6 +2229,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             if !self.ground_models.is_empty() {
                 let drops=w.drops.iter().copied().chain(fixture).collect::<Vec<_>>();
                 self.draw_source_ground_phase(p,&drops,false);
+                self.draw_source_item_flames(p,&drops);
                 self.draw_source_ground_shadows(w,p,&drops);
                 self.draw_source_ground_phase(p,&drops,true);
             }

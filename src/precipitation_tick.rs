@@ -177,6 +177,11 @@ impl Runtime {
     pub fn entity_in_rain(&self,w:&World,light:&crate::lightblocks::LocalBlockLight,feet:[f64;3],pose:PlayerPose)->Result<bool,String>{
         if !source_raining(w.weather.rain){return Ok(false)}let box_=crate::collision::Bounds::player_pose(feet[0],feet[1],feet[2],pose);let x=feet[0].floor()as i32;let z=feet[2].floor()as i32;let low=feet[1].floor()as i32;let high=box_.max[1].floor()as i32;Ok(self.rain_at(w,light,(x,low,z))?||self.rain_at(w,light,(x,high,z))?)
     }
+    /// Original Entity.isInRain samples blockPosition and the top of the item
+    /// AABB (.25 high), not the player eye or camera. Shared source rain predicate.
+    pub fn item_in_rain(&self,w:&World,light:&crate::lightblocks::LocalBlockLight,feet:[f64;3])->Result<bool,String>{
+        if !source_raining(w.weather.rain){return Ok(false)}let x=feet[0].floor()as i32;let z=feet[2].floor()as i32;let low=feet[1].floor()as i32;let high=(feet[1]+0.25).floor()as i32;Ok(self.rain_at(w,light,(x,low,z))?||self.rain_at(w,light,(x,high,z))?)
+    }
     /// Only actual loaded source chunks with an exact light halo are processed.
     pub fn column(
         &self,

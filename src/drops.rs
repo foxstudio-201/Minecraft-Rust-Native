@@ -251,15 +251,15 @@ pub fn spawn_block(pos: Pos, stack: ItemStack, sequence: u64, seed: u64) -> Drop
         water_entry:Default::default(),water_effect_random:None,extinguish_sound_cooldown:0,
     }
 }
-#[derive(Debug,Clone,Copy)]enum ItemTickObservation{Move([f64;3],[f64;3]),Effect(&'static str,i8,u16,bool,[f64;3],[f64;3])}
-fn observe_item(out:&mut Option<&mut Vec<ItemTickObservation>>,tag:&'static str,health:i8,fire:u16,removed:bool,body:&DropBody){if let Some(out)=out.as_deref_mut(){out.push(ItemTickObservation::Effect(tag,health,fire,removed,body.pos,body.velocity));}}
+#[derive(Debug,Clone,Copy)]enum ItemTickObservation{Move([f64;3],[f64;3]),Effect(&'static str,i8,u16,i32,bool,[f64;3],[f64;3])}
+fn observe_item(out:&mut Option<&mut Vec<ItemTickObservation>>,tag:&'static str,health:i8,fire:u16,cd:i32,removed:bool,body:&DropBody){if let Some(out)=out.as_deref_mut(){out.push(ItemTickObservation::Effect(tag,health,fire,cd,removed,body.pos,body.velocity));}}
 impl DropEntity {
     /// Source baseTick fire damage precedes ItemEntity movement; contact with lava
     /// after movement ignites 300 ticks and deals 4 damage. Water extinguishes
     /// surviving items. Only supported current items (none is fireproof) use this live.
     pub fn life_tick(&mut self,w:&World,fireproof:bool){self.life_tick_with_entries(w,fireproof,&mut Vec::new())}
-    fn life_tick_with_entries(&mut self, w: &World, fireproof: bool,entries:&mut Vec<crate::water_motion_effects::EntryEvent>) {self.life_tick_control(w,fireproof,entries,false,None)}
-    fn life_tick_control(&mut self,w:&World,fireproof:bool,entries:&mut Vec<crate::water_motion_effects::EntryEvent>,no_gravity:bool,mut observation:Option<&mut Vec<ItemTickObservation>>){
+    fn life_tick_with_entries(&mut self, w: &World, fireproof: bool,entries:&mut Vec<crate::water_motion_effects::EntryEvent>) {self.life_tick_control(w,fireproof,entries,false,None,|_|Ok(false)).expect("No-rain item route")}
+    fn life_tick_control(&mut self,w:&World,fireproof:bool,entries:&mut Vec<crate::water_motion_effects::EntryEvent>,no_gravity:bool,mut observation:Option<&mut Vec<ItemTickObservation>>,rain:impl Fn(&DropBody)->Result<bool,String>)->Result<(),String>{
         self.extinguish_sound_cooldown=self.extinguish_sound_cooldown.wrapping_sub(1);
         let old = self.body.immersion(w);
         let rng=self.water_effect_random.get_or_insert_with(crate::wet_effects::independent_effect_rng);
@@ -270,7 +270,7 @@ impl DropEntity {
                 self.fire_ticks = 0;
             } else {
                 if self.fire_ticks % 20 == 0 && !old.lava {
-                    self.health -= 1;observe_item(&mut observation,"damage",self.health,self.fire_ticks,false,&self.body);
+                    self.health -= 1;observe_item(&mut observation,"damage",self.health,self.fire_ticks,self.extinguish_sound_cooldown,false,&self.body);
                 }
                 self.fire_ticks -= 1;
             }
@@ -278,27 +278,29 @@ impl DropEntity {
         let phase = self.body.phase;
         self.body.phase =
             ((phase as u32 + self.tick_count % 4 + 4 - self.body.age as u32 % 4) % 4) as u8;
-        let health=&mut self.health;let fire=&mut self.fire_ticks;let tracker=&mut self.water_entry;let cd=&mut self.extinguish_sound_cooldown;let tick=self.tick_count.wrapping_add(1);
+        let health=&mut self.health;let fire=&mut self.fire_ticks;let tracker=&mut self.water_entry;let cd=&mut self.extinguish_sound_cooldown;let tick=self.tick_count.wrapping_add(1);let mut rain_error=None;
         self.body.fluid_tick_with_entry(w,no_gravity,&mut |body,movement,post|{
             if let Some(info)=post{if let Some(event)=tracker.update(crate::water_motion_effects::WaterActor::Item,body.pos,body.velocity,info,rng){entries.push(event);}return}
-            if let Some((start,requested))=movement{if let Some(out)=observation.as_deref_mut(){out.push(ItemTickObservation::Move(start,requested));}observe_item(&mut observation,"move_after",*health,*fire,*health<=0,body);}
-            if body.no_physics||*health<=0{return}let Some(start)=body.last_motion_start else{return};
+            if let Some((start,requested))=movement{if let Some(out)=observation.as_deref_mut(){out.push(ItemTickObservation::Move(start,requested));}observe_item(&mut observation,"move_after",*health,*fire,*cd,*health<=0,body);}
+            if body.no_physics||*health<=0{return}let pre_fire=*fire; if let Some(start)=body.last_motion_start{
             let bounds=Bounds{min:[start[0]-0.125,start[1],start[2]-0.125],max:[start[0]+0.125,start[1]+0.25,start[2]+0.125]};
             let delta=std::array::from_fn(|i|body.pos[i]-start[i]);
             let cactus=crate::cactus::contact_blocks(w,bounds,delta,body.last_motion_z_first,body.last_motion_axis_dependent);
             *health=(*health as i32-cactus as i32).max(0)as i8;
-            let pre_fire=*fire;
             if !fireproof{for step in crate::fluid_survival::contact_steps_bounds(w,bounds,start,body.pos,body.last_motion_z_first){
-                if *health<=0{break}if step.lava>0{observe_item(&mut observation,"ignite_before_300",*health,*fire,false,body);*fire=(*fire).max(300);observe_item(&mut observation,"ignite_after_300",*health,*fire,false,body);for _ in 0..step.lava{if *health<=0{break}observe_item(&mut observation,"lava_before",*health,*fire,false,body);*health-=4;observe_item(&mut observation,"damage",*health,*fire,false,body);if *health<=0||tick%10==0{let pitch=2f32+rng.next_float()*0.4;entries.push(crate::water_motion_effects::EntryEvent{cue:crate::water_motion_effects::MotionCue{sound:crate::water_motion_effects::MotionSound::ItemBurn,position:body.pos,volume:0.4,pitch},particles:Vec::new()});}observe_item(&mut observation,"lava_after",*health,*fire,*health<=0,body);}}
-                if *health>0&&step.water{observe_item(&mut observation,"clear_before",*health,*fire,false,body);*fire=0;observe_item(&mut observation,"clear_after",*health,*fire,false,body);}
-            }}
-            if pre_fire>0&&*fire==0{if let Some(a)=crate::wet_effects::extinguish_cue(cd,rng){entries.push(crate::water_motion_effects::EntryEvent{cue:crate::water_motion_effects::MotionCue{sound:crate::water_motion_effects::MotionSound::ItemExtinguish,position:body.pos,volume:a.volume,pitch:a.pitch},particles:Vec::new()});}}
+                if *health<=0{break}if step.lava>0{observe_item(&mut observation,"ignite_before_300",*health,*fire,*cd,false,body);*fire=(*fire).max(300);observe_item(&mut observation,"ignite_after_300",*health,*fire,*cd,false,body);for _ in 0..step.lava{if *health<=0{break}observe_item(&mut observation,"lava_before",*health,*fire,*cd,false,body);*health-=4;observe_item(&mut observation,"damage",*health,*fire,*cd,false,body);if *health<=0||tick%10==0{let pitch=2f32+rng.next_float()*0.4;entries.push(crate::water_motion_effects::EntryEvent{cue:crate::water_motion_effects::MotionCue{sound:crate::water_motion_effects::MotionSound::ItemBurn,position:body.pos,volume:0.4,pitch},particles:Vec::new()});}observe_item(&mut observation,"lava_after",*health,*fire,*cd,*health<=0,body);}}
+                if *health>0&&step.water{observe_item(&mut observation,"clear_before",*health,*fire,*cd,false,body);*fire=0;observe_item(&mut observation,"clear_after",*health,*fire,*cd,false,body);}
+            }}}
+            // Entity.applyEffectsFromBlocks evaluates precipitation after all
+            // collected contacts, including an empty last-movement list.
+            match rain(body){Ok(true)=>{observe_item(&mut observation,"clear_before",*health,*fire,*cd,*health<=0,body);*fire=0;observe_item(&mut observation,"clear_after",*health,*fire,*cd,*health<=0,body);},Ok(false)=>{},Err(e)=>{rain_error=Some(e);return}}
+            if pre_fire>0&&*fire==0{observe_item(&mut observation,"fizz_before",*health,*fire,*cd,*health<=0,body);if let Some(a)=crate::wet_effects::extinguish_cue(cd,rng){entries.push(crate::water_motion_effects::EntryEvent{cue:crate::water_motion_effects::MotionCue{sound:crate::water_motion_effects::MotionSound::ItemExtinguish,position:body.pos,volume:a.volume,pitch:a.pitch},particles:Vec::new()});}observe_item(&mut observation,"fizz_after",*health,*fire,*cd,*health<=0,body);}
         });
         self.body.phase = phase;
-        self.tick_count = self.tick_count.wrapping_add(1);
+        self.tick_count = self.tick_count.wrapping_add(1);if let Some(e)=rain_error{Err(e)}else{Ok(())}
     }
     /// QA-only controlled non-gravity source fixture; ordinary gameplay always uses gravity.
-    pub(crate) fn qa_source_sweep_tick(&mut self,w:&World)->(Vec<crate::water_motion_effects::EntryEvent>,String){let mut entries=Vec::new();let mut trace=Vec::new();self.life_tick_control(w,false,&mut entries,true,Some(&mut trace));(entries,format!("{trace:?}"))}
+    pub(crate) fn qa_source_sweep_tick(&mut self,w:&World)->(Vec<crate::water_motion_effects::EntryEvent>,String){let mut entries=Vec::new();let mut trace=Vec::new();self.life_tick_control(w,false,&mut entries,true,Some(&mut trace),|_|Ok(false)).expect("Controlled dry sweep");(entries,format!("{trace:?}"))}
     pub fn encode(self) -> String {
         let b = self.body;
         let base = format!(
@@ -991,7 +993,8 @@ pub fn cluster_offsets(id: NativeId, count: u8) -> Vec<[f32; 3]> {
     out
 }
 pub fn tick_entities(world:&World,list:&mut[DropEntity]){tick_entities_with_entries(world,list,&mut Vec::new())}
- pub fn tick_entities_with_entries(world: &World, list: &mut [DropEntity],entries:&mut Vec<crate::water_motion_effects::EntryEvent>) {
+ pub fn tick_entities_with_entries(world:&World,list:&mut[DropEntity],entries:&mut Vec<crate::water_motion_effects::EntryEvent>){tick_entities_with_weather(world,list,entries,None).expect("No-rain compatibility item route")}
+pub fn tick_entities_with_weather(world:&World,list:&mut[DropEntity],entries:&mut Vec<crate::water_motion_effects::EntryEvent>,weather:Option<(&crate::precipitation_tick::Runtime,&crate::lightblocks::LocalBlockLight)>)->Result<(),String>{
     for i in 0..list.len() {
         if list[i].stack.id == AIR || list[i].health <= 0 {
             continue;
@@ -1000,7 +1003,7 @@ pub fn tick_entities(world:&World,list:&mut[DropEntity]){tick_entities_with_entr
         // Mark this entity absent for later source-order merge queries; a crossing after movement survives this tick.
         if list[i].body.pos[1] < world.min_y() as f64-64. {list[i].health=0;list[i].stack=ItemStack::EMPTY;continue;}
         let old = list[i].body.pos.map(f64::floor);
-        list[i].life_tick_with_entries(world, false,entries);
+        list[i].life_tick_control(world,false,entries,false,None,|body|{if let Some((runtime,light))=weather{runtime.item_in_rain(world,light,body.pos)}else{Ok(false)}})?;
         if list[i].health <= 0 {
             continue;
         }
@@ -1033,6 +1036,7 @@ pub fn tick_entities(world:&World,list:&mut[DropEntity]){tick_entities_with_entr
             list[i].body.age += 1;
         }
     }
+    Ok(())
 }
 pub fn verify_cluster(dir: &Path) -> Result<String, String> {
     let source =
@@ -1192,5 +1196,18 @@ fn source_cactus_item_server_tick_when_supplied(){
  use sha2::{Sha256,Digest};let Ok(path)=std::env::var("XYO_SOURCE_SWEPT_ITEM_FLUID")else{return};let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"8FE2A7B7889D969BA5B2B66A604B86F347B16C92254E790E2E286246EF2752B3");
  let mut state=None;let mut counts=[0;6];let mut expected=Vec::<Vec<&str>>::new();for line in std::str::from_utf8(&raw).unwrap().lines(){let v=line.split('\t').collect::<Vec<_>>();let f=|i:usize|v[i].parse::<f64>().unwrap();let n=|i:usize|v[i].parse::<u32>().unwrap();match v[0]{
  "C"=>{let scene=n(2);let mut w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![AIR]});for x in 3..=14{for z in 6..=10{w.edits.insert((x,159,z),STONE);}}let at=(8,160,8);w.edits.insert(at,if scene==6{SLAB_WET_BOTTOM}else if scene==7{WATER_START+7}else{LAVA_START+7});if scene==2{w.edits.insert((10,160,8),WATER_START+7);}if scene==3||scene==4{w.edits.insert((if scene==3{10}else{9},160,8),LAVA_START+7);}let mut e=spawn_block(at,ItemStack::new(DIRT,1),n(10)as u64,2641);e.body.pos=[f(4),f(5),8.5];e.body.velocity=[f(6),0.,0.];e.body.grounded=v[7]=="true";e.health=n(8)as i8;e.fire_ticks=n(9)as u16;e.body.delay=10;e.water_effect_random=Some(crate::weather::LegacyWeatherRng::seeded(2641));state=Some((n(1),scene,w,e));counts[0]+=1;},
- "T"=>{let(id,scene,w,e)=state.as_mut().unwrap();assert_eq!(*id,n(1));if n(2)>0{let mut obs=Vec::new();e.life_tick_control(w,false,&mut Vec::new(),*scene<=4,Some(&mut obs));assert_eq!(obs.len(),expected.len(),"Trace count {line}: {obs:?} vs {expected:?}");for(a,r)in obs.iter().zip(expected.drain(..)){let near=|a:f64,b:&str|assert!((a-b.parse::<f64>().unwrap()).abs()<2e-10,"Trace {r:?} {a} !={b}");match *a{ItemTickObservation::Move(start,request)=>{assert_eq!(r[0],"M");for j in 0..3{near(start[j],r[3+j]);near(request[j],r[6+j]);}counts[3]+=1;},ItemTickObservation::Effect(tag,hp,fire,removed,pos,vel)=>{assert_eq!((r[0],tag,hp,fire,removed),("E",r[3],r[4].parse().unwrap(),r[5].parse().unwrap(),r[6]=="true"),"Trace {r:?}");for j in 0..3{near(pos[j],r[7+j]);near(vel[j],r[10+j]);}counts[4]+=1;}}}}for j in 0..3{assert!((e.body.pos[j]-f(j+5)).abs()<2e-10,"pos {line}, {:?}",e.body);assert!((e.body.velocity[j]-f(j+8)).abs()<2e-10,"vel {line}, {:?}",e.body);}assert_eq!((e.tick_count,(e.tick_count+e.body.phase as u32)%4,e.health,e.fire_ticks,e.health<=0,e.body.grounded,e.body.no_physics,e.body.age),(n(3),n(4),v[11].parse::<i8>().unwrap(),n(12)as u16,v[13]=="true",v[14]=="true",v[15]=="true",n(20)as u16),"{line}");if n(2)>0{let m=e.body.immersion(w);assert_eq!((m.water,m.lava),(v[16]=="true",v[17]=="true"),"{line}");assert!((m.water_height-f(18)).abs()<2e-10&&(m.lava_height-f(19)).abs()<2e-10,"{line}");}counts[1]+=1;},
+ "T"=>{let(id,scene,w,e)=state.as_mut().unwrap();assert_eq!(*id,n(1));if n(2)>0{let mut obs=Vec::new();e.life_tick_control(w,false,&mut Vec::new(),*scene<=4,Some(&mut obs),|_|Ok(false)).unwrap();obs.retain(|a|!matches!(a,ItemTickObservation::Effect("fizz_before"|"fizz_after",..)));assert_eq!(obs.len(),expected.len(),"Trace count {line}: {obs:?} vs {expected:?}");for(a,r)in obs.iter().zip(expected.drain(..)){let near=|a:f64,b:&str|assert!((a-b.parse::<f64>().unwrap()).abs()<2e-10,"Trace {r:?} {a} !={b}");match *a{ItemTickObservation::Move(start,request)=>{assert_eq!(r[0],"M");for j in 0..3{near(start[j],r[3+j]);near(request[j],r[6+j]);}counts[3]+=1;},ItemTickObservation::Effect(tag,hp,fire,_cd,removed,pos,vel)=>{assert_eq!((r[0],tag,hp,fire,removed),("E",r[3],r[4].parse().unwrap(),r[5].parse().unwrap(),r[6]=="true"),"Trace {r:?}");for j in 0..3{near(pos[j],r[7+j]);near(vel[j],r[10+j]);}counts[4]+=1;}}}}for j in 0..3{assert!((e.body.pos[j]-f(j+5)).abs()<2e-10,"pos {line}, {:?}",e.body);assert!((e.body.velocity[j]-f(j+8)).abs()<2e-10,"vel {line}, {:?}",e.body);}assert_eq!((e.tick_count,(e.tick_count+e.body.phase as u32)%4,e.health,e.fire_ticks,e.health<=0,e.body.grounded,e.body.no_physics,e.body.age),(n(3),n(4),v[11].parse::<i8>().unwrap(),n(12)as u16,v[13]=="true",v[14]=="true",v[15]=="true",n(20)as u16),"{line}");if n(2)>0{let m=e.body.immersion(w);assert_eq!((m.water,m.lava),(v[16]=="true",v[17]=="true"),"{line}");assert!((m.water_height-f(18)).abs()<2e-10&&(m.lava_height-f(19)).abs()<2e-10,"{line}");}counts[1]+=1;},
  "N"=>{let(_,_,_,e)=state.as_ref().unwrap();let s=|i:usize|v[i].trim_end_matches('s').parse::<i32>().unwrap();assert_eq!((e.fire_ticks as i32,e.health as i32,e.body.age as i32,e.body.delay as i32),(s(3),s(4),s(5),s(6)),"{line}");counts[2]+=1;},"R"=>{let(_,_,_,e)=state.as_ref().unwrap();let mut rng=e.water_effect_random.unwrap();assert_eq!(rng.next_long(),v[2].parse::<i64>().unwrap(),"{line}");counts[5]+=1;},"M"|"E"=>expected.push(v),_=>{}}}assert_eq!(counts,[32,218,53,152,434,32]);println!("source_swept_item_fluid32_cases218_ticks53_nbt_fields152_moves434_effects32_rng_exact=true");}
+
+#[cfg(test)]
+#[test]fn original_item_rain_wall_when_supplied(){
+ use sha2::{Digest,Sha256};let Ok(path)=std::env::var("XYO_SOURCE_ITEM_RAIN_WALL")else{return};let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"D80600F4D67C2D1B2484DDB3A5C384112DDD9AEEE9C89C11E3F32D31F806CD02");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut reference=crate::assets::Reference::open(&jar,None,&[]).unwrap();let runtime=crate::precipitation_tick::Runtime::installed(&mut reference).unwrap();let light=crate::lightblocks::LocalBlockLight::load(&crate::lightblocks::installed_profiles().unwrap()).unwrap();
+ let mut worlds=Vec::new();for scene in 0..8{let mut w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![AIR]});for x in -1..=1{for z in -1..=1{w.load_chunk((x,z));}}for x in 3..=14{for z in 6..=10{w.set((x,158,z),STONE);if scene!=4{w.set((x,159,z),STONE);}if scene==1{w.set((x,163,z),STONE);}}}if scene==4{w.set((8,159,8),SLAB_BOTTOM);}if scene>=6{w.set((9,160,8),LAVA_START+7);if scene==6{w.set((8,160,8),STONE);}}w.weather.rain=if scene<=4{1.}else{0.};worlds.push(w);}
+ let mut state=None;let mut counts=[0;5];let mut expected=Vec::<Vec<&str>>::new();let mut cue_count=0;for line in std::str::from_utf8(&raw).unwrap().lines(){let v=line.split('\t').collect::<Vec<_>>();let f=|i:usize|v[i].parse::<f64>().unwrap();let n=|i:usize|v[i].parse::<usize>().unwrap();match v[0]{
+ "C"=>{let scene=n(2);let mut d=spawn_block((8,160,8),ItemStack::new(DIRT,1),n(7)as u64,2641);d.body.pos=[f(4),f(5),8.5];d.body.velocity=[f(6),0.,0.];d.body.grounded=scene<6;d.health=n(8)as i8;d.fire_ticks=n(9)as u16;d.body.delay=10;d.water_effect_random=Some(crate::weather::LegacyWeatherRng::seeded(2641));assert_eq!(v[10],"false","Original accepted registration not tracked in isolated source shell");state=Some((n(1),scene,d));counts[0]+=1;},
+ "T"=>{let(id,scene,d)=state.as_mut().unwrap();assert_eq!(*id,n(1));let w=&worlds[*scene];let biome=if *scene==2{"minecraft:snowy_plains"}else if *scene==3{"minecraft:desert"}else{"minecraft:plains"};let rain_at=|body:&DropBody|->Result<bool,String>{let[x,y,z]=body.pos;let feet=(x.floor()as i32,y.floor()as i32,z.floor()as i32);let head=(feet.0,(y+0.25).floor()as i32,feet.2);Ok(runtime.rain_at_for_biome(w,&light,feet,biome)?||runtime.rain_at_for_biome(w,&light,head,biome)?)};
+ if n(2)>0{let mut obs=Vec::new();let mut cues=Vec::new();d.life_tick_control(w,false,&mut cues,*scene<6,Some(&mut obs),rain_at).unwrap();obs.retain(|a|!matches!(a,ItemTickObservation::Effect("damage"|"ignite_before_300"|"ignite_after_300",..)));assert_eq!(obs.len(),expected.len(),"source trace count {line} {obs:?} vs {expected:?}");for(a,r)in obs.iter().zip(expected.drain(..)){let near=|a:f64,b:&str|assert!((a-b.parse::<f64>().unwrap()).abs()<2e-10,"Trace {r:?} {a} !={b}");match *a{ItemTickObservation::Move(start,request)=>{assert_eq!(r[0],"M");for j in 0..3{near(start[j],r[3+j]);near(request[j],r[6+j]);}counts[2]+=1;},ItemTickObservation::Effect(tag,hp,fire,cd,removed,pos,vel)=>{assert_eq!((r[0],tag,hp,fire,cd,removed),("E",r[3],r[4].parse().unwrap(),r[5].parse().unwrap(),r[6].parse().unwrap(),r[7]=="true"),"Trace {r:?}");for j in 0..3{near(pos[j],r[8+j]);near(vel[j],r[11+j]);}counts[3]+=1;}}}for event in cues{if event.cue.sound==crate::water_motion_effects::MotionSound::ItemExtinguish{assert!(matches!(*scene,0|4));assert_eq!((event.cue.volume,event.cue.pitch),(0.7,1.6334567));cue_count+=1;}}}
+ for j in 0..3{assert!((d.body.pos[j]-f(j+5)).abs()<2e-10,"pos {line} {:?}",d.body);assert!((d.body.velocity[j]-f(j+8)).abs()<2e-10,"vel {line} {:?}",d.body);}assert_eq!((d.tick_count,(d.tick_count+d.body.phase as u32)%4,d.health,d.fire_ticks,d.extinguish_sound_cooldown,d.health<=0,d.body.grounded,d.body.no_physics,crate::item_flame::source_display_flag(d),crate::precipitation_tick::source_raining(w.weather.rain),d.body.age),(n(3)as u32,n(4)as u32,v[11].parse::<i8>().unwrap(),n(12)as u16,v[13].parse::<i32>().unwrap(),v[14]=="true",v[15]=="true",v[16]=="true",v[19]=="true",v[20]=="true",n(27)as u16),"{line}");if n(2)>0{let m=d.body.immersion(w);assert_eq!((m.water,m.lava),(v[17]=="true",v[18]=="true"));}let[x,y,z]=d.body.pos;let feet=(x.floor()as i32,y.floor()as i32,z.floor()as i32);let head=(feet.0,(y+0.25).floor()as i32,feet.2);assert_eq!((runtime.rain_at_for_biome(w,&light,feet,biome).unwrap(),runtime.rain_at_for_biome(w,&light,head,biome).unwrap()),(v[21]=="true",v[22]=="true"),"{line}");assert_eq!((runtime.motion_blocking_height(w,feet.0,feet.2).unwrap(),runtime.motion_blocking_height(w,head.0,head.2).unwrap()),(n(23)as i32,n(24)as i32),"{line}");counts[1]+=1;},
+ "M"|"E"=>expected.push(v),"R"=>{let(_,_,d)=state.as_ref().unwrap();let mut rng=d.water_effect_random.unwrap();assert_eq!(rng.next_long(),v[2].parse::<i64>().unwrap(),"{line}");counts[4]+=1;},"END"=>assert_eq!(n(1),32),_=>panic!("Unknown source item rain/wall row")}}
+ assert_eq!(counts,[32,376,275,491,32]);assert_eq!(cue_count,8);println!("original_item_rain_wall32_cases376_ticks275_moves491_effects32_rng8_fizz_open_roof_snow_desert_head_wall_exact=true");
+}

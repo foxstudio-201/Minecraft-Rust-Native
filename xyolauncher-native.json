@@ -3944,5 +3944,35 @@
     "limitations": [
       "Scoped ordinary supported dropped item swept volume and ordered water/lava contacts with dry endpoints, clear-above control, double lava removal, exact source RNG, persisted item state and actual reopen. Two original local nonmusic item burn/extinguish SFX process-only output; no broad Java mixer/PCM identity. Actual images show item present/absent and state ledger, not standalone item flame renderer or whole movement parity. Inherited random particle frames accepted only scoped original alpha/palette evidence, no blanket tolerance or matched weather RNG. No standalone world flame, rain, mob, general client or full water parity; ambient animateTick source audit remains separate."
     ]
+  },
+  "sourceItemFlameRain": {
+    "checkpoint": "19.5.12-dev",
+    "verifiedExeSha256": "8DF3223DF333226E70BAB0AB98F3FAECBC88B0ADAD1B67E137EE50C75CDC8231",
+    "nativeTests": 490,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceItemFlameCases": 90,
+    "sourceItemFlameVertices": 720,
+    "sourceItemFlameAssets": 2,
+    "sourceItemFlameFrames": 64,
+    "sourceItemFlameSha256": "8887851B8B6C20F2BB15AAB793D29B591198ABAD05E05115042A584178A6A25E",
+    "sourceItemRainWallCases": 32,
+    "sourceItemRainWallTicks": 376,
+    "sourceItemRainWallMoves": 275,
+    "sourceItemRainWallEffects": 491,
+    "sourceItemRainWallRngRecords": 32,
+    "sourceItemRainWallFizz": 8,
+    "sourceItemRainWallSha256": "D80600F4D67C2D1B2484DDB3A5C384112DDD9AEEE9C89C11E3F32D31F806CD02",
+    "actualSourceAudioProcessOnly": true,
+    "actualRainExtinguishAudioEvents": 1,
+    "sourceRainExtinguishOggSha1": "bd76df5c882dc4b65925a8b25c0e7dbebef9bb2e",
+    "actualFlameRainCaptures": 8,
+    "actualInheritedAndCurrentPhases": 14,
+    "verifiedLosslessExports": 147,
+    "rainPairCausalReviewSha256": "AFBA84A6192EBD0A1588541C8CB9FD4190D3925822B62BDE245071CA0D9C9901",
+    "rainPairCausalReceiptSha256": "34B856538E175B361136A17F20DE14DDCDD7F8307B81225E36814A83B8102C84",
+    "limitations": [
+      "Scoped ordinary dropped item original flame billboard, animation and self-light, rain extinguish and solid-wall controls. Controlled QA-only derivative reproduces eight original captures, matched fog/render age difference only source flame and dirt cube self-light union, no blanket tolerance. One original local nonmusic rain-extinguish cue actual process-only output; no broad Java mixer/PCM identity. Earlier particle differences source-mask scoped, no matched particle RNG. No standalone world flame, full weather/mob/client or full water parity."
+    ]
   }
 }
