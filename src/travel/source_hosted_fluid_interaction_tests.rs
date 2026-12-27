@@ -1,0 +1,47 @@
+use super::*;
+use sha2::{Digest,Sha256};
+const O:Pos=(15,160,8);
+fn raw_file(env:&str,sha:&str)->Option<String>{let path=std::env::var(env).ok()?;let bytes=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&bytes)),sha);Some(String::from_utf8(bytes).unwrap())}
+fn native(raw:u32)->NativeId{let c=crate::source_catalog::installed().unwrap();let st=c.source_block(crate::source_catalog::BLOCK_BASE+raw).unwrap();crate::palette::native_projection(st).unwrap_or(crate::source_catalog::BLOCK_BASE+raw)}
+fn flat()->World{World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![AIR]})}
+fn pose(i:usize)->PlayerPose{match i{0=>PlayerPose::Standing,1=>PlayerPose::Crouching,2=>PlayerPose::Swimming,_=>panic!("pose {i}")}}
+fn vec(v:&[&str],i:usize)->[f64;3]{std::array::from_fn(|j|v[i+j].parse().unwrap())}
+fn close(actual:f64,expected:f64,context:&str){assert!((actual-expected).abs()<=2e-10,"{context}: {actual:.17} != {expected:.17}")}
+fn compare(w:&World,p:[f64;3],velocity:[f64;3],p_pose:PlayerPose,fields:&[&str],base:usize,line:&str)->Immersion{
+ let m=immersion_pose(w,p,velocity,p_pose);let flags=[m.water||m.lava,m.water,m.lava,m.eye_water,m.eye_lava];for(i,a)in flags.into_iter().enumerate(){assert_eq!(a,fields[base+i]=="true","{line}")}
+ close(m.water_height,fields[base+5].parse().unwrap(),line);close(m.lava_height,fields[base+6].parse().unwrap(),line);let after=vec(fields,base+7);for j in 0..3{close(velocity[j]+m.impulse[j],after[j],line)}m
+}
+#[test]
+fn source_actual_hosted_fluid_interaction_when_supplied(){let Some(text)=raw_file("XYO_SOURCE_HOSTED_FLUID_INTERACTION","E0DEC8548C4776DD624F07894DA7A7A20DAFE437ABD0EF1163479815F0E7D022")else{return};let mut current=None::<(usize,World,crate::collision::Bounds)>;let mut counts=[0usize;4];for line in text.lines(){let v=line.split('\t').collect::<Vec<_>>();match v[0]{
+ "H"=>{assert_eq!(vec(&v,1),[0.014,0.0023333333333333335,0.8f32 as f64]);assert_eq!(v[4].parse::<f64>().unwrap(),0.5);},
+ "C"=>{let id:usize=v[1].parse().unwrap();assert_eq!(id,counts[0]);let host:u32=v[2].parse().unwrap();let scene:usize=v[3].parse().unwrap();let p_pose=pose(v[4].parse().unwrap());let pos=vec(&v,6);let velocity=vec(&v,10);let lava=matches!(host,105|107|113);let pure=|lvl:u32|if lava{105+lvl}else{89+lvl};let mut w=flat();for x in -2..=2{for y in -2..=2{for z in -2..=2{let mut raw=if y==-2{1}else{0};if(x,y,z)==(0,0,0){raw=host}if scene==0&&(x,y,z)==(1,0,0){raw=pure(4)}if scene==1&&(x,y,z)==(1,-1,0){raw=pure(0)}if scene==2&&(x,y,z)==(0,1,0){raw=1}if scene==2&&(x,y,z)==(1,0,0){raw=9079}if scene==3&&(x,y,z)==(0,1,0){raw=pure(0)}if scene==4&&(x,y,z)==(1,0,0){raw=if lava{91}else{107}}if raw!=0{w.edits.insert((O.0+x,O.1+y,O.2+z),native(raw));}}}}let b=crate::collision::Bounds::player_pose(pos[0],pos[1],pos[2],p_pose);close(pos[1]+p_pose.eye() as f64,v[9].parse().unwrap(),line);compare(&w,pos,velocity,p_pose,&v,13,line);current=Some((id,w,b));counts[0]+=1;},
+ "B"=>{let(id,_,b)=current.as_ref().unwrap();assert_eq!(*id,v[1].parse::<usize>().unwrap());let lo=vec(&v,2);let hi=vec(&v,5);for j in 0..3{close(b.min[j]+0.001,lo[j],line);close(b.max[j]-0.001,hi[j],line)}counts[1]+=1;},
+ "F"=>{let(id,w,_)=current.as_ref().unwrap();assert_eq!(*id,v[1].parse::<usize>().unwrap());let p=(O.0+v[2].parse::<i32>().unwrap(),O.1+v[3].parse::<i32>().unwrap(),O.2+v[4].parse::<i32>().unwrap());let sample=crate::fluid_render_geometry::entity_fluid_sample(w,p).unwrap();assert_eq!(sample.kind==crate::fluid::FluidKind::Water,v[6]=="minecraft:water","{line}");assert_eq!(sample.body_height.to_bits(),v[7].parse::<f32>().unwrap().to_bits(),"{line}");assert_eq!(sample.camera_height.to_bits(),v[8].parse::<f32>().unwrap().to_bits(),"{line}");let source=vec(&v,9);for j in 0..3{close(sample.current[j],source[j],line)}counts[2]+=1;},
+ "END"=>{assert_eq!(v[1].parse::<usize>().unwrap(),1200);counts[3]+=1},_=>panic!("source row {line}")}}
+ assert_eq!((counts[0],counts[1],counts[3]),(1200,1200,1));assert!(counts[2]>1200);println!("source_hosted_fluid_actual_cases={} bounds={} cell_flow_height_rows={} exact=true",counts[0],counts[1],counts[2]);
+}
+#[test]
+fn source_actual_fluid_transition_when_supplied(){let Some(text)=raw_file("XYO_SOURCE_FLUID_TRANSITION","191BBE603A3B6B3DC5B8C91789A2B4D24BFDE1EAAAE953D2EB906A71C7D7AAA9")else{return};let mut w=flat();let mut case=usize::MAX;let mut velocity=[0.;3];let mut counts=[0usize;3];for line in text.lines(){let v=line.split('\t').collect::<Vec<_>>();match v[0]{
+ "S"=>{let id=v[1].parse().unwrap();if case!=id{w=flat();case=id;counts[0]+=1;}let p=(O.0+v[2].parse::<i32>().unwrap(),O.1+v[3].parse::<i32>().unwrap(),O.2+v[4].parse::<i32>().unwrap());let raw:u32=v[5].parse().unwrap();if raw!=0{w.edits.insert(p,native(raw));}counts[1]+=1;},
+ "T"=>{assert_eq!(case,v[1].parse::<usize>().unwrap());let p_pose=if v[3]=="0"{PlayerPose::Standing}else{PlayerPose::Swimming};let tick:usize=v[5].parse().unwrap();let pos=vec(&v,6);let start=vec(&v,10);if tick==0{velocity=start}else{for j in 0..3{close(velocity[j],start[j],line)}}let m=compare(&w,pos,velocity,p_pose,&v,13,line);for j in 0..3{velocity[j]+=m.impulse[j]};let eye=[pos[0],pos[1]+p_pose.eye() as f64,pos[2]];close(eye[1],v[9].parse().unwrap(),line);let fog=crate::fluid_fog::camera_medium(eye,180.,0.,70.,1280./720.,|q|crate::fluid_render_geometry::camera_cell(&w,(q[0],q[1],q[2])));use crate::fluid_fog::Medium;assert_eq!(fog,match v[23]{"NONE"=>Medium::None,"WATER"=>Medium::Water,"LAVA"=>Medium::Lava,"POWDER_SNOW"=>Medium::PowderSnow,_=>panic!("{line}")},"{line}");counts[2]+=1;},
+ "END"=>assert_eq!(v[1].parse::<usize>().unwrap(),12),_=>panic!("source row {line}")}}
+ assert_eq!(counts,[12,2880,204]);println!("source_fluid_transition12_cases_2880_raw_cells_204_current_eye_camera_samples_exact=true");
+}
+#[test]
+fn original_legacy_fluid_motion_travel_and_air_when_supplied(){
+ for (env,sha,verify) in [
+ ("XYO_SOURCE_LEGACY_FLUID_MOTION","22D0859DEBCEEC4EDEA4B363797BFE3391F1142EE6A52FB234B38106CCDE2F90",verify_immersion as fn(&std::path::Path)->Result<String,String>),
+ ("XYO_SOURCE_LEGACY_FLUID_TRAVEL","A94FA16319DF1F024EDD84B8CA79983AD7A88E9925E7D87BB060BAD57B0098AF",verify_fluid_travel),
+ ("XYO_SOURCE_LEGACY_AIR","FB5EAD5841331D6EAA1D4699A418FAA9E63C3C8FFFA3DF86CC9A8B51A6D5329E",verify_air)]{
+  let Some(_) = raw_file(env,sha)else{return};let path=std::path::PathBuf::from(std::env::var(env).unwrap());let report=verify(&path).unwrap_or_else(|e|panic!("{env}: {e}"));println!("{report}");
+ }
+ println!("original_legacy_fluid_motion_travel_air_source_all_exact=true");
+}
+#[test]
+fn source_actual_item_fluid_interaction_when_supplied(){let Some(text)=raw_file("XYO_SOURCE_ITEM_FLUID_INTERACTION","64B9D83A456819CD1AFAD4FBAB5A8DD8D4588773F6D39B85825AB2940A46EE39")else{return};let mut current=None::<(usize,World)>;let mut counts=[0usize;4];let mut source_boundary=0;for line in text.lines(){let v=line.split('\t').collect::<Vec<_>>();match v[0]{
+ "C"=>{let id:usize=v[1].parse().unwrap();assert_eq!(id,counts[0]);let host:u32=v[2].parse().unwrap();let scene:usize=v[3].parse().unwrap();let lava=matches!(host,105|107|113);let pure=|lvl:u32|if lava{105+lvl}else{89+lvl};let mut w=flat();for x in -2..=2{for y in -2..=2{for z in -2..=2{let mut raw=if y==-2{1}else{0};if(x,y,z)==(0,0,0){raw=host}if scene==0&&(x,y,z)==(1,0,0){raw=pure(4)}if scene==1&&(x,y,z)==(1,-1,0){raw=pure(0)}if scene==2&&(x,y,z)==(0,1,0){raw=1}if scene==2&&(x,y,z)==(1,0,0){raw=9079}if scene==3&&(x,y,z)==(0,1,0){raw=pure(0)}if scene>=4&&(x,y,z)==(1,0,0){raw=if lava{91}else{107}}if scene==5&&(x,y,z)==(1,0,1){raw=if lava{94}else{110}}if raw!=0{w.edits.insert((O.0+x,O.1+y,O.2+z),native(raw));}}}}current=Some((id,w));counts[0]+=1;},
+ "I"=>{let(id,w)=current.as_ref().unwrap();assert_eq!(*id,v[1].parse::<usize>().unwrap());let pos=vec(&v,2);let velocity=vec(&v,6);let mut body=crate::drops::spawn_block(O,ItemStack::new(APPLE,1),0,2641).body;body.pos=pos;body.velocity=velocity;let b=body.bounds();close(pos[1]+0.2125f32 as f64,v[5].parse().unwrap(),line);let m=body.immersion(w);let flags=[m.water||m.lava,m.water,m.lava,m.eye_water,m.eye_lava];for(i,a)in flags.into_iter().enumerate(){assert_eq!(a,v[9+i]=="true","{line}")}close(m.water_height,v[14].parse().unwrap(),line);close(m.lava_height,v[15].parse().unwrap(),line);let after=vec(&v,16);let lo=vec(&v,19);let hi=vec(&v,22);for j in 0..3{close(velocity[j]+m.impulse[j],after[j],line);close(b.min[j]+0.001,lo[j],line);close(b.max[j]-0.001,hi[j],line)}counts[1]+=1;},
+ "F"=>{let(id,w)=current.as_ref().unwrap();assert_eq!(*id,v[1].parse::<usize>().unwrap());let p=(O.0+v[2].parse::<i32>().unwrap(),O.1+v[3].parse::<i32>().unwrap(),O.2+v[4].parse::<i32>().unwrap());let s=crate::fluid_render_geometry::entity_fluid_sample(w,p).unwrap();assert_eq!(s.kind==crate::fluid::FluidKind::Water,v[6]=="minecraft:water");assert_eq!(s.body_height.to_bits(),v[7].parse::<f32>().unwrap().to_bits());assert_eq!(s.camera_height.to_bits(),v[8].parse::<f32>().unwrap().to_bits());let flow=vec(&v,9);for j in 0..3{close(s.current[j],flow[j],line)}counts[2]+=1;},
+ "END"=>{assert_eq!(v[1].parse::<usize>().unwrap(),960);counts[3]+=1;},"L"|"A"|"M"|"P"=>source_boundary+=1,_=>panic!("{line}")}}
+ assert_eq!((counts[0],counts[1],counts[3],source_boundary),(960,960,1,6));assert!(counts[2]>960);println!("source_item_actual_fluid_cases={} geometry={} source_cell_flows={} exact=true actual_missing_full_boundary_separate_normal_gate=true",counts[0],counts[1],counts[2]);
+}

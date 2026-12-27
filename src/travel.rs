@@ -173,7 +173,7 @@ fn ground_jump(state: &mut Travel, yaw: f32, sprint: bool) {
         state.velocity[2] += c * 0.2;
     }
 }
-/// EntityFluidInteraction's 26.4.1 source body/eye contact and current impulse for pure water/lava and oak slabs.
+/// EntityFluidInteraction original source body/eye contact and current, including supported waterlogged hosts.
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Immersion {
     pub water: bool,
@@ -183,32 +183,6 @@ pub struct Immersion {
     pub water_height: f64,
     pub lava_height: f64,
     pub impulse: [f64; 3],
-}
-fn motion_cell(b: NativeId) -> crate::fluid::Cell {
-    use crate::fluid::Cell;
-    if let Some((k, l)) = contained_fluid(b) {
-        Cell::Fluid(k, l)
-    } else if b == AIR || plant(b) {
-        Cell::Air
-    } else {
-        Cell::Solid
-    }
-}
-fn flow(w: &World, x: i32, y: i32, z: i32) -> [f64; 3] {
-    let mut cells = [crate::fluid::Cell::Air; 27];
-    let mut shapes = [0u8; 27];
-    let mut i = 0;
-    for dy in -1..=1 {
-        for dz in -1..=1 {
-            for dx in -1..=1 {
-                let b = w.get(x + dx, y + dy, z + dz);
-                cells[i] = motion_cell(b);
-                shapes[i] = slab_shape(b);
-                i += 1;
-            }
-        }
-    }
-    crate::fluid::flow_vector_shaped(cells, shapes)
 }
 pub fn immersion(w: &World, pos: [f64; 3], velocity: [f64; 3]) -> Immersion {
     immersion_pose(w, pos, velocity, PlayerPose::Standing)
@@ -228,6 +202,9 @@ pub fn immersion_bounds(
     use crate::fluid::FluidKind;
     let min = b.min.map(|v| (v + 0.001).floor() as i32);
     let max = b.max.map(|v| (v - 0.001).ceil() as i32 - 1);
+    // Original hasFluidAndLoaded checks all horizontal expanded section bounds
+    // before reading any cell. Normal must never generate a missing neighbor.
+    if w.has_source_terrain(){for cz in (min[2]-1).div_euclid(16)..=(max[2]+1).div_euclid(16){for cx in (min[0]-1).div_euclid(16)..=(max[0]+1).div_euclid(16){if !w.chunks.contains_key(&(cx,cz)){return Immersion::default()}}}}
     let mut h = [0f64; 2];
     let mut eye = [false; 2];
     let mut seen = [false; 2];
@@ -237,40 +214,23 @@ pub fn immersion_bounds(
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
-                let b = w.get(x, y, z);
-                let Some((k, l)) = contained_fluid(b) else {
-                    continue;
-                };
+                let Some(sample) = crate::fluid_render_geometry::entity_fluid_sample(w,(x,y,z)) else {continue};
+                let k=sample.kind;
                 let i = if k == FluidKind::Water { 0 } else { 1 };
-                let above = w.get(x, y + 1, z);
-                let raw = if contained_fluid(above).is_some_and(|(ak, _)| ak == k) {
-                    1.
-                } else {
-                    crate::fluid::own_height(l) as f64
-                };
+                let raw=sample.body_height as f64;
                 let surface = y as f64 + raw;
-                if surface < pos[1] + 0.001 {
+                if surface < b.min[1] + 0.001 {
                     continue;
                 }
                 seen[i] = true;
-                h[i] = h[i].max(surface - pos[1]);
+                h[i] = h[i].max(surface - b.min[1]);
                 if x == pos[0].floor() as i32 && z == pos[2].floor() as i32 && eye_y >= y as f64 {
-                    let camera_height = if l == 0
-                        && (slab_shape(above) == 1
-                            || slab_shape(above) == 0
-                                && above != AIR
-                                && contained_fluid(above).is_none()
-                                && !plant(above))
-                    {
-                        1.
-                    } else {
-                        raw
-                    };
+                    let camera_height=sample.camera_height as f64;
                     if eye_y <= y as f64 + camera_height {
                         eye[i] = true;
                     }
                 }
-                let current = flow(w, x, y, z);
+                let current = sample.current;
                 for j in 0..3 {
                     sum[i][j] += current[j] * if h[i] < 0.4 { h[i] } else { 1. };
                 }
@@ -1498,3 +1458,6 @@ pub fn verify_food_stack(path: &Path) -> Result<String, String> {
 
 use crate::world::NativeId;
 
+
+#[cfg(test)]
+mod source_hosted_fluid_interaction_tests;

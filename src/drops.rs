@@ -29,6 +29,10 @@ impl DropBody {
             max: [x + 0.125, y + 0.25, z + 0.125],
         }
     }
+    /// Original ItemEntity eye height is 0.2125f32 (body width/height .25).
+    pub fn immersion(&self,w:&World)->crate::travel::Immersion{
+        crate::travel::immersion_bounds(w,self.pos,self.velocity,self.bounds(),0.2125f32 as f64,true)
+    }
     // Exact dry full-block source fixture; liquids and arbitrary block interactions are not enabled here.
     pub fn dry_tick(&mut self, shapes: &[Bounds], friction: f32) {
         let old=self.pos[1];if self.motion_tick(shapes, friction, None,None){self.finish_fall(old,false,false,1.);}else if let Some(start)=self.last_motion_start{self.finish_fall(start[1],false,false,1.);}
@@ -118,7 +122,7 @@ impl DropBody {
     }
     pub fn fluid_tick(&mut self, w: &World) -> crate::travel::Immersion {
         let info =
-            crate::travel::immersion_bounds(w, self.pos, self.velocity, self.bounds(), 0.125, true);
+            self.immersion(w);
         for i in 0..3 {
             self.velocity[i] += info.impulse[i]
         }
@@ -151,7 +155,7 @@ impl DropBody {
         let last=if effects{Some((old,old_bounds))}else{self.last_motion_start.map(|start|(start,Bounds{min:[start[0]-0.125,start[1],start[2]-0.125],max:[start[0]+0.125,start[1]+0.25,start[2]+0.125]}))};
         if !self.no_physics{if let Some((start,bounds))=last{let (powder,water,reset)=source_inside_contacts(w,bounds,start,self.pos,old_fall,self.last_motion_z_first,self.last_motion_axis_dependent);let factor=if water||info.water{0.}else if info.lava{0.5}else{1.};self.finish_fall(start[1],powder,reset,factor);}}
         let info =
-            crate::travel::immersion_bounds(w, self.pos, self.velocity, self.bounds(), 0.125, true);
+            self.immersion(w);
         for i in 0..3 {
             self.velocity[i] += info.impulse[i]
         }
@@ -246,14 +250,7 @@ impl DropEntity {
     /// after movement ignites 300 ticks and deals 4 damage. Water extinguishes
     /// surviving items. Only supported current items (none is fireproof) use this live.
     pub fn life_tick(&mut self, w: &World, fireproof: bool) {
-        let old = crate::travel::immersion_bounds(
-            w,
-            self.body.pos,
-            self.body.velocity,
-            self.body.bounds(),
-            0.125,
-            true,
-        );
+        let old = self.body.immersion(w);
         if self.fire_ticks > 0 {
             if fireproof {
                 self.fire_ticks = 0;

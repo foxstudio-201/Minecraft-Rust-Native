@@ -3803,5 +3803,29 @@
     "limitations": [
       "Real Native streaming unload/reentry, parked relative pending delays and original serializer/tick container source cases. Actual Normal diagnostic source targets W/L/O fully visible; remote active B callback verified in source ledger, partial visual only. No whole source async ChunkMap ticket/cache/region IO or never-loaded mutation claim; supported entity current/immersion/lava damage/fire/drowning follow separately."
     ]
+  },
+  "sourceFluidEntityInteraction": {
+    "checkpoint": "19.5.7-dev",
+    "verifiedExeSha256": "4464426C16A2FF4235CA0DB50624185BA65685E59E8F066F9C3182DE9D6719EC",
+    "nativeTests": 472,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourcePlayerHostedCases": 1200,
+    "sourcePlayerCellFlowRows": 2160,
+    "sourceItemHostedCases": 960,
+    "sourceItemCellFlowRows": 1920,
+    "sourceSequentialSamples": 204,
+    "sourceLegacyMotionCases": 1024,
+    "sourceLegacyTravelTicks": 400,
+    "sourceLegacyAirCases": 321,
+    "sourceLegacyHudBubbleCases": 642,
+    "sourceHostedSha256": "E0DEC8548C4776DD624F07894DA7A7A20DAFE437ABD0EF1163479815F0E7D022",
+    "sourceTransitionSha256": "191BBE603A3B6B3DC5B8C91789A2B4D24BFDE1EAAAE953D2EB906A71C7D7AAA9",
+    "sourceItemSha256": "64B9D83A456819CD1AFAD4FBAB5A8DD8D4588773F6D39B85825AB2940A46EE39",
+    "actualEntityCaptures": 8,
+    "actualEntityLedgerSha256": "C4EF524E9BC763475B7B11B621FA6F132D71B3C3AE74D5BBEB0153696D3BD48F",
+    "limitations": [
+      "Supported player and item source fluid sensor/current/loaded-boundary, camera medium and eye distinct, real Native controlled diagnostic source positions and zero-input motion. Actual submerged/reopened matched phase exact. Item movement source ledger only, partial visual. No full original integrated Java movement, Survival lava/fire/drowning or all entities claim."
+    ]
   }
 }

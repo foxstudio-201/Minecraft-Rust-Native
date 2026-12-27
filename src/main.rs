@@ -1431,6 +1431,10 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             source_fluid_pack_gpu_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("water-pack-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_ENTITY_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            source_fluid_entity_actual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fluid-entity-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_FLUID_UNLOAD_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
             source_fluid_unload_actual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("fluid-unload-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
@@ -9559,6 +9563,7 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
                             &mut w,
                             &p,
                             &render_player,
+                            [interp[0],interp[1]+render_player.camera_eye_override.unwrap_or(render_player.pose.eye()) as f64,interp[2]],
                             env_source.as_ref().ok_or("Missing source environment")?,
                             sky_source.as_ref().ok_or("Missing source sky")?,
                             moon_source.as_ref().ok_or("Missing source moon")?,
@@ -10449,7 +10454,7 @@ impl LiveEnvironment {
         moon: &stars::MoonTimeline,
         partial: f32,
     ) -> Result<(), String> {
-        self.refresh_camera_at(renderer, w, p, p, env, sky, moon, partial, 1.)
+        self.refresh_camera_at(renderer, w, p, p, p.death_camera_eye(1.), env, sky, moon, partial, 1.)
     }
     fn refresh_camera_at(
         &mut self,
@@ -10457,6 +10462,7 @@ impl LiveEnvironment {
         w: &mut World,
         p: &Player,
         camera: &Player,
+        source_camera_eye: [f64;3],
         env: &environment::Environment,
         sky: &environment::SkyEnvironment,
         moon: &stars::MoonTimeline,
@@ -10549,13 +10555,15 @@ impl LiveEnvironment {
         visual.sky = colors.sky;
         visual.fog = colors.fog;
         renderer.set_proof_sky(Some(visual), moon.phase(t), rain);
+        // Original camera medium uses the interpolated double position before
+        // the source float surface addition; preserve this separate from GL's f32 camera.
         let eye = camera.eye();
-        let cell = eye.map(|v| v.floor() as i32);
+        let cell = source_camera_eye.map(|v| v.floor() as i32);
         use fluid_fog::Medium;
-        let medium=fluid_fog::camera_medium(eye.map(f64::from),camera.yaw,camera.pitch,renderer.fov as f32,renderer.camera_aspect(),|q|crate::fluid_render_geometry::camera_cell(w,(q[0],q[1],q[2])));
+        let medium=fluid_fog::camera_medium(source_camera_eye,camera.yaw,camera.pitch,renderer.fov as f32,renderer.camera_aspect(),|q|crate::fluid_render_geometry::camera_cell(w,(q[0],q[1],q[2])));
         renderer.set_camera_medium(medium);
         let water_overlay=if p.eye_water{
-            let local=p.eye().map(|v|v.floor()as i32);let(b,s)=renderer.proof_levels((local[0],local[1],local[2])).ok_or("Source water overlay light volume")?;
+            let local=p.death_camera_eye(1.).map(|v|v.floor()as i32);let(b,s)=renderer.proof_levels((local[0],local[1],local[2])).ok_or("Source water overlay light volume")?;
             let dark=environment::installed_gameplay_sky()?.darken(0,t,r,t_h)?;
             Some(fluid_fog::water_screen_overlay(b.max(s.saturating_sub(dark)),0.,p.yaw+180.,-p.pitch))
         }else{None};renderer.set_water_overlay(water_overlay);
@@ -21169,3 +21177,44 @@ unsafe fn source_fluid_unload_actual_proof(cfg:&Launch,renderer:&mut Renderer,di
    if(label=="always"&&gt==105)||(label=="inactive"&&gt==110)||(unloaded&&(gt==110||gt==113)){shoot(&format!("{label}-after-{gt}"),&mut w,&p,&mut live,renderer)?;frames+=1;}
   }
  }assert_eq!(frames,6);ledger+="S\tall three source conditions exact current-time shared dispatch\tNormal diagnostic only\tno new controlled deferrals\n";fs::write(dir.join("actual-fluid-unload-source-ledger.tsv"),ledger).map_err(|e|e.to_string())?;Ok(())}}
+// Real source postprocessing for BOTH renderer stream centers must finish
+// before the diagnostic raw fixture is written. Raw load_chunk alone is insufficient.
+fn source_entity_prestream(w:&mut World)->Result<String,String>{
+ use std::collections::BTreeSet;
+ let summary=|w:&World|(w.chunks.len(),w.source_post_processed_count(),w.water_queue.pending.len(),w.lava_queue.pending.len(),w.water_deferred);
+ let before=summary(w);w.stream(15.5,8.5,3);if let Some(e)=w.source_error(){return Err(e)};let center0=summary(w);
+ w.stream(16.5,8.5,3);if let Some(e)=w.source_error(){return Err(e)};let center1=summary(w);
+ let expected=(-3..=4).flat_map(|x|(-3..=3).map(move|z|(x,z))).collect::<BTreeSet<_>>();assert_eq!(w.chunks.keys().copied().collect::<BTreeSet<_>>(),expected);
+ let mut report=format!("PRESTREAM\tbefore={before:?}\tcenter0={center0:?}\tcenter1={center1:?}\n");for (kind,queue)in [("water",&w.water_queue.pending),("lava",&w.lava_queue.pending)]{for (&(due,seq),&p)in queue{assert!(!(12..=19).contains(&p.0)||!(157..=162).contains(&p.1)||!(6..=10).contains(&p.2),"Natural preload queue enters controlled entity cells {p:?}");report+=&format!("PRESTREAM_QUEUE\t{kind}\t{due}\t{seq}\t{},{},{}\n",p.0,p.1,p.2);}}Ok(report)
+}
+#[test]
+fn source_entity_real_stream_prestage_before_control_when_supplied(){
+ use sha2::{Digest,Sha256};use std::collections::{BTreeMap,BTreeSet};let Ok(path)=std::env::var("XYO_SOURCE_FLUID_TRANSITION")else{return};let bytes=fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&bytes)),"191BBE603A3B6B3DC5B8C91789A2B4D24BFDE1EAAAE953D2EB906A71C7D7AAA9");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let table=std::path::PathBuf::from(std::env::var("XYO_ENTITY_STREAM_BIOME_DIR").unwrap());let mut w=World::new_source(worldgen::SourceTerrain::open(&jar,None,&table,0).unwrap().enable_latest().unwrap());print!("{}",source_entity_prestream(&mut w).unwrap());let cat=source_catalog::installed().unwrap();let mut fixture=BTreeMap::new();for line in std::str::from_utf8(&bytes).unwrap().lines(){let r=line.split('\t').collect::<Vec<_>>();if r[0]=="S"&&r[1]=="0"{fixture.insert((15+r[2].parse::<i32>().unwrap(),160+r[3].parse::<i32>().unwrap(),8+r[4].parse::<i32>().unwrap()),r[5].parse::<u32>().unwrap());}}assert_eq!(fixture.len(),240);w.water_running=false;for(&p,_)in &fixture{w.set(p,AIR);}for(&p,&raw)in &fixture{if raw!=0{let b=palette::native_projection(cat.source_block(source_catalog::BLOCK_BASE+raw).unwrap()).unwrap();w.set(p,b);}}let snapshot=|w:&World|(w.chunks.keys().copied().collect::<BTreeSet<_>>(),w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick,w.water_deferred,w.source_post_processed_count(),fixture.keys().map(|&p|cat.source_block_id(&palette::effective_state(w,p,w.get(p.0,p.1,p.2))).unwrap()-source_catalog::BLOCK_BASE).collect::<Vec<_>>());let base=snapshot(&w);assert_eq!(base.6,fixture.values().copied().collect::<Vec<_>>());for x in [15.5,18.31,15.5,16.5]{w.stream(x,8.5,3);assert_eq!(snapshot(&w),base,"Source stream after controlled fixture x{x}");}println!("source_entity_real_stream_two_centers_56_chunks_240_cells_4_renderer_stream_replays_queue_and_deferred_exact=true");
+}
+// Exact source controlled entity sensor sequence, actual renderer and Native travel.
+// The source positions are deliberate diagnostic samples, not a naturally driven Java trajectory.
+unsafe fn source_fluid_entity_actual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use sha2::{Digest,Sha256};use std::collections::{BTreeMap,BTreeSet};use fluid_fog::Medium;
+ let source=fs::read(std::env::var("XYO_SOURCE_FLUID_TRANSITION").map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&source)),"191BBE603A3B6B3DC5B8C91789A2B4D24BFDE1EAAAE953D2EB906A71C7D7AAA9");let text=std::str::from_utf8(&source).map_err(|e|e.to_string())?;let cat=source_catalog::installed()?;
+ let native=|raw:u32|palette::native_projection(cat.source_block(source_catalog::BLOCK_BASE+raw).unwrap()).unwrap();let raw=|w:&World,p:Pos|cat.source_block_id(&palette::effective_state(w,p,w.get(p.0,p.1,p.2))).unwrap()-source_catalog::BLOCK_BASE;
+ let f=|r:&[&str],i:usize|r[i].parse::<f64>().unwrap();let v=|r:&[&str],i:usize|[f(r,i),f(r,i+1),f(r,i+2)];let exact=|a:f64,b:f64|assert!((a-b).abs()<=2e-10,"source entity number {a:.17} != {b:.17}");
+ let mut frames=0;let mut ledger=String::new();renderer.set_source_visual_options(true,0.5);renderer.set_improved_transparency(false);renderer.set_qa_fluid_frame(Some(0));
+ // Real loaded-neighbor guard. Source hasFluidAndLoaded rejects missing FULL chunk
+ // before touching a source fluid cell; verify no generation or queue modification.
+ let item_source=fs::read(std::env::var("XYO_SOURCE_ITEM_FLUID_INTERACTION").map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;assert_eq!(format!("{:X}",Sha256::digest(&item_source)),"64B9D83A456819CD1AFAD4FBAB5A8DD8D4588773F6D39B85825AB2940A46EE39");let boundary_rows=std::str::from_utf8(&item_source).map_err(|e|e.to_string())?.lines().filter(|line|line.starts_with("M\t")).map(|line|line.split('\t').collect::<Vec<_>>()).collect::<Vec<_>>();assert_eq!(boundary_rows.len(),2);
+ let mut boundary=new_normal_world(cfg,0)?;boundary.load_chunk((0,0));assert!(boundary.chunks.contains_key(&(0,0))&&!boundary.chunks.contains_key(&(-1,0)));boundary.set((0,160,8),WATER_START);let mut body=crate::drops::spawn_block((0,160,8),ItemStack::new(APPLE,1),0,2641).body;body.pos=[0.5,160.02,8.5];body.velocity=[0.;3];let keys=boundary.chunks.keys().copied().collect::<BTreeSet<_>>();let generation_digest=boundary.client_generation_digest();let queues=(boundary.water_queue.pending.clone(),boundary.lava_queue.pending.clone(),boundary.water_deferred);for i in 0..2{if i==1{boundary.load_chunk((-1,0));}let m=body.immersion(&boundary);let r=&boundary_rows[i];assert_eq!([m.water||m.lava,m.water,m.lava,m.eye_water,m.eye_lava],std::array::from_fn(|j|r[9+j]=="true"));exact(m.water_height,f(r,14));exact(m.lava_height,f(r,15));for j in 0..3{exact(m.impulse[j],f(r,16+j));}if i==0{assert_eq!(boundary.chunks.keys().copied().collect::<BTreeSet<_>>(),keys);assert_eq!(boundary.client_generation_digest(),generation_digest);assert_eq!((boundary.water_queue.pending.clone(),boundary.lava_queue.pending.clone(),boundary.water_deferred),queues);}}
+ ledger+="B\tactual_item_missing_west_FULL_dry=true\tno_generation_no_queue_mutation=true\tloaded_west_source_body_eye_height_exact=true\n";drop(boundary);
+ let mut rows=Vec::new();for line in text.lines(){let row=line.split('\t').collect::<Vec<_>>();if row[0]!="END"{rows.push(row)}}
+ let shoot=|label:&str,w:&mut World,p:&Player,live:&mut LiveEnvironment,renderer:&mut Renderer,expected:Medium,eye_wet:bool|->Result<(),String>{let keys=w.chunks.keys().copied().collect::<BTreeSet<_>>();let queues=(w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick,w.water_deferred);live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);assert_eq!(renderer.camera_medium(),expected,"Actual source medium {label}");assert_eq!(renderer.water_overlay().is_some(),eye_wet,"Actual registered player eye overlay {label}");assert_eq!(w.chunks.keys().copied().collect::<BTreeSet<_>>(),keys);assert_eq!((w.water_queue.pending.clone(),w.lava_queue.pending.clone(),w.water_tick,w.water_deferred),queues);renderer.draw_without_hud(w,p,1280,720);renderer.draw_hud(p,1280,720);assert_eq!(renderer.qa_actual_fluid_frame(),Some(0));Renderer::capture(&dir.join(format!("native-fluid-entity-{label}.bmp")),1280,720).map_err(|e|e.to_string())?;Ok(())};
+ let mut n=0usize;let mut state_cells=0usize;for scene in 0..3{let mut w=new_normal_world(cfg,0)?;ledger+=&source_entity_prestream(&mut w)?;w.clock.total=6000;w.water_running=false;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+ let first=scene*4;let mut fixture=BTreeMap::new();for r in rows.iter().filter(|r|r[0]=="S"&&r[1].parse::<usize>().unwrap()==first){let p=(15+r[2].parse::<i32>().unwrap(),160+r[3].parse::<i32>().unwrap(),8+r[4].parse::<i32>().unwrap());fixture.insert(p,r[5].parse::<u32>().unwrap());}assert_eq!(fixture.len(),240);
+ for(&p,_)in &fixture{w.set(p,AIR);}for(&p,&id)in &fixture{if(id!=0){w.set(p,native(id));}}for(&p,&id)in &fixture{assert_eq!(raw(&w,p),id,"Actual source sensor fixture {p:?}");}state_cells+=fixture.len();let frozen=fixture.clone();
+ for case in first..first+4{let mut p=w.spawn();p.health=20.;p.yaw=180.;p.pitch=0.;p.camera_eye_override=None;p.grounded=false;let mut velocity=[0.;3];for r in rows.iter().filter(|r|r[0]=="T"&&r[1].parse::<usize>().unwrap()==case){let tick=r[5].parse::<usize>().unwrap();p.pose=if r[3]=="0"{PlayerPose::Standing}else{PlayerPose::Swimming};let pos=v(r,6);let before=v(r,10);if tick==0{velocity=before}else{for i in 0..3{exact(velocity[i],before[i]);}}p.x=pos[0]as f32;p.y=pos[1]as f32;p.z=pos[2]as f32;p.motion_position=Some(pos);p.motion_velocity=Some(velocity);let m=travel::immersion_pose(&w,p.physical_position(),velocity,p.pose);assert_eq!([m.water||m.lava,m.water,m.lava,m.eye_water,m.eye_lava],std::array::from_fn(|i|r[13+i]=="true"));exact(m.water_height,f(r,18));exact(m.lava_height,f(r,19));for i in 0..3{velocity[i]+=m.impulse[i];exact(velocity[i],f(r,20+i));}p.motion_velocity=Some(velocity);p.eye_water=m.eye_water;let eye=p.death_camera_eye(1.);exact(eye[1],f(r,9));let medium=match r[23]{"NONE"=>Medium::None,"WATER"=>Medium::Water,"LAVA"=>Medium::Lava,_=>panic!("Original medium")};assert_eq!(fluid_fog::camera_medium(eye,p.yaw,p.pitch,70.,1280./720.,|q|crate::fluid_render_geometry::camera_cell(&w,(q[0],q[1],q[2]))),medium);ledger+=&format!("T\t{case}\t{tick}\tbody={}\teye={}\tmedium={:?}\theight={}\tv={:?}\n",m.water,m.eye_water,medium,m.water_height,velocity);n+=1;
+ let label=match(case,tick){(0,2)=>Some("body-entry-eye-dry"),(0,6)=>Some("exact-eye-boundary-fog-none"),(0,8)=>Some("fully-eye-submerged"),(0,15)=>Some("body-exit"),(8,13)=>Some("wet-slab-body-contact"),_=>None};if let Some(label)=label{shoot(label,&mut w,&p,&mut live,renderer,medium,m.eye_water)?;frames+=1;}
+ if case==0&&tick==8{let save=dir.join("actual-underwater-entity-motion.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let saved=fs::read(&save).map_err(|e|e.to_string())?;let(mut reopened,mut rp)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;ledger+=&source_entity_prestream(&mut reopened)?;let restored_pos=rp.physical_position();for i in 0..3{exact(restored_pos[i],pos[i]);}let rv=rp.motion_velocity.unwrap();for i in 0..3{exact(rv[i],velocity[i]);}let rm=travel::immersion_pose(&reopened,restored_pos,rv,rp.pose);assert!(rm.water&&rm.eye_water);exact(rm.water_height,m.water_height);rp.eye_water=rm.eye_water;let mut reopened_live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);shoot("fully-eye-submerged-reopened",&mut reopened,&rp,&mut reopened_live,renderer,Medium::Water,true)?;frames+=1;assert_eq!(fs::read(&save).unwrap(),saved);ledger+="S\tactual_underwater_save_reopen_position_motion_pose_and_body_eye_exact=true\n";}
+ }}
+ for(&p,&id)in &frozen{assert_eq!(raw(&w,p),id);}if scene==0{let mut p=w.spawn();let pos=[15.5,160.2,8.5];p.x=pos[0]as f32;p.y=pos[1]as f32;p.z=pos[2]as f32;p.motion_position=Some(pos);p.motion_velocity=Some([0.;3]);p.pose=PlayerPose::Standing;p.yaw=180.;p.pitch=-30.;p.grounded=false;p.camera_eye_override=None;for t in 0..4{let before=p.physical_position();let start=p.motion_velocity.unwrap();let m=travel::immersion_pose(&w,before,start,p.pose);assert!(m.water&&m.impulse[0]>0.);w.travel_tick_controls_with_regen(&mut p,0.,0.,false,false,false,true,false);let after=p.physical_position();assert!(after[0]>before[0],"Actual zero-input fluid current must move player east");ledger+=&format!("M\t{t}\tbefore={before:?}\tafter={after:?}\tcurrent={:?}\tvelocity={:?}\n",m.impulse,p.motion_velocity);}
+ let expected=fluid_fog::camera_medium(p.death_camera_eye(1.),p.yaw,p.pitch,70.,1280./720.,|q|crate::fluid_render_geometry::camera_cell(&w,(q[0],q[1],q[2])));shoot("actual-zero-input-current-motion",&mut w,&p,&mut live,renderer,expected,p.eye_water)?;frames+=1;
+ w.spawn_drop((15,160,8),ItemStack::new(APPLE,1));assert_eq!(w.drops.len(),1);w.drops[0].body.pos=[15.5,160.02,8.5];w.drops[0].body.velocity=[0.;3];w.drops[0].body.delay=10;let mut observer=w.spawn();observer.x=14.2;observer.y=161.1;observer.z=8.5;observer.motion_position=None;observer.motion_velocity=None;observer.yaw=90.;observer.pitch=-25.;observer.eye_water=false;observer.pose=PlayerPose::Standing;for tick in 0..4{let before=w.drops[0].body.pos;let sample=w.drops[0].body.immersion(&w);assert!(sample.water&&sample.impulse[0]>0.);w.tick_drops(&mut observer);assert_eq!(w.drops.len(),1);let after=w.drops[0].body.pos;assert!(after[0]>before[0]);ledger+=&format!("I\t{tick}\tbefore={before:?}\tafter={after:?}\tcurrent={:?}\n",sample.impulse);}shoot("actual-item-current-motion",&mut w,&observer,&mut live,renderer,Medium::None,false)?;frames+=1;}
+ }
+ assert_eq!((n,state_cells,frames),(204,720,8));ledger+="S\tactual_normal_source_204_samples_720_states_exact=true\tactual_zero_input_motion4=true\tactual_item_motion4=true\tframes=8\tcontrolled_sensor_positions_not_java_integrated_trajectory=true\n";fs::write(dir.join("actual-fluid-entity-source-ledger.tsv"),ledger).map_err(|e|e.to_string())?;Ok(())}}

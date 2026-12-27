@@ -96,6 +96,19 @@ fn faces(s:[&Profile;27],k:FluidKind)->Vec<SurfaceFace>{
     }
     out
 }
+/// Original FluidState body/camera heights and FlowingFluid current, from the same
+/// installed source registry used for terrain materials. Gameplay normal-world
+/// queries only read loaded cells; flat source diagnostics are finite pure fixtures.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct EntityFluidSample {pub kind:FluidKind,pub body_height:f32,pub camera_height:f32,pub current:[f64;3]}
+pub(crate) fn entity_fluid_sample(w:&World,p:Pos)->Option<EntityFluidSample>{
+    let profiles=installed();let state=|q:Pos|profiles.native(w,q,w.client_render_get(q.0,q.1,q.2));
+    let center=state(p);let kind=center.fluid?;let above=state((p.0,p.1+1,p.2));
+    let body_height=if above.fluid==Some(kind){1.}else{center.height};
+    let camera_height=crate::fluid_fog::fluid_height(fog_cell(center,false),fog_cell(above,false));
+    let mut cells=[profiles.raw(0);27];let mut i=0;for dy in -1..=1{for dz in -1..=1{for dx in -1..=1{cells[i]=state((p.0+dx,p.1+dy,p.2+dz));i+=1;}}}
+    Some(EntityFluidSample{kind,body_height,camera_height,current:flow(cells,kind)})
+}
 pub fn world_faces(w:&World,p:Pos,k:FluidKind)->Vec<(SurfaceFace,usize,[[f32;2];4])>{let profiles=installed();let mut s=[profiles.raw(0);27];let mut i=0;for dy in -1..=1{for dz in -1..=1{for dx in -1..=1{let q=(p.0+dx,p.1+dy,p.2+dz);s[i]=profiles.native(w,q,w.client_render_get(q.0,q.1,q.2));i+=1;}}}assert_eq!(s[13].fluid,Some(k),"Native fluid/source state mismatch {p:?}");let angle=flow(s,k);faces(s,k).into_iter().map(|f|{let(tex,uv)=crate::fluid::face_texture(&f,k,angle);(f,tex,uv)}).collect()}
 /// Camera medium queries source loaded-state fluid and original bottom-face sturdiness.
 fn fog_cell(f:&Profile,powder:bool)->crate::fluid_fog::FogCell{
