@@ -6,6 +6,9 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 pub const DEFAULT_MAX_SNOW: u8 = 1;
+/// Java compares the float getRainLevel(1f) widened to double against 0.2d.
+pub fn source_raining(rain:f32)->bool{(rain as f64)>0.2f64}
+pub fn source_rain_at(raining:bool,can_see_sky:bool,motion_height:i32,y:i32,precip:Precipitation)->bool{raining&&can_see_sky&&motion_height<=y&&precip==Precipitation::Rain}
 pub fn should_freeze(
     temp: f32,
     inside: bool,
@@ -154,6 +157,25 @@ impl Runtime {
             .properties
             .get("waterlogged")
             .is_some_and(|s| s == "true")
+    }
+    /// Original Level.isRainingAt: actual rain level, sky light, MOTION_BLOCKING
+    /// height and block-position biome precipitation are separate predicates.
+    pub fn motion_blocking_height(&self,w:&World,x:i32,z:i32)->Result<i32,String>{
+        for y in (w.min_y()..w.max_y()).rev(){let p=(x,y,z);let b=w.get(x,y,z);let motion=if crate::wet_fence_stairs::is_fence(b)||stair_state(b).is_some(){self.motion.get(&Self::state(w,p))}else{self.motion_native.get(&b)};if *motion.ok_or_else(||format!("Missing source motion at {p:?}"))?{return Ok(y+1)}}Ok(w.min_y())
+    }
+    pub fn rain_at(&self,w:&World,light:&crate::lightblocks::LocalBlockLight,p:Pos)->Result<bool,String>{
+        if !source_raining(w.weather.rain){return Ok(false)}
+        // Actual source uses the block-position biome resolver, and reads sky
+        // without generating missing runtime chunks. Native default Flat has
+        // the declared plains biome, but no unsupported custom Flat biome.
+        let name=w.visual_biome(p.0,p.1,p.2).or_else(||w.flat.as_ref().map(|_|"minecraft:plains".to_owned()));let Some(name)=name else{return Ok(false)};
+        self.rain_at_for_biome(w,light,p,&name)
+    }
+    pub(crate) fn rain_at_for_biome(&self,w:&World,light:&crate::lightblocks::LocalBlockLight,p:Pos,name:&str)->Result<bool,String>{if !source_raining(w.weather.rain){return Ok(false)}let(_,precip)=self.climate.sample(name,[p.0,p.1,p.2])?;let height=self.motion_blocking_height(w,p.0,p.2)?;if height>p.1||precip!=Precipitation::Rain{return Ok(false)}
+        let sky=light.sky_level(w,p).map_err(|e|e.to_string())?;Ok(source_rain_at(source_raining(w.weather.rain),sky.is_some_and(|v|v>=15),height,p.1,precip))
+    }
+    pub fn entity_in_rain(&self,w:&World,light:&crate::lightblocks::LocalBlockLight,feet:[f64;3],pose:PlayerPose)->Result<bool,String>{
+        if !source_raining(w.weather.rain){return Ok(false)}let box_=crate::collision::Bounds::player_pose(feet[0],feet[1],feet[2],pose);let x=feet[0].floor()as i32;let z=feet[2].floor()as i32;let low=feet[1].floor()as i32;let high=box_.max[1].floor()as i32;Ok(self.rain_at(w,light,(x,low,z))?||self.rain_at(w,light,(x,high,z))?)
     }
     /// Only actual loaded source chunks with an exact light halo are processed.
     pub fn column(

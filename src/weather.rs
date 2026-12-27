@@ -28,6 +28,7 @@ impl LegacyWeatherRng {
             }
         }
     }
+    /// Original LegacyRandomSource unsigned 26 + 27 bit double.
     pub fn next_long(&mut self) -> i64 {
         let hi = self.bits(32) as i32 as i64;
         let lo = self.bits(32) as i32 as i64;
@@ -252,7 +253,7 @@ pub struct WeatherVertex {
     pub light: u32,
 }
 impl LegacyWeatherRng {
-    fn next_float(&mut self) -> f32 {
+    pub(crate) fn next_float(&mut self) -> f32 {
         self.bits(24) as f32 * (1. / 16777216.)
     }
     pub(crate) fn next_double(&mut self) -> f64 {

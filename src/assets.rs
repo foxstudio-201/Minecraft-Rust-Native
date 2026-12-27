@@ -320,6 +320,9 @@ impl Reference {
     }
     // Original FallbackResourceManager texture metadata lookup, scoped to ordinary
     // priority/overlay stacks (global Java resource-pack regex filters are separate).
+    /// Original sound definitions are a resource stack, not a single
+    /// highest-priority JSON: later packs may append or replace an event.
+    pub(crate) fn source_sound_definition_layers(&mut self)->Result<Vec<Vec<u8>>>{let name="assets/minecraft/sounds.json";let mut out=vec![self.read_base_resource(name)?];for(src,p)in self.packs.iter_mut(){let mut selected=None;for dir in p.overlays.iter().rev(){let key=format!("{dir}/{name}");if p.names.contains(&key){if let Some(b)=src.read(&key)?{selected=Some(b);break}}}if selected.is_none()&&p.names.contains(name){selected=src.read(name)?;}if let Some(b)=selected{out.push(b);}}Ok(out)}
     pub(crate) fn selected_texture_pair(&mut self,name:&str)->Result<(Vec<u8>,Option<Vec<u8>>)> {
         if !name.starts_with("assets/")||!safe(name){return Err("Unsafe source texture resource".into())}let metadata_name=format!("{name}.mcmeta");let mut metadata=None;
         for (src,p) in self.packs.iter_mut().rev(){

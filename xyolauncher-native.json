@@ -3857,5 +3857,37 @@
     "limitations": [
       "Source controlled ordinary Survival lava/fire/water extinguish, drowning and air recovery, shared cooldown/Fire persistence; genuine Normal Native actual 21 submerged travel ticks and source controlled pair. Source HUD perspective water/fire, actual texture alpha nearest and same-state overlay controls; three source-nearest fire texel-boundary crossings. No full Java integrated trajectory or framebuffer, rain extinguish, event67 bubbles/HUD audio lifecycle, armor/potions/all entities claim."
     ]
+  },
+  "sourceFluidWeatherEffects": {
+    "checkpoint": "19.5.9-dev",
+    "verifiedExeSha256": "AB7B62B4F85E527DAA9E781E823AFF00D23201929E0564EE224A043D75D574A2",
+    "nativeTests": 482,
+    "sourceBlockProfiles": 1011,
+    "sourceGroundModels": 174,
+    "sourceRainCases": 24,
+    "sourceRainTicks": 600,
+    "sourceRainHurtEvents": 34,
+    "sourceDrowningSpawns": 96,
+    "sourceHudTickRows": 1440,
+    "sourceHudSpriteRows": 28718,
+    "sourceHudPopEvents": 43,
+    "sourceBubbleParticleCases": 24,
+    "sourceBubbleParticleRows": 230,
+    "sourceExtinguishCases": 8,
+    "sourceExtinguishCooldownTicks": 344,
+    "sourceExtinguishPackets": 18,
+    "actualWeatherEffectsCaptures": 7,
+    "actualSourceAudioProcessOnly": true,
+    "actualOriginalLocalWaterAudioEvents": 2,
+    "actualWorldBubbleObserverDiagnostic": true,
+    "observerProductionRendererUnchanged": true,
+    "observerExactProjectedChangedPixels": 10786,
+    "sourceRainSha256": "F2AF7C5171B172C4A22897B3FBF5C75A4AF1A4B336880FF6AF6F9AF1246D975A",
+    "sourceDrowningEffectsSha256": "912A7505F2734FDE510056AE2E6A55D9EE1EEDE153439D66BD358DB396926EC2",
+    "sourceParticleSha256": "A90C999A1D53685F27760858781C8941FE4B6967B7A33D64DD08F3AD0F55A3D3",
+    "sourceExtinguishSoundSha256": "F0CAD4F1AB5536F6369F6E5BB77648887C958E4488B2ED3BA22C58AD971B4BBA",
+    "limitations": [
+      "Source ordinary rain extinguish including roof/biome negatives, event67 drowning particles, source HUD air jitter and bounded original local HUD bubble-pop/extinguish SFX. Process-only actual audio capture confirms two event bursts and no extra audible event, not full Java mixer/audio parity. Supplemental QA-only observer derivative shows genuine source bubble raster with exact production renderer/alpha projection, no claim visible bubbles in original first-person drowning scene. Water-entry splash/swim stroke events and other supported fluid effects remain separate; no all-water/all-mob/full-client parity."
+    ]
   }
 }

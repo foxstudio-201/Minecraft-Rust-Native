@@ -133,6 +133,7 @@ pub(crate) fn prototype_atlas() -> Atlas {
         faces,
         summary: "prototype_textures=true\n".into(),
         hud: None,
+
         models: BTreeMap::new(),
         weights: BTreeMap::new(),
     }
@@ -553,6 +554,7 @@ impl PreparedFluid {
     }
 }
 pub(crate) struct GroundGpuItem {pub(crate) quads:Vec<ModelQuad>,pub(crate) texture_ids:Vec<u32>,pub(crate) tints:Vec<[u8;3]>,pub(crate) alpha:Vec<(bool,bool)>,transform:crate::item_transform::Transform,pub(crate) held:[crate::item_transform::Transform;2],gui:crate::item_transform::Transform,bounds:([f32;3],[f32;3]),seed:u64}
+struct BubbleVisuals { sprites:Vec<u32>, rng:std::cell::RefCell<crate::weather::LegacyWeatherRng>, particles:std::cell::RefCell<Vec<(crate::wet_effects::BubbleParticle,usize)>>, pending:std::cell::RefCell<Vec<(crate::wet_effects::BubbleParticle,usize)>> }
 struct SporeVisuals {
     runtime: std::cell::RefCell<crate::spore_particle::Runtime>,
     sprites: [Vec<u32>; 2],
@@ -575,8 +577,13 @@ pub struct Renderer {
     atlas_tick: std::cell::Cell<Option<u64>>,
     qa_atlas_tick: std::cell::Cell<Option<u64>>,
     hud: Option<HudTextures>,
+    hud_air:std::cell::Cell<crate::wet_effects::HudAir>,
+    hud_tick:std::cell::Cell<u32>,
+    hud_paused:std::cell::Cell<bool>,
+    pending_hud_pop:std::cell::Cell<Option<crate::wet_effects::PopCue>>,
     stack_font: Option<crate::startup::Font>,
     spore_visuals: Option<SporeVisuals>,
+    bubble_visuals: Option<BubbleVisuals>,
     spore_partial: std::cell::Cell<f32>,
     death_partial: std::cell::Cell<f32>,
     death_projection: std::cell::Cell<Option<crate::death_camera::ProjectionProof>>,
@@ -764,6 +771,7 @@ impl Renderer {
                 atlas_tick: std::cell::Cell::new(Some(0)),
                 qa_atlas_tick: std::cell::Cell::new(None),
                 hud,
+                hud_air:std::cell::Cell::new(crate::wet_effects::HudAir::seeded(0)),hud_tick:std::cell::Cell::new(0),hud_paused:std::cell::Cell::new(false),pending_hud_pop:std::cell::Cell::new(None),
                 leaf_colors: atlas.leaf_colors,
                 grass_colors: atlas.grass_colors,
                 leaf_tex,
@@ -790,6 +798,7 @@ impl Renderer {
                 ground_animated:Vec::new(),
                 ground_tick:std::cell::Cell::new(None),
                 spore_visuals: None,
+                bubble_visuals: None,
                 spore_partial: std::cell::Cell::new(1.),
                 death_partial: std::cell::Cell::new(0.),
                 death_projection: std::cell::Cell::new(None),
@@ -986,9 +995,9 @@ impl Renderer {
         self.weather_frame = Some(self.weather_cache.as_ref().unwrap().frame(w, eye, partial));
         Ok(())
     }
-    pub fn advance_fluid_texture_frame(&self){self.advance_fluid_texture_frame_at(self.fluid_texture_epoch.elapsed().as_millis() as u64,true,true);}
+    pub fn advance_fluid_texture_frame(&self){let steps=self.advance_fluid_texture_frame_at(self.fluid_texture_epoch.elapsed().as_millis() as u64,true,true);if !self.hud_paused.get(){self.hud_tick.set(self.hud_tick.get().wrapping_add(steps.min(10)));}}
     pub fn advance_fluid_texture_frame_at(&self,now_ms:u64,tick:bool,normally:bool)->u32{let mut c=self.fluid_texture_clock.get();let n=c.advance_frame(now_ms,tick,normally);self.fluid_texture_clock.set(c);n}
-    pub fn update_fluid_texture_pause(&self,paused:bool){let mut c=self.fluid_texture_clock.get();c.update_pause_state(paused);self.fluid_texture_clock.set(c);}
+    pub fn update_fluid_texture_pause(&self,paused:bool){self.hud_paused.set(paused);let mut c=self.fluid_texture_clock.get();c.update_pause_state(paused);self.fluid_texture_clock.set(c);}
     pub fn reset_qa_fluid_texture_clock(&self){self.fluid_texture_clock.set(crate::fluid_texture::TextureClock::default());}
     pub fn fluid_texture_tick(&self)->u64{self.fluid_texture_clock.get().animation_ticks}
     pub fn qa_actual_fluid_frame(&self)->Option<u64>{self.qa_actual_fluid_frame.get()}
@@ -1534,6 +1543,17 @@ impl Renderer {
             });
         }
     }
+    pub unsafe fn load_bubble_visuals(&mut self,images:Vec<assets::Image>){let sprites=images.iter().map(|img|unsafe{upload(img)}).collect();self.bubble_visuals=Some(BubbleVisuals{sprites,rng:std::cell::RefCell::new(crate::wet_effects::independent_effect_rng()),particles:std::cell::RefCell::new(Vec::new()),pending:std::cell::RefCell::new(Vec::new())});}
+    pub fn spawn_drowning_bubbles(&self,p:&Player,count:usize){if let Some(b)=&self.bubble_visuals{let mut rng=b.rng.borrow_mut();for _ in 0..count{for spawn in crate::wet_effects::drowning_event67(p.physical_position(),p.pose.eye(),p.motion_velocity.unwrap_or([0.,p.vy as f64,0.]),&mut rng){if spawn.pos.iter().zip(p.eye()).map(|(a,b)|(a-b as f64).powi(2)).sum::<f64>()>1024.{continue}let sprite=rng.bounded(b.sprites.len() as u32)as usize;let mut random=crate::wet_effects::independent_effect_rng();b.pending.borrow_mut().push((crate::wet_effects::BubbleParticle::spawn(spawn,&mut random),sprite));}}}}
+    pub fn tick_bubbles(&self,w:&World){if let Some(b)=&self.bubble_visuals{let mut particles=b.particles.borrow_mut();for (p,_) in particles.iter_mut(){p.tick(w)}particles.retain(|(p,_)|!p.removed);particles.append(&mut b.pending.borrow_mut());}}
+    pub fn bubble_stats(&self)->(usize,usize){self.bubble_visuals.as_ref().map_or((0,0),|b|(b.particles.borrow().len(),b.pending.borrow().len()))}
+    unsafe fn draw_bubbles(&self,w:&World,p:&Player){unsafe{let(Some(b),Some(lights))=(&self.bubble_visuals,&self.proof_lighting)else{return};let particles=b.particles.borrow();if particles.is_empty(){return}
+      let camera=crate::spore_particle::source_camera_quaternion(p.yaw+180.,-p.pitch);let eye=p.eye().map(f64::from);let partial=self.spore_partial.get();
+      glPushMatrix();glLoadIdentity();glRotatef(-p.pitch,1.,0.,0.);glRotatef(p.yaw,0.,1.,0.);
+      glEnable(GL_TEXTURE_2D);glEnable(GL_ALPHA_TEST);glAlphaFunc(GL_GEQUAL,0.1);glDisable(GL_BLEND);glEnable(GL_CULL_FACE);glCullFace(GL_BACK);glFrontFace(GL_CCW);glDepthMask(1);
+      for(m,sprite)in particles.iter(){let cell=(m.position[0].floor()as i32,m.position[1].floor()as i32,m.position[2].floor()as i32);let packed=lights.particle_light(cell,w.chunks.contains_key(&World::key(cell.0,cell.2)));let color=lights.sample_color(packed,255.,255.);glColor4f(color[0],color[1],color[2],1.);glBindTexture(GL_TEXTURE_2D,b.sprites[*sprite]);glBegin(GL_QUADS);for(at,uv)in crate::spore_particle::source_billboard(m.previous,m.position,eye,partial,m.size,camera){glTexCoord2f(uv[0],uv[1]);glVertex3f(at[0],at[1],at[2]);}glEnd();}
+      glColor4f(1.,1.,1.,1.);glAlphaFunc(GL_GREATER,0.5);glDisable(GL_ALPHA_TEST);glDisable(GL_TEXTURE_2D);glDisable(GL_CULL_FACE);glFrontFace(GL_CCW);glPopMatrix();
+    }}
     pub fn reset_spore_particles(&self, seed: u64) {
         if let Some(v) = &self.spore_visuals {
             *v.runtime.borrow_mut() = crate::spore_particle::Runtime::new(seed);
@@ -2299,12 +2319,13 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             if self
                 .spore_visuals
                 .as_ref()
-                .is_some_and(|v| !v.runtime.borrow().particles.is_empty())
+                .is_some_and(|v| !v.runtime.borrow().particles.is_empty()) || self.bubble_stats().0>0
             {
                 if let (Some(f), Some(gl)) = (frame, &self.fog_gl) {
                     gl.terrain_begin(f, [0.,0.,0.], false, None);
                 }
                 self.draw_spore_particles(w, p);
+                self.draw_bubbles(w,p);
                 if let (Some(_), Some(gl)) = (frame, &self.fog_gl) {
                     gl.terrain_end();
                 }
@@ -2628,6 +2649,8 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
         if self.water_overlay.is_some(){let tex=visual.overlay_texture();glBindTexture(GL_TEXTURE_2D,tex);let mut actual=vec![0u8;visual.overlay_image.rgba.len()];glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_UNSIGNED_BYTE,actual.as_mut_ptr().cast());if glGetError()!=GL_NO_ERROR||actual!=visual.overlay_image.rgba{return Err("Actual underwater overlay GPU RGBA differs from source".into())}out+=&format!("W\t{}\t{}\t{:x}\t{:?}\n",visual.overlay_image.width,visual.overlay_image.height,Sha256::digest(&actual),visual.overlay_sampler);}
         glBindTexture(GL_TEXTURE_2D,self.tex);Ok(out)
     }}
+    pub fn take_hud_water_pop(&self)->Option<crate::wet_effects::PopCue>{self.pending_hud_pop.take()}
+    pub fn set_qa_hud_tick(&self,tick:u32){self.hud_tick.set(tick);}
     pub unsafe fn draw_hud(&self, p: &Player, width: i32, height: i32) {
         unsafe {
             let Some(h) = &self.hud else {
@@ -2663,10 +2686,10 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             }
             // Hud.extractPlayerHealth: y=guiHeight-39; both rows step 8, sprites size 9.
             let status_y = gh as f32 - 39.;
-            let hp = p.health.ceil() as i32;
+            let hp = p.health.ceil() as i32;let tick=self.hud_tick.get();let mut air=self.hud_air.get();air.random=crate::weather::LegacyWeatherRng::seeded((tick as i32).wrapping_mul(312871)as i64 as u64);
             for i in (0..10).rev() {
                 let x = left + 8. * i as f32;
-                sprite(h.heart_icons[0], x, status_y, 9., 9.);
+                let yy=status_y+if hp<=4{air.random.bounded(2)as f32}else{0.};sprite(h.heart_icons[0], x, yy, 9., 9.);
                 let halves = hp - 2 * i;
                 if halves > 0 {
                     sprite(
@@ -2676,7 +2699,7 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
                             h.heart_icons[if halves == 1 { 2 } else { 1 }]
                         },
                         x,
-                        status_y,
+                        yy,
                         9.,
                         9.,
                     );
@@ -2684,36 +2707,19 @@ void main(){vec4 color=texture2D(colorTex,clamp(uv,0.0,1.0))*tint;float f=max(ra
             }
             for i in 0..10 {
                 let x = cx + 91. - 9. - 8. * i as f32;
-                sprite(h.food_icons[0], x, status_y, 9., 9.);
+                let yy=status_y+if p.saturation<=0.&&tick%(p.food as u32*3+1)==0{air.random.bounded(3)as f32-1.}else{0.};sprite(h.food_icons[0], x, yy, 9., 9.);
                 let halves = p.food as i32 - 2 * i;
                 if halves > 0 {
                     sprite(
                         h.food_icons[if halves == 1 { 2 } else { 1 }],
                         x,
-                        status_y,
+                        yy,
                         9.,
                         9.,
                     );
                 }
             }
-            if p.eye_water || p.air < 300 {
-                let (full, any, empty) = crate::travel::air_bubbles(p.air, p.eye_water);
-                for i in 1..=10 {
-                    let x = cx + 91. - 9. - 8. * (i - 1) as f32;
-                    let icon = if i <= full {
-                        Some(0)
-                    } else if full != any && i == any && p.eye_water {
-                        Some(1)
-                    } else if i > 10 - empty {
-                        Some(2)
-                    } else {
-                        None
-                    };
-                    if let Some(icon) = icon {
-                        sprite(h.air_icons[icon], x, status_y - 10., 9., 9.);
-                    }
-                }
-            }
+            let(draws,cue)=air.extract(p.air,p.eye_water,tick,cx+91.,status_y-10.);for d in draws{sprite(h.air_icons[d.sprite.index()],d.x,d.y,9.,9.);}self.hud_air.set(air);if let Some(cue)=cue{self.pending_hud_pop.set(Some(cue));}
             sprite(
                 h.selection,
                 left - 1. + 20. * p.selected as f32,

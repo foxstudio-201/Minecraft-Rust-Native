@@ -1064,6 +1064,8 @@ pub struct Player {
     pub death_view: crate::death_camera::DeathView,
     pub death_camera_previous_position: Option<[f64;3]>,
     pub fire_ticks: i16,
+    pub extinguish_sound_cooldown:i32,
+    pub water_effect_random:Option<crate::weather::LegacyWeatherRng>,
     pub void_damage: crate::void_source::IsolatedVoidCooldown,
     pub death_cause: crate::death_rule::Cause,
     pub motion_position: Option<[f64; 3]>,
@@ -2331,7 +2333,7 @@ impl World {
                         return Player {
                             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                             death_cause: crate::death_rule::Cause::Unknown,
-                            fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                             motion_position: None,
                             motion_velocity: None,
                             jump_delay: 0,
@@ -2371,7 +2373,7 @@ impl World {
         Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -2744,6 +2746,7 @@ impl World {
         self.travel_tick_controls(p, forward, side, jump, sprint, shift, authoritative);
         self.redstone_step(p)
     }
+    pub fn gameplay_travel_tick_with_weather(&mut self,p:&mut Player,forward:f32,side:f32,jump:bool,sprint:bool,shift:bool,authoritative:bool,weather:Option<(&crate::precipitation_tick::Runtime,&crate::lightblocks::LocalBlockLight)>)->Result<(bool,crate::fluid_survival::FluidTickEffects),String>{let effects=self.travel_tick_controls_with_weather(p,forward,side,jump,sprint,shift,authoritative,true,weather)?;Ok((self.redstone_step(p),effects))}
     pub fn travel_tick_controls(
         &self,
         p: &mut Player,
@@ -2767,8 +2770,12 @@ impl World {
         authoritative: bool,
         regen: bool,
     ) {
+        self.travel_tick_controls_with_weather(p,forward,side,jump,sprint,shift,authoritative,regen,None).expect("No-rain compatibility travel route");
+    }
+    pub fn travel_tick_controls_with_weather(&self,p:&mut Player,forward:f32,side:f32,jump:bool,sprint:bool,shift:bool,authoritative:bool,regen:bool,weather:Option<(&crate::precipitation_tick::Runtime,&crate::lightblocks::LocalBlockLight)>)->Result<crate::fluid_survival::FluidTickEffects,String>{
+        let mut fluid_effects=crate::fluid_survival::FluidTickEffects::default();
         if p.health <= 0. {
-            return;
+            return Ok(fluid_effects);
         }
         let sprint = sprint && p.food > 6;
         let pos = p.physical_position();
@@ -2852,7 +2859,7 @@ impl World {
         // ServerPlayer doTick observes the resolved movement position, before
         // movement-inside lava/water effects. Client-only prediction keeps air
         // presentation without invoking a second server damage path.
-        if authoritative {crate::fluid_survival::base_tick(p,after,pos);}else{p.eye_water=after.eye_water;p.air=crate::travel::air_tick(p.air,after.eye_water).0;}
+        if authoritative {let events=crate::fluid_survival::base_tick(p,after,pos);fluid_effects.drown_events=events.iter().filter(|a|a.kind==crate::fluid_survival::Kind::Drown).count();fluid_effects.attempts.extend(events);}else{p.eye_water=after.eye_water;p.air=crate::travel::air_tick(p.air,after.eye_water).0;}
         state.snow.clock = state.snow.clock.wrapping_add(1);
         let snow_steps = crate::powder::contact_steps(
             self,
@@ -2881,7 +2888,7 @@ impl World {
         .max(0.);
         if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Freeze;}
         p.snow = state.snow;
-        if authoritative {let d=[state.pos[0]-pos[0],state.pos[1]-pos[1],state.pos[2]-pos[2]];crate::fluid_survival::apply_movement(self,p,pos,state.pos,state.pose,d[0].abs()<d[2].abs());if p.health>0.{crate::cactus::apply_player_contact(self,p,pos,state.pos,d[0].abs()<d[2].abs());}}
+        if authoritative {let d=[state.pos[0]-pos[0],state.pos[1]-pos[1],state.pos[2]-pos[2]];let outcome=crate::fluid_survival::apply_movement_with_rain(self,p,pos,state.pos,state.pose,d[0].abs()<d[2].abs(),||match weather{Some((runtime,light))=>runtime.entity_in_rain(self,light,state.pos,state.pose),None=>Ok(false)})?;fluid_effects.extinguished=outcome.extinguished;fluid_effects.extinguish_cue=outcome.extinguish_cue;fluid_effects.attempts.extend(outcome.attempts);if p.health>0.{crate::cactus::apply_player_contact(self,p,pos,state.pos,d[0].abs()<d[2].abs());}}
         state.pose = crate::travel::choose_pose(self, state.pos, state.pose, state.swimming, shift);
         p.motion_position = Some(state.pos);
         p.motion_velocity = Some(state.velocity);
@@ -2921,13 +2928,14 @@ impl World {
         p.food_timer = food.timer;
         let hp=p.health;p.health = food.health;if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Starve;}
         // Source Entity.checkBelowWorld pre-movement no teleport.
+        Ok(fluid_effects)
     }
     // Actual original LivingEntity.aiStep suppresses dead player input but still
     // travels on the authoritative client. ServerPlayer.die does not use the
     // generic Player.die rebound. This tick never re-enters death/drop processing.
     pub fn tick_dead_player(&self, p: &mut Player) {
         assert!(p.health <= 0.);
-        p.death_view.tick_dead();
+        p.extinguish_sound_cooldown=p.extinguish_sound_cooldown.wrapping_sub(1);p.death_view.tick_dead();
         let pos=p.physical_position();p.death_camera_previous_position=Some(pos);if p.death_cause==crate::death_rule::Cause::Void||crate::void_source::IsolatedVoidDamage::below(self.min_y(),pos[1]){assert!(!p.void_damage.observe_server_tick(self.min_y(),pos[1],&mut p.health));}else if matches!(p.death_cause,crate::death_rule::Cause::Lava|crate::death_rule::Cause::OnFire|crate::death_rule::Cause::Drown){assert!(!p.void_damage.observe_server_tick(self.min_y(),pos[1],&mut p.health));p.death_view.hurt_time=p.void_damage.hurt as u8;}
         let mut state=crate::travel::Travel{pos,velocity:p.motion_velocity.unwrap_or([0.;3]),grounded:p.grounded,pose:p.pose,swimming:p.swimming,fall_distance:p.fall_distance,snow:p.snow};
         let pre=crate::travel::immersion_pose(self,pos,state.velocity,p.pose);
@@ -6878,7 +6886,7 @@ impl World {
             Player {
                 death_view, death_camera_previous_position: None,
                 death_cause,
-                fire_ticks:player_fire,void_damage: crate::void_source::IsolatedVoidCooldown::load_hurt_only(void_hurt),
+                fire_ticks:player_fire,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::load_hurt_only(void_hurt),
                 motion_position: Some([vals[0], vals[1], vals[2]]),
                 motion_velocity,
                 jump_delay,
@@ -6980,7 +6988,7 @@ mod tests {
         let p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7048,7 +7056,7 @@ mod tests {
         let mut p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7129,7 +7137,7 @@ mod tests {
         let mut p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7235,7 +7243,7 @@ mod tests {
         let mut p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7329,7 +7337,7 @@ mod tests {
                 let actor = Player {
                     death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
                     death_cause: crate::death_rule::Cause::Unknown,
-                    fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                    fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                     motion_position: None,
                     motion_velocity: None,
                     jump_delay: 0,
@@ -7540,7 +7548,7 @@ mod tests {
         let mut p = Player {
             death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -13073,7 +13081,7 @@ mod source_manual_bucket_controls{
  fn rel(q:Pos)->Pos{(q.0-O.0,q.1-O.1,q.2-O.2)}
  fn native(raw:u32)->NativeId{let c=crate::source_catalog::installed().unwrap();crate::palette::native_projection(c.source_block(crate::source_catalog::BLOCK_BASE+raw).unwrap()).unwrap()}
  fn raw(w:&World,p:Pos)->u32{let b=w.get(p.0,p.1,p.2);crate::source_catalog::installed().unwrap().source_block_id(&crate::palette::effective_state(w,p,b)).unwrap()-crate::source_catalog::BLOCK_BASE}
- fn player(item:NativeId,amount:u8)->Player{let mut p=Player{death_view:Default::default(),death_camera_previous_position:None,death_cause:crate::death_rule::Cause::Unknown,fire_ticks:0,void_damage:Default::default(),motion_position:None,motion_velocity:None,jump_delay:0,fall_distance:0.,health:20.,food:20,air:300,saturation:5.,exhaustion:0.,food_timer:0,eye_water:false,pose:PlayerPose::Standing,swimming:false,snow:Default::default(),camera_eye_override:None,x:16.5,y:161.7,z:8.5,yaw:0.,pitch:-90.,vy:0.,grounded:false,selected:0,hotbar:[AIR;9],hotbar_counts:[0;9],hotbar_damage:[0;9],backpack:[ItemStack::EMPTY;27],carried:ItemStack::EMPTY,offhand:ItemStack::EMPTY,crafting:[ItemStack::EMPTY;4],table_crafting:[ItemStack::EMPTY;9]};p.set_inventory_stack(27,ItemStack::new(item,amount));p}
+ fn player(item:NativeId,amount:u8)->Player{let mut p=Player{death_view:Default::default(),death_camera_previous_position:None,death_cause:crate::death_rule::Cause::Unknown,fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,void_damage:Default::default(),motion_position:None,motion_velocity:None,jump_delay:0,fall_distance:0.,health:20.,food:20,air:300,saturation:5.,exhaustion:0.,food_timer:0,eye_water:false,pose:PlayerPose::Standing,swimming:false,snow:Default::default(),camera_eye_override:None,x:16.5,y:161.7,z:8.5,yaw:0.,pitch:-90.,vy:0.,grounded:false,selected:0,hotbar:[AIR;9],hotbar_counts:[0;9],hotbar_damage:[0;9],backpack:[ItemStack::EMPTY;27],carried:ItemStack::EMPTY,offhand:ItemStack::EMPTY,crafting:[ItemStack::EMPTY;4],table_crafting:[ItemStack::EMPTY;9]};p.set_inventory_stack(27,ItemStack::new(item,amount));p}
  fn fixture(center:u32,side:bool,ground:NativeId,cane:bool)->(World,BTreeMap<Pos,u32>){let mut w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![AIR]});let mut initial=BTreeMap::new();for y in -2..=4{for z in -2..=2{for x in -2..=2{let q=(x,y,z);let b=if q==(0,0,0){native(center)}else if side&&q==(-1,0,0){STONE}else if cane&&q==(1,-1,0){WATER_START}else if q==(0,-1,0){ground}else if y==-1{STONE}else{AIR};w.edits.insert(at(q),b);}}}for cx in 0..=1{w.load_chunk((cx,0));}for y in -2..=4{for z in -2..=2{for x in -2..=2{let p=at((x,y,z));initial.insert((x,y,z),raw(&w,p));}}}
  w.water_running=true;w.water_tick=100;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();w.leaf_queue=crate::oak_leaves::Queue::default();w.leaf_queue.tick=100;w.falling=crate::falling::Falling::default();w.falling.tick=100;w.weather_rng=crate::weather::LegacyWeatherRng::seeded(2641);(w,initial)}
  #[derive(Default,Debug)]struct Expected{row:String,changes:BTreeMap<Pos,(u32,u32)>,fluid:Vec<(u64,Pos,bool)>,block:Vec<(u64,Pos,String)>,drops:Vec<(String,u8,[f64;3])>,target:u32,rng:i64,item:String,count:u8,slots:BTreeMap<usize,(String,u8)>}
