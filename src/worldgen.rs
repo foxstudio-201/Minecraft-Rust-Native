@@ -3107,7 +3107,7 @@ pub struct SourceTerrain {
     noise_flowers: Option<std::sync::Arc<SourceFlowerNoise>>,
     moss_gen: Option<std::sync::Arc<crate::moss_feature::MossGen>>,
     sugar_cane_gen:Option<std::sync::Arc<crate::sugar_cane::Spec>>,
-    cactus_gen:bool,dry_vegetation_gen:bool,
+    cactus_gen:bool,dry_vegetation_gen:bool,savanna_tree:Option<std::sync::Arc<crate::savanna_tree::SavannaSpec>>,
     moss_region_trace: std::collections::BTreeMap<(i32, i32), u64>,
     spruce_tree_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
     birch_tree_trace: std::collections::BTreeMap<(i32, i32, usize), (bool, u64)>,
@@ -3207,7 +3207,7 @@ impl SourceTerrain {
             noise_flowers: None,
             moss_gen: None,
             sugar_cane_gen:None,
-            cactus_gen:false,dry_vegetation_gen:false,
+            cactus_gen:false,dry_vegetation_gen:false,savanna_tree:None,
             moss_region_trace: Default::default(),
             spruce_tree_trace: Default::default(),
             birch_tree_trace: Default::default(),
@@ -3443,11 +3443,11 @@ impl SourceTerrain {
     fn apply_source_version_stage(terrain:Box<Self>,stage:fn(Self)->Result<Self>)->Result<Box<Self>>{stage(*terrain).map(Box::new)}
     #[inline(never)]
     fn enable_through_version(self,version:usize)->Result<Self>{
-        assert!((9..=40).contains(&version));
-        let stages:[fn(Self)->Result<Self>;39]=[
+        assert!((9..=41).contains(&version));
+        let stages:[fn(Self)->Result<Self>;40]=[
             |t|t.enable_iron(true),|t|t.enable_copper(true),|t|t.enable_ordered(true),|t|t.enable_badlands(true),|t|t.enable_iceberg(true),|t|t.enable_caves(true),|t|t.enable_canyon(true),|t|t.enable_postprocessing(true),
             |t|t.enable_blobs(true),|t|t.enable_deep_ores(true),|t|t.enable_ice_ores(true),|t|t.enable_remaining(true),|t|t.enable_springs(true),|t|t.enable_ice_decor(true),
-            Self::enable_lichen,Self::enable_large,Self::enable_cluster,Self::enable_pointed,Self::enable_freeze,Self::enable_grass,Self::enable_tall_grass,Self::enable_fern_gen,Self::enable_plains_trees,Self::enable_birch_trees,Self::enable_spruce_trees,Self::enable_windswept_trees,Self::enable_flower_forest_trees,Self::enable_forest_flowers,Self::enable_noise_flowers,Self::enable_moss,Self::enable_ceiling_moss,Self::enable_spore_blossom,Self::enable_standalone_vines,Self::enable_classic_vines,Self::enable_rooted_azalea,Self::enable_lush_clay,Self::enable_sugar_cane,Self::enable_cactus,Self::enable_dry_vegetation
+            Self::enable_lichen,Self::enable_large,Self::enable_cluster,Self::enable_pointed,Self::enable_freeze,Self::enable_grass,Self::enable_tall_grass,Self::enable_fern_gen,Self::enable_plains_trees,Self::enable_birch_trees,Self::enable_spruce_trees,Self::enable_windswept_trees,Self::enable_flower_forest_trees,Self::enable_forest_flowers,Self::enable_noise_flowers,Self::enable_moss,Self::enable_ceiling_moss,Self::enable_spore_blossom,Self::enable_standalone_vines,Self::enable_classic_vines,Self::enable_rooted_azalea,Self::enable_lush_clay,Self::enable_sugar_cane,Self::enable_cactus,Self::enable_dry_vegetation,Self::enable_savanna
         ];
         let mut terrain=Box::new(self);for stage in stages.into_iter().take(version-1){terrain=Self::apply_source_version_stage(terrain,stage)?;}Ok(*terrain)
     }
@@ -3720,10 +3720,10 @@ impl SourceTerrain {
         Ok(self)
     }
     pub fn enable_v32(self)->Result<Self>{self.enable_through_version(32)}
-pub fn enable_spore_blossom(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.ceiling_enabled()){return Err("Spore requires v32".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?));Ok(self)} pub fn enable_v33(self)->Result<Self>{self.enable_through_version(33)} pub fn enable_standalone_vines(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.spore_enabled()){return Err("Standalone vines require v33".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?));Ok(self)} pub fn enable_v34(self)->Result<Self>{self.enable_through_version(34)} pub fn enable_classic_vines(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.standalone_enabled()){return Err("Classic vines require v34".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?.enable_classic(&mut self.reference)?));Ok(self)} pub fn enable_v35(self)->Result<Self>{self.enable_through_version(35)} pub fn enable_rooted_azalea(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.classic_enabled()){return Err("Rooted azalea requires v35".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?.enable_classic(&mut self.reference)?.enable_rooted(&mut self.reference)?));Ok(self)} pub fn enable_v36(self)->Result<Self>{self.enable_through_version(36)} pub fn enable_lush_clay(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.rooted_enabled()){return Err("Lush clay requires v36".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?.enable_classic(&mut self.reference)?.enable_rooted(&mut self.reference)?.enable_clay(&mut self.reference)?));Ok(self)} pub fn enable_v37(self)->Result<Self>{self.enable_through_version(37)} pub fn enable_sugar_cane(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|m|m.clay_enabled()){return Err("Sugar cane requires v37".into())}crate::sugar_cane_feature::verify_placed(&mut self.reference)?;self.sugar_cane_gen=Some(std::sync::Arc::new(crate::sugar_cane::Spec::load(&mut self.reference)?));Ok(self)} pub fn enable_v38(self)->Result<Self>{self.enable_through_version(38)} pub fn enable_cactus(mut self)->Result<Self>{if self.sugar_cane_gen.is_none(){return Err("Cactus requires v38".into())}crate::cactus_feature::verify(&mut self.reference)?;crate::cactus::installed()?;self.cactus_gen=true;Ok(self)} pub fn enable_v39(self)->Result<Self>{self.enable_through_version(39)} pub fn enable_dry_vegetation(mut self)->Result<Self>{if !self.cactus_gen{return Err("Dry vegetation requires v39".into())}crate::dry_vegetation_feature::verify(&mut self.reference)?;crate::dry_vegetation::installed()?;self.dry_vegetation_gen=true;Ok(self)} pub fn enable_v40(self)->Result<Self>{self.enable_through_version(40)} pub fn enable_latest(self)->Result<Self>{self.enable_v40()} pub const LATEST_GENERATOR: &'static str = "overworld_source_dry_vegetation_v40";
+pub fn enable_spore_blossom(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.ceiling_enabled()){return Err("Spore requires v32".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?));Ok(self)} pub fn enable_v33(self)->Result<Self>{self.enable_through_version(33)} pub fn enable_standalone_vines(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.spore_enabled()){return Err("Standalone vines require v33".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?));Ok(self)} pub fn enable_v34(self)->Result<Self>{self.enable_through_version(34)} pub fn enable_classic_vines(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.standalone_enabled()){return Err("Classic vines require v34".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?.enable_classic(&mut self.reference)?));Ok(self)} pub fn enable_v35(self)->Result<Self>{self.enable_through_version(35)} pub fn enable_rooted_azalea(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.classic_enabled()){return Err("Rooted azalea requires v35".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?.enable_classic(&mut self.reference)?.enable_rooted(&mut self.reference)?));Ok(self)} pub fn enable_v36(self)->Result<Self>{self.enable_through_version(36)} pub fn enable_lush_clay(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|g|g.rooted_enabled()){return Err("Lush clay requires v36".into())}self.moss_gen=Some(std::sync::Arc::new(crate::moss_feature::MossGen::load(&mut self.reference)?.enable_ceiling(&mut self.reference)?.enable_spore(&mut self.reference)?.enable_standalone(&mut self.reference)?.enable_classic(&mut self.reference)?.enable_rooted(&mut self.reference)?.enable_clay(&mut self.reference)?));Ok(self)} pub fn enable_v37(self)->Result<Self>{self.enable_through_version(37)} pub fn enable_sugar_cane(mut self)->Result<Self>{if !self.moss_gen.as_ref().is_some_and(|m|m.clay_enabled()){return Err("Sugar cane requires v37".into())}crate::sugar_cane_feature::verify_placed(&mut self.reference)?;self.sugar_cane_gen=Some(std::sync::Arc::new(crate::sugar_cane::Spec::load(&mut self.reference)?));Ok(self)} pub fn enable_v38(self)->Result<Self>{self.enable_through_version(38)} pub fn enable_cactus(mut self)->Result<Self>{if self.sugar_cane_gen.is_none(){return Err("Cactus requires v38".into())}crate::cactus_feature::verify(&mut self.reference)?;crate::cactus::installed()?;self.cactus_gen=true;Ok(self)} pub fn enable_v39(self)->Result<Self>{self.enable_through_version(39)} pub fn enable_dry_vegetation(mut self)->Result<Self>{if !self.cactus_gen{return Err("Dry vegetation requires v39".into())}crate::dry_vegetation_feature::verify(&mut self.reference)?;crate::dry_vegetation::installed()?;self.dry_vegetation_gen=true;Ok(self)} pub fn enable_v40(self)->Result<Self>{self.enable_through_version(40)} pub fn enable_savanna(mut self)->Result<Self>{if !self.dry_vegetation_gen{return Err("Savanna source requires v40".into())}self.savanna_tree=Some(std::sync::Arc::new(crate::savanna_tree::SavannaSpec::load(&mut self.reference)?));Ok(self)} pub fn enable_v41(self)->Result<Self>{self.enable_through_version(41)} pub fn enable_latest(self)->Result<Self>{self.enable_v41()} pub const LATEST_GENERATOR: &'static str = "overworld_source_savanna_trees_v41";
 
     pub fn generator_marker(&self) -> &'static str {
-        if self.dry_vegetation_gen{Self::LATEST_GENERATOR}else if self.cactus_gen{"overworld_source_cactus_v39"}else if self.sugar_cane_gen.is_some(){"overworld_source_sugar_cane_v38"}else if self.moss_gen.as_ref().is_some_and(|g|g.clay_enabled()){"overworld_source_lush_clay_v37"}else if self.moss_gen.as_ref().is_some_and(|g|g.rooted_enabled()){"overworld_source_rooted_azalea_v36"}else if self.moss_gen.as_ref().is_some_and(|g|g.classic_enabled()){"overworld_source_classic_vines_v35"}else if self.moss_gen.as_ref().is_some_and(|g|g.standalone_enabled()){"overworld_source_standalone_vines_v34"}else if self.moss_gen.as_ref().is_some_and(|g|g.spore_enabled()){"overworld_source_spore_blossom_v33"}else if self.moss_gen.as_ref().is_some_and(|g|g.ceiling_enabled()){
+        if self.savanna_tree.is_some(){Self::LATEST_GENERATOR}else if self.dry_vegetation_gen{"overworld_source_dry_vegetation_v40"}else if self.cactus_gen{"overworld_source_cactus_v39"}else if self.sugar_cane_gen.is_some(){"overworld_source_sugar_cane_v38"}else if self.moss_gen.as_ref().is_some_and(|g|g.clay_enabled()){"overworld_source_lush_clay_v37"}else if self.moss_gen.as_ref().is_some_and(|g|g.rooted_enabled()){"overworld_source_rooted_azalea_v36"}else if self.moss_gen.as_ref().is_some_and(|g|g.classic_enabled()){"overworld_source_classic_vines_v35"}else if self.moss_gen.as_ref().is_some_and(|g|g.standalone_enabled()){"overworld_source_standalone_vines_v34"}else if self.moss_gen.as_ref().is_some_and(|g|g.spore_enabled()){"overworld_source_spore_blossom_v33"}else if self.moss_gen.as_ref().is_some_and(|g|g.ceiling_enabled()){
             "overworld_source_ceiling_moss_v32"
         } else if self.moss_gen.is_some() {
             "overworld_source_moss_v31"
@@ -3929,7 +3929,7 @@ pub fn enable_spore_blossom(mut self)->Result<Self>{if !self.moss_gen.as_ref().i
                             }
                             if let Some(g) = &self.grass_gen {
                                 grass_in_palette |= g.mask(biome)
-                                    & if self.dry_vegetation_gen{(1u64<<43)-1}else if self.cactus_gen{(1u64<<38)-1}else if self.sugar_cane_gen.is_some(){(1u64<<36)-1}else if self.moss_gen.as_ref().is_some_and(|m|m.clay_enabled()){u32::MAX as u64}else if self.moss_gen.as_ref().is_some_and(|m|m.rooted_enabled()){2147483647}else if self.moss_gen.as_ref().is_some_and(|m|m.classic_enabled()){1073741823}else if self.moss_gen.as_ref().is_some_and(|m|m.standalone_enabled()){536870911}else if self.moss_gen.as_ref().is_some_and(|m|m.spore_enabled()){268435455}else if self.moss_gen.as_ref().is_some_and(|m| m.ceiling_enabled())
+                                    & if self.savanna_tree.is_some(){(1u64<<45)-1}else if self.dry_vegetation_gen{(1u64<<43)-1}else if self.cactus_gen{(1u64<<38)-1}else if self.sugar_cane_gen.is_some(){(1u64<<36)-1}else if self.moss_gen.as_ref().is_some_and(|m|m.clay_enabled()){u32::MAX as u64}else if self.moss_gen.as_ref().is_some_and(|m|m.rooted_enabled()){2147483647}else if self.moss_gen.as_ref().is_some_and(|m|m.classic_enabled()){1073741823}else if self.moss_gen.as_ref().is_some_and(|m|m.standalone_enabled()){536870911}else if self.moss_gen.as_ref().is_some_and(|m|m.spore_enabled()){268435455}else if self.moss_gen.as_ref().is_some_and(|m| m.ceiling_enabled())
                                     {
                                         134217727
                                     } else if self.moss_gen.is_some() {
@@ -4709,6 +4709,10 @@ pub fn enable_spore_blossom(mut self)->Result<Self>{if !self.moss_gen.as_ref().i
                 } else {
                     crate::grass_gen::ORDER.as_slice()
                 } {
+                    if let Some(savanna)=&self.savanna_tree{
+                      let choose=if i==6{Some((44usize,1,true))}else if i==11{Some((43usize,12,false))}else{None};
+                      if let Some((bit,index,wind))=choose{if grass_mask&(1u64<<bit)!=0{r.feature_seed(d,index,9);let base=|p:crate::ore_feature::Pos|writes.get(&p).copied().or_else(||self.decoration_cells.get(&(p.0.div_euclid(16),p.2.div_euclid(16))).and_then(|c|c.get(&p)).copied()).unwrap_or_else(||base_cell(p));let(placed,cells,requests)=savanna.place_source(wind,(k.0*16,k.1*16),&mut r,&base,&|b|crate::ice_placement::source_sturdy_face(b,4).expect("Original full UP tree support"),&|b|springs.as_ref().unwrap().ocean_floor(b),|p|g.biome(bit,self.biomes.get([p.0,p.1,p.2])),-64,320)?;self.spruce_tree_trace.insert((k.0,k.1,bit),(placed,r.next_long()));for(p,b)in requests{self.plain_leaf_requests.push((k,p));self.plain_leaf_species.push(b);}self.plain_leaf_states.extend(cells.iter().map(|(&p,&b)|(p,b)));writes.extend(cells);}}
+                    }
                     if let Some(moss) = &self.moss_gen {
                         if i == 0 && moss.ceiling_enabled() && grass_mask & (1u64 << 26) != 0 {
                             let bit = 26usize;
@@ -5576,7 +5580,7 @@ let base=|p:crate::ore_feature::Pos| writes.get(&p).copied().or_else(||self.deco
                                 || crate::pale_carpet::decode(*b).is_some())
                         || self.moss_gen.as_ref().is_some_and(|m| m.ceiling_enabled())
                             && crate::cave_vines::decode(*b).is_some()
-                        ||self.moss_gen.as_ref().is_some_and(|m|m.spore_enabled())&&*b==crate::spore_blossom::BLOCK||self.moss_gen.as_ref().is_some_and(|m|m.rooted_enabled())&&(matches!(*b,crate::hanging_roots::DIRT|crate::hanging_roots::WET|crate::hanging_roots::DRY)||crate::azalea_leaf::species(*b).is_some())||self.moss_gen.as_ref().is_some_and(|m|m.clay_enabled())&&crate::dripleaf_runtime::is(*b)||self.sugar_cane_gen.is_some()&&crate::sugar_cane::is(*b)||self.cactus_gen&&crate::cactus::is(*b)||self.dry_vegetation_gen&&crate::dry_vegetation::is(*b)
+                        ||self.moss_gen.as_ref().is_some_and(|m|m.spore_enabled())&&*b==crate::spore_blossom::BLOCK||self.moss_gen.as_ref().is_some_and(|m|m.rooted_enabled())&&(matches!(*b,crate::hanging_roots::DIRT|crate::hanging_roots::WET|crate::hanging_roots::DRY)||crate::azalea_leaf::species(*b).is_some())||self.moss_gen.as_ref().is_some_and(|m|m.clay_enabled())&&crate::dripleaf_runtime::is(*b)||self.sugar_cane_gen.is_some()&&crate::sugar_cane::is(*b)||self.cactus_gen&&crate::cactus::is(*b)||self.dry_vegetation_gen&&crate::dry_vegetation::is(*b)||self.savanna_tree.is_some()&&crate::acacia_tree::is_playable(*b)
                 })
                 .ok_or_else(|| {
                     format!(
@@ -5754,8 +5758,8 @@ let base=|p:crate::ore_feature::Pos| writes.get(&p).copied().or_else(||self.deco
                     .parse::<NativeId>()
                     .ok()
                     .filter(|b| {
-                        crate::oak_leaves::is_leaf(*b)
-                            || self.birch_tree.is_some() && crate::world::block_valid(*b)
+                        (self.savanna_tree.is_some()||!crate::acacia_tree::is_playable(*b)) && (crate::oak_leaves::is_leaf(*b)
+                            || self.birch_tree.is_some() && crate::world::block_valid(*b))
                     })
                     .ok_or("Invalid generated tree state ID")?;
                 if self
@@ -13698,3 +13702,522 @@ fn source_dry_vegetation_worldgen_combined_when_supplied() {
         "moss_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} tree_cells={large_count} moss_cells={flower_count}"
     );
 }
+
+#[test]
+fn source_savanna_worldgen_combined_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_SAVANNA_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let table = dir.with_file_name("milestone-39dev-biome-reference");
+    use std::collections::BTreeMap;
+    let mut queue_exact = true;
+    let mut clay_cells = 0;
+    let mut dripleaf_cells = 0;
+    let (
+        mut count,
+        mut all_count,
+        mut large_count,
+        mut flower_count,
+        mut spores,
+        mut vines,
+        mut classic,
+        mut rooted,
+        mut hanging,
+        mut azalea,
+    ) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let regions=vec![("savanna-160-118",-160,118),("plateau-508-398",-508,-398),("windswept508-212",508,212),("windswept510-212",510,212),("windswept507-212",507,212)];
+    let mut dry_cells=0;let mut acacia_cells=0;let mut windswept_acacia=0;
+    let mut cactus_cells=0;
+    let mut cane_cells = 0;
+    for (region, ox, oz) in regions {
+        for (label, order) in [("-forward", [-1, 0, 1, 2]), ("-reverse", [0, 1, 2, -1])] {
+            let mut t = SourceTerrain::open(&jar, None, &table, 2641)
+                .unwrap()
+                .enable_v41()
+                .unwrap();
+            let txt =
+                std::fs::read_to_string(dir.join(format!("source-{region}{label}.tsv"))).unwrap();
+            let mut freeze_trace = BTreeMap::new();
+            let mut grass_trace = BTreeMap::new();
+            let mut tree_trace = BTreeMap::new();
+            let mut birch_trace = BTreeMap::new();
+            let mut spruce_trace = BTreeMap::new();
+            let mut source_requests = Vec::new();
+            let mut region_trace = BTreeMap::new();
+            let (
+                mut trace,
+                mut cluster_trace,
+                mut pointed_trace,
+                mut old_trace,
+                mut lichen_trace,
+                mut expected_all,
+            ) = (
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+            );
+            let mut posts = Vec::new();
+            let mut expected_large = 0;
+            let mut expected_hives = BTreeMap::new();
+            for l in txt.lines() {
+                let p = l.split_whitespace().collect::<Vec<_>>();
+                match p[0] {
+                    "M" => {
+                        region_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            p[3].parse::<i64>().unwrap() as u64,
+                        );
+                    }
+                    "H" => {
+                        let pos = (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        );
+                        let n = p[4].parse::<usize>().unwrap();
+                        let occupied_ticks = p[5..]
+                            .iter()
+                            .map(|v| {
+                                let (a, b) = v.split_once(',').unwrap();
+                                (a.parse::<u16>().unwrap(), b.parse::<u16>().unwrap())
+                            })
+                            .collect::<Vec<_>>();
+                        assert_eq!(n, occupied_ticks.len());
+                        expected_hives.insert(
+                            pos,
+                            crate::oak_tree::HivePlan {
+                                pos,
+                                occupied_ticks,
+                            },
+                        );
+                    }
+                    "Q" => {
+                        source_requests.push((
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<i32>().unwrap(),
+                                p[4].parse::<i32>().unwrap(),
+                                p[5].parse::<i32>().unwrap(),
+                            ),
+                            match (p[6], p[7]) {
+                                ("birch_leaves", "1") => crate::birch_tree::LEAF_END,
+                                ("spruce_leaves", "1") => crate::spruce_tree::LEAF_END,
+                                ("acacia_leaves","1")=>crate::acacia_tree::LEAF_END,
+                                ("farmland", "1") => crate::farmland_neighbor::KIND,
+                                ("oak_leaves", "1") => crate::world::LEAVES,
+                                ("azalea_leaves", "1") => crate::azalea_leaf::END,
+                                ("flowering_azalea_leaves", "1") => crate::azalea_leaf::FLOWER_END,
+                                ("gravel", "2") => crate::world::GRAVEL,
+                                ("sand", "2") => crate::world::SAND,
+                                ("red_sand", "2") => crate::world::RED_SAND,
+                                _ => panic!("Unsupported source tree tick row {l}"),
+                            },
+                        ));
+                    }
+                    "V" => {
+                        let i = p[3].parse::<usize>().unwrap();
+                        if i >= 15 {
+                            assert_eq!(
+                                p[4].parse::<i32>().unwrap(),
+                                [
+                                    44, 45, 46, 47, 49, 48, 22, 21, 23, 17, 33, 30, 35, 31, 36, 34,
+                                    32, 91, 79, 78, 81,87,86,65,73,75,74,72,12,1
+                                ][i - 15]
+                            );
+                            spruce_trace.insert(
+                                (
+                                    p[1].parse::<i32>().unwrap(),
+                                    p[2].parse::<i32>().unwrap(),
+                                    i,
+                                ),
+                                (
+                                    p[5].parse::<bool>().unwrap(),
+                                    p[6].parse::<i64>().unwrap() as u64,
+                                ),
+                            );
+                            continue;
+                        }
+                        if i == 13 || i == 14 {
+                            assert_eq!(p[4].parse::<i32>().unwrap(), if i == 13 { 26 } else { 27 });
+                            birch_trace.insert(
+                                (
+                                    p[1].parse::<i32>().unwrap(),
+                                    p[2].parse::<i32>().unwrap(),
+                                    i,
+                                ),
+                                (
+                                    p[5].parse::<bool>().unwrap(),
+                                    p[6].parse::<i64>().unwrap() as u64,
+                                ),
+                            );
+                            continue;
+                        }
+                        if i == 12 {
+                            assert_eq!(p[4], "55");
+                            tree_trace.insert(
+                                (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                                (
+                                    p[5].parse::<bool>().unwrap(),
+                                    p[6].parse::<i64>().unwrap() as u64,
+                                ),
+                            );
+                            continue;
+                        }
+                        assert_eq!(crate::grass_gen::INDICES[i], p[4].parse::<i32>().unwrap());
+                        grass_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                i,
+                            ),
+                            (
+                                p[5].parse::<bool>().unwrap(),
+                                p[6].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "Z" => {
+                        freeze_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "T" => {
+                        pointed_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "C" => {
+                        cluster_trace.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[4].parse::<bool>().unwrap(),
+                                p[5].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "G" | "L" => {
+                        let map = if p[0] == "G" {
+                            &mut trace
+                        } else {
+                            &mut lichen_trace
+                        };
+                        map.insert(
+                            (p[1].parse::<i32>().unwrap(), p[2].parse::<i32>().unwrap()),
+                            (
+                                p[3].parse::<bool>().unwrap(),
+                                p[4].parse::<i64>().unwrap() as u64,
+                            ),
+                        );
+                    }
+                    "F" => {
+                        old_trace.insert(
+                            (
+                                p[1].parse::<i32>().unwrap(),
+                                p[2].parse::<i32>().unwrap(),
+                                p[3].parse::<usize>().unwrap(),
+                            ),
+                            p[5].parse::<i64>().unwrap() as u64,
+                        );
+                    }
+                    "B" => {
+                        let q = (
+                            p[1].parse::<i32>().unwrap(),
+                            p[2].parse::<i32>().unwrap(),
+                            p[3].parse::<i32>().unwrap(),
+                        );
+                        expected_all.insert(q, (p[4].to_owned(), p[5].to_owned()));
+                        if matches!(p[5],"dead_bush"|"short_dry_grass"|"tall_dry_grass"){dry_cells+=1;}if p[5].starts_with("Block{minecraft:acacia_log}")||p[5].starts_with("Block{minecraft:acacia_leaves}"){acacia_cells+=1;if region.starts_with("windswept"){windswept_acacia+=1;}}
+                        if p[5].starts_with("Block{minecraft:cactus}") || p[5]=="cactus_flower"{cactus_cells+=1;}
+                        if p[5].starts_with("Block{minecraft:sugar_cane}") {
+                            cane_cells += 1;
+                        }
+                        if p[5] == "clay" {
+                            clay_cells += 1
+                        }
+                        if p[5].contains("dripleaf") {
+                            dripleaf_cells += 1
+                        }
+                        if p[5] == "rooted_dirt" {
+                            rooted += 1;
+                        }
+                        if p[5].starts_with("Block{minecraft:hanging_roots}") {
+                            hanging += 1;
+                        }
+                        if p[5].starts_with("Block{minecraft:azalea_leaves}")
+                            || p[5].starts_with("Block{minecraft:flowering_azalea_leaves}")
+                        {
+                            azalea += 1;
+                        }
+                        if p[5].starts_with("Block{minecraft:vine}") {
+                            classic += 1;
+                        }
+                        if p[5].starts_with("Block{minecraft:cave_vines") {
+                            vines += 1;
+                        }
+                        if p[5] == "spore_blossom" {
+                            spores += 1;
+                        }
+                        if p[5].contains("moss_block") || p[5].contains("moss_carpet") {
+                            flower_count += 1;
+                        }
+                        if [
+                            "Block{minecraft:spruce_log}",
+                            "Block{minecraft:spruce_leaves}","Block{minecraft:acacia_log}","Block{minecraft:acacia_leaves}",
+                            "Block{minecraft:oak_log}",
+                            "Block{minecraft:oak_leaves}",
+                            "Block{minecraft:birch_log}",
+                            "Block{minecraft:birch_leaves}",
+                        ]
+                        .iter()
+                        .any(|n| p[5].starts_with(n))
+                        {
+                            expected_large += 1;
+                        }
+                    }
+                    "P" => posts.push((
+                        p[1].parse::<i32>().unwrap(),
+                        p[2].parse::<i32>().unwrap(),
+                        p[3].parse::<i32>().unwrap(),
+                    )),
+                    _ => {}
+                }
+            }
+            for dx in order {
+                for dz in -1..=1 {
+                    t.iron_origin((ox + dx, oz + dz)).unwrap();
+                }
+            }
+            assert_eq!(
+                trace, t.large_trace,
+                "large stage2 actual source RNG {region} {label}"
+            );
+            assert_eq!(
+                cluster_trace, t.cluster_trace,
+                "cluster stage7 RNG {region} {label}"
+            );
+            assert_eq!(
+                pointed_trace, t.pointed_trace,
+                "pointed stage7 RNG {region} {label}"
+            );
+            let mossdiff = spruce_trace
+                .iter()
+                .filter(|(k, v)| t.spruce_tree_trace.get(k) != Some(v))
+                .collect::<Vec<_>>();
+            let regiondiff = region_trace
+                .iter()
+                .filter(|(k, v)| t.moss_region_trace.get(k) != Some(v))
+                .collect::<Vec<_>>();
+            let ore_diff = old_trace
+                .iter()
+                .filter(|(k, v)| t.iron_trace.get(k) != Some(v))
+                .collect::<Vec<_>>();
+            eprintln!(
+                "Moss trace diagnostic {region} {label} moss={mossdiff:?} region={regiondiff:?} ore={ore_diff:?}"
+            );
+            assert_eq!(old_trace, t.iron_trace, "later ore RNG {region} {label}");
+            assert_eq!(
+                tree_trace, t.plain_tree_trace,
+                "Original tree stage9 index 55 trace"
+            );
+            assert_eq!(
+                birch_trace, t.birch_tree_trace,
+                "Original birch stage9 RNG/order {region} {label}"
+            );
+            assert_eq!(
+                region_trace, t.moss_region_trace,
+                "Original region RNG {region} {label}"
+            );
+            assert_eq!(
+                spruce_trace, t.spruce_tree_trace,
+                "Original spruce stage9 RNG/order {region} {label}"
+            );
+            let req = t
+                .plain_leaf_requests
+                .iter()
+                .copied()
+                .zip(t.plain_leaf_species.iter().copied())
+                .map(|((k, p), b)| (k, p, b))
+                .collect::<Vec<_>>();
+            if req != source_requests {
+                queue_exact = false;
+                let mut delta = BTreeMap::new();
+                for &v in &req {
+                    *delta.entry(v).or_insert(0i32) += 1;
+                }
+                for &v in &source_requests {
+                    *delta.entry(v).or_insert(0i32) -= 1;
+                }
+                eprintln!(
+                    "Q mismatch {region} {label} native={} source={} diff={:?}",
+                    req.len(),
+                    source_requests.len(),
+                    delta
+                        .iter()
+                        .filter(|(_, n)| **n != 0)
+                        .take(20)
+                        .collect::<Vec<_>>()
+                );
+                if let Some((i, (a, b))) = req
+                    .iter()
+                    .zip(&source_requests)
+                    .enumerate()
+                    .find(|(_, (a, b))| a != b)
+                {
+                    eprintln!("Q first mismatch {i}: native {a:?} source {b:?}")
+                }
+                let fmt = |v: &Vec<((i32, i32), (i32, i32, i32), NativeId)>| {
+                    v.iter()
+                        .map(|((cx, cz), (x, y, z), b)| format!("{cx}\t{cz}\t{x}\t{y}\t{z}\t{b}\n"))
+                        .collect::<String>()
+                };
+                std::fs::write(
+                    dir.join(format!("native-{region}{label}-requests.tsv")),
+                    fmt(&req),
+                )
+                .unwrap();
+            }
+            assert_eq!(
+                grass_trace, t.grass_trace,
+                "stage9 grass RNG {region} {label}"
+            );
+            assert_eq!(
+                freeze_trace, t.freeze_trace,
+                "freeze stage10 RNG {region} {label}"
+            );
+            assert_eq!(
+                lichen_trace, t.lichen_trace,
+                "later lichen RNG {region} {label}"
+            );
+            let name = |b| {
+                let st = crate::palette::game_state(b);
+                if crate::world::ice_decor_state(b)
+                    || crate::lichen::is_lichen(b)
+                    || crate::pointed::profile(b).is_some()
+                    || crate::snowy::STATES.contains(&b)
+                    || crate::tall_grass::is_tall(b)
+                    || crate::fern::is_large(b)
+                    || crate::forest_flower::is_tall(b)
+                    || crate::pale_carpet::decode(b).is_some()
+                    || crate::cave_vines::decode(b).is_some()
+                    || matches!(
+                        b,
+                        crate::world::LOG | crate::world::LOG_X | crate::world::LOG_Z
+                    )
+                    || crate::birch_tree::log(b)
+                    || crate::spruce_tree::log(b)
+                    || crate::acacia_tree::log(b)
+                    || crate::oak_leaves::is_leaf(b)
+                    || crate::hive::profile(b).is_some()
+                    || crate::decorators::vine(b).is_some()
+                    || crate::hanging_roots::is_root(b)
+                    || crate::dripleaf_runtime::is(b)
+                    || crate::sugar_cane::is(b)
+                    || crate::cactus::is_cactus(b)
+                {
+                    format!(
+                        "Block{{{}}}[{}]",
+                        st.name,
+                        st.properties
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                } else {
+                    st.name.trim_start_matches("minecraft:").to_owned()
+                }
+            };
+            let mut all = BTreeMap::new();
+            for cx in ox..=ox + 1 {
+                let raw = t.raw_chunk((cx, oz)).unwrap();
+                if let Some(ch) = t.decoration_cells.get(&(cx, oz)) {
+                    for (&p, &b) in ch {
+                        let a = raw[((p.0.rem_euclid(16) * 16 + p.2.rem_euclid(16)) * 384
+                            + p.1
+                            + 64) as usize];
+                        let (a, b) = (name(a), name(b));
+                        if a != b {
+                            all.insert(p, (a, b));
+                        }
+                    }
+                }
+            }
+            let diff = all
+                .iter()
+                .filter(|(k, v)| expected_all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            let missing = expected_all
+                .iter()
+                .filter(|(k, v)| all.get(k) != Some(v))
+                .take(5)
+                .collect::<Vec<_>>();
+            assert!(
+                all == expected_all,
+                "combined stage2 {region} {label} actual {} expected {} diff {diff:?} missing {missing:?}",
+                all.len(),
+                expected_all.len()
+            );
+            let mut got = t
+                .decoration_post
+                .iter()
+                .filter(|p| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .copied()
+                .collect::<Vec<_>>();
+            got.sort_by_key(|p| (p.0.div_euclid(16), p.1.div_euclid(16)));
+            let actual_hives = t
+                .plain_hives
+                .iter()
+                .filter(|(p, _)| {
+                    p.0.div_euclid(16) >= ox
+                        && p.0.div_euclid(16) <= ox + 1
+                        && p.2.div_euclid(16) == oz
+                })
+                .map(|(p, h)| (*p, h.clone()))
+                .collect::<BTreeMap<_, _>>();
+            assert_eq!(
+                actual_hives, expected_hives,
+                "Source nest occupant payload {region} {label}"
+            );
+            assert_eq!(got, posts, "Post order {region} {label}");
+            count += grass_trace.len();
+            all_count += all.len();
+            large_count += expected_large;
+            println!(
+                "source_moss_combined={region}{label} stage9_grass_traces={} tree_states={expected_large} all_cells={} post_marks={} source_tree_tick_requests={} gravity_requests={}",
+                grass_trace.len(),
+                all.len(),
+                posts.len(),
+                source_requests.len(),
+                source_requests
+                    .iter()
+                    .filter(|(_, _, id)| crate::falling::gravity_block(*id))
+                    .count()
+            );
+        }
+    }
+    assert!(all_count>0);
+    assert!(acacia_cells>0);assert!(windswept_acacia>0);println!("source_savanna_acacia_cells={acacia_cells} windswept_acacia={windswept_acacia} preserved_dry={dry_cells} cactus={cactus_cells} cane={cane_cells}");
+    assert!(queue_exact, "Source leaf queue requires exact match");
+    println!(
+        "moss_native_stage9_origin_traces={count} exact_combined_changed_cells={all_count} tree_cells={large_count} moss_cells={flower_count}"
+    );
+}
+

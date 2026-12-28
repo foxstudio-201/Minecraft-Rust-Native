@@ -38,15 +38,15 @@ pub fn profile(name: &str) -> Option<(f32, bool)> {
         "grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((2.0f32, true)),
-        "oak_log" | "birch_log" | "spruce_log" => Some((1.0f32, true)),
-        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((1.0f32, true)),
+        "oak_log" | "birch_log" | "spruce_log" | "acacia_log" => Some((1.0f32, true)),
+        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((1.0f32, true)),
         "sand" => Some((1.0f32, true)),
         "oak_planks" => Some((1.0f32, true)),
         "bedrock" => Some((1.0f32, true)),
         "oak_slab" => Some((1.0f32, true)),
         "oak_stairs" => Some((1.0f32, true)),
         "oak_fence" => Some((1.0f32, true)),
-        "short_grass" | "oak_sapling" | "birch_sapling" | "spruce_sapling" | "wheat" => {
+        "short_grass" | "oak_sapling" | "birch_sapling" | "spruce_sapling" | "acacia_sapling" | "wheat" => {
             Some((1.0f32, true))
         }
         "dandelion" | "poppy" | "lilac" | "rose_bush" | "peony" | "lily_of_the_valley"
@@ -324,7 +324,7 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
             (1., false)
         });
     }
-    if matches!(local, "oak_leaves" | "birch_leaves" | "spruce_leaves" | "azalea_leaves" | "flowering_azalea_leaves")
+    if matches!(local, "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves")
         && id == crate::lichen::SHEARS
     {
         return Some((15.0, true));
@@ -442,7 +442,7 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
             (
                 if matches!(
                     name.strip_prefix("minecraft:").unwrap_or(name),
-                    "oak_leaves" | "birch_leaves" | "spruce_leaves" | "azalea_leaves" | "flowering_azalea_leaves"
+                    "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves"
                 ) {
                     2.
                 } else {
@@ -490,15 +490,15 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         "grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((4.0f32, true)),
-        "oak_log" | "birch_log" | "spruce_log" => Some((1.0f32, true)),
-        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((1.0f32, true)),
+        "oak_log" | "birch_log" | "spruce_log" | "acacia_log" => Some((1.0f32, true)),
+        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((1.0f32, true)),
         "sand" => Some((1.0f32, true)),
         "oak_planks" => Some((1.0f32, true)),
         "bedrock" => Some((1.0f32, true)),
         "oak_slab" => Some((1.0f32, true)),
         "oak_stairs" => Some((1.0f32, true)),
         "oak_fence" => Some((1.0f32, true)),
-        "short_grass" | "oak_sapling" | "birch_sapling" | "spruce_sapling" | "wheat" => {
+        "short_grass" | "oak_sapling" | "birch_sapling" | "spruce_sapling" | "acacia_sapling" | "wheat" => {
             Some((1.0f32, true))
         }
         "dandelion" | "poppy" | "lilac" | "rose_bush" | "peony" | "lily_of_the_valley"

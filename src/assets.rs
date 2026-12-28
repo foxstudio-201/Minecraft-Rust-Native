@@ -1078,6 +1078,7 @@ fn build_model_examples(
         "spruce_sapling",
         props(&[("stage", "0")]),
     ));
+    cases.push(("acacia_sapling".into(),"acacia_sapling",props(&[("stage","0")])));
     cases.push(("poppy".into(), "poppy", BTreeMap::new()));
     for n in ["lilac", "rose_bush", "peony"] {
         for h in ["upper", "lower"] {
@@ -1717,6 +1718,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                     "0f8bd311b8d310bbce764b595cc826cd9f152703df964d98aef59cb136849bdc",
                     160,
                 ),
+                "minecraft:acacia_leaves" => ("3e9ca11316b9a2e2c1f71cc2ff2b9c09058fbf3676abf111b4ebba3e3d32f2b5",148),
                 "minecraft:azalea_leaves" => (
                     "1992078b629cdd1f06fe981f0999750a7ef599e4d4d1e759284b0d86989fe52d",
                     197,
@@ -1790,7 +1792,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
         .chain([crate::birch_tree::LEAF_END])
         .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
-        .chain([crate::spruce_tree::LEAF_END]).chain([crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END])
+        .chain([crate::spruce_tree::LEAF_END]).chain(crate::acacia_tree::LOG_X..=crate::acacia_tree::LOG_Z).chain([crate::acacia_tree::LEAF_END]).chain([crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END])
         .chain(crate::moss::BLOCKS)
         .chain(crate::moss_veg::BLOCKS)
         .chain([crate::spore_blossom::BLOCK,crate::hanging_roots::DRY,crate::hanging_roots::DIRT]).chain(crate::big_dripleaf::HEAD..=crate::small_dripleaf::END).chain([crate::redstone_power::BLOCK,crate::sugar_cane::START,crate::cactus::START,crate::cactus::FLOWER]).chain(crate::dry_vegetation::BLOCKS)
@@ -1800,7 +1802,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             r,
             b,
             &mut tile_keys,
-            if crate::sugar_cane::is(b)||crate::azalea_leaf::species(b).is_some(){[255;3]} else if crate::spruce_tree::leaf_profile(b).is_some() {
+            if crate::sugar_cane::is(b)||crate::azalea_leaf::species(b).is_some(){[255;3]} else if crate::acacia_tree::profile(b).is_some(){[72,181,24]} else if crate::spruce_tree::leaf_profile(b).is_some() {
                 [97, 153, 97]
             } else if crate::birch_tree::leaf_profile(b).is_some() {
                 [128, 167, 85]
@@ -3132,21 +3134,46 @@ fn source_dry_vegetation_model_geometry_when_supplied() {
     // Exercise the whole startup atlas (not only an isolated bake) so a valid
     // four-cross model cannot accidentally be routed through the cube validator.
     let atlas=build_atlas(&mut r,false).expect("Actual complete source atlas startup");
-    assert_eq!((atlas.width,atlas.height),(216*16,16));
+    assert_eq!((atlas.width,atlas.height),(221*16,16));
     for (i,b) in crate::dry_vegetation::BLOCKS.into_iter().enumerate(){
         let key=crate::world::generic_cube_key(b).unwrap();
         let model=key.strip_prefix("cube/").unwrap();let mesh=&atlas.models[&key];
-        assert_eq!(mesh.len(),4);assert!(mesh.iter().all(|q|q.tile==213+i&&q.cull_face.is_none()&&q.tint_index.is_none()&&!q.ambient_occlusion));
+        assert_eq!(mesh.len(),4);assert!(mesh.iter().all(|q|q.tile==218+i&&q.cull_face.is_none()&&q.tint_index.is_none()&&!q.ambient_occlusion));
         let image=png(r.read(&format!("assets/minecraft/textures/block/{model}.png")).unwrap()).unwrap();
-        assert_eq!((image.width,image.height),(16,16));assert!(atlas.leaf_mip_tiles[213+i]);
+        assert_eq!((image.width,image.height),(16,16));assert!(atlas.leaf_mip_tiles[218+i]);
         let mut opaque=0;
-        for y in 0..16{for x in 0..16{let s=(y*16+x)*4;let a=(y*atlas.width as usize+(213+i)*16+x)*4;
+        for y in 0..16{for x in 0..16{let s=(y*16+x)*4;let a=(y*atlas.width as usize+(218+i)*16+x)*4;
             assert_eq!(atlas.image[a+3],image.rgba[s+3]);assert!(matches!(image.rgba[s+3],0|255));
             if image.rgba[s+3]==255{assert_eq!(&atlas.image[a..a+4],&image.rgba[s..s+4]);opaque+=1;}
         }}
         assert_eq!(opaque,[78,48,107][i]);
     }
-    println!("source_dry_vegetation_production_atlas3_states12_quads_actual_complete_atlas216_tiles_source_alpha_and_opaque_rgb_exact=true");
+    // Original Acacia adds five distinct terrain layer keys: authored sapling,
+    // log side/end, raw untinted leaf and the existing inventory-style tinted leaf.
+    let tile_matches=|tile:usize,image:&Image,tint:[u8;3]|->bool{
+      if (image.width,image.height)!=(16,16){return false}
+      (0..16).all(|y|(0..16).all(|x|{
+        let s=(y*16+x)*4;let a=(y*atlas.width as usize+tile*16+x)*4;
+        let src=&image.rgba[s..s+4];let dst=&atlas.image[a..a+4];
+        dst[3]==src[3]&&(src[3]==0||(0..3).all(|k|dst[k]==((src[k]as f32*tint[k]as f32/255.0).round()as u8)))
+      }))
+    };
+    use crate::acacia_tree as ac;
+    let sap=&atlas.models["acacia_sapling"];assert_eq!(sap.len(),4);
+    let st=sap[0].tile;assert!(sap.iter().all(|q|q.tile==st&&q.cull_face.is_none()&&q.tint_index.is_none()&&!q.ambient_occlusion));
+    let sprite=png(r.read("assets/minecraft/textures/block/acacia_sapling.png").unwrap()).unwrap();assert!(tile_matches(st,&sprite,[255;3])&&atlas.leaf_mip_tiles[st]);
+    let log_side=png(r.read("assets/minecraft/textures/block/acacia_log.png").unwrap()).unwrap();let log_top=png(r.read("assets/minecraft/textures/block/acacia_log_top.png").unwrap()).unwrap();
+    let mut log_tiles=std::collections::BTreeSet::new();
+    for b in ac::LOG_X..=ac::LOG_Z{let key=crate::world::generic_cube_key(b).unwrap();let mesh=&atlas.models[&key];assert_eq!(mesh.len(),6);for q in mesh{assert!(q.cull_face.is_some()&&q.tint_index.is_none());assert!(tile_matches(q.tile,&log_side,[255;3])||tile_matches(q.tile,&log_top,[255;3]));log_tiles.insert(q.tile);}}
+    assert_eq!(log_tiles.len(),2);assert!(log_tiles.iter().any(|&t|tile_matches(t,&log_side,[255;3]))&&log_tiles.iter().any(|&t|tile_matches(t,&log_top,[255;3])));
+    let leaf=png(r.read("assets/minecraft/textures/block/acacia_leaves.png").unwrap()).unwrap();
+    let lt=atlas.models[&format!("leaf/{}",ac::LEAF_END)][0].tile;
+    for b in ac::LEAF_START..=ac::LEAF_END{let m=&atlas.models[&format!("leaf/{b}")];assert_eq!(m.len(),6);assert!(m.iter().all(|q|q.tile==lt&&q.tint_index==Some(0)&&q.cull_face.is_some()));}
+    assert!(tile_matches(lt,&leaf,[255;3])&&atlas.leaf_mip_tiles[lt]);
+    let tinted=&atlas.models["cube/acacia_leaves"];assert_eq!(tinted.len(),6);let tt=tinted[0].tile;assert!(tinted.iter().all(|q|q.tile==tt&&q.tint_index==Some(0)));assert!(tile_matches(tt,&leaf,[72,181,24]));
+    let all=log_tiles.into_iter().chain([st,lt,tt]).collect::<std::collections::BTreeSet<_>>();assert_eq!(all.len(),5);
+    println!("source_acacia_production_atlas5_new_layer_keys28_leaf_states3_logs1_sapling_source_alpha_opaque_rgb_exact=true");
+    println!("source_dry_vegetation_production_atlas3_states12_quads_actual_complete_atlas221_tiles_source_alpha_and_opaque_rgb_exact=true");
     println!(
         "source_dry_vegetation_actual_FaceBakery={} model variants exact paired positions+textureUV={} vertex_count={} max_error={max}",
         groups.len(),

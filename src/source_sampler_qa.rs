@@ -24,11 +24,11 @@ pub unsafe fn verify(reference:&mut crate::assets::Reference,dir:&std::path::Pat
     let native=format!("#version 120\n#extension GL_ARB_shader_texture_lod : require\nuniform sampler2D colorTex;uniform vec2 pixelSize;uniform int qaAlpha;varying vec2 uv;\n{}\nvoid main(){{vec4 c=leafNearest(colorTex,uv,pixelSize);gl_FragColor=qaAlpha!=0?vec4(c.a,c.a,c.a,1.):c;}}",&TERRAIN_FS[start..end]);
     let native=CoreProgram::link(NATIVE_VS,&native)?;let original=CoreProgram::link(SOURCE_VS,&original)?;
     let mut viewport=[0i32;4];glGetIntegerv(GL_VIEWPORT,viewport.as_mut_ptr());
-    for (group,names) in [("leaf",["oak_leaves","birch_leaves","spruce_leaves"]),("decorator",["vine","red_mushroom","brown_mushroom"])]{
+    for (group,names) in [("leaf",["oak_leaves","birch_leaves","spruce_leaves"]),("leaf-expanded",["azalea_leaves","flowering_azalea_leaves","acacia_leaves"]),("decorator",["vine","red_mushroom","brown_mushroom"])]{
     let mut report=String::new();let(mut cases,mut total,mut changed,mut max_error)=(0usize,0usize,0usize,0u8);
     for species in names{
         let img=crate::assets::png(reference.read(&format!("assets/minecraft/textures/block/{species}.png"))?)?;
-        let strategy=if group=="leaf"{crate::leaf_mipmap::Strategy::DarkCutout}else if species=="vine"{crate::leaf_mipmap::Strategy::Auto}else{crate::leaf_mipmap::Strategy::StrictCutout};
+        let strategy=if group.starts_with("leaf"){crate::leaf_mipmap::Strategy::DarkCutout}else if species=="vine"{crate::leaf_mipmap::Strategy::Auto}else{crate::leaf_mipmap::Strategy::StrictCutout};
         let chain=crate::leaf_mipmap::source_mips(&img.rgba,img.width,img.height,4,strategy,0.);
         let mut tex=0;glGenTextures(1,&mut tex);glBindTexture(GL_TEXTURE_2D,tex);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR as i32);

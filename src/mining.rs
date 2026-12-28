@@ -44,8 +44,8 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "grass_block" => Some((0.600000024f32, true)),
         "dirt" => Some((0.500000000f32, true)),
         "stone" => Some((1.50000000f32, false)),
-        "oak_log" | "birch_log" | "spruce_log" => Some((2.00000000f32, true)),
-        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((0.200000003f32, true)),
+        "oak_log" | "birch_log" | "spruce_log" | "acacia_log" => Some((2.00000000f32, true)),
+        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((0.200000003f32, true)),
         "vine" => Some((0.2, true)),
         "brown_mushroom" | "red_mushroom" => Some((0., true)),
         "sand" => Some((0.500000000f32, true)),
@@ -55,7 +55,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "oak_stairs" => Some((2.00000000f32, true)),
         "oak_fence" => Some((2.00000000f32, true)),
         "short_grass" | "tall_grass" | "fern" | "large_fern" => Some((0.00000000f32, true)),
-        "oak_sapling" | "birch_sapling" | "spruce_sapling" => Some((0., true)),
+        "oak_sapling" | "birch_sapling" | "spruce_sapling" | "acacia_sapling" => Some((0., true)),
         "wheat" => Some((0., true)),
         "farmland" => Some((0.6, true)),
         "furnace" => Some((3.5, false)),
@@ -142,6 +142,7 @@ pub struct Loot {
     leaf: bool,
     birch_leaf: bool,
     spruce_leaf: bool,
+    acacia_leaf:bool,
     azalea_leaf: bool,
     tall_grass: bool,
     fern: bool,
@@ -260,6 +261,7 @@ pub fn random_key(b: NativeId) -> Option<&'static str> {if crate::dry_vegetation
         LEAVES => Some("minecraft:blocks/oak_leaves"),
         crate::birch_tree::LEAF_END => Some("minecraft:blocks/birch_leaves"),
         crate::spruce_tree::LEAF_END => Some("minecraft:blocks/spruce_leaves"),
+        crate::acacia_tree::LEAF_END=>Some("minecraft:blocks/acacia_leaves"),
         crate::azalea_leaf::END => Some("minecraft:blocks/azalea_leaves"),
         crate::azalea_leaf::FLOWER_END => Some("minecraft:blocks/flowering_azalea_leaves"),
         WHEAT_END => Some("minecraft:blocks/wheat"),
@@ -508,7 +510,7 @@ impl Loot {
             .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
             .chain([crate::birch_tree::SAPLING_0, crate::birch_tree::SAPLING_1])
             .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
-            .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1])
+            .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1]).chain(crate::acacia_tree::LOG_X..=crate::acacia_tree::LOG_Z).chain([crate::acacia_tree::SAPLING_0,crate::acacia_tree::SAPLING_1])
             .chain(crate::moss::BLOCKS)
             .chain(crate::moss_veg::BLOCKS)
             .chain(crate::pale_carpet::START..=crate::pale_carpet::END)
@@ -631,6 +633,7 @@ impl Loot {
             leaf: leaf_schema(r) == Some(true),
             birch_leaf: crate::birch_tree::leaf_loot_schema(r),
             spruce_leaf: crate::spruce_tree::leaf_loot_schema(r),
+            acacia_leaf:crate::acacia_tree::leaf_loot_schema(r),
             azalea_leaf: crate::azalea_leaf::verify_loot(r).is_ok(),
             tall_grass: crate::tall_grass::source_loot(r),
             fern: crate::fern::source_small_loot(r),
@@ -983,7 +986,7 @@ impl Controller {
         let copper = loot.copper
             && name == "minecraft:copper_ore"
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
-        let leaf = if crate::azalea_leaf::species(state).is_some(){loot.azalea_leaf} else if crate::spruce_tree::leaf_profile(state).is_some() {
+        let leaf = if crate::azalea_leaf::species(state).is_some(){loot.azalea_leaf} else if crate::acacia_tree::profile(state).is_some(){loot.acacia_leaf} else if crate::spruce_tree::leaf_profile(state).is_some() {
             loot.spruce_leaf
         } else if crate::birch_tree::leaf_profile(state).is_some() {
             loot.birch_leaf

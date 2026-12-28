@@ -4088,5 +4088,33 @@
     "limitations": [
       "Original direct dead bush and short/tall dry grass support, tools and meal, selected natural source positions and v40 migration; source wash and bucket cases. Existing source water and cold gates retained. No full worldgen, arbitrary GPU/Java framebuffer, material audio, or unsupported-block parity. Local atlas-edge source-specific attribution rather than exact measured GPU sampling."
     ]
+  },
+  "sourceGroupedAcacia": {
+    "checkpoint": "20.1-dev",
+    "verifiedExeSha256": "5B6E3AD00FF385DEA90105CAEC7115C843CB9ED36AE3AE78D3D07B2E769725BB",
+    "nativeTests": 538,
+    "sourceBlockProfiles": 1055,
+    "historicalSourceFluidRuntimeProfiles": 1011,
+    "previousSourceFluidRuntimeProfiles": 1022,
+    "sourceFluidRuntimeProfiles": 1055,
+    "sourceManualBucketProfiles": 1055,
+    "sourceGroundModels": 181,
+    "sourceAcaciaStates": 33,
+    "sourceAcaciaLeafStates": 28,
+    "sourceAcaciaDirectTreeStates": 94,
+    "sourceNaturalAcaciaChangedCells": 126586,
+    "sourceMigrationSelectedStates": 88,
+    "originalSaplingWashCases": 20,
+    "originalSaplingBucketCases": 24,
+    "actualNewAcaciaCaptures": 19,
+    "actualInheritedAndCurrentPhases": 27,
+    "verifiedLosslessExports": 255,
+    "sourceMetadataFiles": 24,
+    "changedMetadataFiles": 11,
+    "addedMetadataFiles": 0,
+    "actualSourceAudioProcessOnly": true,
+    "limitations": [
+      "Original direct sapling growth, retry, leaves and wet lifecycle, selected Savanna and windswept natural source route, v41 migration and source sapling wash/bucket controls. Existing water/dry/cold gates retained. Source compatibility and actual local atlas/filter causal isolation only; unsampled terrain fronts/fragment rounding not exact GPU telemetry. No whole worldgen, arbitrary framebuffer, material audio or unsupported-block parity."
+    ]
   }
 }
