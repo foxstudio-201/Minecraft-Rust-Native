@@ -1,0 +1,39 @@
+Set-Location 'D:\dev\26.4.1 Rust'
+$ErrorActionPreference='Stop'
+$env:XYO_ICEBERG_REFERENCE=(Resolve-Path qa\milestone-112dev-iceberg-reference).Path
+$env:XYO_BADLANDS_REFERENCE=(Resolve-Path qa\milestone-111dev-badlands-extension-reference).Path
+$env:XYO_LIVE_COPPER_REFERENCE=(Resolve-Path qa\milestone-109dev-copper-reference\source-live-copper.tsv).Path
+$env:XYO_LIVE_IRON_REFERENCE=(Resolve-Path qa\milestone-108dev-live-iron-reference\source-live-iron-tagged.tsv).Path
+$env:XYO_TERRAIN_MATERIALS_REFERENCE=(Resolve-Path qa\milestone-107dev-terrain-materials-reference\source-terrain-materials.tsv).Path
+$env:XYO_ORDERED_ORE_REFERENCE=(Resolve-Path qa\milestone-110dev-ordered-ore-reference).Path
+$env:XYO_CANYON_CARVER_REFERENCE=(Resolve-Path qa\milestone-114dev-canyon-reference\all-carved).Path
+$env:XYO_CAVE_CARVER_REFERENCE=(Resolve-Path qa\milestone-113dev-carver-reference\cave-tagged).Path
+$env:XYO_POWDER_SNOW_REFERENCE=(Resolve-Path qa\milestone-115dev-powder-snow-reference\source-powder-snow.tsv).Path
+$env:XYO_POWDER_TRAVEL_REFERENCE=(Resolve-Path qa\milestone-115dev-powder-snow-reference\source-powder-travel.tsv).Path
+$env:XYO_SOURCE_GENERATION_POST=(Resolve-Path qa\milestone-115dev-generation-fluid-reference\post).Path
+$env:XYO_BLOB_REFERENCE=(Resolve-Path qa\milestone-117dev-all-features-reference).Path
+$env:XYO_REFERENCE_JAR='C:\Users\user\AppData\Local\XyoLauncher\shared\versions\26.4.1\26.4.1.jar'
+$env:XYO_DEEP_ORE_REFERENCE=(Resolve-Path qa\milestone-118dev-deep-ore-reference).Path
+$env:XYO_DEEP_MINING_REFERENCE=(Resolve-Path qa\milestone-119dev-deep-ore-mining-reference).Path
+$env:XYO_REDSTONE_REFERENCE=(Resolve-Path qa\milestone-119dev-redstone-state-reference).Path
+$env:XYO_RUNTIME_LIGHT_PROFILES=(Resolve-Path qa\milestone-134dev-ice-decoration-reference\profiles).Path
+$env:XYO_CLOCK_REFERENCE=(Resolve-Path qa\milestone-121dev-clock-reference).Path
+$env:XYO_WEATHER_REFERENCE=(Resolve-Path qa\milestone-123dev-weather-reference).Path
+$env:XYO_ICE_ORE_REFERENCE=(Resolve-Path qa\milestone-122dev-ice-cave-ore-reference).Path
+$env:XYO_BIOME_VISUAL_REFERENCE=(Resolve-Path qa\milestone-125dev-biome-visual-reference).Path
+$env:XYO_CLOUD_REFERENCE=(Resolve-Path qa\milestone-124dev-cloud-reference).Path
+$env:XYO_ATMOSPHERIC_FOG_REFERENCE=(Resolve-Path qa\milestone-127dev-atmospheric-fog-reference).Path
+$env:XYO_REMAINING_UNDERGROUND_REFERENCE=(Resolve-Path qa\milestone-126dev-remaining-underground-reference).Path
+$env:XYO_WEATHER_HEIGHT_REFERENCE=(Resolve-Path qa\milestone-134dev-ice-decoration-reference\profiles).Path
+$env:XYO_UNDERGROUND_MINING_REFERENCE=(Resolve-Path qa\milestone-132dev-underground-mining-reference).Path
+$env:XYO_SPRINGS_REFERENCE=(Resolve-Path qa\milestone-133dev-springs-reference).Path
+$env:XYO_ICE_DECOR_REFERENCE=(Resolve-Path qa\milestone-134dev-ice-decoration-reference).Path
+$env:XYO_ICE_MINING_REFERENCE=(Resolve-Path qa\milestone-135dev-ice-mining-reference).Path
+$env:XYO_ICE_NEIGHBOR_REFERENCE=(Resolve-Path qa\milestone-136dev-ice-neighbor-reference).Path
+$env:XYO_WIDE_ID_REFERENCE=(Resolve-Path qa\milestone-139dev-wide-native-id).Path
+$env:XYO_SNOWBALL_REFERENCE=(Resolve-Path qa\milestone-137dev-snowball-reference\source-snowball.tsv).Path
+$env:XYO_SNOWBALL_LAUNCH_REFERENCE=(Resolve-Path qa\milestone-137dev-snowball-reference).Path
+Set-Location qa\milestone-139dev-wide-native-id\dry-run
+$env:CARGO_TARGET_DIR='D:\dev\26.4.1 Rust\target\ice-mining-private'
+cargo test --offline --release --quiet
+[string]$LASTEXITCODE|Set-Content ..\private-full-exit.txt

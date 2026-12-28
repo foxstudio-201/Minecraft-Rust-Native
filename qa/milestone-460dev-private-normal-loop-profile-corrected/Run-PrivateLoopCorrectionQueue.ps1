@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;& pwsh -NoProfile -File "$q\Run-RealLoopBuild.ps1";if($LASTEXITCODE){exit $LASTEXITCODE};& pwsh -NoProfile -File "$q\Run-InstalledLoopProfiles.ps1";if($LASTEXITCODE){exit $LASTEXITCODE};& pwsh -NoProfile -File "$q\Run-RealLoopActual.ps1";exit $LASTEXITCODE

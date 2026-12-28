@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;& pwsh -NoProfile -File "$q\Run-GroundCatalogBuild.ps1";if($LASTEXITCODE){exit $LASTEXITCODE};& pwsh -NoProfile -File "$q\Run-GroundCatalogGpuQueue.ps1";exit $LASTEXITCODE

@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;& pwsh -NoProfile -File "$q\Run-RebaseBuildV2.ps1";if($LASTEXITCODE){exit $LASTEXITCODE};& pwsh -NoProfile -File "$q\Run-RebaseGpuQueue.ps1";exit $LASTEXITCODE

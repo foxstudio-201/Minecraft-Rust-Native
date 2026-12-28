@@ -1,0 +1,9 @@
+$ErrorActionPreference='Stop';$r='D:\dev\26.4.1 Rust';$q=$PSScriptRoot;$env:CARGO_TARGET_DIR="$r\target\held-live-normal-eating-source-busy-private";Set-Location "$q\native-run";& pwsh -NoProfile -File "$r\tools\cleanup-completed\Ensure-BuildSpace.ps1" -Phase 'private-original-normal-eating-source-busy';if($LASTEXITCODE){exit 1};$old="$r\target\held-live-normal-loop-profile-corrected-private\release\xyocraft2641.exe";if((Get-FileHash $old).Hash -ne 'FB5DF0F6DB73EF264D09878ACA7B3E0FBC7ABE045FB90BE1D5353C4C5AB97133'){throw 'Verified held material candidate changed'}
+cargo build --offline --release -j1 *> "$q\native-real-loop-build.log";$c=$LASTEXITCODE;$c|Set-Content "$q\native-real-loop-build-exit.txt";if($c){exit $c}
+$sd="$env:CARGO_TARGET_DIR\release\source-data";if(!(Test-Path $sd)){Copy-Item -LiteralPath "$r\target\held-live-normal-loop-profile-corrected-private\release\source-data" -Destination $sd -Recurse}
+foreach($m in (gc "$q\source-profile-manifest.json" -Raw|ConvertFrom-Json)){if((Get-FileHash (Join-Path $sd $m.dest)).Hash -ne $m.sha256){throw "Installed original source profile wrong $($m.dest)"}}
+$p="$r\qa\milestone-418dev-original-live-hand-state-reference\source-item-hand-animation-profiles.tsv";$expected='7E719C5CFDCE37D50DE3F8027FA710AEFC063907FAEBD0F2C581C0E47C032378';if((Get-FileHash $p).Hash -ne $expected){throw 'Original live hand profile identity mismatch'};New-Item -ItemType Directory "$sd\hand-2641" -Force|Out-Null;Copy-Item -LiteralPath $p -Destination "$sd\hand-2641\source-item-hand-animation-profiles.tsv" -Force;if((Get-FileHash "$sd\hand-2641\source-item-hand-animation-profiles.tsv").Hash -ne $expected){throw 'Installed hand profile mismatch'}
+(Get-FileHash "$env:CARGO_TARGET_DIR\release\xyocraft2641.exe").Hash|Set-Content "$q\native-real-loop-build-hash.txt"
+
+
+

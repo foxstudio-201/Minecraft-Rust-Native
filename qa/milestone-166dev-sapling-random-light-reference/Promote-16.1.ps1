@@ -1,0 +1,36 @@
+# Hold canonical promotions while user-reported leaf visual issue is under source audit.
+$leafVisualHold='D:\dev\26.4.1 Rust\qa\leaf-visual-audit-hold.json'
+while(Test-Path -LiteralPath $leafVisualHold){Start-Sleep -Seconds 15}
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust'
+$q='qa\milestone-166dev-sapling-random-light-reference';$focus='qa\milestone-161dev-sapling-random-focused'
+if((Get-Content "$q\regression-final-exit.txt" -Raw).Trim() -ne 'PASS'){throw 'Full regression not verified'}
+$exe='target\release\xyocraft2641.exe';$candidate='target\stage-04\release\xyocraft2641.exe';$new=(Get-FileHash $candidate).Hash
+& pwsh -NoProfile -File 'D:\dev\26.4.1 Rust\tools\visual-qa\Assert-ReviewedCheckpoint.ps1' -Checkpoint '16.1-dev' -CandidateSha256 $new;if($LASTEXITCODE){throw "Visual/content gate not approved"}
+
+$contract=Get-Content xyolauncher-native.json -Raw|ConvertFrom-Json;$old=$contract.sourceOakSaplingGrowth.verifiedExeSha256
+if($contract.sourceOakSaplingGrowth.checkpoint -ne '16.0-dev' -or (Get-FileHash $exe).Hash -ne $old){throw 'Unexpected canonical'}
+$log=Get-Content "$q\regression-final-stdout.log" -Raw;if($log -notmatch '216 passed; 0 failed' -or $log -notmatch $new){throw 'Native tests or candidate SHA missing'}
+if((Get-Content "$focus\sapling-random-focused-pass.txt" -Raw).Trim() -ne 'PASS'){throw 'Actual fallen oak QA missing'}
+$actual=Get-Content "$focus\native-sapling-random-proof.txt" -Raw;foreach($v in "normal_source_world=true","actual_source_random_scheduler=true","daylight_growth=true","midnight_dark_no_growth=true","midnight_block_light_growth=true","raw_light_threshold_9=true","save_reopen_exact=true"){if($actual -notmatch $v){throw "Missing $v"}}
+$entries=@(
+@{file='light-2641\states.tsv';path='profiles\states.tsv';hash='01A83ED72E13F5117B6AA6F50D914F82C39B06A90AF6B9F18B022B046BA1B340';old='01A83ED72E13F5117B6AA6F50D914F82C39B06A90AF6B9F18B022B046BA1B340'},
+@{file='light-2641\ao-states.tsv';path='profiles\ao-states.tsv';hash='67D699C67AE64E6610D7D128E00CCADC9A5D003D03890CF76E128DBBD559D8C4';old='67D699C67AE64E6610D7D128E00CCADC9A5D003D03890CF76E128DBBD559D8C4'},
+@{file='weather-2641\source-weather-height-states.tsv';path='profiles\source-weather-height-states.tsv';hash='CFB14F7409D02B94FAA886D86980B6FFDC0AF7058F564282E5E09C0659F4FCFC';old='CFB14F7409D02B94FAA886D86980B6FFDC0AF7058F564282E5E09C0659F4FCFC'},
+@{file='ice-decor-2641\source-ice-decor-shapes.tsv';path='source-ice-decor-shapes.tsv';hash='9F3554218BAD253DDEAA80A8D50D5D63D92299CDC22A8C24A1919244251B2E40';old='9F3554218BAD253DDEAA80A8D50D5D63D92299CDC22A8C24A1919244251B2E40'},
+@{file='ice-decor-2641\source-placement-support.tsv';path='source-placement-support.tsv';hash='1E30D489B5F1FDC234A76D77D9D30AC135EA4E91D44E05251B6E9E7BF1D0F8B3';old='1E30D489B5F1FDC234A76D77D9D30AC135EA4E91D44E05251B6E9E7BF1D0F8B3'},
+@{file='lichen-2641\source-lichen-tools.tsv';path='source-lichen-tools.tsv';hash='2626453C500D2D260DB43168FA1803B09CC6B9C6C6E85DB137F6687A0210EFB3';old='2626453C500D2D260DB43168FA1803B09CC6B9C6C6E85DB137F6687A0210EFB3'},
+@{file='ice-block-2641\source-ice-block-profile.tsv';path='source-ice-block-profile.tsv';hash='36D60B778AA246F049E869A9AE129398488017E1A34C950AB349F3562980E7D3';old='36D60B778AA246F049E869A9AE129398488017E1A34C950AB349F3562980E7D3'},
+@{file='source-decorator-support.tsv';path='source-decorator-support.tsv';hash='AAA8A125BA6E151D0F4C55A879ADBD49C1A615EA70FF34BC969704FC2826E04B';old='AAA8A125BA6E151D0F4C55A879ADBD49C1A615EA70FF34BC969704FC2826E04B'}
+)
+foreach($e in $entries){$staged="target\stage-04\release\source-data\$($e.file)";$dst="target\release\source-data\$($e.file)";if((Get-FileHash $staged).Hash -ne $e.hash){throw "Candidate file mismatch $($e.file)"};if($e.old){if((Get-FileHash $dst).Hash -ne $e.old){throw "Canonical old metadata mismatch $dst"}}elseif(Test-Path $dst){throw "Unexpected canonical metadata $dst"}}
+foreach($p in Get-Process xyocraft2641 -EA SilentlyContinue){try{if($p.Path -eq (Resolve-Path $exe).Path){throw 'Canonical running'}}catch{if($_ -match 'Canonical running'){throw}}}
+$rollback='qa\rollback-161dev';if(Test-Path $rollback){throw 'Rollback exists'};New-Item -ItemType Directory "$rollback\source-data"|Out-Null
+Copy-Item -LiteralPath $exe -Destination "$rollback\xyocraft2641.exe";Copy-Item -LiteralPath xyolauncher-native.json -Destination "$rollback\xyolauncher-native.json";if((Get-FileHash "$rollback\xyocraft2641.exe").Hash -ne $old){throw 'Rollback mismatch'}
+foreach($e in $entries){if($e.old){$dst="$rollback\source-data\$($e.file)";New-Item -ItemType Directory (Split-Path $dst) -Force|Out-Null;Copy-Item -LiteralPath "target\release\source-data\$($e.file)" -Destination $dst}}
+$record=[ordered]@{checkpoint='16.1-dev';verifiedExeSha256=$new;nativeTests=216;sourceSkyLightValues=120002;sourceSkyLightMaxError=0;sourceLocalSkyCases=132;sourceSaplingRandomCases=512;sourceStageAdvances=24;sourceRawLightThreshold=9;sourceRandomChance='1/7';runtimeProof=$actual;limitations=@('Source day/weather sky light, local skylight and block light gate applied to native oak sapling random ticks. Native scheduler still covers supported random block callbacks, not whole Vanilla server loop.','Other tree species, biome decorators and bee AI/honey remain incomplete. No user Java world or launcher change.')}
+$contract|Add-Member -NotePropertyName sourceOakSaplingRandomLight -NotePropertyValue $record
+try{foreach($e in $entries){$dst="target\release\source-data\$($e.file)";Copy-Item -LiteralPath "target\stage-04\release\source-data\$($e.file)" -Destination $dst -Force;if((Get-FileHash $dst).Hash -ne $e.hash){throw "Installed metadata mismatch $dst"}};Copy-Item -LiteralPath $candidate -Destination $exe -Force;if((Get-FileHash $exe).Hash -ne $new){throw 'Canonical mismatch'};$contract|ConvertTo-Json -Depth 60|Set-Content xyolauncher-native.json -Encoding utf8}catch{Copy-Item -LiteralPath "$rollback\xyocraft2641.exe" -Destination $exe -Force;Copy-Item -LiteralPath "$rollback\xyolauncher-native.json" -Destination xyolauncher-native.json -Force;foreach($e in $entries){if($e.old){Copy-Item -LiteralPath "$rollback\source-data\$($e.file)" -Destination "target\release\source-data\$($e.file)" -Force}else{$p="target\release\source-data\$($e.file)";if(Test-Path $p){if((Get-FileHash $p).Hash -eq $e.hash){Remove-Item -LiteralPath $p}}}};throw}
+& pwsh -NoProfile -File tools\git-checkpoint\Capture-VerifiedCheckpoint.ps1 -Checkpoint '16.1-dev' -VerifiedExeSha256 $new;if($LASTEXITCODE){throw 'Git capture failed'}
+"CANONICAL $new"
+
+

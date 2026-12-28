@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';Set-Location $PSScriptRoot;$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';foreach($o in 'forward','reverse'){& "$j\java.exe" "@run-lush-south-$o.args" *> "combined-lush-south-$o.log";$e=$LASTEXITCODE;$e|Set-Content "combined-lush-south-$o-exit.txt";if($e){exit $e}};0|Set-Content combined-south-exit.txt

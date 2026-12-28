@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$r='D:\dev\26.4.1 Rust';Set-Location "$q\native-run";$env:CARGO_TARGET_DIR="$r\target\void-camera-rebased-private-debug";cargo check --offline --tests -j1 *> "$q\private-void-camera-typecheck.log";$LASTEXITCODE|Set-Content "$q\private-void-camera-typecheck-exit.txt";exit $LASTEXITCODE

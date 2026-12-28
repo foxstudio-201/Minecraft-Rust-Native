@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';Set-Location "$PSScriptRoot\native-run";$env:CARGO_TARGET_DIR='D:\dev\26.4.1 Rust\target\bamboo-jungle-v43-visual-private'; & cargo check --offline *> "$PSScriptRoot\native-visual-check.log";$LASTEXITCODE|Set-Content "$PSScriptRoot\native-visual-check-exit.txt"

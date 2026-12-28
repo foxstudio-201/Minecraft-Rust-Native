@@ -1,0 +1,6 @@
+import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.data.registries.VanillaRegistries;import net.minecraft.core.*;import net.minecraft.core.registries.Registries;import net.minecraft.resources.*;import net.minecraft.world.level.biome.*;import net.minecraft.world.level.levelgen.synth.*;import java.io.*;
+public class IcebergTempOracle{
+ public static void main(String[]a)throws Exception{SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var l=VanillaRegistries.createWorldLookup();var reg=l.lookupOrThrow(Registries.BIOME);var normal=reg.getOrThrow(Biomes.FROZEN_OCEAN).value();var deep=reg.getOrThrow(Biomes.DEEP_FROZEN_OCEAN).value();var f=Biome.class.getDeclaredField("FROZEN_TEMPERATURE_NOISE");f.setAccessible(true);var fz=(Noise)f.get(null);var i=Biome.class.getDeclaredField("BIOME_INFO_NOISE");i.setAccessible(true);var info=(Noise)i.get(null);
+ try(var o=new PrintWriter(a[0])){for(int x:new int[]{-32768,-2944,-2937,-1,0,1,77,4096,32768})for(int z:new int[]{-32768,-1,0,1,78,6912,6917,6939,32768}){var p=new BlockPos(x,63,z);o.printf("%d\t%d\t%.9g\t%.9g\t%.9g\t%b\t%b%n",x,z,fz.get(x*0.05,z*0.05),info.get(x*0.2,z*0.2),info.get(x*0.09,z*0.09),normal.shouldMeltFrozenOceanIcebergSlightly(p,63),deep.shouldMeltFrozenOceanIcebergSlightly(p,63));}}
+ }
+}

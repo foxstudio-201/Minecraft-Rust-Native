@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;Set-Location "$q\native-run";$env:CARGO_TARGET_DIR='D:\dev\26.4.1 Rust\target\grouped-v35-after-void-private-debug';cargo check --offline --tests -j1 *> "$q\private-grouped-typecheck.log";$LASTEXITCODE|Set-Content "$q\private-grouped-typecheck-exit.txt";exit $LASTEXITCODE

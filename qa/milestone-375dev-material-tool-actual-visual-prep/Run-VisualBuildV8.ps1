@@ -1,0 +1,6 @@
+$ErrorActionPreference='Stop';$r='D:\dev\26.4.1 Rust';Set-Location $r;& pwsh -NoProfile -File tools\cleanup-completed\Ensure-BuildSpace.ps1 -Phase 'material-tool-visual-private-build-v8-low-stack-restore';if($LASTEXITCODE){exit 1};$q=$PSScriptRoot;$env:CARGO_TARGET_DIR="$r\target\material-tool-actual-visual-private";Set-Location "$q\native-run";& cargo build --offline --release *> "$q\native-visual-build.log";$c=$LASTEXITCODE;$c|Set-Content "$q\native-visual-build-exit.txt";if($c){exit $c};$sd="$env:CARGO_TARGET_DIR\release\source-data";if(!(Test-Path $sd)){Copy-Item -LiteralPath "$r\target\release\source-data" -Destination $sd -Recurse}
+$files=gc "$q\source-profile-manifest.json" -Raw|ConvertFrom-Json;foreach($e in $files){$origin=Join-Path $r $e.source;$dest=Join-Path $sd $e.dest;if((Get-FileHash -LiteralPath $origin).Hash -ne $e.sha256){throw "Source profile mismatch $($e.source)"};New-Item -ItemType Directory (Split-Path $dest) -Force|Out-Null;Copy-Item -LiteralPath $origin -Destination $dest -Force;if((Get-FileHash -LiteralPath $dest).Hash -ne $e.sha256){throw "Metadata install mismatch $($e.dest)"}}
+(Get-FileHash "$env:CARGO_TARGET_DIR\release\xyocraft2641.exe").Hash|Set-Content "$q\native-visual-build-hash.txt"
+
+
+

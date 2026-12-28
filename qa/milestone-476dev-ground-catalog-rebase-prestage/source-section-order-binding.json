@@ -1,0 +1,9 @@
+{
+  "path": "D:\\dev\\26.4.1 Rust\\qa\\visual-source-leaf-audit\\source-octree-order.tsv",
+  "sha256": "534A85D259BA167866C0EE8ED65E809B800686FE6A703F6A78198B0AB6E97F7E",
+  "cases": 4,
+  "leaves": 2400,
+  "blockPositions": 4096,
+  "actualOriginalOracle": true,
+  "source": "SourceOctreeOrderingOracle.java / original 26.4.1 Octree.add/visitNodes; reverse insert independent"
+}

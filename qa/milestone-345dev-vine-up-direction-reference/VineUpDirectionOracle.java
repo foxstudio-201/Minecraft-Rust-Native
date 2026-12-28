@@ -1,0 +1,15 @@
+import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.gametest.framework.GameTestServer;import net.minecraft.server.packs.repository.ServerPacksSource;import net.minecraft.world.level.storage.LevelStorageSource;import net.minecraft.server.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.level.block.state.*;import net.minecraft.world.level.block.state.properties.*;import net.minecraft.world.item.*;import net.minecraft.world.item.context.BlockPlaceContext;import net.minecraft.world.InteractionHand;import net.minecraft.world.phys.*;import net.minecraft.world.level.BlockGetter;import net.minecraft.core.*;import com.mojang.authlib.GameProfile;import java.nio.file.*;import java.util.*;import java.io.*;
+public class VineUpDirectionOracle{
+ public static void main(String[] args)throws Exception{
+  SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var acc=LevelStorageSource.createDefault(Path.of(args[1])).createAccess("source-vine-up-direction");var srv=GameTestServer.create(Thread.currentThread(),acc,ServerPacksSource.createPackRepository(acc),Optional.empty(),false,1);var init=GameTestServer.class.getDeclaredMethod("initServer");init.setAccessible(true);init.invoke(srv);var w=srv.overworld();w.getChunk(0,0);w.getChunk(1,0);
+  var player=new ServerPlayer(srv,w,new GameProfile(UUID.fromString("00000000-0000-0000-0000-000000000001"),"Fixture"),ClientInformation.createDefault());var p=new BlockPos(15,111,8);var up=Blocks.VINE.defaultBlockState().setValue(VineBlock.UP,true);var updater=VineBlock.class.getDeclaredMethod("getUpdatedState",BlockState.class,BlockGetter.class,BlockPos.class);updater.setAccessible(true);
+  var supports=List.of(Blocks.AIR.defaultBlockState(),Blocks.STONE.defaultBlockState(),Blocks.OAK_LEAVES.defaultBlockState(),Blocks.OAK_SLAB.defaultBlockState(),Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE,SlabType.TOP),Blocks.OAK_STAIRS.defaultBlockState(),Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.HALF,Half.TOP));
+  try(var out=new PrintWriter(args[0])){for(var b:supports)for(int yaw:new int[]{0,90,180,270})for(int pitch:new int[]{-65,0,65}){
+   for(var d:Direction.values())w.setBlock(p.relative(d),Blocks.AIR.defaultBlockState(),2|16|32);w.setBlock(p.above(),b,2|16|32);w.setBlock(p,Blocks.AIR.defaultBlockState(),2|16|32);player.setYRot(yaw);player.setYHeadRot(yaw);player.setXRot(pitch);
+   var clicked=p.above();var ctx=new BlockPlaceContext(player,InteractionHand.MAIN_HAND,new ItemStack(Items.VINE),new BlockHitResult(Vec3.atCenterOf(clicked),Direction.DOWN,clicked,false));
+   var placed=ctx.getClickedPos().equals(p)?Blocks.VINE.getStateForPlacement(ctx):null;
+   w.setBlock(p,up,2|16|32);var updated=(BlockState)updater.invoke(Blocks.VINE,up,w,p);
+   out.printf("U\t%s\t%d\t%d\t%b\t%b\t%b\t%b\t%b%n",b,yaw,pitch,ctx.getClickedPos().equals(p),VineBlock.isAcceptableNeighbour(w,p.above(),Direction.UP),VineBlock.isAcceptableNeighbour(w,p.above(),Direction.DOWN),placed!=null&&placed.getValue(VineBlock.UP),updated.getValue(VineBlock.UP));
+  }}System.exit(0);
+ }
+}

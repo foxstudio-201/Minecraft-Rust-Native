@@ -1,0 +1,21 @@
+from pathlib import Path
+import sys,re,io,zipfile
+import numpy as np
+from PIL import Image,ImageFilter
+qa=Path(r'D:\dev\26.4.1 Rust\qa');out=qa/'milestone-431dev-held-ice-two-backgrounds-focused';prior=qa/'milestone-417dev-original-all-held-material-focused';base=qa/'milestone-417dev-original-all-held-material-actual/Compare-OriginalAllHeldMaterials.py';sys.argv=[str(base),str(prior)];g={};exec(base.read_text().split('def apply_source_status_hud',1)[0],g)
+labels=['stone-wall','plank-wall'];proof=(out/'native-held-ice-two-background-proof.txt').read_text().splitlines();records=[]
+for label,l in zip(labels,proof):assert l.startswith(label+' ');assert 'source_hud_drawn=false' in l;records.append((re.search(r'normal_world_light=(\d+,\d+)',l)[1],np.array([float(v) for v in re.search(r'rgb=\[([^]]+)\]',l)[1].split(',')])))
+assert records[0][0]==records[1][0] and np.array_equal(records[0][1],records[1][1]),records;rgb=records[0][1];verts=[(out/f'native-held-ice-{l}-vertices.tsv').read_bytes() for l in labels];assert verts[0]==verts[1], 'same pose/light vertex trace must be identical';actual_vertices=[np.array([float(v) for v in l.split('\t')[2:]]) for l in verts[0].decode().splitlines()];quads=g['expected']('ice',False,True,'NONE',0.,0.,np.eye(4),False);assert len(quads)==6 and len(actual_vertices)==24;expected_vertices=list(np.concatenate(quads));used=set();mx=0
+for v in expected_vertices:
+ err,i=min((np.max(abs(v-av)),i) for i,av in enumerate(actual_vertices) if i not in used);assert err<=3e-6,(v,err);used.add(i);mx=max(mx,err)
+views=[];rows=[];qs=[x for x in g['cube_rows'] if x[:2]==['Q','ice']];assert len(qs)==6
+with zipfile.ZipFile(g['jar']) as z:
+ for label in labels:
+  baseline=np.array(Image.open(out/f'native-held-ice-{label}-baseline.bmp').convert('RGB'));actual=np.array(Image.open(out/f'native-held-ice-{label}-nohud.bmp').convert('RGB'));ref=baseline.copy();depth=np.zeros((720,1280));mask=np.zeros((720,1280),bool);proj=g['proj']
+  for q,row in zip(quads,qs):
+   mr=g['mat_rows']['ice',int(row[2])];assert mr[4]=='true' and mr[5]!='true';tex=np.array(Image.open(io.BytesIO(z.read('assets/minecraft/textures/'+row[6].removeprefix('minecraft:')+'.png'))).convert('RGBA'));q=g['clip'](q)
+   if len(q)<3:continue
+   xy=np.c_[(q[:,0]*proj[0,0]/-q[:,2]+1)*640,(1-q[:,1]*proj[1,1]/-q[:,2])*360];front=((xy[1,0]-xy[0,0])*(xy[2,1]-xy[0,1])-(xy[1,1]-xy[0,1])*(xy[2,0]-xy[0,0]))<0
+   for i in range(1,len(q)-1):g['triangle'](ref,depth,mask,q[[0,i,i+1]],tex,rgb,front,False,True)
+  interior=np.array(Image.fromarray(mask.astype(np.uint8)*255).filter(ImageFilter.MinFilter(5)))>0;expanded=np.array(Image.fromarray(mask.astype(np.uint8)*255).filter(ImageFilter.MaxFilter(5)))>0;changed=np.any(actual!=baseline,axis=2);outside=int((changed&~expanded).sum());err=np.max(abs(actual.astype(np.int16)-ref.astype(np.int16)),axis=2);inside=int(interior.sum());within=int(((err<=2)&interior).sum());assert outside==0 and inside>1000,(label,outside,inside);Image.fromarray(ref).save(out/f'source-derived-held-ice-{label}-nohud.png');views.append((baseline,actual,ref,mask,interior));rows.append(f'{label}\t{len(actual_vertices)}\t{mx:.9g}\t{inside}\t{within}\t{int(err[interior].max())}\t{outside}');print(rows[-1])
+assert np.array_equal(views[0][3],views[1][3]);basA,actA,srcA,mask,intr=views[0];basB,actB,srcB,*_=views[1];bd=np.max(abs(basA.astype(np.int16)-basB.astype(np.int16)),axis=2);ad=actA.astype(np.int16)-actB.astype(np.int16);sd=srcA.astype(np.int16)-srcB.astype(np.int16);diff=np.max(abs(ad-sd),axis=2);under=intr&(bd>=16)&(np.max(abs(sd),axis=2)>=4);n=int(under.sum());match=int(((diff<=3)&under).sum());response=int((np.any(ad!=0,axis=2)&under).sum());assert n>500 and response/n>.99,(n,response);edge=mask&~intr;edge_count=int(edge.sum());edge_ok=int(((diff<=3)&edge).sum());print('matched actual source pose, two background response',n,match,response,'edge',edge_count,edge_ok,'source-derived reference, not actual Java client');(out/'source-held-ice-two-bg-comparison.tsv').write_text('label\tvertices\tmax_vertex_error\tinterior_pixels\tinterior_within2\tmax_interior_error\toutside_projected_mask\n'+'\n'.join(rows)+f'\nbackground_response\t{n}\t{match}\t{response}\tedge_pixels={edge_count}\tedge_within3={edge_ok}\n',encoding='utf8')

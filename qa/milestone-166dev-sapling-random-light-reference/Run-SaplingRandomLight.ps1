@@ -1,0 +1,2 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust\qa\milestone-166dev-sapling-random-light-reference';$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';try{& "$j\javac.exe" '@random-compile.args' *> random-compile.log;if($LASTEXITCODE){throw 'Compile'};& "$j\java.exe" '@random-run.args' *> random-run.log;if($LASTEXITCODE){throw 'Source gameplay light'};'PASS'|Set-Content random-exit.txt}catch{$_|Out-String|Set-Content random-exit.txt;exit 1}
+

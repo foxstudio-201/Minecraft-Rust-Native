@@ -1,0 +1,5 @@
+$ErrorActionPreference='Stop';$r='D:\dev\26.4.1 Rust';$q="$r\qa\milestone-162dev-fallen-oak-reference"
+$deadline=(Get-Date).AddMinutes(45);while(!(Test-Path "$q\private-mip-final-pack-actual-exit.txt")){if((Get-Date)-gt $deadline){throw 'Prior visual QA deadline'};Start-Sleep 10};if((Get-Content "$q\private-mip-final-pack-actual-exit.txt" -Raw).Trim() -ne '0'){throw 'Prior visual QA failed'}
+while(Get-Process xyocraft2641 -EA SilentlyContinue){if((Get-Date)-gt $deadline){throw 'GPU active; do not interrupt'};Start-Sleep 10}
+& pwsh -NoProfile -File "$r\tools\cleanup-completed\Ensure-BuildSpace.ps1" -Phase '15.7-final-extended-gpu';if($LASTEXITCODE){exit 1}
+& pwsh -NoProfile -File "$q\Run-FallenMipFinalExtended.ps1" *> "$q\private-mip-final-extended-actual.log";$c=$LASTEXITCODE;$c|Set-Content "$q\private-mip-final-extended-actual-exit.txt";exit $c

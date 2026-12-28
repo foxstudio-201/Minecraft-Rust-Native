@@ -1,0 +1,9 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust'
+$q='qa\milestone-138dev-lichen-interaction-focused-v2';$ref='qa\milestone-142dev-lichen-interactions'
+if((Get-Content "$ref\regression-fixed-exit.txt" -Raw).Trim() -ne 'PASS'){throw 'Regression incomplete'}
+foreach($n in 'waterlogged','drained','bonemeal'){python -c "from PIL import Image;import sys;Image.open(sys.argv[1]).save(sys.argv[2])" "$q\native-lichen-$n.bmp" "$q\native-lichen-$n.png";if($LASTEXITCODE){throw 'Image convert failed'}}
+$manifest=[ordered]@{schemaVersion=1;eventType='verified_checkpoint';verified=$true;verifiedAtUtc=[DateTime]::UtcNow.ToString('o');checkpoint='native-26.4.1-13.8-dev';version='26.4.1-rust-native';status='checkpoint';summary='Đã khắc phục lỗi bảng trạng thái rộng của glow lichen, hỗ trợ đổ nước, múc nước và bón bột xương bằng chuột phải theo nguồn Minecraft 26.4.1.';tests=@('140/140 kiểm thử Rust; kiểm tra dữ liệu và GPU đạt','384 ca chứa nước, 128 ca múc, 720 ca bột xương; 126 ca xô nước và 36 ngữ cảnh đặt','Kiểm tra thế giới Normal: đổ nước, múc, bón bột xương và mở lại save');limitations=@('Chưa hoàn thiện tương tác nước chảy, âm thanh và hạt hiệu ứng.','Chế tạo bột xương và toàn bộ cơ chế nông nghiệp đang triển khai.');attachments=@(@{path='milestone-138dev-lichen-interaction-focused-v2/native-lichen-waterlogged.png';label='Ảnh QA: Glow lichen chứa nước'},@{path='milestone-138dev-lichen-interaction-focused-v2/native-lichen-drained.png';label='Ảnh QA: Múc nước bằng xô'},@{path='milestone-138dev-lichen-interaction-focused-v2/native-lichen-bonemeal.png';label='Ảnh QA: Bột xương lan thêm một mặt'})}
+$manifest|ConvertTo-Json -Depth 8|Set-Content "$ref\checkpoint-manifest.json" -Encoding utf8
+& pwsh -NoProfile -File tools\discord-devlog\Submit-Checkpoint.ps1 -Manifest "$ref\checkpoint-manifest.json";if($LASTEXITCODE){throw 'Local devlog queue failed'}
+
+

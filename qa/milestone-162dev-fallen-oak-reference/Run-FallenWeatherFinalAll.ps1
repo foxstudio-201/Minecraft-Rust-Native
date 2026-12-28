@@ -1,0 +1,9 @@
+$ErrorActionPreference='Stop';$r='D:\dev\26.4.1 Rust';$q="$r\qa\milestone-162dev-fallen-oak-reference";$deadline=(Get-Date).AddMinutes(45)
+while(!(Test-Path "$q\private-weather-final-build-exit.txt")){if((Get-Date)-gt $deadline){throw 'Final weather build deadline'};Start-Sleep 10};if((Get-Content "$q\private-weather-final-build-exit.txt" -Raw).Trim() -ne '0'){throw 'Final weather build failed'}
+while(!(Test-Path "$q\private-weather-final-build-hash.txt")){if((Get-Date)-gt $deadline){throw 'Final weather hash deadline'};Start-Sleep 2}
+$full=Start-Process pwsh -ArgumentList @('-NoProfile','-File',('"'+$q+'\Run-FallenWeatherFinalFull.ps1"')) -WindowStyle Hidden -RedirectStandardOutput "$q\private-weather-final-full.stdout.log" -RedirectStandardError "$q\private-weather-final-full.stderr.log" -PassThru
+foreach($phase in @(@{name='decorator';script='Run-FallenWeatherFinalFocused.ps1'},@{name='light';script='Run-WeatherFinalLightFocused.ps1'},@{name='pack';script='Run-FallenWeatherFinalPackFocused.ps1'},@{name='extended';script='Run-FallenWeatherFinalExtendedMoody.ps1'})){
+ while(Get-Process xyocraft2641 -EA SilentlyContinue){if((Get-Date)-gt $deadline){throw 'GPU in use; do not interrupt'};Start-Sleep 10}
+ & pwsh -NoProfile -File "$r\tools\cleanup-completed\Ensure-BuildSpace.ps1" -Phase "15.7-final-weather-$($phase.name)";if($LASTEXITCODE){exit 1}
+ & pwsh -NoProfile -File "$q\$($phase.script)" *> "$q\private-weather-final-$($phase.name)-actual.log";$c=$LASTEXITCODE;$c|Set-Content "$q\private-weather-final-$($phase.name)-actual-exit.txt";if($c){throw "Actual final weather $($phase.name) failed"}
+}

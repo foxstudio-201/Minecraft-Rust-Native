@@ -1,0 +1,9 @@
+param([Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedSourceMapSha,[Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$ExpectedOwnerPid,[Parameter(Mandatory)][datetime]$ExpectedOwnerStartUtc)
+$ErrorActionPreference='Stop';$r='D:\dev\26.4.1 Rust';$q=$PSScriptRoot;$start=$ExpectedOwnerStartUtc.ToUniversalTime();$deadline=[datetime]::UtcNow.AddMinutes(40)
+function AssertOwner{$owner=Get-Process -Id $ExpectedOwnerPid -EA SilentlyContinue;if(!$owner-or[math]::Abs(($owner.StartTime.ToUniversalTime()-$start).TotalSeconds)-gt1){throw 'Exact pipeline owner absent/reused; no audio launch'}}
+while(!(Test-Path -LiteralPath "$q\early-source-fixture-preflight-exit.txt")){AssertOwner;if([datetime]::UtcNow-gt$deadline){throw 'Preflight wait exceeded'};Start-Sleep 8}
+AssertOwner
+if((Get-Content -LiteralPath "$q\early-source-fixture-preflight-exit.txt" -Raw).Trim()-ne'0'-or(Get-Content -LiteralPath "$q\early-source-fixture-preflight.log" -Raw)-notmatch'EARLY_SOURCE_FIXTURE_PREFLIGHT_PASS'){throw 'Exact source preflight not passed'}
+$sha=(Get-Content -LiteralPath "$q\private-rebase-build-hash.txt" -Raw).Trim();$exe="$r\target\fluid-ambient-private\release\xyocraft2641.exe";if($sha-notmatch'^[0-9A-Fa-f]{64}$'-or(Get-FileHash -LiteralPath $exe).Hash-ne$sha-or(Get-FileHash "$q\candidate-source-lineage.json").Hash-ne$ExpectedSourceMapSha){throw 'Immutable candidate/source mismatch'}
+if(Test-Path -LiteralPath "$q\audio-process-review-approved.json"){throw 'Existing audio review; reconcile, do not duplicate actual capture'}
+& pwsh -NoProfile -File "$q\Run-PreviewFluidAmbientAudioFocused.ps1" -ExpectedCandidate $sha -ExpectedSourceMapSha $ExpectedSourceMapSha;exit $LASTEXITCODE

@@ -1,0 +1,15 @@
+from pathlib import Path
+import sys
+src=Path(sys.argv[1]);dst=Path(sys.argv[2]);t=src.read_text();start=t.index('    fn compile(&mut self, v: &serde_json::Value) -> Result<Density> {');end=t.index('\n}',start);body=t[start:end]
+helpers=[]
+ns=body.index('        if let Some(name) = v.as_str() {');ne=body.index('        let kind =',ns);named=body[ns:ne];assert named.rstrip().endswith('}');inside=named[named.index('{')+1:named.rfind('}')];inside=inside.replace('            return r;','            r');helpers.append('    #[inline(never)]\n    fn compile_named(&mut self,name: &str) -> Result<Density> {'+inside+'    }\n');body=body[:ns]+'        if let Some(name) = v.as_str() { return self.compile_named(name); }\n'+body[ne:]
+# Keep every original match-arm expression and its evaluation order. Only the call frame of each recursive constructor is moved into its own function.
+items=[('upscale','            "minecraft:upscale" =>','            "minecraft:find_top_surface" =>',False),('top','            "minecraft:find_top_surface" =>','            "minecraft:old_blended_noise" =>',False),('binary','            "minecraft:add" | "minecraft:mul" | "minecraft:min" | "minecraft:max"','            "minecraft:abs" =>',True),('abs','            "minecraft:abs" =>','            "minecraft:square"',False),('unary','            "minecraft:square"','            "minecraft:clamp" =>',True),('clamp','            "minecraft:clamp" =>','            "minecraft:range_choice" =>',False),('range','            "minecraft:range_choice" =>','            "minecraft:interval_select" =>',False),('interval','            "minecraft:interval_select" =>','            "minecraft:gradient" =>',False),('gradient','            "minecraft:gradient" =>','            // Fresh, non-upgraded world',False),('lerp','            "minecraft:lerp" =>','            "minecraft:spline" =>',False),('shift','            "minecraft:shift_a" | "minecraft:shift_b" | "minecraft:shift" =>','            "minecraft:noise" =>',True),('noise_node','            "minecraft:noise" =>','            _ => Err(format!("Unsupported density graph node {kind}")),',False)]
+for name,a,b,k in items:
+ x=body.index(a);y=body.index(b,x+len(a));arm=body[x:y];p=arm.index('=>');pat=arm[:p];rhs=arm[p+2:].strip();rhs=rhs[:-1].rstrip() if rhs.endswith(',') else rhs
+ assert 'self.compile_' not in rhs or name=='noise_node';args=', kind: &str' if k else '';call=', kind' if k else ''
+ # Original bodies that are already a block keep their braces. Other arms are wrapped unchanged.
+ fbody=rhs if rhs.startswith('{') else '{\n        '+rhs+'\n    }';helpers.append('    #[inline(never)]\n    fn compile_'+name+'(&mut self, v: &serde_json::Value'+args+') -> Result<Density> '+fbody+'\n')
+ body=body[:x]+pat+'=> self.compile_'+name+'(v'+call+'),\n'+body[y:]
+body='    // The actual source graph is deep. Keep each recursive constructor in a small independent stack frame; source order and RNG are unchanged.\n    #[inline(never)]\n'+body
+out=t[:start]+''.join(helpers)+body+t[end:];dst.write_text(out,encoding='utf-8');print('proposal',dst,'helpers',len(helpers),'bytes',len(out))

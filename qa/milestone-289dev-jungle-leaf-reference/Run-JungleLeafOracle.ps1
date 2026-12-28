@@ -1,0 +1,2 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;Set-Location $q;$java='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin'; & "$java\javac.exe" '@jungle-leaf-compile.args' *> compile.log;if($LASTEXITCODE){$LASTEXITCODE|Set-Content exit.txt;exit $LASTEXITCODE};foreach($n in 'lifecycle','loot','tool'){& "$java\java.exe" ('@jungle-leaf-'+$n+'.args') *> "$n.log";if($LASTEXITCODE){$LASTEXITCODE|Set-Content exit.txt;exit $LASTEXITCODE}};0|Set-Content exit.txt
+

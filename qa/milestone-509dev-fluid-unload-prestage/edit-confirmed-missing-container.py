@@ -1,0 +1,7 @@
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]);f=p/'world.rs';t=f.read_text(encoding='utf8');a='''        // Existing Native absent-target edit compatibility is distinct from true source unregister/reentry. Preserve pending additions, never replace the parked source identities.
+        if let Some(extra)=self.mixed_fluid.remove_container(key){for t in extra.drain_order(){assert!(container.schedule(t));}}
+''';b='''        // Original LevelTicks rejects schedules while this known container is unregistered.
+        assert!(self.mixed_fluid.remove_container(key).is_none(),"Parked source identity cannot also be registered");
+''';assert t.count(a)==1;t=t.replace(a,b);t=t.replace('let mut container=ChunkTicks::unpack(&rows,now)','let container=ChunkTicks::unpack(&rows,now)');a='''self.mixed_fluid_sequence=order.checked_add(1).expect("Fluid sequence overflow");let mirror=if k==crate::fluid::FluidKind::Water''';b='''self.mixed_fluid_sequence=order.checked_add(1).expect("Fluid sequence overflow");let key=chunk_key(p);if self.parked_fluid.contains_key(&key)&&!self.chunks.contains_key(&Self::key(p.0,p.2)){return}let mirror=if k==crate::fluid::FluidKind::Water''';assert t.count(a)==1;t=t.replace(a,b);a='''for key in core.keys(){let mut rows=core.drain_order(key).unwrap();''';b='''for key in core.keys(){if lists.contains_key(&key){return Err(invalid())}let mut rows=core.drain_order(key).unwrap();''';assert t.count(a)==1;t=t.replace(a,b);f.write_text(t,encoding='utf8',newline='\n')

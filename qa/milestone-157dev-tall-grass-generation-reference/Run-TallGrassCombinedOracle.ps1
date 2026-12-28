@@ -1,0 +1,3 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust\qa\milestone-157dev-tall-grass-generation-reference';$java='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';try{& "$java\javac.exe" '@combined-compile.args' *> combined-compile.log;if($LASTEXITCODE){throw 'Compile'};foreach($n in 'plains-forward','plains-reverse','savanna-forward','savanna-reverse','meadow-forward','meadow-reverse'){& "$java\java.exe" "@combined-$n.args" *> "combined-$n.log";if($LASTEXITCODE){throw "Source $n failed"};"PASS $n"|Add-Content combined-progress.txt};'PASS'|Set-Content combined-exit.txt}catch{$_|Out-String|Set-Content combined-error.txt;exit 1}
+
+

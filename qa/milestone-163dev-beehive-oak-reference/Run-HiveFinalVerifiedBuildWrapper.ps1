@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$deadline=(Get-Date).AddMinutes(20);while(!(Test-Path "$q\private-final-reviewed-build-exit.txt")){if((Get-Date)-gt$deadline){throw 'Prior compile timeout'};Start-Sleep 10};& pwsh -NoProfile -File "$q\Run-HiveFinalVerifiedBuild.ps1";exit $LASTEXITCODE

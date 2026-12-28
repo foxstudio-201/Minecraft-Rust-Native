@@ -1,0 +1,3 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust\qa\milestone-148dev-pointed-worldgen-reference';$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';& "$j\javac.exe" '@compile-combined.args' *> compile-combined.log;if($LASTEXITCODE){'COMPILE FAIL'|Set-Content combined-exit.txt;exit 1};foreach($n in 'candidate-c','candidate-c-reverse','candidate-d','candidate-d-reverse'){& "$j\java.exe" ('@run-combined-'+$n+'.args') *> ('run-combined-'+$n+'.log');if($LASTEXITCODE){"FAIL $n $LASTEXITCODE"|Set-Content combined-exit.txt;exit 1}};'PASS'|Set-Content combined-exit.txt
+
+

@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;& pwsh -NoProfile -File "$q\Run-PrivateHeldPortraitBuild.ps1";if($LASTEXITCODE){exit $LASTEXITCODE};& pwsh -NoProfile -File "$q\Run-PrivateHeldPortraitActual.ps1";exit $LASTEXITCODE

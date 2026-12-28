@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$m=gc "$q\fresh-survival-patch-inherited.json" -Raw|ConvertFrom-Json;if(!$m.inheritedSource -or !$m.resumedAfterPartialWrapper){throw 'Invalid exact resume marker'};& pwsh -NoProfile -File "$q\Run-RebaseBuild.ps1";if($LASTEXITCODE){exit $LASTEXITCODE};& pwsh -NoProfile -File "$q\Run-RebaseGpuQueue.ps1";exit $LASTEXITCODE

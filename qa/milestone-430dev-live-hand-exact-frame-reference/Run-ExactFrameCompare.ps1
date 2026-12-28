@@ -1,0 +1,5 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$r='D:\dev\26.4.1 Rust';Set-Location $q;$pending="$r\qa\milestone-426dev-live-hand-gameplay-controller\native-live-game-actual-exit.txt";$deadline=(Get-Date).AddHours(12)
+while(!(Test-Path $pending)){if((Get-Date)-gt $deadline){throw 'Actual trace timeout'};Start-Sleep 15};if((gc $pending -Raw).Trim() -ne '0'){throw 'Actual native trace failed'}
+$sha=(gc "$r\qa\milestone-426dev-live-hand-gameplay-controller\native-live-game-actual-hash.txt" -Raw).Trim();if($sha -ne 'EF147A793541C74A82BC5822D1812954DDB1930D2306A7CB98AE35747D16B22E' -or (Get-FileHash "$r\target\held-live-gameplay-private\release\xyocraft2641.exe").Hash -ne $sha){throw 'Exact native frame binary mismatch'}
+$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';& "$j\java.exe" '@run.args' *> source.log;$LASTEXITCODE|Set-Content source-exit.txt;if($LASTEXITCODE){exit 1}
+python "$q\Compare-LiveHandExactFrames.py" *> comparison.log;$LASTEXITCODE|Set-Content comparison-exit.txt;exit $LASTEXITCODE

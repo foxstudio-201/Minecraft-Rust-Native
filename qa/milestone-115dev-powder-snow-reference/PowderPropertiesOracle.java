@@ -1,0 +1,3 @@
+import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.world.level.block.Blocks;import net.minecraft.world.level.EmptyBlockGetter;import net.minecraft.core.BlockPos;
+public class PowderPropertiesOracle{public static void main(String[]a){SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var b=Blocks.POWDER_SNOW.defaultBlockState();System.out.println("hardness="+b.getDestroySpeed(EmptyBlockGetter.INSTANCE,BlockPos.ZERO)+" requiresCorrectTool="+b.requiresCorrectToolForDrops()+" solidRender="+b.isSolidRender()+" skylight="+b.propagatesSkylightDown()+" itemRegistryId="+net.minecraft.core.registries.BuiltInRegistries.ITEM.getId(net.minecraft.world.item.Items.POWDER_SNOW_BUCKET));}}
+

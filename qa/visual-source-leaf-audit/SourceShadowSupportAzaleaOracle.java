@@ -1,0 +1,8 @@
+import java.io.*;import java.nio.file.*;import java.util.*;import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.gametest.framework.GameTestServer;import net.minecraft.server.packs.repository.ServerPacksSource;import net.minecraft.world.level.storage.*;import net.minecraft.world.level.block.Block;import net.minecraft.core.BlockPos;
+public class SourceShadowSupportAzaleaOracle {
+ public static void main(String[]a){try{
+  SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var acc=LevelStorageSource.createDefault(Path.of(a[1])).createAccess("isolated-source-shadow-support-918");var srv=GameTestServer.create(Thread.currentThread(),acc,ServerPacksSource.createPackRepository(acc),Optional.empty(),false,1);var init=GameTestServer.class.getDeclaredMethod("initServer");init.setAccessible(true);init.invoke(srv);var w=srv.overworld();var p=new BlockPos(19,110,2);var c=w.getChunk(p);
+  try(var out=new PrintWriter(a[0])){int count=0;for(String ln:Files.readAllLines(Path.of(a[2]))){var v=ln.split("\t");var st=SourceGroundShadowOuterOracle.parse(v[1]);var shape=st.getShape(c,p);boolean full=st.isCollisionShapeFullBlock(c,p);out.println("B\t"+v[0]+"\t"+v[1]+"\t"+Block.getId(st)+"\t"+st.getRenderShape()+"\t"+full+"\t"+shape.isEmpty()+"\t"+(shape.isEmpty()?"empty":shape.bounds().toString()));count++;}if(count!=918)throw new AssertionError(count);out.println("END");}
+  System.exit(0);
+ }catch(Throwable t){t.printStackTrace();System.exit(1);}}
+}

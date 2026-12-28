@@ -1,0 +1,33 @@
+from pathlib import Path
+q=Path(r'D:\dev\26.4.1 Rust\qa\milestone-521dev-grouped-jungle-direct-rebase-prestage')
+p=q/'native-run/src/fluid_runtime.rs'; s=p.read_text()
+def r(a,b,n=1):
+ global s
+ assert s.count(a)==n,(a,s.count(a),n)
+ s=s.replace(a,b)
+r('const SHA:&str="F1E3451358687E24D6236854D3DECD62A392614A0B218E36BB0F6BAF69F689DA";','const LEGACY_1055_SHA:&str="F1E3451358687E24D6236854D3DECD62A392614A0B218E36BB0F6BAF69F689DA";\nconst SHA:&str="2BEF5AADC2466636ED490D17196B2EBD81C51376485F63CC738D3E09D4F753D9";')
+r('const BOUNDARY_SHA:&str="87DDF7ED13B955D5C2D0B26125D0F9E8A0D3C4BD1E8ACC225DBC62BAC2299C25";','const LEGACY_BOUNDARY_SHA:&str="87DDF7ED13B955D5C2D0B26125D0F9E8A0D3C4BD1E8ACC225DBC62BAC2299C25";\nconst BOUNDARY_SHA:&str="711C3831CF9B91178117BCFD1BF61B623E877FFA9DEAED6CE9EFC62A7BAE2D45";')
+r('assert!(matches!(expected_states,1011|1019|1022|1055));','assert!(matches!(expected_states,1011|1019|1022|1055|1109));let shape_count=if expected_states==1109{110}else{98};let wall_count=shape_count*shape_count*6;let comparable=if expected_states==1109{37440}else{26928};')
+r('assert_eq!(flag(2),!ice&&!dry&&!acacia);','let jungle=matches!(raw,36|37|148..=150|183..=185|219..=221|246..=248|351..=378|11628..=11639);assert_eq!(flag(2),!ice&&!dry&&!acacia&&!jungle);assert!(!jungle||expected_states==1109);')
+r('assert!(!acacia||expected_states==1055)','assert!(!acacia||expected_states>=1055)')
+r('if matches!(raw,38|39){','if matches!(raw,36..=39){')
+r('if matches!(raw,151..=153){','if matches!(raw,148..=153|183..=185|219..=221|246..=248){')
+r('if matches!(raw,379..=406){','if matches!(raw,351..=406){')
+r('assert!(data.raw[raw].replace(prof).is_none());','if matches!(raw,11628..=11639){assert!(!prof.solid&&!prof.dynamic&&prof.may_hold&&!prof.container&&prof.washed&&prof.liquid.is_none());assert_eq!(prof.shape,98+raw-11628);assert_eq!(prof.holds,(1u64<<33)-1);}assert!(data.raw[raw].replace(prof).is_none());')
+r('(n(1)*98+n(2))*6','(n(1)*shape_count+n(2))*6')
+r('match expected_states{1055=>1022,1022=>1019,_=>1011},expected_states,21,98,57624','match expected_states{1109=>1055,1055=>1022,1022=>1019,_=>1011},expected_states,21,shape_count,wall_count')
+r('(expected_states,33,105,98,57624)','(expected_states,33,105,shape_count,wall_count)')
+r('expected_states==1055);}if verify','expected_states>=1055);}for raw in [36,37].into_iter().chain(148..=150).chain(183..=185).chain(219..=221).chain(246..=248).chain(351..=378).chain(11628..=11639){assert_eq!(data.raw[raw].is_some(),expected_states==1109);}if verify')
+r('assert_eq!(comps,26928);println!("source_runtime_collision_profiles={expected_states} shape_dedup=98 dynamic_positions=105 exact_merged_wall_pairs=57624 actual_source_wall_comparable=26928");','assert_eq!(comps,comparable);println!("source_runtime_collision_profiles={expected_states} shape_dedup={shape_count} dynamic_positions=105 exact_merged_wall_pairs={wall_count} actual_source_wall_comparable={comparable}");')
+r('false,1055)','false,1109)')
+r('(98,5376,456,662,2629464)','(110,5376,456,662,2629464)')
+r('(98,5376,456,662,456*456)','(110,5376,456,662,456*456)')
+a='assert_eq!(source.lines().filter(|l|acacia(l)).count(),33);assert_eq!(source.lines().filter(|l|!acacia(l)&&!l.starts_with("END\\t")).collect::<Vec<_>>(),prior1022'
+b='let old1055=std::fs::read(std::env::var("XYO_SOURCE_FLUID_RUNTIME_PROFILE_1055").expect("Exact original1055 profile required")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&old1055)),LEGACY_1055_SHA);let prior1055=std::str::from_utf8(&old1055).unwrap();assert_eq!(prior1055.lines().filter(|l|acacia(l)).count(),33);assert_eq!(prior1055.lines().filter(|l|!acacia(l)&&!l.starts_with("END\\t")).collect::<Vec<_>>(),prior1022'
+r(a,b)
+r('let data=ProfileSet::parse(source,true,1055);','let old_profile=ProfileSet::parse(prior1055,true,1055);let jungle=|raw:u32|matches!(raw,36|37|148..=150|183..=185|219..=221|246..=248|351..=378|11628..=11639);let old_subset=|l:&str|{let v=l.split(\'\\t\').collect::<Vec<_>>();match v[0]{"B"=>!jungle(v[1].parse().unwrap()),"S"=>v[1].parse::<usize>().unwrap()<98,"W"=>v[1].parse::<usize>().unwrap()<98&&v[2].parse::<usize>().unwrap()<98,"END"=>false,_=>true}};assert_eq!(source.lines().filter(|l|old_subset(l)).collect::<Vec<_>>(),prior1055.lines().filter(|l|!l.starts_with("END\\t")).collect::<Vec<_>>());assert_eq!(b_rows.keys().filter(|&&raw|jungle(raw)).count(),54);for raw in 351..=378{assert_eq!(&b_rows[&raw][4..],&b_rows[&(raw-84)][4..]);}let data=ProfileSet::parse(source,true,1109);println!("source_fluid_runtime1109_historical1055_exact_new54_jungle_cocoa_shapes110_wall72600=true");')
+r('println!("source_fluid_runtime1055_historical1022_exact_new33_acacia_leaf28_oak_peer_and_sapling_wash_exact=true");let boundary=boundary_installed();','println!("source_fluid_runtime1055_historical1022_exact_new33_acacia_leaf28_oak_peer_and_sapling_wash_exact=true");let boundary=boundary_installed();let old_boundary=std::fs::read(std::env::var("XYO_SOURCE_FLUID_BOUNDARY_SLICE_1055").expect("Exact previous boundary source required")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&old_boundary)),LEGACY_BOUNDARY_SHA);let new_boundary=std::fs::read(std::env::var("XYO_SOURCE_FLUID_BOUNDARY_SLICE").unwrap()).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&new_boundary)),BOUNDARY_SHA);assert_eq!(std::str::from_utf8(&new_boundary).unwrap().lines().filter(|l|!l.starts_with("END\\t")&&!(l.starts_with("S\\t")&&l.split(\'\\t\').nth(1).unwrap().parse::<usize>().unwrap()>=98)).collect::<Vec<_>>(),std::str::from_utf8(&old_boundary).unwrap().lines().filter(|l|!l.starts_with("END\\t")).collect::<Vec<_>>());')
+r('for a in 0..98{for b in 0..98{for d in dirs{assert_eq!(boundary.pass(boundary.statics[a],boundary.statics[b],d),data.wall_matrix[(a*98+b)*6+d as usize]','for a in 0..110{for b in 0..110{for d in dirs{if a<98&&b<98{assert_eq!(boundary.pass(boundary.statics[a],boundary.statics[b],d),old_profile.wall_matrix[(a*98+b)*6+d as usize]);}assert_eq!(boundary.pass(boundary.statics[a],boundary.statics[b],d),data.wall_matrix[(a*110+b)*6+d as usize]')
+r('assert_eq!(samples,105);println!','assert_eq!(samples,105);println!("source_fluid_boundary_static_crosscheck=72600 dynamic_position_samples=105 source_dynamic_nibbles=5376 exact_source_face_pairs=207936 unique_source_signatures=662");println!')
+p.write_text(s)
+print('runtime updated',len(s))

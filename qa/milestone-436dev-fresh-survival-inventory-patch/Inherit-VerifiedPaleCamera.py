@@ -1,0 +1,3 @@
+from pathlib import Path
+import sys
+q=Path(sys.argv[1]);prior=Path(sys.argv[2]);p=q/'native-run/src/main.rs';s=p.read_text(encoding='utf8');v=(prior/'native-run/src/main.rs').read_text(encoding='utf8');a='unsafe fn pale_carpet_runtime_proof';b='unsafe fn fresh_survival_inventory_runtime_proof';assert s.count(a)==1 and s.count(b)==1 and v.count(a)==1;old=s[s.index(a):s.index(b,s.index(a))];corrected=v[v.index(a):].strip()+'\n\n';assert 'mask9_both_faces' in corrected and 'mask9_north_west_lower_upper_inward_rays_exact=true' in corrected;assert 'mask9_both_faces' not in old;s=s.replace(old,corrected);p.write_text(s,encoding='utf8');print('Inherited exact corrected predecessor QA camera with source geometry/state behavior unchanged.')

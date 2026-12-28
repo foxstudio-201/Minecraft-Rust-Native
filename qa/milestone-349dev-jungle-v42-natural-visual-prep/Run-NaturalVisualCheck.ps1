@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';Set-Location "$PSScriptRoot\native-run";$env:CARGO_TARGET_DIR='D:\dev\26.4.1 Rust\target\jungle-v42-natural-visual-prep-private';& cargo check --offline --tests *> "$PSScriptRoot\native-check.log";$c=$LASTEXITCODE;$c|Set-Content "$PSScriptRoot\native-check-exit.txt";exit $c

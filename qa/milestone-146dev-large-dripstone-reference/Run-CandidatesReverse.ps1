@@ -1,0 +1,2 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust\qa\milestone-146dev-large-dripstone-reference';$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';foreach($n in 'candidate-c-reverse','candidate-d-reverse'){& "$j\java.exe" ('@run-'+$n+'.args') *> ('run-'+$n+'.log');if($LASTEXITCODE){"FAIL $n $LASTEXITCODE"|Set-Content candidates-reverse-exit.txt;exit 1}};'PASS'|Set-Content candidates-reverse-exit.txt
+

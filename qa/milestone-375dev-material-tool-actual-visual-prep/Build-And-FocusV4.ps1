@@ -1,0 +1,4 @@
+$ErrorActionPreference='Stop';$r='D:\dev\26.4.1 Rust';$q=$PSScriptRoot
+# Original expanded source q374 contains exactly all old q303 profile bytes as rows and 17 additional source states. For decorator original CRLF reconstruction SHA is exact 6083B41... . No fixture altered.
+& pwsh -NoProfile -File "$q\Run-VisualBuildV4.ps1";if($LASTEXITCODE){exit $LASTEXITCODE}
+$sha=(gc "$q\native-visual-build-hash.txt" -Raw).Trim();$s=gc "$q\Run-VisualFocusedAfter17.5.ps1" -Raw;$s=$s.Replace('3F01E8A448D7C82C3E2DB2A6C48FA190B7BBAFAA746BF3F13ABBB8EFD8E836D5',$sha).Replace('milestone-375dev-material-tool-actual-visual-focused','milestone-375dev-material-tool-actual-visual-focused-v4').Replace('Private visual v2','Private visual v4').Replace('native-visual-focused-exit.txt','native-visual-focused-v4-exit.txt');[IO.File]::WriteAllText("$q\Run-VisualFocusedV4.ps1",$s,[Text.UTF8Encoding]::new($false));& pwsh -NoProfile -File "$q\Run-VisualFocusedV4.ps1"

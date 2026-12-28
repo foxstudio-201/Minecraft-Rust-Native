@@ -1,0 +1,2 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust\qa\milestone-145dev-pointed-dripstone-reference';$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';& "$j\javac.exe" '@compile-water.args' *> compile-water.log;if($LASTEXITCODE){[string]$LASTEXITCODE|Set-Content water-exit.txt;exit 1};& "$j\java.exe" '@run-water.args' *> run-water.log;[string]$LASTEXITCODE|Set-Content water-exit.txt
+

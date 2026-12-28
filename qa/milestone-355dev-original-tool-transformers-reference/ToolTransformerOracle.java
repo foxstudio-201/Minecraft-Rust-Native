@@ -1,0 +1,25 @@
+import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.gametest.framework.GameTestServer;import net.minecraft.server.packs.repository.ServerPacksSource;import net.minecraft.world.level.storage.LevelStorageSource;import net.minecraft.server.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.level.block.state.*;import net.minecraft.world.level.block.state.properties.*;import net.minecraft.world.item.*;import net.minecraft.world.item.context.UseOnContext;import net.minecraft.world.InteractionHand;import net.minecraft.world.entity.item.ItemEntity;import net.minecraft.world.phys.*;import net.minecraft.core.*;import net.minecraft.core.component.*;import net.minecraft.core.registries.*;import net.minecraft.resources.*;import com.mojang.serialization.JsonOps;import com.mojang.authlib.GameProfile;import java.nio.file.*;import java.util.*;import java.io.*;
+public class ToolTransformerOracle{
+ static Item item(String name){return BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace(name));}
+ static BlockState state(String name){return BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace(name)).defaultBlockState();}
+ static void raw(ServerLevel w,BlockPos p,BlockState s){w.getChunkAt(p).setBlockState(p,s,2|16|32);}
+ static void row(PrintWriter out,ServerLevel w,ServerPlayer p,BlockPos pos,String tool,BlockState old,BlockState above,Direction direction){
+  for(var e:w.getEntitiesOfClass(ItemEntity.class,new AABB(pos).inflate(4)))e.discard();raw(w,pos,old);raw(w,pos.above(),above);
+  var stack=new ItemStack(item(tool));p.getInventory().setItem(0,stack);
+  var hit=new BlockHitResult(Vec3.atCenterOf(pos),direction,pos,false);var result=stack.useOn(new UseOnContext(p,InteractionHand.MAIN_HAND,hit));var drops=new TreeMap<String,Integer>();
+  for(var e:w.getEntitiesOfClass(ItemEntity.class,new AABB(pos).inflate(4)))drops.merge(BuiltInRegistries.ITEM.getKey(e.getItem().getItem()).toString(),e.getItem().getCount(),Integer::sum);
+  out.printf("U\t%s\t%s\t%s\t%s\t%b\t%s\t%d\t%s%n",tool,old,above,direction,result.consumesAction(),w.getBlockState(pos),stack.getDamageValue(),drops);
+ }
+ public static void main(String[] args)throws Exception{
+  SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var acc=LevelStorageSource.createDefault(Path.of(args[1])).createAccess("original-tool-transformers");var srv=GameTestServer.create(Thread.currentThread(),acc,ServerPacksSource.createPackRepository(acc),Optional.empty(),false,1);var init=GameTestServer.class.getDeclaredMethod("initServer");init.setAccessible(true);init.invoke(srv);var w=srv.overworld();w.getChunk(0,0);w.getChunk(1,0);var p=new ServerPlayer(srv,w,new GameProfile(UUID.fromString("00000000-0000-0000-0000-000000000001"),"Fixture"),ClientInformation.createDefault());p.getAbilities().instabuild=false;p.setPos(12.5,111.,8.5);var pos=new BlockPos(15,111,8);
+  String[] tiers={"wooden","stone","golden","iron","diamond","netherite"};int count=0;var codecOps=w.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+  try(var out=new PrintWriter(args[0])){
+   for(String kind:new String[]{"hoe","shovel","axe"}){String reference=null;for(String tier:tiers){var stack=new ItemStack(item(tier+"_"+kind));var holder=stack.get(DataComponents.BLOCK_TRANSFORMER);if(holder==null)throw new IllegalStateException("Missing original transformer "+tier+"_"+kind);var json=BlockTransformer.DIRECT_CODEC.encodeStart(codecOps,holder.value()).getOrThrow().toString();if(reference==null)reference=json;else if(!reference.equals(json))throw new IllegalStateException("Tier transformer differs");out.printf("T\t%s_%s\t%d\t%s%n",tier,kind,holder.value().transforms().size(),json);}}
+   for(String kind:new String[]{"hoe","shovel"})for(String tier:tiers)for(String soil:new String[]{"grass_block","dirt","coarse_dirt","rooted_dirt","podzol","mycelium","dirt_path","farmland","sand","stone"})for(var above:List.of(Blocks.AIR,Blocks.SHORT_GRASS,Blocks.STONE,Blocks.WATER))for(Direction face:Direction.values()){row(out,w,p,pos,tier+"_"+kind,state(soil),above.defaultBlockState(),face);count++;}
+   for(String tier:tiers)for(String name:new String[]{"oak_log","birch_log","spruce_log","acacia_log","jungle_log","dark_oak_log","mangrove_log","cherry_log","pale_oak_log","poplar_log","crimson_stem","warped_stem","oak_wood","jungle_wood","stripped_oak_log","stripped_jungle_wood","bamboo_block","stripped_bamboo_block","oak_planks","copper_block","exposed_copper","weathered_copper","oxidized_copper","waxed_copper_block","waxed_oxidized_copper","stone"}){
+    var b=state(name);var states=new ArrayList<BlockState>();if(b.hasProperty(BlockStateProperties.AXIS)){for(var axis:Direction.Axis.values())states.add(b.setValue(BlockStateProperties.AXIS,axis));}else states.add(b);
+    for(var s:states)for(var above:List.of(Blocks.AIR,Blocks.STONE))for(Direction face:Direction.values()){row(out,w,p,pos,tier+"_axe",s,above.defaultBlockState(),face);count++;}
+   }
+  }System.out.println("actual_tool_transform_use_cases="+count);System.exit(0);
+ }
+}

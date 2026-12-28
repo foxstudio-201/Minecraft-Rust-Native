@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;Set-Location "$q\native-run";$env:CARGO_TARGET_DIR='D:\dev\26.4.1 Rust\target\rooted-dirt-roots-prestage-typecheck';cargo check --offline --tests -j1 *> "$q\private-typecheck.log";$c=$LASTEXITCODE;$c|Set-Content "$q\private-typecheck-exit.txt";exit $c

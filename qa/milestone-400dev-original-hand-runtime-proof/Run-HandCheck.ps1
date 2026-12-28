@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$r='D:\dev\26.4.1 Rust';$q=$PSScriptRoot;Set-Location "$q\native-run";$env:CARGO_TARGET_DIR="$r\target\copper-combined-preflight-private";& cargo check --offline *> "$q\native-hand-check.log";$LASTEXITCODE|Set-Content "$q\native-hand-check-exit.txt";exit $LASTEXITCODE

@@ -1,0 +1,12 @@
+from pathlib import Path
+from PIL import Image
+import numpy as np, json, hashlib,sys
+q=Path(sys.argv[1]).resolve();a=q.parent/(q.name+'-pack-control-focused');b=q.parent/(q.name+'-pack-override-focused')
+assert (a/'native-ground-catalog-runtime.tsv').read_bytes()==(b/'native-ground-catalog-runtime.tsv').read_bytes(),'actual source drop positions/camera/light differ between pack and control'
+rows=(a/'native-ground-catalog-runtime.tsv').read_text().splitlines();ids=[int(r.split('\t')[0]) for r in rows];assert ids==[2,2147484887],ids
+load=lambda d,n:np.asarray(Image.open(d/n).convert('RGB'),dtype=np.int16)
+for i in ids:
+ n=f'native-ground-item-{i}-baseline.bmp';assert np.array_equal(load(a,n),load(b,n)),f'pack changed actual no-item background {i}'
+for n in ['native-ground-item-2-source-pose.bmp','native-ground-item-2-ordinary-shadow.bmp']:
+ assert np.array_equal(load(a,n),load(b,n)),f'unrelated dirt item source model/shadow changed {n}'
+base=load(a,'native-ground-item-2147484887-baseline.bmp');orig=load(a,'native-ground-item-2147484887-source-pose.bmp');pack=load(b,'native-ground-item-2147484887-source-pose.bmp');origmask=np.any(orig!=base,axis=-1);packmask=np.any(pack!=base,axis=-1);diff=np.any(orig!=pack,axis=-1);assert diff.any() and packmask.any();assert not np.any(diff & ~(origmask|packmask));v=pack[packmask];r,g,blue=(v[:,i] for i in range(3));teal=(g>r*2)&(g>blue)&(blue>r*2);yellow=(g>blue*2)&(r>blue*2)&(r>g*0.7)&(g>r*0.5);magenta=(r>g*2)&(blue>g*2)&(r>20)&(blue>20);assert np.count_nonzero(teal)>10 and np.count_nonzero(yellow)>10 and np.count_nonzero(magenta)==0,'source upper teal/yellow not dominant or lower magenta leaked';p=np.argwhere(diff);proof={'actualDropRowsExact':True,'unrelatedDirtModelShadowExact':True,'bothBaselinesExact':True,'sourceUpperTealPixels':int(teal.sum()),'sourceUpperYellowPixels':int(yellow.sum()),'lowerMagentaPixels':int(magenta.sum()),'changedPixels':int(diff.sum()),'outsideActualItemUnion':0,'bbox':[int(p[:,1].min()),int(p[:,0].min()),int(p[:,1].max()),int(p[:,0].max())],'scope':'actual GPU upper/lower pack precedence + unaffected other item; source RGB/mip math separate, not full Java client matching'};(q/'ground-pack-actual-proof.json').write_text(json.dumps(proof,indent=2),encoding='utf-8');print(json.dumps(proof))

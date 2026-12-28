@@ -1,0 +1,8 @@
+$ErrorActionPreference='Stop';$r='D:\dev\26.4.1 Rust';$q="$r\qa\milestone-171dev-spruce-pine-reference";$prior="$r\qa\milestone-170dev-birch-worldgen-reference";$deadline=(Get-Date).AddMinutes(200)
+try{while(!(Test-Path "$prior\private-birch-worldgen-full-exit.txt")){if((Get-Date)-gt$deadline){throw 'Prior full test wait timeout'};Start-Sleep 12};if((Get-Content "$prior\private-birch-worldgen-full-exit.txt" -Raw).Trim() -ne '0'){throw 'Prior full test failed; source rebase needed'}
+& pwsh -NoProfile -File "$q\Run-SpruceRuntimeFull.ps1" 1> "$q\private-spruce-runtime-full-stdout.log" 2> "$q\private-spruce-runtime-full-stderr.log";if($LASTEXITCODE){throw 'Spruce full regression failed'}
+& pwsh -NoProfile -File "$q\Run-SpruceRuntimeBuild.ps1" 1> "$q\private-spruce-runtime-build-stdout.log" 2> "$q\private-spruce-runtime-build-stderr.log";if($LASTEXITCODE){throw 'Spruce build failed'}
+while(!(Test-Path "$prior\private-birch-worldgen-focused-exit.txt")){if((Get-Date)-gt$deadline){throw 'Prior GPU wait timeout'};if(Test-Path "$prior\private-birch-worldgen-focused-error.txt"){throw 'Prior GPU failed'};Start-Sleep 10};if((Get-Content "$prior\private-birch-worldgen-focused-exit.txt" -Raw).Trim() -ne 'PASS'){throw 'Prior GPU not verified'}
+while(Get-Process xyocraft2641,AshenWilds,Elosium -EA SilentlyContinue){if((Get-Date)-gt$deadline){throw 'No free GPU; user processes preserved'};Start-Sleep 5}
+& pwsh -NoProfile -File "$q\Run-SprucePinePrivateFocused.ps1";if($LASTEXITCODE){throw 'Spruce GPU failed'};'PASS'|Set-Content "$q\private-spruce-runtime-focused-gpu-exit.txt"
+}catch{$_|Out-String|Set-Content "$q\private-spruce-runtime-pipeline-error.txt";exit 1}

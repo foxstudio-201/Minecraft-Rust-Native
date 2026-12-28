@@ -1,0 +1,24 @@
+Set-Location 'D:\dev\26.4.1 Rust'
+$ErrorActionPreference='Stop'
+try {
+$env:XYO_ICEBERG_REFERENCE=(Resolve-Path qa\milestone-112dev-iceberg-reference).Path
+$env:XYO_BADLANDS_REFERENCE=(Resolve-Path qa\milestone-111dev-badlands-extension-reference).Path
+$env:XYO_LIVE_COPPER_REFERENCE=(Resolve-Path qa\milestone-109dev-copper-reference\source-live-copper.tsv).Path
+$env:XYO_LIVE_IRON_REFERENCE=(Resolve-Path qa\milestone-108dev-live-iron-reference\source-live-iron-tagged.tsv).Path
+$env:XYO_TERRAIN_MATERIALS_REFERENCE=(Resolve-Path qa\milestone-107dev-terrain-materials-reference\source-terrain-materials.tsv).Path
+$env:XYO_ORDERED_ORE_REFERENCE=(Resolve-Path qa\milestone-110dev-ordered-ore-reference).Path
+$env:XYO_CANYON_CARVER_REFERENCE=(Resolve-Path qa\milestone-114dev-canyon-reference\all-carved).Path
+$env:XYO_CAVE_CARVER_REFERENCE=(Resolve-Path qa\milestone-113dev-carver-reference\cave-tagged).Path
+$env:XYO_POWDER_SNOW_REFERENCE=(Resolve-Path qa\milestone-115dev-powder-snow-reference\source-powder-snow.tsv).Path
+$env:XYO_POWDER_TRAVEL_REFERENCE=(Resolve-Path qa\milestone-115dev-powder-snow-reference\source-powder-travel.tsv).Path
+$env:XYO_SOURCE_GENERATION_POST=(Resolve-Path qa\milestone-115dev-generation-fluid-reference\post).Path
+$env:XYO_BLOB_REFERENCE=(Resolve-Path qa\milestone-117dev-all-features-reference).Path
+$env:XYO_REFERENCE_JAR='C:\Users\user\AppData\Local\XyoLauncher\shared\versions\26.4.1\26.4.1.jar'
+$env:XYO_DEEP_ORE_REFERENCE=(Resolve-Path qa\milestone-118dev-deep-ore-reference).Path
+$env:XYO_DEEP_MINING_REFERENCE=(Resolve-Path qa\milestone-119dev-deep-ore-mining-reference).Path
+cargo test --offline --release --target-dir target\stage-04 --quiet;if($LASTEXITCODE){throw 'Native tests failed'}
+cargo build --offline --release --target-dir target\stage-04;if($LASTEXITCODE){throw 'Native build failed'}
+& qa\Run-SourceRegression.ps1 -Checkpoint 'milestone-118dev-deep-ore-live'
+'PASS' | Set-Content 'qa\milestone-118dev-deep-ore-reference\regression-exit.txt'
+} catch { $_ | Out-String | Set-Content 'qa\milestone-118dev-deep-ore-reference\regression-exit.txt'; exit 1 }
+

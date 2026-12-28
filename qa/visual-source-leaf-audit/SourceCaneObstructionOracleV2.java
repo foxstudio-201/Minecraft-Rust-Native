@@ -1,0 +1,30 @@
+import java.io.*;import java.nio.file.*;import java.util.*;import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.gametest.framework.GameTestServer;import net.minecraft.server.packs.repository.ServerPacksSource;import net.minecraft.world.level.storage.*;import net.minecraft.server.level.*;import net.minecraft.server.network.*;import net.minecraft.network.protocol.Packet;import io.netty.channel.ChannelFutureListener;import net.minecraft.world.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.level.block.state.properties.*;import net.minecraft.world.entity.*;import net.minecraft.world.item.*;import net.minecraft.world.item.context.BlockPlaceContext;import net.minecraft.world.InteractionHand;import net.minecraft.world.phys.*;import net.minecraft.world.phys.shapes.CollisionContext;import net.minecraft.world.ticks.*;import net.minecraft.core.*;import net.minecraft.util.RandomSource;import net.minecraft.world.level.levelgen.LegacyRandomSource;import java.util.concurrent.atomic.AtomicLong;import com.mojang.authlib.GameProfile;import sun.misc.Unsafe;
+public class SourceCaneObstructionOracleV2{
+ static class Sink extends ServerGamePacketListenerImpl {Sink(){super(null,null,null,null);}@Override public void send(Packet<?> p){}@Override public void send(Packet<?> p,ChannelFutureListener f){}}
+ static long peek(RandomSource r)throws Exception{var f=LegacyRandomSource.class.getDeclaredField("seed");f.setAccessible(true);var c=new LegacyRandomSource(0);((AtomicLong)f.get(c)).set(((AtomicLong)f.get(r)).get());return c.nextLong();}
+ public static void main(String[]a){try{
+ SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var uf=Unsafe.class.getDeclaredField("theUnsafe");uf.setAccessible(true);var u=(Unsafe)uf.get(null);var setmode=ServerPlayerGameMode.class.getDeclaredMethod("setGameModeForPlayer",GameType.class,GameType.class);setmode.setAccessible(true);
+ var acc=LevelStorageSource.createDefault(Path.of(a[1])).createAccess("isolated-source-cane-obstruction-v2");var srv=GameTestServer.create(Thread.currentThread(),acc,ServerPacksSource.createPackRepository(acc),Optional.empty(),false,1);var init=GameTestServer.class.getDeclaredMethod("initServer");init.setAccessible(true);init.invoke(srv);var w=srv.overworld();w.getChunk(0,0);w.getChunk(1,0);var p=new BlockPos(15,111,8);var target=p.west();var red=Blocks.REDSTONE_BLOCK.defaultBlockState();var ticks=w.getBlockTicks();var area=new net.minecraft.world.level.levelgen.structure.BoundingBox(10,105,3,20,120,13);
+ var player=new ServerPlayer(srv,w,new GameProfile(new UUID(0,4242),"NativeQA"),ClientInformation.createDefault());player.connection=(Sink)u.allocateInstance(Sink.class);var cs=ServerGamePacketListenerImpl.class.getDeclaredField("chunkSender");cs.setAccessible(true);cs.set(player.connection,new PlayerChunkSender(false));setmode.invoke(player.gameMode,GameType.SURVIVAL,GameType.SURVIVAL);player.setPos(target.getX()+.5,target.getY()+2.1,target.getZ()+.5);w.getEntityManager().updateChunkStatus(new ChunkPos(0,0),FullChunkStatus.ENTITY_TICKING);w.getEntityManager().updateChunkStatus(new ChunkPos(1,0),FullChunkStatus.ENTITY_TICKING);w.addNewPlayer(player);
+ var water=p.below().east();var air=Blocks.AIR.defaultBlockState();var cane=Blocks.SUGAR_CANE.defaultBlockState();var ar=new AABB(p).inflate(4);
+ var tickCheck=LevelTicks.class.getDeclaredField("tickCheck");tickCheck.setAccessible(true);tickCheck.set(ticks,(java.util.function.LongPredicate)(chunk->true));var tm=ServerLevel.class.getDeclaredField("serverLevelData");tm.setAccessible(true);var time=(net.minecraft.world.level.storage.ServerLevelData)tm.get(w);var tickBlock=ServerLevel.class.getDeclaredMethod("tickBlock",BlockPos.class,Block.class);tickBlock.setAccessible(true);
+ try(var out=new PrintWriter(a[0])){for(int scene=0;scene<3;scene++){
+ for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)for(int dy=-2;dy<=4;dy++)w.setBlock(p.offset(dx,dy,dz),air,2|16|32);
+ w.setBlock(p.below(),Blocks.DIRT.defaultBlockState(),2|16|32);w.setBlock(target.below(),Blocks.STONE.defaultBlockState(),2|16|32);w.setBlock(water,Blocks.WATER.defaultBlockState(),2|16|32);for(int i=0;i<3;i++)w.setBlock(p.above(i),cane.setValue(BlockStateProperties.AGE_15,10+i),2|16|32);
+ for(var e:w.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,ar))e.discard();ticks.clearArea(area);w.getFluidTicks().clearArea(area);w.getRandom().setSeed(17);
+ w.setBlockAndUpdate(water,air);
+ player.setPos(target.getX()+.5,target.getY()+(scene==1?.35:1.1),target.getZ()+.5);
+ var stack=new ItemStack(Items.STONE,2);player.setItemInHand(InteractionHand.MAIN_HAND,stack);
+ var hit=new BlockHitResult(new Vec3(target.getX()+.5,target.getY(),target.getZ()+.5),Direction.UP,target.below(),false);var ctx=new BlockPlaceContext(player,InteractionHand.MAIN_HAND,stack,hit);if(!ctx.getClickedPos().equals(target))throw new AssertionError("bad context");
+ long rng=peek(w.getRandom());boolean unob=w.isUnobstructed(Blocks.STONE.defaultBlockState(),target,CollisionContext.placementContext(player));
+ String result=scene==0?"NO_CLICK":((BlockItem)Items.STONE).place(ctx).toString();
+ out.printf("C\t%d\t%b\t%s\t%d\t%d\t%b\t%d\t%d%n",scene,unob,result,stack.getCount(),Block.getId(w.getBlockState(target)),ticks.hasScheduledTick(p,Blocks.SUGAR_CANE),rng,peek(w.getRandom()));
+ for(int i=0;i<=3;i++){
+ int mask=0;for(int y=0;y<3;y++)if(ticks.hasScheduledTick(p.above(y),Blocks.SUGAR_CANE))mask|=1<<y;
+ out.printf("T\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d%n",scene,i,mask,Block.getId(w.getBlockState(p)),Block.getId(w.getBlockState(p.above())),Block.getId(w.getBlockState(p.above(2))),w.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,ar).stream().mapToInt(e->e.getItem().getCount()).sum(),peek(w.getRandom()));
+ time.setGameTime(w.getGameTime()+1);ticks.tick(w.getGameTime(),1000,(pos,b)->{try{tickBlock.invoke(w,pos,b);}catch(Exception e){throw new RuntimeException(e);}});
+ }
+ }}
+ System.exit(0);
+ }catch(Throwable t){t.printStackTrace();System.exit(1);}}
+}

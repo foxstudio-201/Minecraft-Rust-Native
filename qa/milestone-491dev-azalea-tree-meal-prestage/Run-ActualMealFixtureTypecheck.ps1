@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$r='D:\dev\26.4.1 Rust';Set-Location "$q\native-run";$env:CARGO_TARGET_DIR="$r\target\azalea-tree-meal-prestage-typecheck";cargo check --offline --tests -j1 *> "$q/private-actual-GPU-fixture-typecheck.log";$c=$LASTEXITCODE;$c|Set-Content "$q/private-actual-GPU-fixture-typecheck-exit.txt";exit $c

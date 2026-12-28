@@ -1,0 +1,16 @@
+import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.server.level.*;import net.minecraft.core.*;import net.minecraft.world.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.level.block.state.BlockState;import net.minecraft.world.level.block.state.properties.BlockStateProperties;import net.minecraft.world.item.*;import net.minecraft.world.item.context.BlockPlaceContext;import net.minecraft.world.InteractionHand;import net.minecraft.world.phys.*;import java.nio.file.*;import java.util.*;import java.io.*;import com.mojang.authlib.GameProfile;
+public class LichenBucketUseOracle{
+ static final Direction[] DIR={Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST,Direction.UP,Direction.DOWN};
+ static BlockState with(int mask,boolean wet){var s=Blocks.GLOW_LICHEN.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED,wet);for(int i=0;i<6;i++)s=s.setValue(MultifaceBlock.getFaceProperty(DIR[i]),(mask&(1<<i))!=0);return s;}
+ public static void main(String[]a)throws Exception{
+ SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var acc=net.minecraft.world.level.storage.LevelStorageSource.createDefault(Path.of(a[1])).createAccess("lichen-bucket-use");var srv=net.minecraft.gametest.framework.GameTestServer.create(Thread.currentThread(),acc,net.minecraft.server.packs.repository.ServerPacksSource.createPackRepository(acc),Optional.empty(),false,1);var init=net.minecraft.gametest.framework.GameTestServer.class.getDeclaredMethod("initServer");init.setAccessible(true);init.invoke(srv);var w=srv.overworld();w.getChunk(0,0);var p=new BlockPos(8,101,8);
+ var player=new ServerPlayer(srv,w,new GameProfile(UUID.fromString("00000000-0000-0000-0000-000000000001"),"Fixture"),ClientInformation.createDefault());player.setYRot(0);player.setYHeadRot(0);player.setXRot(0);var bucket=(BucketItem)Items.WATER_BUCKET;
+ try(var out=new PrintWriter(a[0])){
+ for(int mask=1;mask<64;mask++)for(boolean wet:new boolean[]{false,true}){for(Direction d:DIR)w.setBlock(p.relative(d),Blocks.STONE.defaultBlockState(),2);var s=with(mask,wet);w.setBlock(p,s,2);var hit=new BlockHitResult(Vec3.atCenterOf(p),Direction.NORTH,p,false);boolean ok=bucket.emptyContents(player,w,p,hit);out.printf("E\t%d\t%b\t%b\t%d%n",mask,wet,ok,Block.getId(w.getBlockState(p)));}
+ for(int f=0;f<6;f++)for(int kind=0;kind<6;kind++){
+   for(Direction d:DIR)w.setBlock(p.relative(d),Blocks.AIR.defaultBlockState(),2);w.setBlock(p,Blocks.STONE.defaultBlockState(),2);var q=p.relative(DIR[f]);var target=switch(kind){case 0->Blocks.AIR.defaultBlockState();case 1->Blocks.WATER.defaultBlockState();case 2->Blocks.WATER.defaultBlockState().setValue(BlockStateProperties.LEVEL,3);case 3->Blocks.LAVA.defaultBlockState();case 4->Blocks.SHORT_GRASS.defaultBlockState();default->Blocks.STONE.defaultBlockState();};w.setBlock(q,target,2);
+   var ctx=new BlockPlaceContext(player,InteractionHand.MAIN_HAND,new ItemStack(Items.GLOW_LICHEN),new BlockHitResult(Vec3.atCenterOf(p),DIR[f],p,false));var got=Blocks.GLOW_LICHEN.getStateForPlacement(ctx);
+   out.printf("P\t%d\t%d\t%b\t%s%n",f,kind,ctx.canPlace(),got==null?"none":Integer.toString(Block.getId(got)));
+ }
+ }System.exit(0);}
+}

@@ -1,0 +1,7 @@
+$ErrorActionPreference='Stop';$r='D:\dev\26.4.1 Rust';$q=$PSScriptRoot;$t="$r\target\render-worldgen-sideeffect-diagnostic-private";$m=gc "$q\source-fixture-rebase.json" -Raw|ConvertFrom-Json
+if((Resolve-Path .).Path-ne "$q\native-run"-or(Resolve-Path $env:CARGO_TARGET_DIR).Path-ne$t){throw 'Diagnostic own source/target mismatch'}
+if((Get-FileHash -LiteralPath $env:XYO_REFERENCE_JAR -Algorithm SHA1).Hash-ne$m.referenceSha1){throw 'Original jar mismatch'};$j=gc (Join-Path (Split-Path $env:XYO_REFERENCE_JAR -Parent) '26.4.1.json') -Raw|ConvertFrom-Json;if($j.id-ne$m.version-or$j.downloads.client.sha1.ToUpperInvariant()-ne$m.referenceSha1){throw 'Original version mismatch'}
+foreach($e in $m.envs){$d=(Resolve-Path ([Environment]::GetEnvironmentVariable($e.env))).Path;if($d-ne(Resolve-Path (Join-Path $r $e.relative)).Path){throw "Wrong source diagnostic env $($e.env)"};foreach($f in $e.files){if((Get-FileHash -LiteralPath (Join-Path $d $f.file)).Hash-ne$f.sha256){throw "Changed exact source fixture $($f.file)"}}}
+foreach($e in $m.candidateMetadata){if((Get-FileHash -LiteralPath (Join-Path "$t\release\source-data" $e.file)).Hash-ne$e.sha256){throw "Profile mismatch $($e.file)"}}
+Get-ChildItem -LiteralPath "$q\native-run" -Recurse -File|Sort-Object FullName|%{"$($_.FullName.Substring($q.Length+1))|$((Get-FileHash $_.FullName).Hash)"}|Set-Content "$q\source-tree-test-preflight.sha256"
+"QA_DIAGNOSTIC_SOURCE_PREFLIGHT_PASS version=$($m.version) fixture_paths=$($m.envs.Count) profile_files=$($m.candidateMetadata.Count) test_only_no_release_claim=true"

@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';Set-Location $PSScriptRoot;$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';& "$j\javac.exe" '@topper-compile.args' *> topper-compile.log;if($LASTEXITCODE){exit 1};& "$j\java.exe" '@topper-run.args' *> topper-run.log;$LASTEXITCODE|Set-Content topper-exit.txt;exit $LASTEXITCODE

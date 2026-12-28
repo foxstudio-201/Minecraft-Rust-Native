@@ -1,0 +1,17 @@
+import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.gametest.framework.GameTestServer;import net.minecraft.server.packs.repository.ServerPacksSource;import net.minecraft.world.level.storage.LevelStorageSource;import net.minecraft.server.level.*;import net.minecraft.world.level.ChunkPos;import net.minecraft.world.level.entity.Visibility;import net.minecraft.world.level.block.*;import net.minecraft.world.item.*;import net.minecraft.world.item.context.UseOnContext;import net.minecraft.world.InteractionHand;import net.minecraft.world.entity.item.ItemEntity;import net.minecraft.world.phys.*;import net.minecraft.core.*;import net.minecraft.core.registries.*;import net.minecraft.resources.*;import com.mojang.authlib.GameProfile;import java.nio.file.*;import java.util.*;import java.io.*;
+public class RootedHoeDropSeamOracle{
+ static void clear(ServerLevel w,BlockPos p){for(var e:w.getEntitiesOfClass(ItemEntity.class,new AABB(p).inflate(6)))e.discard();}
+ static List<ItemEntity> drops(ServerLevel w,BlockPos p){return w.getEntitiesOfClass(ItemEntity.class,new AABB(p).inflate(6));}
+ public static void main(String[] args)throws Exception{
+  SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var acc=LevelStorageSource.createDefault(Path.of(args[1])).createAccess("source-rooted-hoe-seam");var srv=GameTestServer.create(Thread.currentThread(),acc,ServerPacksSource.createPackRepository(acc),Optional.empty(),false,1);var init=GameTestServer.class.getDeclaredMethod("initServer");init.setAccessible(true);init.invoke(srv);var w=srv.overworld();w.getChunk(0,0);w.getChunk(1,0);var p=new ServerPlayer(srv,w,new GameProfile(UUID.fromString("00000000-0000-0000-0000-000000000001"),"Fixture"),ClientInformation.createDefault());p.getAbilities().instabuild=false;p.setPos(12.5,111.,8.5);
+  var manager=w.getEntityManager();var c0=new ChunkPos(0,0);var c1=new ChunkPos(1,0);
+  try(var out=new PrintWriter(args[0])){for(String tier:new String[]{"wooden","stone","golden","iron","diamond","netherite"})for(int x:new int[]{8,15})for(Direction face:Direction.values())for(int mode=0;mode<2;mode++){
+   manager.updateChunkStatus(c0,Visibility.TICKING);manager.updateChunkStatus(c1,Visibility.TICKING);var pos=new BlockPos(x,111,8);clear(w,pos);if(mode==0)manager.updateChunkStatus(c1,Visibility.HIDDEN);
+   w.getChunkAt(pos).setBlockState(pos,Blocks.ROOTED_DIRT.defaultBlockState(),2|16|32);w.getChunkAt(pos).setBlockState(pos.above(),Blocks.AIR.defaultBlockState(),2|16|32);
+   var tool=new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace(tier+"_hoe")));p.getInventory().setItem(0,tool);
+   var result=tool.useOn(new UseOnContext(p,InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(pos),face,pos,false)));
+   int before=drops(w,pos).stream().mapToInt(e->e.getItem().is(Items.HANGING_ROOTS)?e.getItem().getCount():0).sum();manager.updateChunkStatus(c1,Visibility.TICKING);var all=drops(w,pos);int after=all.stream().mapToInt(e->e.getItem().is(Items.HANGING_ROOTS)?e.getItem().getCount():0).sum();String loc=all.stream().map(e->String.format(Locale.ROOT,"%.6f,%.6f,%.6f",e.getX(),e.getY(),e.getZ())).reduce((a,b)->a+";"+b).orElse("-");
+   out.printf(Locale.ROOT,"R\t%s\t%d\t%s\t%d\t%b\t%d\t%d\t%d\t%s%n",tier,x,face,mode,result.consumesAction(),tool.getDamageValue(),before,after,loc);clear(w,pos);
+  }}System.exit(0);
+ }
+}

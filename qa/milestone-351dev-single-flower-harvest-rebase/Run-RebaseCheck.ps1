@@ -1,0 +1,2 @@
+$ErrorActionPreference='Stop';Set-Location "$PSScriptRoot\native-run";$env:CARGO_TARGET_DIR='D:\dev\26.4.1 Rust\target\single-flower-harvest-rebase-private'
+& cargo check --offline --tests *> "$PSScriptRoot\native-rebase-check.log";$c=$LASTEXITCODE;$c|Set-Content "$PSScriptRoot\native-rebase-check-exit.txt";exit $c

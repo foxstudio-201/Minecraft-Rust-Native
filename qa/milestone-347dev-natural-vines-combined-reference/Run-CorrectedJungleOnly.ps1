@@ -1,0 +1,3 @@
+$ErrorActionPreference='Stop';$d=$PSScriptRoot;Set-Location (Split-Path $d -Parent);$java='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin'
+foreach($n in 'bamboo104-64-forward','bamboo104-64-reverse','bamboo116-76-forward','bamboo116-76-reverse'){if((Get-Content "$d\$n-exit.txt" -Raw).Trim() -ne '0'){throw "Verified earlier reference $n missing"}}
+foreach($o in 'forward','reverse'){$n="jungle108-44-$o";$t=Get-Content "$d\run-$n.args"|Where {$_ -ne ''}|Select -Last 2;if($t[0] -ne '108' -or $t[1] -ne '44'){throw "Incorrect source region $n"};& "$java\java.exe" "@$d\run-$n.args" *> "$d\$n.log";$e=$LASTEXITCODE;$e|Set-Content "$d\$n-exit.txt";if($e){$e|Set-Content "$d\source-exit.txt";exit $e}};0|Set-Content "$d\source-exit.txt"

@@ -1,0 +1,15 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust'
+$q='qa\milestone-125dev-atmospheric-fog-live-final';$ref='qa\milestone-127dev-atmospheric-fog-reference'
+if((Get-Content "$ref\regression-final-exit.txt" -Raw).Trim() -ne 'PASS'){throw 'Full source GPU regression not passed'}
+$exe='target\release\xyocraft2641.exe';$candidate='target\stage-04\release\xyocraft2641.exe';$old='38E0982A9B6D4EDDFDAEA3448B14D6D7317B497F231D3B975ECB0B0661E05838';$new=(Get-FileHash $candidate).Hash
+if((Get-FileHash $exe).Hash -ne $old){throw 'Unexpected canonical file'}
+$log=Get-Content "$ref\regression-final-stdout.log" -Raw;if($log -notmatch '106 passed; 0 failed' -or $log -notmatch $new){throw 'Native test count or candidate SHA mismatch'}
+$proof=Get-Content "$q\native-atmospheric-runtime-proof.txt" -Raw;$shaderProof=Get-Content "$q\source-fog-shader-math-proof.txt" -Raw;$guiProof=Get-Content "$q\native-video-settings-proof.txt" -Raw;$cloudProof=Get-Content "$q\native-cloud-settings-proof.txt" -Raw
+foreach($line in @('actual_normal_world=true','improved_fog_off_and_sky_only=true','same_camera_tick_geometry_clouds=true')){if(!$proof.Contains($line)){throw "Source atmosphere proof missing $line"}}
+if(!$shaderProof.Contains('actual_original_glsl_terrain_fog_cases=126') -or !$shaderProof.Contains('native_original_rgb_max_8bit_error=0') -or !$guiProof.Contains('settings_persisted=true') -or !$cloudProof.Contains('source_cloud_off=true')){throw 'Source shader or video settings proof missing'}
+if(Test-Path 'qa\rollback-125dev'){throw 'Rollback exists'}
+New-Item -ItemType Directory -Path 'qa\rollback-125dev'|Out-Null;Copy-Item -LiteralPath $exe -Destination 'qa\rollback-125dev\xyocraft2641.exe';if((Get-FileHash 'qa\rollback-125dev\xyocraft2641.exe').Hash -ne $old){throw 'Rollback failed'}
+$contract=Get-Content 'xyolauncher-native.json' -Raw|ConvertFrom-Json
+$record=[ordered]@{checkpoint='12.5-dev';verifiedExeSha256=$new;nativeTests=106;sourceAtmosphericColors=21600;sourceRangeSequenceSteps=5760;sourceMaxError=0;sourceSkyDiscVertices=20;sourceOriginalGlslTerrainFogCases=126;nativeOriginalGpuMax8bitError=0;cpuMax8bitError=1;liveImprovedFogOffAndSkyOnly=$true;defaultFancyFogEnabled=$true;liveCloudSettings=$true;actualVideoSettingsAndPersistence=$true;runtimeProof=$proof;shaderProof=$shaderProof;guiProof=$guiProof;cloudSettingsProof=$cloudProof;notComplete=@('Original Improved Transparency OIT and sky+cloud background blend live, Java full horizon pixel comparison, underwater/lava/potion fog','Complete original Video Settings, all graphics/gameplay, full render distance, actual entity and particle fog/lighting')}
+$contract|Add-Member -NotePropertyName sourceAtmosphericFogRenderer -NotePropertyValue $record;Copy-Item -LiteralPath $candidate -Destination $exe -Force;if((Get-FileHash $exe).Hash -ne $new){throw 'Canonical promotion failed'};$contract|ConvertTo-Json -Depth 60|Set-Content 'xyolauncher-native.json' -Encoding utf8
+& pwsh -NoProfile -File tools\git-checkpoint\Capture-VerifiedCheckpoint.ps1 -Checkpoint '12.5-dev' -VerifiedExeSha256 $new;if($LASTEXITCODE){throw 'Git snapshot failed'};$new

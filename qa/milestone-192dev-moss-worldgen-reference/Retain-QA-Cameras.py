@@ -1,0 +1,6 @@
+from pathlib import Path
+q=Path(__file__).parent;root=q.parents[1];p=root/'qa/milestone-188dev-pale-carpet-bonemeal-reference/visual-single-count-final-run/src';d=q/'visual-single-count-final-run/src';s=(d/'main.rs').read_text();prev=(p/'main.rs').read_text();
+# retain validated camera proof for earlier world and newly added direct source moss fixture.
+a=prev.index('unsafe fn natural_noise_flowers_proof(');b=prev.index('\nunsafe fn ',a+1);x=s.index('unsafe fn natural_noise_flowers_proof(');y=s.index('\nunsafe fn ',x+1);s=s[:x]+prev[a:b]+s[y:]
+a=prev.index('        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_MOSS_BONEMEAL_ONLY_QA")');b=prev.index('        if let Some(dir) = cfg',a+1);assert 'XYO_MOSS_BONEMEAL_ONLY_QA' not in s;x=s.index('        if let Some(dir) = cfg\n            .proof\n            .as_ref()\n            .filter(|_| std::env::var_os("XYO_NOISE_FLOWERS_WORLDGEN_ONLY_QA").is_some())');s=s[:x]+prev[a:b]+s[x:]
+a=prev.index('unsafe fn moss_bonemeal_visual_proof(');s+='\n'+prev[a:];(d/'main.rs').write_text(s,encoding='utf8',newline='\n');f=d/'moss_feature.rs';s=f.read_text();assert s.count('fn actual_fixture(')==1;s=s.replace('fn actual_fixture(','pub(crate) fn actual_fixture(');f.write_text(s,encoding='utf8',newline='\n')

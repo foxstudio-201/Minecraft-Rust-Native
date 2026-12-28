@@ -1,0 +1,2 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust\qa\milestone-165dev-oak-sapling-reference';$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';try{& "$j\javac.exe" '@offset-compile.args' *> offset-compile.log;if($LASTEXITCODE){throw 'Compile'};& "$j\java.exe" '@offset-run.args' *> offset-run.log;if($LASTEXITCODE){throw 'Source grower selection'};'PASS'|Set-Content offset-exit.txt}catch{$_|Out-String|Set-Content offset-exit.txt;exit 1}
+

@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$r='D:\dev\26.4.1 Rust';Set-Location "$q\native-run";$env:CARGO_TARGET_DIR="$r\target\acacia-live-private";cargo check --offline --release *> "$q\private-visual-check.log";$LASTEXITCODE|Set-Content "$q\private-visual-check-exit.txt";exit $LASTEXITCODE

@@ -1,0 +1,5 @@
+import java.io.*;import java.nio.file.*;import java.util.*;
+import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.world.attribute.*;import org.joml.*;
+public class BiomeVisualPartialOracle{
+ public static void main(String[]args)throws Exception{SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var lines=Files.readAllLines(Path.of(args[0]));try(var out=new PrintWriter(args[1])){for(int i=0;i<lines.size();i++){var p=lines.get((i+lines.size()-37)%lines.size()).split("\\s+");var q=lines.get(i).split("\\s+");float[] a=new float[6],b=new float[6];for(int j=0;j<6;j++){a[j]=Float.parseFloat(p[j+7]);b[j]=Float.parseFloat(q[j+7]);}for(float t:new float[]{0f,.17f,.37f,.95f,1f}){Vector3fc x=EnvironmentAttributes.SKY_COLOR.type().partialTickLerp().apply(t,new Vector3f(a[0],a[1],a[2]),new Vector3f(b[0],b[1],b[2]));Vector3fc y=EnvironmentAttributes.FOG_COLOR.type().partialTickLerp().apply(t,new Vector3f(a[3],a[4],a[5]),new Vector3f(b[3],b[4],b[5]));out.print(t);for(float v:a)out.print("\t"+v);for(float v:b)out.print("\t"+v);for(float v:new float[]{x.x(),x.y(),x.z(),y.x(),y.y(),y.z()})out.print("\t"+v);out.println();}}}}
+}

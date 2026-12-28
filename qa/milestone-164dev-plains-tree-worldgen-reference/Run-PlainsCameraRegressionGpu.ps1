@@ -1,0 +1,5 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$r='D:\dev\26.4.1 Rust';$deadline=(Get-Date).AddHours(2);$prior="$q\private-camera-plains-actual-exit.txt"
+while(!(Test-Path $prior)){if((Get-Date)-gt $deadline){throw 'Natural focus wait timeout'};Start-Sleep 15};if((Get-Content $prior).Trim() -ne '0'){throw 'Natural plains focused failed'}
+$sha=(Get-Content "$q\private-camera-build-hash.txt").Trim();if((Get-FileHash "$r\target\plains-tree-padded-camera-private\release\xyocraft2641.exe").Hash -ne $sha){throw 'Candidate SHA mismatch'}
+foreach($phase in @(@{n='light';s='Run-PlainsCameraLight.ps1'},@{n='extended';s='Run-PlainsCameraExtended.ps1'})){while(Get-Process xyocraft2641 -EA SilentlyContinue){if((Get-Date)-gt $deadline){throw 'Other game running'};Start-Sleep 15};& pwsh -NoProfile -File "$r\tools\cleanup-completed\Ensure-BuildSpace.ps1" -Phase "15.9-camera-$($phase.n)";if($LASTEXITCODE){exit 1};& pwsh -NoProfile -File "$q\$($phase.s)" *> "$q\private-camera-$($phase.n)-actual.log";$c=$LASTEXITCODE;$c|Set-Content "$q\private-camera-$($phase.n)-actual-exit.txt";if($c){exit $c}}
+

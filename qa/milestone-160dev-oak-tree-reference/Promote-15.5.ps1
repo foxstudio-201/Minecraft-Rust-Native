@@ -1,0 +1,17 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust'
+$q='qa\milestone-160dev-oak-tree-reference';$focus='qa\milestone-155dev-oak-leaf-focused'
+if((Get-Content "$q\regression-final-exit.txt" -Raw).Trim() -ne 'PASS'){throw 'Full regression not verified'}
+$exe='target\release\xyocraft2641.exe';$candidate='target\stage-04\release\xyocraft2641.exe';$new=(Get-FileHash $candidate).Hash
+$contract=Get-Content xyolauncher-native.json -Raw|ConvertFrom-Json;$old=$contract.sourceFernGeneration.verifiedExeSha256
+if($contract.sourceFernGeneration.checkpoint -ne '15.4-dev' -or (Get-FileHash $exe).Hash -ne $old){throw 'Unexpected canonical'}
+$log=Get-Content "$q\regression-final-stdout.log" -Raw;if($log -notmatch '191 passed; 0 failed' -or $log -notmatch $new){throw 'Native tests or candidate SHA missing'}
+if((Get-Content "$focus\oak-leaf-focused-pass.txt" -Raw).Trim() -ne 'PASS'){throw 'Actual oak QA missing'}
+$actual=Get-Content "$focus\native-oak-leaf-proof.txt" -Raw;foreach($v in 'normal_source_world=true','diagnostic_platform=true','direct_source_oak_feature=true','natural_selector_not_enabled=true','pending_queue_save_reopen=true','actual_persistent_leaf_rightclick=true','dry_decay_air=true','waterlogged_decay_water=true','actual_shears_drop=1','original_tree_preserved=true'){if($actual -notmatch $v){throw "Missing $v"}}
+foreach($p in Get-Process xyocraft2641 -EA SilentlyContinue){try{if($p.Path -eq (Resolve-Path $exe).Path){throw 'Canonical running'}}catch{if($_ -match 'Canonical running'){throw}}}
+$rollback='qa\rollback-155dev';if(Test-Path $rollback){throw 'Rollback exists'};New-Item -ItemType Directory $rollback|Out-Null
+Copy-Item -LiteralPath $exe -Destination "$rollback\xyocraft2641.exe";Copy-Item -LiteralPath xyolauncher-native.json -Destination "$rollback\xyolauncher-native.json";if((Get-FileHash "$rollback\xyocraft2641.exe").Hash -ne $old){throw 'Rollback mismatch'}
+$record=[ordered]@{checkpoint='15.5-dev';verifiedExeSha256=$new;nativeTests=191;originalOakDirectRuns=336;originalOakDirectWrites=14617;sourceOakLeafStates=28;sourceNeighborDistanceUpdates=1176;sourcePlacements=36;sourceDecayStates=28;sourceWaterTickCases=256;sourceWaterTickCells=173056;sourceWaterTickChanged=100;sourceLeafToolRows=28;runtimeProof=$actual;limitations=@('Original direct simple oak feature only, no natural source tree selector, fancy, beehive or fallen tree yet.','Existing old-generator leaf states are not retroactively changed. New native leaf edits use the source distance and random-decay lifecycle.')}
+$contract|Add-Member -NotePropertyName sourceOakLeafLifecycle -NotePropertyValue $record
+try{Copy-Item -LiteralPath $candidate -Destination $exe -Force;if((Get-FileHash $exe).Hash -ne $new){throw 'Canonical mismatch'};$contract|ConvertTo-Json -Depth 60|Set-Content xyolauncher-native.json -Encoding utf8}catch{Copy-Item -LiteralPath "$rollback\xyocraft2641.exe" -Destination $exe -Force;Copy-Item -LiteralPath "$rollback\xyolauncher-native.json" -Destination xyolauncher-native.json -Force;throw}
+& pwsh -NoProfile -File tools\git-checkpoint\Capture-VerifiedCheckpoint.ps1 -Checkpoint '15.5-dev' -VerifiedExeSha256 $new;if($LASTEXITCODE){throw 'Git capture failed'}
+"CANONICAL $new"

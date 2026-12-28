@@ -1,0 +1,15 @@
+import java.io.*;import java.util.*;import java.nio.file.*;import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.gametest.framework.GameTestServer;import net.minecraft.server.packs.repository.ServerPacksSource;import net.minecraft.world.level.storage.*;import net.minecraft.server.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.entity.*;import net.minecraft.world.entity.item.*;import net.minecraft.world.item.*;import net.minecraft.core.*;import net.minecraft.world.phys.Vec3;import net.minecraft.util.RandomSource;
+public class SourceCactusItemServerTickOracle{
+public static void main(String[]a){try{
+SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var acc=LevelStorageSource.createDefault(Path.of(a[1])).createAccess("isolated-source-cactus-item-server-tick");var srv=GameTestServer.create(Thread.currentThread(),acc,ServerPacksSource.createPackRepository(acc),Optional.empty(),false,1);var init=GameTestServer.class.getDeclaredMethod("initServer");init.setAccessible(true);init.invoke(srv);var w=srv.overworld();w.getChunk(0,0);
+for(int x=6;x<=11;x++)for(int z=6;z<=10;z++){w.setBlock(new BlockPos(x,110,z),Blocks.SAND.defaultBlockState(),2|16|32);for(int y=111;y<=115;y++)w.setBlock(new BlockPos(x,y,z),Blocks.AIR.defaultBlockState(),2|16|32);}
+var hp=ItemEntity.class.getDeclaredField("health");hp.setAccessible(true);var rng=Entity.class.getDeclaredField("random");rng.setAccessible(true);var delay=ItemEntity.class.getDeclaredField("pickupDelay");delay.setAccessible(true);var pos=new BlockPos(8,111,8);
+try(var out=new PrintWriter(a[0])){int c=0;for(var state:List.of(Blocks.CACTUS.defaultBlockState(),Blocks.CACTUS_FLOWER.defaultBlockState()))for(double x:new double[]{7.85,7.90,9.10,9.15})for(int phase=0;phase<4;phase++){
+w.setBlock(pos,state,2|16|32);if(!state.canSurvive(w,pos))throw new AssertionError("invalid fixture");var item=new ItemEntity(w,x,111,8.5,new ItemStack(Items.DIRT),0,0,0);item.setId(10000+phase);((RandomSource)rng.get(item)).setSeed(2641);item.setOnGround(true);item.setDefaultPickUpDelay();
+out.printf(Locale.ROOT,"C\t%d\t%d\t%.9g\t%d\t%d\t2641%n",c,Block.getId(state),x,item.getId(),phase);
+for(int t=0;t<=12;t++){if(t>0&&!item.isRemoved())w.tickNonPassenger(item);var v=item.getDeltaMovement();out.printf(Locale.ROOT,"T\t%d\t%d\t%d\t%d\t%.12f\t%.12f\t%.12f\t%.12f\t%.12f\t%.12f\t%d\t%b\t%b\t%b\t%d\t%d%n",c,t,item.tickCount,Math.floorMod(item.tickCount+item.getId(),4),item.getX(),item.getY(),item.getZ(),v.x,v.y,v.z,hp.getInt(item),item.isRemoved(),item.onGround(),item.noPhysics,item.getAge(),delay.getInt(item));if(item.isRemoved())break;}
+out.printf("R\t%d\t%d%n",c,((RandomSource)rng.get(item)).nextLong());c++;}
+System.out.println("actual_original_cactus_item_server_cases="+c);}
+System.exit(0);
+}catch(Throwable t){t.printStackTrace();System.exit(1);}}
+}

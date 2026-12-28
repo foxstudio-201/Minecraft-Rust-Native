@@ -1,0 +1,7 @@
+$ErrorActionPreference='Stop';Set-Location "$PSScriptRoot\native-run";$env:CARGO_TARGET_DIR='D:\dev\26.4.1 Rust\target\tool-item-assets-private'
+$env:XYO_REFERENCE_JAR='C:\Users\user\AppData\Local\XyoLauncher\shared\versions\26.4.1\26.4.1.jar'
+$env:XYO_WIDE_ID_REFERENCE='D:\dev\26.4.1 Rust\qa\milestone-139dev-wide-native-id';
+$env:XYO_ALL_TOOL_SURVIVAL_TRACE='D:\dev\26.4.1 Rust\qa\milestone-338dev-original-tool-survival-trace-reference'
+if((Get-FileHash "$env:XYO_ALL_TOOL_SURVIVAL_TRACE\source-all-tool-client-derived.tsv").Hash -ne 'CC3DF1E8B891CE46D50F0293B7FE257008A174814DCC679548EFAE31193FDC2A'){throw 'Original client fixture hash differs'}
+& cargo test --offline source_tool_item_visual_assets_and_survival_profiles_when_supplied -- --nocapture *> "$PSScriptRoot\native-assets.log";$c=$LASTEXITCODE;$c|Set-Content "$PSScriptRoot\native-assets-exit.txt";if($c){exit $c}
+$s=Get-Content "$PSScriptRoot\native-assets.log" -Raw;if($s -notmatch 'source_tool_icons31_extra20_exact_rgba_and_ground=true' -or $s -notmatch 'source_tool_actual_server_trace_profiles480_plus32_cobweb_deferred_exact_client_timing_wear=true'){1|Set-Content "$PSScriptRoot\native-assets-exit.txt";throw 'Missing source proof'}

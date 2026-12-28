@@ -1,0 +1,5 @@
+from pathlib import Path
+q=Path(__file__).parent;p=q/'native-run/src';a=(p/'acacia_tree.rs').read_text();start=a.index('pub fn loot_roll(');end=a.index('#[test]fn source_acacia_mixed_overlap_when_supplied',start);code=a[start:end].replace('acacia','jungle').replace('Acacia','Jungle').replace('0.05','0.025').replace('SAPLING_ITEM','SAPLING_ITEM');code=code.replace('oak["random_sequence"]=serde_json::json!("minecraft:blocks/jungle_leaves");','p[0]["entries"][0]["children"][1]["condition"]["terms"][1]["chances"]=serde_json::json!([0.025,0.027777778,0.03125,0.041666668,0.1]);oak["random_sequence"]=serde_json::json!("minecraft:blocks/jungle_leaves");')
+for n in ('mining.rs','tool.rs'):
+ f=p/n;s=f.read_text();s=s.replace('"acacia_log"','"acacia_log" | "jungle_log" | "stripped_jungle_log" | "jungle_wood" | "stripped_jungle_wood"').replace('"acacia_leaves"','"acacia_leaves" | "jungle_leaves"');f.write_text(s,encoding='utf8')
+f=p/'jungle_tree.rs';s=f.read_text();s+='\npub const SAPLING_ITEM:NativeId=crate::source_catalog::ITEM_BASE+92;\n'+code;f.write_text(s,encoding='utf8');print('Added source leaf loot/lifecycle and original tool-name profiles')

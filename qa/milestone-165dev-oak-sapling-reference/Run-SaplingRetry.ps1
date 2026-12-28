@@ -1,0 +1,2 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust\qa\milestone-165dev-oak-sapling-reference';$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';try{& "$j\javac.exe" '@retry-compile.args' *> retry-compile.log;if($LASTEXITCODE){throw 'Compile'};& "$j\java.exe" '@retry-run.args' *> retry-run.log;if($LASTEXITCODE){throw 'Source actual sapling bone meal'};'PASS'|Set-Content retry-exit.txt}catch{$_|Out-String|Set-Content retry-exit.txt;exit 1}
+

@@ -1,0 +1,4 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$deadline=(Get-Date).AddHours(15)
+$phases=@('cold-old-azalea','cold-weather','sugar-cane-natural','light')
+while($true){$ready=$true;foreach($phase in $phases){$f="$q\private-rebase-$phase-actual-exit.txt";if(!(Test-Path $f)){$ready=$false;continue};if((Get-Content $f -Raw).Trim()-ne'0'){throw "Actual phase failed $phase"}};if($ready){break};if((Get-Date)-gt$deadline){throw 'Actual export wait deadline'};Start-Sleep 10}
+python "$q\Export-SugarCaneNaturalLossless.py" $q; $LASTEXITCODE|Set-Content "$q\sugar-cane-natural-export-exit.txt";if($LASTEXITCODE){throw 'Exact lossless export failed'}

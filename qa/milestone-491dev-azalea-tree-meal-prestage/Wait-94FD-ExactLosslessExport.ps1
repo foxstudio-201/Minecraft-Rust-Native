@@ -1,0 +1,4 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$sha='94FD642E7A533DDC172C9E753E839162A9CCC2AF78EF813232B387A3C72BFF87';$deadline=(Get-Date).AddHours(8)
+if((gc "$q\private-rebase-build-hash.txt" -Raw).Trim()-ne$sha){throw 'Wrong candidate'}
+while(!(Test-Path "$q\private-rebase-light-actual-exit.txt")){if((Get-Date)-gt$deadline){throw 'Exact export waiting deadline'};if(Test-Path "$q\private-rebase-full-exit.txt"){if((gc "$q\private-rebase-full-exit.txt" -Raw).Trim()-ne'0'){throw 'Full failed, no export'}};if((gc "$q\rebase-resume-v2.stderr.log" -Raw) -match 'Exception:'){throw 'Wrapper failed, no export'};Start-Sleep 15}
+if((gc "$q\private-rebase-light-actual-exit.txt" -Raw).Trim()-ne'0'){throw 'Light failed'};python "$q\Export-AzaleaMealLossless.py" $q;$c=$LASTEXITCODE;$c|Set-Content "$q\94FD-export-exit.txt";exit $c

@@ -1,0 +1,11 @@
+import com.mojang.blaze3d.platform.NativeImage;import net.minecraft.client.renderer.texture.MipmapGenerator;import net.minecraft.client.renderer.texture.MipmapStrategy;import net.minecraft.resources.Identifier;import com.google.gson.*;import java.security.MessageDigest;import java.util.*;import java.util.zip.ZipFile;import java.io.*;
+public class SourceCactusBiasedMipOracle{
+static String sha(NativeImage i)throws Exception{var d=MessageDigest.getInstance("SHA-256");for(int y=0;y<i.getHeight();y++)for(int x=0;x<i.getWidth();x++){int a=i.getPixel(x,y);d.update((byte)(a>>>16));d.update((byte)(a>>>8));d.update((byte)a);d.update((byte)(a>>>24));}return HexFormat.of().formatHex(d.digest());}
+static Map<Integer,Integer> hist(NativeImage i){var h=new TreeMap<Integer,Integer>();for(int y=0;y<i.getHeight();y++)for(int x=0;x<i.getWidth();x++)h.merge(i.getPixel(x,y)>>>24,1,Integer::sum);return h;}
+public static void main(String[]a)throws Exception{try(var z=new ZipFile(a[0]);var out=new PrintWriter(a[1])){
+for(String id:List.of("cactus_bottom","cactus_side","cactus_top","cactus_flower")){
+ String name="assets/minecraft/textures/block/"+id+".png";var meta=z.getEntry(name+".mcmeta");float bias=0;var strat=MipmapStrategy.AUTO;if(meta!=null){var x=JsonParser.parseString(new String(z.getInputStream(meta).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonObject("texture");if(x.has("mipmap_strategy"))strat=MipmapStrategy.valueOf(x.get("mipmap_strategy").getAsString().toUpperCase(Locale.ROOT));if(x.has("alpha_cutoff_bias"))bias=x.get("alpha_cutoff_bias").getAsFloat();}
+ for(int ctrl=0;ctrl<2;ctrl++){float usedBias=ctrl==0?bias:0;var raw=NativeImage.read(z.getInputStream(z.getEntry(name)));out.printf(Locale.ROOT,"C\t%s\t%d\t%s\t%.9g\t%s\t%s\t%s%n",id,ctrl,strat,usedBias,raw.computeTransparency(),sha(raw),hist(raw));var levels=MipmapGenerator.generateMipLevels(Identifier.parse("minecraft:block/"+id),new NativeImage[]{raw},4,strat,usedBias,raw.computeTransparency());for(int i=0;i<levels.length;i++){var im=levels[i];out.printf(Locale.ROOT,"L\t%s\t%d\t%d\t%d\t%d\t%s\t%s%n",id,ctrl,i,im.getWidth(),im.getHeight(),sha(im),hist(im));im.close();}}
+}
+}}
+}

@@ -1,0 +1,8 @@
+import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.data.registries.VanillaRegistries;import net.minecraft.core.registries.Registries;import net.minecraft.world.level.biome.*;import net.minecraft.world.level.levelgen.placement.*;import java.io.*;import java.util.*;
+public class AllFeatureIndexOracle{
+ public static void main(String[]a)throws Exception{SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var lookup=VanillaRegistries.createWorldLookup();var source=MultiNoiseBiomeSource.createFromPreset(lookup.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST).getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD));var biomes=List.copyOf(source.possibleBiomes());var steps=FeatureSorter.buildFeaturesPerStep(biomes,b->b.value().getGenerationSettings().features(),true);var names=new IdentityHashMap<PlacedFeature,String>();lookup.lookupOrThrow(Registries.PLACED_FEATURE).listElements().forEach(h->names.put(h.value(),h.key().identifier().toString()));
+  try(var o=new PrintWriter(a[0])){o.printf("V\t%d\t%d%n",biomes.size(),steps.size());for(int i=0;i<steps.size();i++){var step=steps.get(i);for(var f:step.features()){var name=names.get(f);if(name==null)name="<inline>";o.printf("F\t%d\t%d\t%s%n",i,step.indexMapping().applyAsInt(f),name);}}
+   for(var bio:biomes){for(int i=0;i<steps.size();i++){var step=steps.get(i);o.printf("B\t%s\t%d",bio.unwrapKey().orElseThrow().identifier().toString(),i);for(var f:step.features())if(bio.value().getGenerationSettings().hasFeature(f))o.printf("\t%d",step.indexMapping().applyAsInt(f));o.println();}}
+  }
+ }
+}

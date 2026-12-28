@@ -1,0 +1,3824 @@
+{
+  "envs": [
+    {
+      "files": [
+        {
+          "sha256": "D6A53A67FB02F44E9FAF79B6873658F5E72C1733A72F1B1BBD53D0BBB363C80D",
+          "file": "source-ice-mining.tsv"
+        },
+        {
+          "sha256": "CC071DF99D55CF6370A280447018879894ED69D6824139DFAD27908705E97AE9",
+          "file": "source-ice-decor-ice-east-forward.tsv"
+        },
+        {
+          "sha256": "E8AE3B60140268695FED9035D5E50B2BE5EC3E61DE858F8AF238DDA0706BD20A",
+          "file": "source-ice-decor-ice-east-reverse.tsv"
+        },
+        {
+          "sha256": "A93EBA55232E7D7BBD2194F29ABD4756B9ADD13516067DB9C07838F42DA2F4D4",
+          "file": "source-ice-decor-ice-mid-forward.tsv"
+        },
+        {
+          "sha256": "505A97F27F4C84E798CBD938F8812C465574F7DE73AE651B34B7DC25C418C1E1",
+          "file": "source-ice-decor-ice-mid-reverse.tsv"
+        },
+        {
+          "sha256": "950854A275A3EEBF3F52A9264B396D1FC4212F33605DF9E2EF3E1F3ED6983874",
+          "file": "source-ice-decor-ice-west-forward.tsv"
+        },
+        {
+          "sha256": "CCCBD2316EA93F306E634D4833BD2AAB22DA74FFA159240A6038519250B2FD9D",
+          "file": "source-ice-decor-ice-west-reverse.tsv"
+        }
+      ],
+      "env": "XYO_ICE_DECOR_REFERENCE",
+      "relative": "qa\\milestone-134dev-ice-decoration-reference"
+    },
+    {
+      "files": [
+        {
+          "sha256": "DC3F2259CB7439AC6D8A601DDB361827BBDF7B6DABF9C2BB6B76741F95467017",
+          "file": "source-flower-east-forward.tsv"
+        }
+      ],
+      "env": "XYO_NOISE_FLOWER_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-183dev-noise-flower-worldgen-reference"
+    },
+    {
+      "files": [
+        {
+          "sha256": "50CEAF03781A3E83669CB198D8865D34A61C7FDDE96CF5470B986D62C2094D0A",
+          "file": "source-single-flower-lifecycle.tsv"
+        }
+      ],
+      "env": "XYO_SINGLE_FLOWER_REFERENCE",
+      "relative": "qa\\milestone-182dev-single-flower-reference"
+    },
+    {
+      "files": [
+        {
+          "sha256": "065C13378FCCA0B88DFA6F67BCCD4E7AEAC7DED1FF88C39446A6DB61FDB76318",
+          "file": "source-flower-east-forward.tsv"
+        }
+      ],
+      "env": "XYO_FOREST_FLOWER_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-180dev-forest-flower-worldgen-reference"
+    },
+    {
+      "env": "XYO_PLAYER_MINING_AUDIT_REFERENCE",
+      "files": [
+        {
+          "sha256": "557DD06FA2269C94C9D28EB8DE357DBA84970AF8E4AB165817B58F8AA8E56EC9",
+          "file": "source-player-mining-progress-audit.tsv"
+        }
+      ],
+      "relative": "qa\\milestone-316dev-player-mining-progress-audit-reference"
+    },
+    {
+      "env": "XYO_PLAYER_GATE_SOURCE_REGRESSION",
+      "files": [
+        {
+          "sha256": "17F766660DC2BBB7A90AA4162C0FEB109909EA8AC875385F1BFE51DEE3F8CAC0",
+          "file": "source-player-gate-regression.tsv"
+        },
+        {
+          "sha256": "830570603DC2B6D367A6050F739ECBF31860DBE74AFE0D7F9F0D579D1CF87FC9",
+          "file": "source-player-gate-client-derived.tsv"
+        }
+      ],
+      "relative": "qa\\milestone-323dev-player-gate-source-regression"
+    },
+    {
+      "env": "XYO_SHEARS_CANONICAL_REFERENCE",
+      "relative": "qa\\milestone-330dev-shears-canonical-patch",
+      "files": [
+        {
+          "file": "source-shears-client-derived.tsv",
+          "sha256": "AB8DED93B0A563596460713E7F280882CEF885AEA8D11DA63C4E759C761C00DC"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PLANT_OFFSET_REFERENCE",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-plant-offset-shape.tsv",
+          "sha256": "D72B66AEB9383A512A78899BAC8921ECF8C5EEAE4E1F51170E4BB4A08F1FE250"
+        },
+        {
+          "file": "source-crumbling-pipeline.tsv",
+          "sha256": "07053B6E932F0FF7BA8F7854A0840DF2D5C8D57D1C53CE1AA34E991DEC70176E"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SOURCE_CRACK_GEOMETRY_REFERENCE",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-crack-geometry.tsv",
+          "sha256": "897B0895BFB1A60C9C19A953F1626A8CEF62A0FBC6A939E841F7082C6BF534AC"
+        }
+      ]
+    },
+    {
+      "env": "XYO_MOSS_BLOCK_REFERENCE",
+      "relative": "qa\\milestone-184dev-moss-block-reference",
+      "files": [
+        {
+          "file": "source-moss-block.tsv",
+          "sha256": "7A9268D9A65F3B9AFEA0CED38161EB0AD240FDE96F3F386E304FCC319A123A98"
+        },
+        {
+          "file": "source-decorator-support.tsv",
+          "sha256": "B16818E7650703B8839DF76638CD793E4F57DB1A2C634C6D8259AD084934CA27"
+        },
+        {
+          "file": "source-ice-decor-shapes.tsv",
+          "sha256": "18B725B3C0609A5FAD240B7AED06122877D52C5C917F6851364AB8B4A0B56B3A"
+        },
+        {
+          "file": "source-placement-support.tsv",
+          "sha256": "8A8A29446770B71EAE375362CAAC82290AC25951FD05E6624189E243D46742C5"
+        },
+        {
+          "file": "source-lichen-tools.tsv",
+          "sha256": "EA4509FCF7584471468A478378386C73E8EC624AFF42FB08209AAD4A7DA6727D"
+        },
+        {
+          "file": "source-ice-block-profile.tsv",
+          "sha256": "A7A3D9056C67DC329F58DBFC8E7FCE5CFA2D00B54626D15E653D76CE7822645E"
+        }
+      ]
+    },
+    {
+      "env": "XYO_MOSS_VEGETATION_REFERENCE",
+      "relative": "qa\\milestone-185dev-moss-vegetation-reference",
+      "files": [
+        {
+          "file": "source-moss-vegetation.tsv",
+          "sha256": "DFB76B9221F20F47B3227FB319FA5D4B07FB5BD00273F01DA001E9762404201D"
+        },
+        {
+          "file": "source-moss-vegetation-placement.tsv",
+          "sha256": "63B208CF7098FD6B2860E7BDFB8D481FCA2C353965D3CB27965995641C5FCCF9"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PALE_MOSS_CARPET_REFERENCE",
+      "relative": "qa\\milestone-186dev-pale-moss-carpet-reference",
+      "files": [
+        {
+          "file": "source-pale-moss-carpet.tsv",
+          "sha256": "DAE8F6CFCEF3D9198571F79F61030BD587439DB01BCE49A8423C6EB1FA5B411C"
+        },
+        {
+          "file": "source-pale-carpet-placement.tsv",
+          "sha256": "3E2D7D6AFE954658B232B4EF1072AD383D3DF05A726384F4A9EBB429328E7353"
+        },
+        {
+          "file": "source-pale-moss-topper.tsv",
+          "sha256": "120CF6D9EF38C44FF6FB74E3F4F388C0C1252FE48FA6E5C4A7856CE85FF3B99F"
+        }
+      ]
+    },
+    {
+      "env": "XYO_MOSS_BONEMEAL_REFERENCE",
+      "relative": "qa\\milestone-187dev-moss-bonemeal-reference",
+      "files": [
+        {
+          "file": "source-moss-hashset.tsv",
+          "sha256": "DCC6EFEA22DF40767A1E8631B4FCAE2744493BDD564A48AF879B03F1A368D5AD"
+        },
+        {
+          "file": "source-moss-bonemeal-actual.tsv",
+          "sha256": "22446D509195E95D598077B9848CEF34255542C86FA69DB16D6B7F081C62B769"
+        },
+        {
+          "file": "source-moss-bonemeal-feature.tsv",
+          "sha256": "19820A757443711F2F35A551B6BEE80AC5D9D0742D39BF2630392C7384376A6D"
+        }
+      ]
+    },
+    {
+      "env": "XYO_FRESH_PLAYER_REFERENCE",
+      "relative": "qa\\milestone-435dev-original-fresh-player-reference",
+      "files": [
+        {
+          "sha256": "F314337AD048521BD451E4D4AA3969D77664BF43A1D3D61CB1F427AC4AC6EF57",
+          "file": "source-fresh-player-inventory.tsv"
+        },
+        {
+          "file": "source-bonus-chest-scope.txt",
+          "sha256": "28F398C64BEBBD4B3BD3CF26A2D19549C411E2ECDCBBCA8D974FBA932982D017"
+        }
+      ]
+    },
+    {
+      "files": [
+        {
+          "sha256": "3D51CE79D69721C43B01547D720B89AA97E995D99FB4247466BC8AF704BA3EFA",
+          "file": "source-pale-carpet-bonemeal.tsv",
+          "rowCount": 2048
+        }
+      ],
+      "env": "XYO_PALE_CARPET_BONEMEAL_REFERENCE",
+      "relative": "qa\\milestone-188dev-pale-carpet-bonemeal-reference"
+    },
+    {
+      "env": "XYO_NATURAL_MOSS_PATCH_REFERENCE",
+      "relative": "qa\\milestone-189dev-natural-moss-patch-reference",
+      "files": [
+        {
+          "sha256": "5094ADE22D770E431E83BF29F49EB8257EC1696CBA7174EFF099FC9A07B3D50C",
+          "file": "source-natural-moss-patch.tsv"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PLACED_MOSS_PATCH_REFERENCE",
+      "relative": "qa\\milestone-190dev-placed-moss-patch-reference",
+      "files": [
+        {
+          "sha256": "D52C9B073F8FFFC85093477B77B5682BBB788F3E173BC2DF9080F4847F8ECCE2",
+          "file": "source-placed-moss-patch.tsv"
+        },
+        {
+          "sha256": "9A8673A44C23FC7DE13282F6FD863F9DC476D5FC3943191469AE20967B5A599E",
+          "file": "source-placed-moss-profiles.tsv"
+        }
+      ]
+    },
+    {
+      "env": "XYO_MOSS_REGION_RNG_REFERENCE",
+      "relative": "qa\\milestone-191dev-moss-region-rng-reference",
+      "files": [
+        {
+          "sha256": "26EEC31800AB088B00988C41315558FA0A418048CF9B6B030FB26007A69EBBB0",
+          "file": "source-moss-region-rng.tsv"
+        }
+      ]
+    },
+    {
+      "env": "XYO_MOSS_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-192dev-moss-worldgen-reference",
+      "files": [
+        {
+          "sha256": "9341841ECB34D0CC662204738077F84B1B6DB38D9F3EA60C1B4D55BF5DBD6571",
+          "file": "source-moss-lush-forward.tsv"
+        },
+        {
+          "sha256": "D08E42B912935FD2BDC803EDA0FC7362B9006717FF6BC01ECB8C1FD9C6524813",
+          "file": "source-moss-lush-reverse.tsv"
+        },
+        {
+          "sha256": "6B966C435FDA957A00BF68B34CE1D205C235DDE2AD1DD82C807E05A77E3B6834",
+          "file": "source-moss-pale-forward.tsv"
+        },
+        {
+          "sha256": "1F301985BD30972B2D38C1C76DB6625524104EBBB422494FB5022024FD9AE0F3",
+          "file": "source-moss-pale-reverse.tsv"
+        },
+        {
+          "sha256": "BCC00244D6BCC5D69E58FC8E86849CC5D06D483286147A02100BEA2D4A688569",
+          "file": "source-moss-pale-west-forward.tsv"
+        },
+        {
+          "sha256": "69D5F6F5D6A75FBE49E861CFB02DBB12AFEE4406271838C6F26B8BF911AFDBF6",
+          "file": "source-moss-pale-west-reverse.tsv"
+        },
+        {
+          "sha256": "0711C62C89D6ECE8EABC3D7CF7039A9348D3C10222D8D848EEBB5680D50AA14F",
+          "file": "source-pale-garden-locations.tsv"
+        }
+      ]
+    },
+    {
+      "relative": "qa\\milestone-193dev-cave-vines-reference",
+      "env": "XYO_CAVE_VINES_REFERENCE",
+      "files": [
+        {
+          "file": "source-cave-vines-actual.tsv",
+          "rowCount": 10135,
+          "sha256": "BF165AD83980803D6535CFACAF5C0D8B54EFE2A37E0912A0F0C1436D9338E66D"
+        },
+        {
+          "file": "source-cave-vines-lifecycle.tsv",
+          "rowCount": 18057,
+          "sha256": "5E3F0E392B159B902D421788226E269715467E51E8D3A15063E190056EA15428"
+        },
+        {
+          "file": "source-cave-vines-mining.tsv",
+          "rowCount": 54,
+          "sha256": "F2FD63796DE7573B71A04DFB52D33F4368FDA41B7643100908EB6A3B255D187C"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SOURCE_SECTION_ORDER_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-octree-order.tsv",
+          "sha256": "534A85D259BA167866C0EE8ED65E809B800686FE6A703F6A78198B0AB6E97F7E",
+          "rowCount": 6500,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_ITEM_FALL_SERVER_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-item-fall-server-tick.tsv",
+          "sha256": "5B45DAA3B2574A45F17FD4A8230B463DAE9097A013893714D6EA86FA189E8013",
+          "rowCount": 4098,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_ITEM_FALL_VINE_DIR",
+      "relative": "qa\\milestone-468dev-item-fall-collision-source\\vine-source",
+      "files": [
+        {
+          "file": "source-item-fall-vine-valid.tsv",
+          "sha256": "AFCC058513C1F7733690F54C396BB0796CD219A7C07131F49F45C53BA9811C10",
+          "rowCount": 491,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_GROUND_CATALOG_REFERENCE",
+      "relative": "qa\\milestone-444dev-original-all-catalog-ground-reference",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "FF18415F1F2B5EBA4C742A0899753F60A07A3DEBDB9127546E1CF91F52390487",
+          "rowCount": 162,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "083FBE655A80E6BDEA6F307360D15AC9820F6AE72270D3B1BE11DFBDC2AD9173",
+          "rowCount": 136531,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "2F96CAFB9DA9E365F11D6B2DA3E33E7780C19E7011D1785DE61EA9DB5011DAA8",
+          "rowCount": 33687,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "3ACE69BE7A557E7DEB3F73A28AF9A7464A7A6374BF789A5492E44EF01B802B69",
+          "rowCount": 35497,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "85939B2DA76FBFB5E0747CA95240F541973154646D78C952211231FE6C3842E4",
+          "rowCount": 162,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_GROUND_CUBE_SOURCE_DIR",
+      "relative": "qa\\milestone-407dev-original-all-simple-held-models-reference",
+      "files": [
+        {
+          "file": "source-simple-item-face-uv.tsv",
+          "sha256": "6B81734016DECF261E51152D128FB0DEC70CF45A84EF541C4614AE25616FA33C",
+          "rowCount": 37886,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_GROUND_GENERATED_SOURCE_DIR",
+      "relative": "qa\\milestone-413dev-original-generated-catalog-reference",
+      "files": [
+        {
+          "file": "source-generated-held-geometry.tsv",
+          "sha256": "3B354E8664CA6C364B8704384AA50865757EDAA18F113BC04F8156A8D4512F38",
+          "rowCount": 30490,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_GROUND_SHADOW_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-ground-shadow-oracle.tsv",
+          "sha256": "D905CAB2066A55C6B187CFFEB0641F034BB99A4669F7621EF78F914A5BDD4782",
+          "rowCount": 773,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-ground-shadow-brightness.tsv",
+          "sha256": "7861774F6A657542FD7D59D0EBF85538F955ED51DF4AD20764859A65E20C0587",
+          "rowCount": 1013,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-ground-shadow-outer.tsv",
+          "sha256": "97066A3CAE4F064CB8F619CC1AE6FAAB35B28FD8EBA73A25ECC406A48416921A",
+          "rowCount": 14492,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-ground-ice-sort.tsv",
+          "sha256": "21B05F09660B041C0D6931DC01E5F5408299E0B84FAAAD5471B06CAE00178813",
+          "rowCount": 39,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_GROUND_TRACE_SOURCE_DIR",
+      "relative": "qa\\milestone-445dev-ground-item-catalog-runtime-focused",
+      "files": [
+        {
+          "file": "native-ground-catalog-runtime.tsv",
+          "sha256": "33E501F316E3F3CD9165D3DAF8F837844E9D509168C8B64F21654D8478C35BA8",
+          "rowCount": 162,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_ITEM_RAY_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-item-ray-no-physics.tsv",
+          "sha256": "18A3B593911541FBF4A79D8C7C803B05D2A4A120B07F96B14FCB266278172535",
+          "rowCount": 3987,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_CAVE_VINES_FALL_REFERENCE",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-cave-vines-item-fall-clean.tsv",
+          "sha256": "92C3B1D0F1B5535A452A43D8F97A9B8F813881627C5E850C25679B3354E21A1C",
+          "rowCount": 3908,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-cave-vines-seeded-long.tsv",
+          "sha256": "B161C7B29D35A9D4F491F26AF99E1EF00D8BDFB341CDCE32B9B5438AAABF02B5",
+          "rowCount": 7940,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "env": "XYO_GLOW_BERRIES_GROUND_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\glow-berries-ground-increment",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "6993125D88DD25B4AABB73A86CBCCEB0F6EB845A7D7EDAB5E05A308CF5166D25",
+          "rowCount": 1,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "46DAF94140868DADF3A80631B722880FD914090D07F374DAA6E8B048058AF017",
+          "rowCount": 2028,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "A610534B94267F36F8FD4E4C16FE2CF10A816C1B5E4F08988229C3506DD9069A",
+          "rowCount": 241,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "CFB9A1E1BB2B0BF013AEAA95B128F2475EAB08DD1CDBC13DCBD391BCA667EA6E",
+          "rowCount": 504,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "349566275FB40B44F9A9169E4A68C2CB08770BDA31E777F2EA1E5CA10B76E650",
+          "rowCount": 1,
+          "rowPrefix": null,
+          "dropLeadingOrdinal": false
+        }
+      ]
+    },
+    {
+      "relative": "qa\\milestone-194dev-cave-vine-column-reference",
+      "files": [
+        {
+          "sha256": "D3AE3033D2CB9B07E1CD44F950A775B5FF7C84387B400FCDE5D8FA0950380651",
+          "rowCount": 9017,
+          "file": "source-cave-vine-column.tsv"
+        }
+      ],
+      "env": "XYO_CAVE_VINE_COLUMN_REFERENCE"
+    },
+    {
+      "relative": "qa\\milestone-195dev-ceiling-moss-patch-reference",
+      "files": [
+        {
+          "sha256": "946F4B3E68946506EFCFB56DA4DFC83013474C5816F3C78B96F134E0F7E16D6C",
+          "rowCount": 200913,
+          "file": "source-ceiling-moss-patch.tsv"
+        }
+      ],
+      "env": "XYO_CEILING_MOSS_REFERENCE"
+    },
+    {
+      "relative": "qa\\milestone-196dev-ceiling-moss-placed-reference",
+      "files": [
+        {
+          "sha256": "C788ABF55708E2B20A90DF9B9ADD3DE920DF70684207E16BA7142E494E676CD8",
+          "rowCount": 81360,
+          "file": "source-ceiling-moss-placed.tsv"
+        }
+      ],
+      "env": "XYO_CEILING_MOSS_PLACED_REFERENCE"
+    },
+    {
+      "relative": "qa\\milestone-197dev-ceiling-moss-worldgen-reference",
+      "files": [
+        {
+          "sha256": "17AA55E7FC7B8E09EE41237AB65C5300A65CCAA6CB8F3CAB8241C9F04AE08F09",
+          "rowCount": 11786,
+          "file": "source-ceiling-moss-lush-forward.tsv"
+        },
+        {
+          "sha256": "DD4B87C860F0E952BB2A0B6B0BDFC2A0F7B1C80ACB11CD4E57F01B2E2F6D19F8",
+          "rowCount": 11813,
+          "file": "source-ceiling-moss-lush-reverse.tsv"
+        },
+        {
+          "sha256": "3A9E6593D227298DB34984EC6F4C7E214918AFDFA0DB68208BF0E28BC7CECF95",
+          "rowCount": 16284,
+          "file": "source-ceiling-moss-pale-forward.tsv"
+        },
+        {
+          "sha256": "3E04FD2D6DF870C247A712E5D1EBB6A032DC2C40AB381867162BE74BB9656235",
+          "rowCount": 16226,
+          "file": "source-ceiling-moss-pale-reverse.tsv"
+        },
+        {
+          "sha256": "0B8E2D065F3B2C88C92F4FEB491FD6F16DD4AC38767ADB5E6C122407F01B29B3",
+          "rowCount": 13157,
+          "file": "source-ceiling-moss-pale-west-forward.tsv"
+        },
+        {
+          "sha256": "1222920A38A939D96299AED0CB44DB74D434E9B686EE34788D31CCD46DF32AD9",
+          "rowCount": 13157,
+          "file": "source-ceiling-moss-pale-west-reverse.tsv"
+        }
+      ],
+      "env": "XYO_CEILING_MOSS_WORLDGEN_REFERENCE"
+    },
+    {
+      "env": "XYO_SPORE_BLOSSOM_REFERENCE",
+      "relative": "qa\\milestone-198dev-spore-blossom-reference",
+      "files": [
+        {
+          "file": "source-spore-blossom-v2.tsv",
+          "rowCount": 37940,
+          "sha256": "C0B99563A395B13A490C54DABD784E9579A6853FEFA69CD7AFDE6AFBE1729D1D"
+        },
+        {
+          "file": "source-spore-support.tsv",
+          "rowCount": 37840,
+          "sha256": "7B1447934FE7755CEA467DF4C33CC0F65F3A027FA9167702729AB59E64BF05EF"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SPORE_PARTICLE_REFERENCE",
+      "relative": "qa\\milestone-199dev-spore-particle-reference",
+      "files": [
+        {
+          "file": "source-spore-particle.tsv",
+          "rowCount": 4932,
+          "sha256": "0BC959633D3FEA293091AF2A737EBC1B6CAB8106BAE3483744FEE4C366C7B9B0"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SPORE_MOTION_REFERENCE",
+      "relative": "qa\\milestone-200dev-spore-particle-motion-reference",
+      "files": [
+        {
+          "file": "source-spore-motion.tsv",
+          "rowCount": 26225,
+          "sha256": "B9739B3C77EC5CDE49C9276E3E4637379FBE185EFCA6202B9E59FD652EF15D10"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SPORE_COLLISION_REFERENCE",
+      "relative": "qa\\milestone-201dev-spore-particle-collision-reference",
+      "files": [
+        {
+          "file": "source-spore-collision.tsv",
+          "rowCount": 8400,
+          "sha256": "AF19B9F178E2667784C803EEAFDE766423BA68E4EA6E0C7959A71A541C83EB43"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SPORE_GROUND_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\spore-blossom-ground-increment",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "32AF67B45B39AF2699F038F8312E56524A4613B5DEB657C00C654098F450AF59"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "99291F253E6F1E5FF231A60ED3DA413C94FC1E6A1D633C78B7CD39F5C1547780"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "6014D14331B1352964A9DC1CBDFE9F4B1272904FAEE0C4F74F602D2A26F4E692"
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "67E67498769EEDC045848627CF340C3BA5FBF3EB9387E7FF152C1DF8037DAD32"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "C4EDC9D3A02295C1F5FD32969EEA9A57C22C73629B405D67442DF645084F0308"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SPORE_BILLBOARD_REFERENCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-spore-billboard.tsv",
+          "sha256": "47E31D1E2A910D8BF0CCF8B88DC0C3321294CBF02BE63C949C4B59FA86AE94BD"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DEATH_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-death-inventory-v2.tsv",
+          "sha256": "0454B318715DE4E61C80D9854F4B885D2E28151793459D055681F213C6F52788"
+        },
+        {
+          "file": "source-death-held-container.tsv",
+          "sha256": "34D5223A5404A387FB21F450FBE66A88D98DF14B40B797ABBC408C13CFD454E8"
+        },
+        {
+          "file": "source-death-supported-single-cursor-mixed-menus.tsv",
+          "sha256": "A1E28BB428EE93B9929D251C49AA1D63060A338FA1D529A8581239CB62F2DB3D"
+        },
+        {
+          "file": "source-death-cause-item-void.tsv",
+          "sha256": "B719CCA6BF8B1B783A499A21C1820865E0668EE1BC77CA6D4BAED4ADDA8D448B",
+          "rowCount": 118
+        },
+        {
+          "file": "source-death-camera.tsv",
+          "rowCount": 9314,
+          "sha256": "2B8E50C6F751B453ADA845897D646AAA9744440D4ADF761A058FAEBFA7E20849"
+        },
+        {
+          "file": "source-death-tick-visual-v2.tsv",
+          "rowCount": 216,
+          "sha256": "704AFC5B58E7FCFC66883D83F1E9CC7647FB5146D9F385EC7CEE68A8A3CD6944"
+        },
+        {
+          "file": "source-death-camera-reopen.tsv",
+          "rowCount": 35,
+          "sha256": "217D111B1A3A062EFC26C4907345BC324B53AD51CA783C81CFFB306746EC6FE5"
+        },
+        {
+          "rowCount": 66,
+          "file": "source-server-player-death-motion.tsv",
+          "sha256": "EC1F25D9337F0623D2346711CCD3E8A03F829E89B673F01E96596FA69384E29C"
+        },
+        {
+          "file": "source-server-player-death-camera-align.tsv",
+          "sha256": "F1BE45557B23187E77C6934945C076E41CD50AFCB524588DE301FABA91A7BE73",
+          "rowCount": 381
+        }
+      ]
+    },
+    {
+      "env": "XYO_DEATH_CATALOG_LIMITS_ROOT",
+      "relative": "qa",
+      "files": [
+        {
+          "file": "milestone-444dev-original-all-catalog-ground-reference\\source-catalog-inventory-limits.tsv",
+          "sha256": "85939B2DA76FBFB5E0747CA95240F541973154646D78C952211231FE6C3842E4"
+        },
+        {
+          "file": "visual-source-leaf-audit\\glow-berries-ground-increment\\source-catalog-inventory-limits.tsv",
+          "sha256": "349566275FB40B44F9A9169E4A68C2CB08770BDA31E777F2EA1E5CA10B76E650"
+        },
+        {
+          "file": "visual-source-leaf-audit\\spore-blossom-ground-increment\\source-catalog-inventory-limits.tsv",
+          "sha256": "C4EDC9D3A02295C1F5FD32969EEA9A57C22C73629B405D67442DF645084F0308"
+        }
+      ]
+    },
+    {
+      "env": "XYO_VOID_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-void-player.tsv",
+          "sha256": "DA83274054FFCD5D5B5486C5631CC22B013D7C5A5FFA34321F1AE669192A9A11",
+          "rowCount": 201
+        },
+        {
+          "file": "source-void-reopen.tsv",
+          "sha256": "9B5D16A159BEB7E5D8320400A359B0E4870DC9D2CE52526BD2940DE730064D45",
+          "rowCount": 216
+        },
+        {
+          "file": "source-void-boundary.tsv",
+          "sha256": "AE987B24123FAC777EE08242EBEDBAB098CAB7E59196428C319BE1442C30EF39",
+          "rowCount": 169
+        },
+        {
+          "rowCount": 36,
+          "file": "source-local-player-death-travel.tsv",
+          "sha256": "BF6295C91E80D0F32B64633D3C888E93E477A4497A3263F065B41C45E3A6F163"
+        },
+        {
+          "rowCount": 117,
+          "file": "source-local-player-death-travel-camera.tsv",
+          "sha256": "72667953F72C23F75B0D5EC44F54A4BFE52DCC9611B7D43196ED14F5CC17F860"
+        },
+        {
+          "rowCount": 189,
+          "file": "source-server-player-void-death-motion.tsv",
+          "sha256": "6F01413FE941894B380089205ABEE94E0A4B71969C548014C2C750345C2C36C4"
+        },
+        {
+          "rowCount": 132,
+          "file": "source-server-player-full-void.tsv",
+          "sha256": "59E4837932ED2DEC6C4CC27239369454C851A9308EEDAC85759312B32890E0F7"
+        },
+        {
+          "file": "source-server-player-void-boundary-reopen.tsv",
+          "sha256": "E3B23D6EBDC20A4E52CE91CF5C263DF03C7C371303C0BCC2BA08A03C4927661C",
+          "rowCount": 465
+        }
+      ]
+    },
+    {
+      "env": "XYO_SPORE_PLACED_REFERENCE",
+      "relative": "qa\\milestone-203dev-spore-blossom-placed-reference",
+      "files": [
+        {
+          "file": "source-spore-placed.tsv",
+          "sha256": "B921AAEEC73CFB7C50FA8D752C2E1D2DC9CBBAABC66A588CD7F4861B4F6EC493",
+          "rowCount": 1152
+        }
+      ]
+    },
+    {
+      "env": "XYO_SPORE_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-204dev-spore-blossom-worldgen-reference",
+      "files": [
+        {
+          "file": "source-spore-lush-forward.tsv",
+          "sha256": "FD6FC9522E0703FED33A26FAC8ACC20AA7FC1F148DD9054690320A3A3D0EF9B5",
+          "rowCount": 11798
+        },
+        {
+          "file": "source-spore-lush-reverse.tsv",
+          "sha256": "789C5D2455D8BBCAB2004B8397D38FFDCF4020F5DE5E643F330B1AF2E8967FB7",
+          "rowCount": 11825
+        },
+        {
+          "file": "source-spore-lush-south-forward.tsv",
+          "sha256": "F68C3A4229CC72D47123A01F41A31AFB763422BDB3A963DC9EB42D8D1A861C32",
+          "rowCount": 9874
+        },
+        {
+          "file": "source-spore-lush-south-reverse.tsv",
+          "sha256": "9399A3F5CC890B6EA1273075B8BDD0F87AD7D14AA7787FC4A44CDDCD4D0F9D78",
+          "rowCount": 9869
+        },
+        {
+          "file": "source-spore-pale-forward.tsv",
+          "sha256": "403B4CA367D8F9171A06BF44432F58469DC5C0F395AE40C40972DB972F702C74",
+          "rowCount": 16296
+        },
+        {
+          "file": "source-spore-pale-reverse.tsv",
+          "sha256": "FEE95972ABF6646658801BA8AAFE0BF76DB4262EA909A1B7F8AE471A0EC4D4E5",
+          "rowCount": 16238
+        },
+        {
+          "file": "source-spore-pale-west-forward.tsv",
+          "sha256": "DB9E3C0F46A92F0B036621C5C26A594E0BD88EF80FA98480D10BA83F444B6614",
+          "rowCount": 13169
+        },
+        {
+          "file": "source-spore-pale-west-reverse.tsv",
+          "sha256": "8D87574419D625522631657B69E621B106727170C3260BD604C2ECBD1C97D709",
+          "rowCount": 13169
+        }
+      ]
+    },
+    {
+      "env": "XYO_STANDALONE_CAVE_VINE_REFERENCE",
+      "relative": "qa\\milestone-205dev-standalone-cave-vine-column-reference",
+      "files": [
+        {
+          "file": "source-standalone-cave-vine.tsv",
+          "sha256": "75ACFF067A6F0CCA7A436589281BAAB4A1932690E61D41ACF126E15B3C34D3F2",
+          "rowCount": 10654
+        }
+      ]
+    },
+    {
+      "env": "XYO_STANDALONE_CAVE_VINE_PLACED_REFERENCE",
+      "relative": "qa\\milestone-206dev-standalone-cave-vine-placed-reference",
+      "files": [
+        {
+          "file": "source-standalone-cave-vine-placed.tsv",
+          "sha256": "AD1864BDDCA45F95DA4688FE7BAF29BDD2B5F468BCD1CB241C0569FE72885E8A",
+          "rowCount": 10509
+        }
+      ]
+    },
+    {
+      "env": "XYO_STANDALONE_VINES_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-207dev-standalone-vines-worldgen-reference",
+      "files": [
+        {
+          "file": "source-standalone-vines-lush-forward.tsv",
+          "sha256": "D66ACF3B495D647D105446C0BFE34FE0C9E84EB311C7890D20FC19D6D0738DC2",
+          "rowCount": 11831
+        },
+        {
+          "file": "source-standalone-vines-lush-reverse.tsv",
+          "sha256": "73369F81739212C8435C58164832C49F1DAA32A01605DF2146AA2046A98281F2",
+          "rowCount": 11858
+        },
+        {
+          "file": "source-standalone-vines-lush-south-forward.tsv",
+          "sha256": "2F84271725EE3849511C86920E2584EE17A8DD57124E6E3152EE0FBE023B535D",
+          "rowCount": 10020
+        },
+        {
+          "file": "source-standalone-vines-lush-south-reverse.tsv",
+          "sha256": "C75EC50B6CFC7213C34CAD0E037923B75C057BD36148F2DAC31A4433F6ED2F5E",
+          "rowCount": 10010
+        },
+        {
+          "file": "source-standalone-vines-pale-forward.tsv",
+          "sha256": "7234DB7A687677D610864F9A177E2F62D37893D21404EBC6D49F6A23955F64CA",
+          "rowCount": 16228
+        },
+        {
+          "file": "source-standalone-vines-pale-reverse.tsv",
+          "sha256": "466BB7B9A1A13493FF005DA822FA1CAC1D88301687105C19B254DAE478724753",
+          "rowCount": 16233
+        },
+        {
+          "file": "source-standalone-vines-pale-west-forward.tsv",
+          "sha256": "1DF117BFA70DD4000BA4ADABE688AD9228A4F9BF2FA74D01940C61E44C585D79",
+          "rowCount": 13183
+        },
+        {
+          "file": "source-standalone-vines-pale-west-reverse.tsv",
+          "sha256": "B7E592A6C009B0C7BA0F42DC1302DB26F7842BB02C341574831FA8C97EA2427F",
+          "rowCount": 13183
+        }
+      ]
+    },
+    {
+      "env": "XYO_CLASSIC_VINE_REFERENCE",
+      "relative": "qa\\milestone-208dev-classic-vine-feature-reference",
+      "files": [
+        {
+          "file": "source-classic-vine-feature.tsv",
+          "sha256": "A50943092E4A7247D935107426D182AB6BCEE972AF2589AB0F3B6C58418E6F13",
+          "rowCount": 1768
+        }
+      ]
+    },
+    {
+      "env": "XYO_CLASSIC_VINE_PLACED_REFERENCE",
+      "relative": "qa\\milestone-209dev-classic-vine-placed-reference",
+      "files": [
+        {
+          "file": "source-classic-vine-placed.tsv",
+          "sha256": "9BD6E637C24274E215A0E69A36A8A4E4CC587C212E631245E1D46F568B0E38FD",
+          "rowCount": 1353
+        }
+      ]
+    },
+    {
+      "env": "XYO_CLASSIC_VINES_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-210dev-classic-vines-worldgen-reference",
+      "files": [
+        {
+          "file": "source-classic-vines-lush-forward.tsv",
+          "sha256": "CD2C60CE54705B82FFC918462ACCEB30BD4A3DCC38A9E51EC888A39C44270D8E",
+          "rowCount": 11845
+        },
+        {
+          "file": "source-classic-vines-lush-reverse.tsv",
+          "sha256": "3D40A67D10A8B5D3992AC0BCD757D3DC9292FBDDF86A0AB9F0816FB27D9E121C",
+          "rowCount": 11863
+        },
+        {
+          "file": "source-classic-vines-lush-south-forward.tsv",
+          "sha256": "A0AC4CC0A20D4F2812AD90C550E80D48CEDE3149BBB52981529638AFF9F84AA9",
+          "rowCount": 10035
+        },
+        {
+          "file": "source-classic-vines-lush-south-reverse.tsv",
+          "sha256": "90B370800BDA54D3BA480182F8604F79AC78529BAF5B8BDC92A2AB0D138EA084",
+          "rowCount": 10025
+        },
+        {
+          "file": "source-classic-vines-pale-forward.tsv",
+          "sha256": "66822CC9BB535335836728EA90FE41C54678BA011AA72AB2DCDF9798ABADE429",
+          "rowCount": 16242
+        },
+        {
+          "file": "source-classic-vines-pale-reverse.tsv",
+          "sha256": "946EAD3F997BA81F9627D08D6EA8E90B67D058335121BC1DB6115E4EEAA50D4F",
+          "rowCount": 16247
+        },
+        {
+          "file": "source-classic-vines-pale-west-forward.tsv",
+          "sha256": "0613A26BE0DEA5BE12601442449DCAD5580D9125CC488B5E51E518329C611E25",
+          "rowCount": 13196
+        },
+        {
+          "file": "source-classic-vines-pale-west-reverse.tsv",
+          "sha256": "4B8137E4E4BB00937583E79DF97F33983318D9C0BC5845BF16A054F71BEEC8CB",
+          "rowCount": 13196
+        }
+      ]
+    },
+    {
+      "env": "XYO_PORTRAIT_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "rowCount": 51,
+          "file": "source-default-skin-v2.tsv",
+          "sha256": "FB5D54669AEC547CFF62D9664F1CC53C71C966968A386551EE81814754E41426"
+        },
+        {
+          "rowCount": 18,
+          "file": "source-default-skin-assets.tsv",
+          "sha256": "55FCF0BF8277A8FDA39AE7B2ADCD26DF9F38EE0E553DCB054DAE2D766BA18C6C"
+        },
+        {
+          "rowCount": 22,
+          "file": "source-uuid-lenient-v2.tsv",
+          "sha256": "ECB815A7B118267685D5C57D97A89F9A958E24951D541A00FAA1C0D87628F2D2"
+        },
+        {
+          "rowCount": 406,
+          "file": "source-uuid-digit.tsv",
+          "sha256": "C87DE41299CDBF436D162776AA1098415796269305C57BD06183135F15A88BDF"
+        },
+        {
+          "rowCount": 58645,
+          "file": "source-dynamic-portrait-projected.tsv",
+          "sha256": "39D023B21DE2C7FA919C5B252433C8759A25DFDA01C7607DBD383D2C21363B6F"
+        },
+        {
+          "rowCount": 26880,
+          "file": "source-dynamic-portrait-joints.tsv",
+          "sha256": "F9A5E43B65DF73FBD8086689687E8090F6F5344973CD883153E7431DEAC01050"
+        },
+        {
+          "rowCount": 1920,
+          "file": "source-local-walk-swim.tsv",
+          "sha256": "C093DF79E505381AD43469417B5249DB0D3E8A5D0CCF81F79DC2215D2A3A78A2"
+        },
+        {
+          "rowCount": 3840,
+          "file": "source-local-humanoid-extract.tsv",
+          "sha256": "50DD2989A7D80163F05617A4182C79A6EEB692DC3C5C38644292F6287D786B3E"
+        },
+        {
+          "file": "source-dynamic-held-portrait-projected-v2.tsv",
+          "sha256": "C6EAB4D382EFD3919FE16446334B3E6056A7F59F93B8144978DAF94C667FA16A",
+          "rowCount": 34993
+        },
+        {
+          "file": "source-skin-pack-metadata.tsv",
+          "sha256": "5DF937C5CD045117C156F9D02345D1421FE147D75780A982B25AC226F4622B72",
+          "rowCount": 11
+        },
+        {
+          "rowCount": 20064,
+          "sha256": "8F2129082C27C0890A9DE5E0555952CA4388C37F0A833A4CC437D47ECF07530D",
+          "file": "source-dynamic-held-item-geometry.tsv"
+        },
+        {
+          "rowCount": 1449,
+          "sha256": "A69B810C9148575D77F0B951ACFC0655E800D004C356B2B4800F865AF92CEFE6",
+          "file": "source-resize-portrait-projected.tsv"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PORTRAIT_HELD_MODEL_REFERENCE",
+      "relative": "qa\\milestone-453dev-original-inventory-held-models-reference",
+      "files": [
+        {
+          "rowCount": 181932,
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "8DC52CD81BBAB638307503C2CD4BCCA400CBFB6C5157EF59F314C7A9C5855D83"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PORTRAIT_HELD_NORMAL_DIR",
+      "relative": "qa\\milestone-457dev-original-inventory-held-light-reference",
+      "files": [
+        {
+          "rowCount": 47184,
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "7A6E9697CCD62DDB143FBDEC6A6A4FE437F6616C1CFC6332936414975E89B0E2"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PORTRAIT_HELD_SOCKET_DIR",
+      "relative": "qa\\milestone-451dev-original-inventory-held-layer-reference",
+      "files": [
+        {
+          "rowCount": 78192,
+          "file": "source-portrait-held-projected.tsv",
+          "sha256": "B48FDD0AB80F864EA2A4F6EB57C56802CEE4AC83610EBB35D7693C9A95D4E8A9"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PORTRAIT_HELD_INCREMENT_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\berry-spore-held-increment",
+      "files": [
+        {
+          "rowCount": 3196,
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "67EC56F455764C3737F90D21E23708ACAE05F193169999168536CEF538E4CD43"
+        },
+        {
+          "rowCount": 820,
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "754542B27260D11A20F9BC3A8FB1E38CD49DFE1070F229281F35CB879E8C1F44"
+        }
+      ]
+    },
+    {
+      "files": [
+        {
+          "file": "bad-json\\pack.mcmeta",
+          "sha256": "0AEB566735DE55FCD48736709268DEA85B8830CE4545C0371AEFFA8B3EAD8606"
+        },
+        {
+          "file": "bad-json\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "258F701F40F8866C2FA437533BDCA0F0EE446D307A5DDAB295C5E7EE1B581F91"
+        },
+        {
+          "file": "empty-meta\\pack.mcmeta",
+          "sha256": "0AEB566735DE55FCD48736709268DEA85B8830CE4545C0371AEFFA8B3EAD8606"
+        },
+        {
+          "file": "empty-meta\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "44136FA355B3678A1146AD16F7E8649E94FB4FC21FE77E8310C060F61CAAFF8A"
+        },
+        {
+          "file": "higher-meta\\pack.mcmeta",
+          "sha256": "0AEB566735DE55FCD48736709268DEA85B8830CE4545C0371AEFFA8B3EAD8606"
+        },
+        {
+          "file": "higher-meta\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "B6121CA05ECB61B5DA7D61EC0FF4B2C3B22D51A208FA80BBA41BE249216E76FB"
+        },
+        {
+          "file": "invalid-meta\\pack.mcmeta",
+          "sha256": "0AEB566735DE55FCD48736709268DEA85B8830CE4545C0371AEFFA8B3EAD8606"
+        },
+        {
+          "file": "invalid-meta\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "73C9B7D726AC136125D3F0BF6BC51E8154B36501E4485FBB1807115B0AB14A62"
+        },
+        {
+          "file": "lower\\pack.mcmeta",
+          "sha256": "0AEB566735DE55FCD48736709268DEA85B8830CE4545C0371AEFFA8B3EAD8606"
+        },
+        {
+          "file": "lower\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png",
+          "sha256": "0EB3DD9F34839423CA91FE67AF4D0D3F29C547B1D8569364D48845C0AFB5290C"
+        },
+        {
+          "file": "lower\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "CD910B7823B6C372647897A33EE7EA17BC165C196F390B3A13D211B58C1AE0BF"
+        },
+        {
+          "file": "same-overlay-base\\pack.mcmeta",
+          "sha256": "38BA39910486D840B526A4F7E9F535097E9BA36A31ABB36966331AE9D5CAFC5C"
+        },
+        {
+          "file": "same-overlay-base\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png",
+          "sha256": "0EB3DD9F34839423CA91FE67AF4D0D3F29C547B1D8569364D48845C0AFB5290C"
+        },
+        {
+          "file": "same-overlay-base\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "CD910B7823B6C372647897A33EE7EA17BC165C196F390B3A13D211B58C1AE0BF"
+        },
+        {
+          "file": "same-overlay-base\\image\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png",
+          "sha256": "14CEA968F8157947513300A01212F9C0774EA17448638F12B1B33E9C5B81887A"
+        },
+        {
+          "file": "same-overlay-higher\\pack.mcmeta",
+          "sha256": "ADC504C199B0E0A359D4385EE871C1E7E2EB59843DCBBF19BBF1C6D29BEE258E"
+        },
+        {
+          "file": "same-overlay-higher\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png",
+          "sha256": "0EB3DD9F34839423CA91FE67AF4D0D3F29C547B1D8569364D48845C0AFB5290C"
+        },
+        {
+          "file": "same-overlay-higher\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "CD910B7823B6C372647897A33EE7EA17BC165C196F390B3A13D211B58C1AE0BF"
+        },
+        {
+          "file": "same-overlay-higher\\image\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png",
+          "sha256": "14CEA968F8157947513300A01212F9C0774EA17448638F12B1B33E9C5B81887A"
+        },
+        {
+          "file": "same-overlay-higher\\metadata\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "B6121CA05ECB61B5DA7D61EC0FF4B2C3B22D51A208FA80BBA41BE249216E76FB"
+        },
+        {
+          "file": "same-overlay-reverse\\pack.mcmeta",
+          "sha256": "B945FB1AA14C7513FFB9DC312DF16FC2B3F30C394A86C9A3A22BA1410285E5F0"
+        },
+        {
+          "file": "same-overlay-reverse\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png",
+          "sha256": "0EB3DD9F34839423CA91FE67AF4D0D3F29C547B1D8569364D48845C0AFB5290C"
+        },
+        {
+          "file": "same-overlay-reverse\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "CD910B7823B6C372647897A33EE7EA17BC165C196F390B3A13D211B58C1AE0BF"
+        },
+        {
+          "file": "same-overlay-reverse\\image\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png",
+          "sha256": "14CEA968F8157947513300A01212F9C0774EA17448638F12B1B33E9C5B81887A"
+        },
+        {
+          "file": "same-overlay-reverse\\metadata\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "B6121CA05ECB61B5DA7D61EC0FF4B2C3B22D51A208FA80BBA41BE249216E76FB"
+        },
+        {
+          "file": "top-meta\\pack.mcmeta",
+          "sha256": "0AEB566735DE55FCD48736709268DEA85B8830CE4545C0371AEFFA8B3EAD8606"
+        },
+        {
+          "file": "top-meta\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png.mcmeta",
+          "sha256": "CA17F36B143DC99097015A7DBE4FA9AF50943936222EB367A5835DB9F2911DFD"
+        },
+        {
+          "file": "upper-image\\pack.mcmeta",
+          "sha256": "0AEB566735DE55FCD48736709268DEA85B8830CE4545C0371AEFFA8B3EAD8606"
+        },
+        {
+          "file": "upper-image\\assets\\minecraft\\textures\\entity\\player\\wide\\steve.png",
+          "sha256": "29ABAA0A9FB2546CB0CEAA56C0A5F23441E7ECFE62F60371233CB556D0302A9D"
+        }
+      ],
+      "env": "XYO_SKIN_PACK_FIXTURE_DIR",
+      "relative": "qa\\milestone-488dev-inventory-portrait-source-foundation\\skin-pack-fixtures"
+    },
+    {
+      "files": [
+        {
+          "file": "skin-pack-fixture-sha.json",
+          "sha256": "EC990F34EBA33BE3FDFAA0C6C93F6D04145E73A0243373402B887C4814B63FF0"
+        }
+      ],
+      "env": "XYO_PORTRAIT_PACK_PLAN_DIR",
+      "relative": "qa\\milestone-488dev-inventory-portrait-source-foundation"
+    },
+    {
+      "env": "XYO_AZALEA_LEAF_REFERENCE",
+      "relative": "qa\\milestone-211dev-azalea-leaf-lifecycle-reference",
+      "files": [
+        {
+          "file": "source-azalea-leaf-false.tsv",
+          "sha256": "58B5E9D879099DF00D5517B18651E149F3C09A84BC24846AB9F43FB8F0CE067F"
+        },
+        {
+          "file": "source-azalea-leaf-true.tsv",
+          "sha256": "A6064E8BE958C975E4CBE393F64AB288EAFBEE5E9CA69A46DF81AE3456EC84D1"
+        },
+        {
+          "file": "source-ice-decor-shapes.tsv",
+          "sha256": "0F1B8D5F43872FDC44B0DCD12EF6821494A58DA25CB8AEACE64A412D23CF7B57"
+        },
+        {
+          "file": "source-placement-support.tsv",
+          "sha256": "458C52B3AF8FDF5004C6C769928277CE1FCB5E7309893F78EA677B0507DC56B5"
+        },
+        {
+          "file": "source-lichen-tools.tsv",
+          "sha256": "476799F0CC93E0C843CCFDCB90B7A5C39541618BAC0A7573E1139FA5A55E946B"
+        },
+        {
+          "file": "source-ice-block-profile.tsv",
+          "sha256": "117D47810C69829A149B46875513C0347A7F71A925B9BD566DE506B05D87B9A5"
+        },
+        {
+          "file": "source-decorator-support.tsv",
+          "sha256": "C03106427764727A26AA441E6ACC457400869DB8D59F414451BB6724A6055C5E"
+        }
+      ]
+    },
+    {
+      "env": "XYO_AZALEA_LEAF_RUNTIME_REFERENCE",
+      "relative": "qa\\milestone-212dev-azalea-leaf-runtime-reference",
+      "files": [
+        {
+          "file": "source-azalea-leaf-loot-false.tsv",
+          "sha256": "588F8F83C1D9AC1F9ADDF44CEB1F2862E0F1729F651949FB55E9903D4E9B7C92"
+        },
+        {
+          "file": "source-azalea-leaf-loot-true.tsv",
+          "sha256": "8A05A73E2689A4D359E4E4E00C3244FB73ACE6746D47BEB86EC896E4297F9E74"
+        },
+        {
+          "file": "source-azalea-leaf-tool-false.tsv",
+          "sha256": "D9630CAD55F1FCB9171B172B1072FE61FB94A278B71702170B5DC5EB94E6067B"
+        },
+        {
+          "file": "source-azalea-leaf-tool-true.tsv",
+          "sha256": "D2D9A21B065174AF4529A2B99227BBBF094D7A8D688F25BAF0F4358000A3E7EF"
+        }
+      ]
+    },
+    {
+      "env": "XYO_AZALEA_GROUND_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\azalea-leaf-ground-increment",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "70BFFC44C9B3B48C484FAC7E8FD70B9FA2686790E73BACFF7D3977CB10AB3002"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "91939FAC7D1F234C30A4F2F5CBD7D1F00A3244C3FE3BFE648331B5C710BFF866"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "B37E11847C71979C3C1B0E78BA684BF71841AA68C526DEF1CA3AA6D935F1B556"
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "8667E8920385CAEFA68A9AD7FC731691D8AF5268F41302C3EDC7C29A7FBE82E6"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "10EB58F7161899A765982461FEA57B5715E5D68EA8F75E23F3179E0A7D52F938"
+        }
+      ]
+    },
+    {
+      "env": "XYO_AZALEA_HELD_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\azalea-leaf-held-increment",
+      "files": [
+        {
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "3FB1197434E462FE91035CB375F1CC438BCE91CD6D484398C3A0970B7F49FB4F"
+        },
+        {
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "43EE5DA4DCFF4033C82483651DEB6B1CCFA2B8A12768B4399754EBA76CA7AC70"
+        }
+      ]
+    },
+    {
+      "env": "XYO_HANGING_ROOTS_REFERENCE",
+      "relative": "qa\\milestone-214dev-hanging-roots-reference",
+      "files": [
+        {
+          "file": "source-hanging-roots.tsv",
+          "sha256": "7AC3EFF58377B213BC3AA03A01FAA2AD71262F57F69DC9FB7C2FA8029EFD8756"
+        },
+        {
+          "file": "source-ice-decor-shapes.tsv",
+          "sha256": "E901E1D4929E6DF98ACE9F57DBDD092E3FFE4CC3D44C0BBCCAC6892F2CB82C92"
+        },
+        {
+          "file": "source-placement-support.tsv",
+          "sha256": "7F8C7F683A9EA1BEDAFD760C3DD694AD30F3637277D61454D4571C414D239FE3"
+        },
+        {
+          "file": "source-lichen-tools.tsv",
+          "sha256": "009C4055A1378145F58B13F24CFD7F6B130BE903233AFD49D00DDF1190EDBD27"
+        },
+        {
+          "file": "source-ice-block-profile.tsv",
+          "sha256": "54CE087085FDC8019922E6E941B4860EA7D067EB0084903E56F528922E9FB1B0"
+        },
+        {
+          "file": "source-decorator-support.tsv",
+          "sha256": "78CD2D85D91D28264B3B32F58ECA5D9BFC0691B1917FA36AE1DEE69AEF74405C"
+        }
+      ]
+    },
+    {
+      "env": "XYO_HANGING_ROOTS_RUNTIME_REFERENCE",
+      "relative": "qa\\milestone-215dev-hanging-roots-runtime-reference",
+      "files": [
+        {
+          "file": "source-hanging-roots-runtime-wear.tsv",
+          "sha256": "0B611F6EC8D8C5B435B771010FACC12F277402720845A368D4AAD474EF6DA516"
+        },
+        {
+          "file": "source-hanging-roots-runtime-survival.tsv",
+          "sha256": "3DBC159005F67D0AB0B53823B3BED6150B8643D4DCF025D6B7604D4D9E55F858"
+        },
+        {
+          "file": "source-hanging-roots-runtime.tsv",
+          "sha256": "ED783E68BBAD03967BFCF8877ED550199460E54629941CD8AA17CD084C95DABC"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ROOTS_GROUND_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\rooted-hanging-ground-increment",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "B75F2569C173DE39F20371175F21EAD16C21868C515B087518F51CCFD46F63ED"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "C421008B9CCBD8744A2FC6EB0F2777BCBFCC1DEF8528D3A132652D53450C95B8"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "3157684C4EF8D140A50D3FEE17713F59328FA8EE88F1BD7A99DA9297C8BC70EB"
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "C4DE6A71DBB3935DD0F230846A75E87A4DC47BC20C813828BC2EE91E9BEB7D92"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "0815F6731801FBE382562BF469E3FE35FF00C97BEEFE74B6BB5EF78C3E543979"
+        },
+        {
+          "file": "source-generated-held-geometry.tsv",
+          "sha256": "0B8BFCB633899356959D295FB8395EE42DAE5F82201792AEE46BBF859228DBC1"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ROOTS_HELD_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\rooted-hanging-held-increment",
+      "files": [
+        {
+          "file": "catalog-source-held-items.tsv",
+          "sha256": "B75F2569C173DE39F20371175F21EAD16C21868C515B087518F51CCFD46F63ED"
+        },
+        {
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "9C2C9F09FF7F4821CA5CE5FE654B3EEC9706217DD9A4A3DDD3DAE20964E04FA1"
+        },
+        {
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "167BDCC3A6DA9AC7297D21EAFEECDF1E6E3B75D062D636A826BDA421377B57FE"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ROOTED_DIRT_WEIGHT_REFERENCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-rooted-dirt-weighted.tsv",
+          "sha256": "E424A354AE5940AA8C744E72F2E0AFFD9CE0A9003DF5CF8A4E860726829AA0BB"
+        }
+      ]
+    },
+    {
+      "env": "XYO_AZALEA_STACK_RESTORE_REFERENCE",
+      "relative": "qa\\milestone-489dev-azalea-leaves-after-portrait-prestage\\failed-07E0F3F1-stack\\runtime-focused",
+      "files": [
+        {
+          "file": "five-leaf-species-isolated.xyo",
+          "sha256": "4581BB1E2909ADE4148FF1EADBB465F164830AE4456EA269A3A7D0005A444B23"
+        }
+      ]
+    },
+    {
+      "env": "XYO_AZALEA_STACK_BIOME_REFERENCE",
+      "relative": "qa\\milestone-39dev-biome-reference",
+      "files": [
+        {
+          "file": "source-biome-parameters.tsv",
+          "sha256": "7045378AFDBC2858D76BE2F9D2B1A0E5C543113C474079B5521AECD9A9C09EB2"
+        },
+        {
+          "file": "source-biome-targets.tsv",
+          "sha256": "3E7E3DFFA1510023AB06F5B9A3C8CB3FE4F7ED4F1FDDCFFC2B0FD15082BCA6D6"
+        }
+      ]
+    },
+    {
+      "env": "XYO_WEATHER_STACK_RESTORE_REFERENCE",
+      "relative": "qa\\milestone-489dev-azalea-leaves-after-portrait-prestage\\failed-F9DD48D7-weather-stack\\milestone-489dev-azalea-runtime-extended-moody",
+      "files": [
+        {
+          "file": "native-weather-world.xyo",
+          "sha256": "F1F12B8AECFE8CC2853DD6C17FEA122195B970248B6C52C7ADE37E68EC4CCC9B"
+        }
+      ]
+    },
+    {
+      "env": "XYO_AZALEA_TREE_REFERENCE",
+      "relative": "qa/milestone-213dev-azalea-tree-feature-reference/wide-reference",
+      "files": [
+        {
+          "file": "source-azalea-tree-feature.tsv",
+          "sha256": "75D65771D7931F3B84C168EEBC0BAC6AA3EA1C0AE458FB94FC9C2728E686548B"
+        }
+      ]
+    },
+    {
+      "env": "XYO_AZALEA_ORACLE_SOURCE_DIR",
+      "relative": "qa/visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-azalea-meal-wide.tsv",
+          "sha256": "3D5ED73D56172BAFBDF6723C01CE0A0B3C6CF4635CB6ABAC2A1F1F7E7526896A"
+        },
+        {
+          "file": "source-azalea-meal-fluid.tsv",
+          "sha256": "86CE372A06514B627935922D98B13BD4AD6EB52F6DCEDA4A868D4E997CFCD0E3"
+        },
+        {
+          "file": "source-azalea-meal-retry.tsv",
+          "sha256": "D22350D6C90467944BAC254AADDD6F5B276B37438E3598B874AEDB7BCB21E05B"
+        },
+        {
+          "file": "source-azalea-empty-queue.tsv",
+          "sha256": "CB641CBF20F475306EF56441EE2A472E4AE46446406CBBC5AB8BBBB74A83FD4F"
+        }
+      ]
+    },
+    {
+      "env": "XYO_AZALEA_NARROW_REFERENCE_DIR",
+      "relative": "qa/milestone-213dev-azalea-tree-feature-reference",
+      "files": [
+        {
+          "file": "source-azalea-tree-feature.tsv",
+          "sha256": "939D78216E8D4A8D08424F2BBEFE70EE8E244D595839FBD740D9E712E2D0323B"
+        }
+      ]
+    },
+    {
+      "env": "XYO_AZALEA_OLD_EMPTY_NATIVE_REFERENCE",
+      "relative": "qa\\milestone-491dev-azalea-tree-meal-prestage\\failed-native-retry-empty-fluid-v4",
+      "files": [
+        {
+          "file": "azalea-retry-8-isolated.xyo",
+          "sha256": "F280C46EA4A8F294193B6C9E447333ABD6BB7F4E0884C4B0FF56B15F6865BE54"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ROOTED_AZALEA_REFERENCE",
+      "relative": "qa\\milestone-216dev-rooted-azalea-feature-reference",
+      "files": [
+        {
+          "file": "source-rooted-azalea-feature.tsv",
+          "sha256": "02F07DED1CF079F4C42A7E1B30108344783D480705919E8755412073EB729F67"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ROOTED_AZALEA_PLACED_REFERENCE",
+      "relative": "qa\\milestone-217dev-rooted-azalea-placed-reference",
+      "files": [
+        {
+          "file": "source-rooted-azalea-placed.tsv",
+          "sha256": "C0967A6B8F723710C197D85EC35AFD05462F535E5C8A01D0990BB78BF02E8A70"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ROOTED_AZALEA_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-218dev-rooted-azalea-worldgen-reference",
+      "files": [
+        {
+          "file": "positive-region.txt",
+          "sha256": "E9849CF9ED522197DD0ED62FD5E45922DC829811DBEAFF916992CA23EA5B67A3"
+        },
+        {
+          "file": "source-rooted-azalea-lush-forward.tsv",
+          "sha256": "88BAEFC26FC48A80D94EC832B41841ED303153F63C577E1E71950BA94CD847A2"
+        },
+        {
+          "file": "source-rooted-azalea-lush-reverse.tsv",
+          "sha256": "785947ED903444D11BB13F69953A58E697C3EBBF58DCE0FC0C96D2B74EE47B9A"
+        },
+        {
+          "file": "source-rooted-azalea-lush-south-forward.tsv",
+          "sha256": "87A81B22D2D1850BFA0C18C1E10EDDF87773FD6F2F7C57D21BEC660B6DF50969"
+        },
+        {
+          "file": "source-rooted-azalea-lush-south-reverse.tsv",
+          "sha256": "0BC6DE8633046399303C52807C47D921F56740B7B1C41167F8D1CB6CFDD1F718"
+        },
+        {
+          "file": "source-rooted-azalea-pale-forward.tsv",
+          "sha256": "804E518A50765B127F1F1BE489CB2E7CBFB508515FE5E4F9827289E430C40492"
+        },
+        {
+          "file": "source-rooted-azalea-pale-reverse.tsv",
+          "sha256": "D039CA519AB5DE335AC685FA083E3C43F399BD7A92F9124F156AAAAC81BC92EC"
+        },
+        {
+          "file": "source-rooted-azalea-pale-west-forward.tsv",
+          "sha256": "34A3B4E2DF32903A317F8C5F42F863135705EC4DD7AFC2BBE22963C6188B70BB"
+        },
+        {
+          "file": "source-rooted-azalea-pale-west-reverse.tsv",
+          "sha256": "67AF339ED6258C5BD8E6A83D77B3B3227BE43260DB5BF56D1D27CB1EF5CE1BFC"
+        },
+        {
+          "file": "source-rooted-azalea-positive--1420-995-forward.tsv",
+          "sha256": "57556A24BE9DE9BFE7CD49B3D92490BA25A1A607109A85E847F2A9D7F57A60A1"
+        },
+        {
+          "file": "source-rooted-azalea-positive--1420-995-reverse.tsv",
+          "sha256": "49E474224E518FCE53EF4CC7DF2561B4D7DDE653051930315A452857A6920C23"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SMALL_DRIPLEAF_REFERENCE",
+      "relative": "qa\\milestone-219dev-small-dripleaf-reference",
+      "files": [
+        {
+          "file": "source-small-dripleaf.tsv",
+          "sha256": "677654FECF1CB05EEE077C5992966BAB717BA3DBBACCF2541A2D6D80A92405CE"
+        },
+        {
+          "file": "source-small-dripleaf-offset.tsv",
+          "sha256": "40B41DA7AB8E4C981CAE88B693B733930D396EBB2CB07D7A084695B9FF749A0E"
+        }
+      ]
+    },
+    {
+      "env": "XYO_BIG_DRIPLEAF_REFERENCE",
+      "relative": "qa\\milestone-220dev-big-dripleaf-reference",
+      "files": [
+        {
+          "file": "source-big-dripleaf.tsv",
+          "sha256": "0F6BFAB7686E6FAA57CDF7AE7E1F2E2A69EE858B3553D4745BA2B8F5F80B5A7B"
+        },
+        {
+          "file": "source-big-dripleaf-fall.tsv",
+          "sha256": "B9BFF7BCD82946E7081228C35CD8FB911059D384D4A2B6FF51F5EEB79AE8162E"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRIPLEAF_RUNTIME_REFERENCE",
+      "relative": "qa\\milestone-221dev-dripleaf-runtime-reference",
+      "files": [
+        {
+          "file": "source-big-dripleaf-runtime-ticks-v2.tsv",
+          "sha256": "34A4DDE6B5E5081FDDDAC768D4B64B0748808FE9088DB387547021CCB601559B"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRIPLEAF_POWER_REFERENCE",
+      "relative": "qa\\milestone-225dev-big-dripleaf-redstone-reference",
+      "files": [
+        {
+          "file": "source-big-dripleaf-power.tsv",
+          "sha256": "010671722D7BC435E40EE63AAE5347BB0B12F4DCC28A7B190F035767D57380E0"
+        },
+        {
+          "file": "source-big-dripleaf-power-tool.tsv",
+          "sha256": "F0CEC9ACB0F45E40678B7E641CFF4861100E740674CB4654D4FE0D9FCD2CFD18"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRIPLEAF_MODEL_GEOMETRY_REFERENCE",
+      "relative": "qa\\milestone-223dev-dripleaf-model-geometry-reference",
+      "files": [
+        {
+          "file": "source-dripleaf-model-geometry.tsv",
+          "sha256": "42E1D603525B9F5300681AE9C808AEEDCC43842DAAED2645D7DCE499CAE1B0B9"
+        }
+      ]
+    },
+    {
+      "env": "XYO_GUI_ITEM_PROJECTION_REFERENCE",
+      "relative": "qa\\milestone-224dev-source-gui-item-projection-reference",
+      "files": [
+        {
+          "file": "source-gui-item-projection.tsv",
+          "sha256": "D902D01F7C190E06781F84274860FD2F4C155C6A6962C0E3F71365B4117FD786"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRIPLEAF_STEM_POWER_REFERENCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-dripleaf-stem-power.tsv",
+          "sha256": "BB090A0D5C998D3E979C50A29A0E3567E259CCFCDEF681A9AF5802AB3261B85A"
+        },
+        {
+          "file": "source-redstone-gui-projection.tsv",
+          "sha256": "CB6658C476E94793A979E9485F4A75EA8FC79BD43E02FB1C094F188EE2413E60"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRIPLEAF_GROUND_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\dripleaf-redstone-ground-increment",
+      "files": [
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "7AB20784C78F83D1F769CFFE2F6665A45598A28045DEB8325F646B8AAE4A7948"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "1DCD92A00124B9BD9EEA7BCABEADF312373BDBCF277DE086645627CAEBACC486"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "6860FB2877C1A0DB0E38B89A8031BE3AF748CF98551EE37178E18C78F9703E19"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "F952AE1A4C8F0603A352A6D80927E5D03EB7CA9F44F21197EB82CBBCC9F04E99"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRIPLEAF_HELD_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\dripleaf-redstone-held-increment",
+      "files": [
+        {
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "830DA8F17BCF48FCF7C5F81B91213D000FA58FC8F019CA8C898132A81F5A368E"
+        },
+        {
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "30238C3E0F90C9E47FFB63BB265B966A3982917C5E05B9FB0CF1779294D5E117"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRIPLEAF_FEATURE_REFERENCE",
+      "relative": "qa\\milestone-227dev-dripleaf-feature-reference",
+      "files": [
+        {
+          "file": "source-dripleaf-feature.tsv",
+          "sha256": "6915758D2C6A31F8AF9FAEE498DF90127C38EE973182F4A311F407F57885179A"
+        }
+      ]
+    },
+    {
+      "env": "XYO_LUSH_CLAY_PATCH_REFERENCE",
+      "relative": "qa\\milestone-228dev-lush-clay-patch-reference",
+      "files": [
+        {
+          "file": "source-lush-clay-patch.tsv",
+          "sha256": "8112F354E398AF74C376E20024D7C59782F2A13231B955AAA2C1ACFF2292C8EE"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PLACED_LUSH_CLAY_REFERENCE",
+      "relative": "qa\\milestone-229dev-placed-lush-clay-reference",
+      "files": [
+        {
+          "file": "source-placed-lush-clay.tsv",
+          "sha256": "24C41440598375E072DE15E079042D7CAD7294D5144A50913B81DE1AE90DF950"
+        }
+      ]
+    },
+    {
+      "env": "XYO_LUSH_CLAY_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-230dev-lush-clay-worldgen-reference",
+      "files": [
+        {
+          "file": "source-lush-clay-v2-lush-forward.tsv",
+          "sha256": "FE8175E973C14AD4758CF8C4EB98FBCD411339EB23DD9D35FA2A136DFB8661C6"
+        },
+        {
+          "file": "source-lush-clay-v2-lush-reverse.tsv",
+          "sha256": "27EEA915E23143CB12BC88E7A569A29C810DBAB1B1C20998CC4EF301BB4E79D9"
+        },
+        {
+          "file": "source-lush-clay-v2-lush-south-forward.tsv",
+          "sha256": "EF3E3D708113BCF5AD90E2D1CDD908069D71E3E6AF3DA08B090AC8A9B5E576CF"
+        },
+        {
+          "file": "source-lush-clay-v2-lush-south-reverse.tsv",
+          "sha256": "0AA102B401376554022DF87C32D60DBDDC6AA5675FCF738821C8E41AD4D072DD"
+        },
+        {
+          "file": "source-lush-clay-v2-pale-forward.tsv",
+          "sha256": "8F790198AC1A313B600E52B9245E1D4342C5CA070CC67D3B43A8ADD4C2BDFFE3"
+        },
+        {
+          "file": "source-lush-clay-v2-pale-reverse.tsv",
+          "sha256": "E01B161F856673423DAD08083ACF7C19E6FA0B4054A475EA6F646ADB784974CF"
+        },
+        {
+          "file": "source-lush-clay-v2-pale-west-forward.tsv",
+          "sha256": "727D459C6CD937D24FFC402A787E921981D8F943C05931A7A8E91D6CF0C8A6B5"
+        },
+        {
+          "file": "source-lush-clay-v2-pale-west-reverse.tsv",
+          "sha256": "1A09725D5332251D59AE6D582D29EB57C6B938887834FCECA8E81F115F852860"
+        }
+      ]
+    },
+    {
+      "files": [
+        {
+          "file": "source-sugar-cane.tsv",
+          "sha256": "ADE41B2BE0DCE58B570E49226CB72BBA8D107300DAAE7D698A428CAF5189BE3E"
+        },
+        {
+          "file": "source-sugar-cane-colors.tsv",
+          "sha256": "80A94804B091B53919B0EE0868185240BAF461E9A0912096047EB16DDEC37545"
+        }
+      ],
+      "env": "XYO_SUGAR_CANE_REFERENCE",
+      "relative": "qa\\milestone-231dev-sugar-cane-reference"
+    },
+    {
+      "files": [
+        {
+          "file": "source-sugar-cane-runtime-v2.tsv",
+          "sha256": "E3934C98D1EA8D92795C40DC0C8230DB1E90803A50410EF558047B6A9B3CCA2F"
+        },
+        {
+          "file": "source-sugar-cane-tools.tsv",
+          "sha256": "602ED65C6A83FD2B1BA4CED5FECB36E455A696413F67C3FF94E18FE327F99543"
+        }
+      ],
+      "env": "XYO_SUGAR_CANE_RUNTIME_REFERENCE",
+      "relative": "qa\\milestone-232dev-sugar-cane-runtime-reference"
+    },
+    {
+      "files": [
+        {
+          "file": "source-grass-tint-grid.tsv",
+          "sha256": "47D068AAB35525A1D6DF094D9EF3E05331B4625F7634C47FE04E618A6C74BCAB"
+        }
+      ],
+      "env": "XYO_GRASS_TINT_GRID_REFERENCE",
+      "relative": "qa\\milestone-233dev-source-grass-tint-reference"
+    },
+    {
+      "files": [
+        {
+          "file": "source-sugar-cane-model.tsv",
+          "sha256": "E4CF8602D8A151C6643E3F7862C3948AA8BBA87B361FE03E6C3614C37CA0D2A7"
+        }
+      ],
+      "env": "XYO_SUGAR_CANE_MODEL_GEOMETRY_REFERENCE",
+      "relative": "qa\\milestone-234dev-sugar-cane-model-reference"
+    },
+    {
+      "files": [
+        {
+          "file": "source-sugar-cane-pending.tsv",
+          "sha256": "298E3EA5DDFFD24B2660F90A3CC79305564F7D34CDFCBEF6D6A68544D8F8D297"
+        },
+        {
+          "sha256": "95070552A311D152ED1C9E12DA7A54D98E22FD17AE407235BF2A93CABF15435A",
+          "file": "source-sugar-cane-drop.tsv"
+        }
+      ],
+      "env": "XYO_SUGAR_CANE_PENDING_DIR",
+      "relative": "qa\\visual-source-leaf-audit"
+    },
+    {
+      "files": [
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "89AA7FED2747310A40CA8BEA4723EC9F8354BBF599AEBDE081FCB6C4264213E4"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "9FE6389B59D4F1CDBF8E0CDE3D4D41A5BFF00269C91E4800D34FAE08EA4B40DA"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "B7845C5D858D1343C6509037AD8C591DE8AC83ED7FEF7FA579441DD9F9E3F066"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "5FEDB410018D38BC483BCE7E6D2C03F34646119373064E6DDCE01616769EBBE4"
+        },
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "B064ECB1E5CDABB935E67EA745068817E94CF3ECFB2A6E99CDC3C48338BECC68"
+        }
+      ],
+      "env": "XYO_SUGAR_CANE_GROUND_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\sugar-cane-ground-increment"
+    },
+    {
+      "files": [
+        {
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "BFDB3B54E33A89389DC6DD59E87AA264716CCE4CE54E254F0824BE59BC61A113"
+        },
+        {
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "F99095E904FA43BFEB97F07CBF1360F1FEDE0C3EB574EF385C972C1CCD7E1B86"
+        }
+      ],
+      "env": "XYO_SUGAR_CANE_HELD_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\sugar-cane-held-increment"
+    },
+    {
+      "env": "XYO_NEGATIVE_REDSTONE_LIGHT_DIR",
+      "files": [
+        {
+          "sha256": "9FA469B0B9749898272C9FBA7A502A20D75B90513E1DB20AC7518A74C52B37E8",
+          "file": "source-negative-redstone-light.tsv"
+        }
+      ],
+      "relative": "qa\\milestone-225dev-big-dripleaf-redstone-reference\\profiles"
+    },
+    {
+      "env": "XYO_SUGAR_CANE_FEATURE_REFERENCE",
+      "relative": "qa\\milestone-235dev-sugar-cane-feature-reference",
+      "files": [
+        {
+          "file": "source-sugar-cane-feature.tsv",
+          "sha256": "A6C7D39D1F0BDC47043AAE9E01CD5AAF6CAC107D762ACDF691819DEEEBF8A93D"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PLACED_SUGAR_CANE_REFERENCE",
+      "relative": "qa\\milestone-236dev-placed-sugar-cane-reference",
+      "files": [
+        {
+          "file": "source-placed-sugar-cane.tsv",
+          "sha256": "47E4166FCF3AB529BAAEC3650A6F4DC6A511C66CB81C819128D92B4906D7426A"
+        },
+        {
+          "file": "source-sugar-cane-motion-blocking.tsv",
+          "sha256": "1BC600D60A310D0E6868C396A8EEAB7DCE9323D5A3FE09ECA917BE2F926E73E2"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SUGAR_CANE_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-237dev-sugar-cane-worldgen-reference",
+      "files": [
+        {
+          "file": "source-sugar-cane-lush-forward.tsv",
+          "sha256": "D3657E833A56FE3B65D42210E955A3FE88A738FBE3753907CE219635744BF088"
+        },
+        {
+          "file": "source-sugar-cane-lush-reverse.tsv",
+          "sha256": "8C8AC4C18406FB2C22EA6E5F439C0E95FBABBE4F31B7AF9355B5057182C655F9"
+        },
+        {
+          "file": "source-sugar-cane-lush-south-forward.tsv",
+          "sha256": "2F3B836FABD60B5BEEFFD7AE85879AED660E678634D0DBBB8BB5186CC209D456"
+        },
+        {
+          "file": "source-sugar-cane-lush-south-reverse.tsv",
+          "sha256": "7ADFD4AB216F535CB7F25735A9EF8A9D8F687333B2A3255F2CB58D16BCA84C0B"
+        },
+        {
+          "file": "source-sugar-cane-pale-forward.tsv",
+          "sha256": "9982721EEC03B2EF829A6297521738AB9566F18244AC69F288FBEA26860F7A9B"
+        },
+        {
+          "file": "source-sugar-cane-pale-reverse.tsv",
+          "sha256": "387543036395C316ED66607C62B4A4200822DEB78A0BBF6E0678FD099505B83B"
+        },
+        {
+          "file": "source-sugar-cane-pale-west-forward.tsv",
+          "sha256": "2D0AF0922CEB6D37484FC752523D2CA2DBD2DB3D31707645E890B55CE60D0E42"
+        },
+        {
+          "file": "source-sugar-cane-pale-west-reverse.tsv",
+          "sha256": "EC583C771CB88FA57FF045DECBA3BBBE80840D97CCAC5DCF6C1CCDF9FFFAF48C"
+        },
+        {
+          "file": "source-sugar-cane-plains-forward.tsv",
+          "sha256": "41385C9CEF367891CB7F9D00D6F42A1D6E8A511443A1A6C53357D2F59708C07C"
+        },
+        {
+          "file": "source-sugar-cane-plains-reverse.tsv",
+          "sha256": "E84779F7EFE6CBCE80E48DB332EED3F128F5FACE515B13B3FBA54010BA094BB5"
+        },
+        {
+          "file": "source-sugar-cane-birch-river-forward.tsv",
+          "sha256": "1A624D7E48224496F5CE85CA1FB94A818F6994F20D566F289A5C223A688C2521"
+        },
+        {
+          "file": "source-sugar-cane-birch-river-reverse.tsv",
+          "sha256": "9434F4A2B45B3850F7D5DD2B786D5C4009B660A36BB3FD71C62FAC0EBB8E80D2"
+        },
+        {
+          "file": "source-sugar-cane-flower-forward.tsv",
+          "sha256": "9755138527A2C7C5EC7261CD5070E9C07E696B5EC174A344EF3BFB95D45C9209"
+        },
+        {
+          "file": "source-sugar-cane-flower-reverse.tsv",
+          "sha256": "45A2CAF822825143BD7818A3D7F563A0833CA5E6BC00B88E0793023564F5E610"
+        },
+        {
+          "file": "source-sugar-cane-positive-v2--384--101-forward.tsv",
+          "sha256": "04B5333388887CF133F2BDD8A6202364439E308B4B7E2F30D8AEBB815ABD871B"
+        },
+        {
+          "file": "source-sugar-cane-positive-v2--384--101-reverse.tsv",
+          "sha256": "2B99DBF5C4EDD3D65F26AC5AA502AFE95919D72CC22FED89FDC3B9B268EDAA26"
+        }
+      ]
+    },
+    {
+      "relative": "qa\\milestone-239dev-cactus-reference",
+      "env": "XYO_CACTUS_REFERENCE",
+      "files": [
+        {
+          "file": "source-cactus.tsv",
+          "sha256": "0064D13AD240DDEA90C9D74951A2DBFC484B83C8A150E03FE2A437582646B3CB"
+        },
+        {
+          "file": "source-cactus-support-registry.tsv",
+          "sha256": "80F20555D0D50068F5269838BB692B2D1C054BC92C4A933CFAAEC137F99BC3D6"
+        }
+      ]
+    },
+    {
+      "relative": "qa\\milestone-240dev-cactus-runtime-reference",
+      "env": "XYO_CACTUS_RUNTIME_REFERENCE",
+      "files": [
+        {
+          "file": "source-cactus-runtime.tsv",
+          "sha256": "E3440E5225EBD63CC05E4735DA5BA4AB3B53C0E65204443E17261675F99956A9"
+        },
+        {
+          "file": "source-cactus-tools.tsv",
+          "sha256": "9EE1029391D3C6855A729E0722DFD3EF62345DCA5E8B9653DAA2E0C49AA84304"
+        }
+      ]
+    },
+    {
+      "relative": "qa\\visual-source-leaf-audit",
+      "env": "XYO_CACTUS_CONTACT_SOURCE_DIR",
+      "files": [
+        {
+          "file": "source-server-player-cactus.tsv",
+          "sha256": "7999ACD2DC8A60F2A7D7FD47B2072AEFA0A7AC14C7B4824A6D0BA605A9A7FA51"
+        },
+        {
+          "file": "source-server-player-cactus-move.tsv",
+          "sha256": "ED1E3072E13DE9BFFBA27F616AA2B7421351B58E20EA820A4E7CACB82B007571"
+        },
+        {
+          "file": "source-cactus-item-server-tick.tsv",
+          "sha256": "3A51D1D2EFD3C4CCBAAD9295FE4D10C46C627F0B799B9F48135D265DE2445DCA"
+        }
+      ]
+    },
+    {
+      "relative": "qa\\visual-source-leaf-audit\\cactus-ground-increment",
+      "env": "XYO_CACTUS_GROUND_SOURCE_DIR",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "AB4693F6580D74D8910024DC2AB2EBC3CF7A5E3FC6AAF35C32B2DD719C18D3BA"
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "91CDE3617418B5A84204C502240359CE9FCACB8DC29EC4783CE542BA6DEB70F3"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "DCB5C771BE39F1F3127B75737BAB404B493E7629948CB1DF3E21B5ED777EEA68"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "1326A420558E6072BFF0A92C4AF7E01A08488FA2A930E5FFBFB7F5B41942D989"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "D24956C5D099BE415095570F601492408A5B8BFC69F26BEB3A37921BE4C435E5"
+        },
+        {
+          "file": "source-generated-held-geometry.tsv",
+          "sha256": "3839786704748B4CAFC0127D6B2402A9D41B60C53091FD0948D1C6C9304005B7"
+        }
+      ]
+    },
+    {
+      "relative": "qa\\visual-source-leaf-audit\\cactus-held-increment",
+      "env": "XYO_CACTUS_HELD_SOURCE_DIR",
+      "files": [
+        {
+          "file": "catalog-source-held-items.tsv",
+          "sha256": "AB4693F6580D74D8910024DC2AB2EBC3CF7A5E3FC6AAF35C32B2DD719C18D3BA"
+        },
+        {
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "AF8C9550210F1A991571E1782DC89ADCE081B0E8CA3C0909FEB2E5141344B98D"
+        },
+        {
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "413FA0CB369ACEA99EBD6FB395C8316E46C62FB6605F7F993D0A09919F3E7FDC"
+        }
+      ]
+    },
+    {
+      "files": [
+        {
+          "sha256": "0CBF5A27B615DD33310B9157BC59700BF7338CFC4FF049BFC22FA2267821B575",
+          "file": "source-cactus-model.tsv"
+        }
+      ],
+      "env": "XYO_CACTUS_MODEL_GEOMETRY_REFERENCE",
+      "relative": "qa\\milestone-248dev-cactus-model-reference"
+    },
+    {
+      "files": [
+        {
+          "sha256": "8F76DE4066CE3935BD196F079F2057B24BBA60D587D4E11C17624A713D48D5A6",
+          "file": "source-cactus-biased-mip.tsv"
+        }
+      ],
+      "relative": "qa\\visual-source-leaf-audit",
+      "env": "XYO_CACTUS_BIASED_MIP_DIR"
+    },
+    {
+      "env": "XYO_DRIPLEAF_OBSTRUCTED_PLACEMENT_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-dripleaf-obstructed-placement-v2.tsv",
+          "sha256": "30E399CED60F378720609B4CF35E25ABB4D2BA28AC4865A24E4E5E0301E3BC40"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PLANT_PLACEMENT_COLLISION_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "sha256": "585A61EAA199264138671AB8D56B151374B186289DB952095B6C113E6CDBD2CD",
+          "file": "source-plant-placement-collision.tsv"
+        }
+      ]
+    },
+    {
+      "env": "XYO_CANE_OBSTRUCTION_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-cane-obstruction-v2.tsv",
+          "sha256": "A82E1E52461D6DD506E1DA4554F3C00948CCEC9DB982ED3393AAEC6EDAE948C8"
+        }
+      ]
+    },
+    {
+      "env": "XYO_CACTUS_SHADOW_SOURCE_ORIGIN_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-ground-shadow-support-1011.tsv",
+          "sha256": "F4594E6465075C772DEAE43A5FC3075F09DBED17C4B6BFE7AB9A3DEEFB1D8711"
+        }
+      ]
+    },
+    {
+      "env": "XYO_CACTUS_FLOWER_RAY_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-cactus-flower-ray.tsv",
+          "sha256": "FD66ECDF3E11EB02E563933F037D0A71F17F1292C02C0E42153C8063BD028C87"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SOURCE_FLUID_ORIGINAL_DIR",
+      "relative": "qa\\visual-source-leaf-audit",
+      "files": [
+        {
+          "file": "source-fluid-visual-light.tsv",
+          "sha256": "DCCF652085772CE7F969DE0667F73A3EF450BC124A53F1C0FA3F00A9C38794C0"
+        },
+        {
+          "file": "source-water-biome-blend.tsv",
+          "sha256": "C053C3F0372574E5CD6D2A06ACFA70A60665A864D16F28843F0F4530FC7F6283"
+        },
+        {
+          "file": "source-fluid-state-profile-1011-v2.tsv",
+          "sha256": "6BF74F343167DE2C75AFAFF4A3773A8528F5E53297BF56BBFD0687D549AE85A8"
+        },
+        {
+          "file": "source-fluid-compact-registry-v2.tsv",
+          "sha256": "8A6FFE5F4006AA1B5C930D7727B1AD12F935D41FDA6CC3D9AC33248F8246157D"
+        },
+        {
+          "file": "source-fluid-mip-material.tsv",
+          "sha256": "56EA5B590A5ED3F4037075336AC61CF5052313317CE038DEC6B68BD9EA4BA91C"
+        },
+        {
+          "file": "source-underwater-screen-overlay.tsv",
+          "sha256": "E2688E00454C3511889173060804DC11CA1E7685F32FC236925FD9E9426BBE30"
+        },
+        {
+          "file": "source-waterlogged-camera.tsv",
+          "sha256": "ECAE0586364BB4B8590C9536F54365D03BD7FFA4ED83A44856D6BDEC3A940778"
+        },
+        {
+          "file": "source-fluid-room-light-engine.tsv",
+          "sha256": "924DCD70CF2F13D70723B5674025350B9BB4B16E4F259217342E7C673CEE0B51"
+        },
+        {
+          "file": "source-fluid-sky-overlay-pipeline.tsv",
+          "sha256": "1BF64AA8A561B615BB69F7A2816C883219681F358E44EBFD0279F9A4C70E8FED"
+        },
+        {
+          "file": "source-water-classic-tick.tsv",
+          "sha256": "9DFF5125B0E462A765C33871048D09FD7BC1755035BF8D60F4E94276FF0E4A50"
+        },
+        {
+          "file": "source-water-frame-scheduler.tsv",
+          "sha256": "1B4710EB65062B9931197F3ED1C20941E2F6467B5055AE041C4E07FE89D93F14"
+        },
+        {
+          "file": "source-water-nearby-octree.tsv",
+          "sha256": "2BEC5DE865CE87E78477B7C8774F10DC13935EA5D8C4EA890CE90F31CABDC16C"
+        },
+        {
+          "file": "source-water-pack-animation.tsv",
+          "sha256": "794C2F7973C5ED2D1381D55006094F3EF8B6F585C26D8253E634A1DF592A3030"
+        },
+        {
+          "file": "source-water-missing-sprite.tsv",
+          "sha256": "7971E1DD1860C8E59DD063124FB39CECF8CC3E5B58CC274FCFC28AB3D9409174"
+        },
+        {
+          "file": "source-water-dark-cutout-bias.tsv",
+          "sha256": "F6AEC5A65539916716826E71B6283F254730CBAC84C75BB1082030593494D789"
+        },
+        {
+          "file": "source-fluid-runtime-profile.tsv",
+          "sha256": "0487BDCE943DC80761B708FB71A5CBCE294AB9FD8EE09800106693D760248F31"
+        },
+        {
+          "file": "source-fluid-boundary-slice.tsv",
+          "sha256": "87DDF7ED13B955D5C2D0B26125D0F9E8A0D3C4BD1E8ACC225DBC62BAC2299C25"
+        },
+        {
+          "file": "source-fluid-supported-neighbor.tsv",
+          "sha256": "E0078FD32D940ACDDBACDC7CC14DF76AFC28EE7CF51602ECD79832333F6F2B65"
+        },
+        {
+          "file": "source-fluid-contained-event.tsv",
+          "sha256": "32F28D0FFDDAE06B43D6880D38016B04603907D47217FA5EA51B4EC35BDDFE93"
+        },
+        {
+          "file": "source-fluid-washed-block-loot.tsv",
+          "sha256": "46755042B77E8818D2B3360ACC429CF4589A03E9B570BF013CCFC4F25C9F9CED"
+        },
+        {
+          "file": "source-fluid-drop-lava-delay.tsv",
+          "sha256": "2CCC127BECCCA91A3B823D373F6D02693E235FB42412284DBC6DD0BA360FE670"
+        },
+        {
+          "file": "source-fluid-pointed-event.tsv",
+          "sha256": "9D9689BB25D84FC7867A57F6E817DC0141E0A50A00D4AB850979D462FF00411F"
+        },
+        {
+          "file": "source-manual-bucket-profile.tsv",
+          "sha256": "D086FF5F31195B18C3B369C4647D215C062C6DC110EEF7BF04FFABE9B70A0B03"
+        },
+        {
+          "file": "source-wet-fence-stair-bucket.tsv",
+          "sha256": "BE76A0AA7B4319E5397EAF7D4231EFBBE5928B6BA9CF98E10F2ADCFB1D90E95C"
+        },
+        {
+          "file": "source-manual-bucket.tsv",
+          "sha256": "3D396BCBD5F2FDAF6BD483C63A0A36111DC18BD381821DB97DFE52787578ADDA"
+        },
+        {
+          "file": "source-manual-contained-bucket.tsv",
+          "sha256": "6EA6003405CA66629893605CD65EDA766583EFF70772A30923B0FF12634436B4"
+        },
+        {
+          "file": "source-wet-hand-bucket-stack.tsv",
+          "sha256": "596EDF3B2B89D3DE6971CAD825AAE5B448868424A23648DA1160429D8E40A945"
+        },
+        {
+          "file": "source-vertical-pitch.tsv",
+          "sha256": "4C8E292A9CCFD8B7641C510D487C7636B43FDC186641D0473B400D48B263E202"
+        },
+        {
+          "file": "source-fluid-mixed-ticks.tsv",
+          "sha256": "E3FBDDAEA3EB29EBD3F84BA0FFABAAD6BC7844F604D2CF4F8BF54A31BA43B9F2"
+        },
+        {
+          "file": "source-fluid-scheduler-fastutil.tsv",
+          "sha256": "1A3B3B1103EE5D9006CFF6412749CC1E97003175788BDE1E913FA85836F68880"
+        },
+        {
+          "file": "source-mixed-fluid-world-scheduler.tsv",
+          "sha256": "FFDA32FA039B47BE95FEF818524FF850308164A38DDD19240921635727A9189B"
+        },
+        {
+          "file": "source-fluid-chunk-unload.tsv",
+          "sha256": "DECED6A19428F828C52F4D0F9082509FB6DD15018D8725DFD98EF7439DF01A7A"
+        },
+        {
+          "file": "source-fluid-parked-ticks.tsv",
+          "sha256": "585A77384572E3A40D1A80DE1472C5B849503812EFA1BAB86AEF36E84BE003A3"
+        },
+        {
+          "file": "source-fluid-chunk-always-active.tsv",
+          "sha256": "D434920F10554041D393447C5819B39504C293C7E35EA6A412ABAD6235D0F459"
+        },
+        {
+          "file": "source-hosted-fluid-interaction.tsv",
+          "sha256": "E0DEC8548C4776DD624F07894DA7A7A20DAFE437ABD0EF1163479815F0E7D022"
+        },
+        {
+          "file": "source-fluid-transition.tsv",
+          "sha256": "191BBE603A3B6B3DC5B8C91789A2B4D24BFDE1EAAAE953D2EB906A71C7D7AAA9"
+        },
+        {
+          "file": "source-item-fluid-interaction.tsv",
+          "sha256": "64B9D83A456819CD1AFAD4FBAB5A8DD8D4588773F6D39B85825AB2940A46EE39"
+        },
+        {
+          "file": "source-survival-fluid-damage.tsv",
+          "sha256": "74D7F5765719B6A5B14D75C3B0FEC855A14980B1CC758CB55995BEF2A2D114F3"
+        },
+        {
+          "file": "source-survival-breath-cycle.tsv",
+          "sha256": "4BFA3E74B53E0FAE75EFBCB8EC7AF30558D3D8C0AAC023C075CD0F2D1C6FF435"
+        },
+        {
+          "file": "source-survival-lava-extinguish-pair.tsv",
+          "sha256": "2D08C9526A03B0F22406C40DA332F62D9F76B8D6054267C54F5BF0D89F8348CE"
+        },
+        {
+          "file": "source-survival-fluid-reopen.tsv",
+          "sha256": "BDECA5A0B1FACF0A968475D4BCA3B4528189CFA9BB8E393F80BA8321589F2307"
+        },
+        {
+          "file": "source-fire-screen-overlay.tsv",
+          "sha256": "5460918011C82302AFE03A9C0167C9A184DADB6CBE60671D05A31149856645F5"
+        },
+        {
+          "file": "source-survival-rain-extinguish.tsv",
+          "sha256": "F2AF7C5171B172C4A22897B3FBF5C75A4AF1A4B336880FF6AF6F9AF1246D975A"
+        },
+        {
+          "file": "source-drowning-effects.tsv",
+          "sha256": "912A7505F2734FDE510056AE2E6A55D9EE1EEDE153439D66BD358DB396926EC2"
+        },
+        {
+          "file": "source-bubble-particle-tick.tsv",
+          "sha256": "A90C999A1D53685F27760858781C8941FE4B6967B7A33D64DD08F3AD0F55A3D3"
+        },
+        {
+          "file": "source-extinguish-sound.tsv",
+          "sha256": "F0CAD4F1AB5536F6369F6E5BB77648887C958E4488B2ED3BA22C58AD971B4BBA"
+        },
+        {
+          "file": "source-water-entry.tsv",
+          "sha256": "EAEE18D56A3A91AB866A44C6F2202989E8C54B8BAAEA451844426AF99494DDE4"
+        },
+        {
+          "file": "source-water-stroke.tsv",
+          "sha256": "369E8263E56655CFF5DAECDCBF2DB3C6B9D094EF311073E6D132AB333150426D"
+        },
+        {
+          "file": "source-splash-particle-tick.tsv",
+          "sha256": "3907E048F7A8DD477D0BB17CA4BF95415A3B018D204F32DCFBBCC5D421D5075D"
+        },
+        {
+          "file": "source-swept-item-fluid.tsv",
+          "sha256": "8FE2A7B7889D969BA5B2B66A604B86F347B16C92254E790E2E286246EF2752B3"
+        },
+        {
+          "file": "source-item-flame-feature.tsv",
+          "sha256": "8887851B8B6C20F2BB15AAB793D29B591198ABAD05E05115042A584178A6A25E"
+        },
+        {
+          "file": "source-item-rain-wall.tsv",
+          "sha256": "D80600F4D67C2D1B2484DDB3A5C384112DDD9AEEE9C89C11E3F32D31F806CD02"
+        },
+        {
+          "file": "source-fluid-ambient.tsv",
+          "sha256": "85634F4FCEFF28D5C25D7D100145FAF31FAED16BB8AEAC699973530BE3494715"
+        },
+        {
+          "file": "source-fluid-ambient-particle.tsv",
+          "sha256": "53652E8A5FA49A13851C08691E16B946B20370D54D35274B0D7885569DD19AAF"
+        },
+        {
+          "file": "source-inside-fluid-ray.tsv",
+          "sha256": "3B6AA6E67D475801D6AD03C27BF73E00D1B534D0213480E12E7C1E1B915E34DE"
+        },
+        {
+          "file": "source-fluid-runtime-profile-1019.tsv",
+          "sha256": "2233EDF6DD5E52508B8950577986C044A2C8421AF4C291EE08841F7CE51DE690"
+        },
+        {
+          "file": "source-manual-bucket-profile-1019.tsv",
+          "sha256": "CC60584616F030F5F9E2D68A2EDBEAB441DBB5F1B31DF8D9E1888C52EFE0EC2F"
+        },
+        {
+          "file": "source-fluid-runtime-profile-1022.tsv",
+          "sha256": "D41AD17DDD7C2677ACF42F28FF8508D180797FF71060B2704532D0E5C586B747"
+        },
+        {
+          "file": "source-manual-bucket-profile-1022.tsv",
+          "sha256": "F233BCD6B4B7843070CD6CB420763694B11FAFA207E73ABA2A9A130F7F23020A"
+        },
+        {
+          "file": "source-fluid-runtime-profile-1055.tsv",
+          "sha256": "F1E3451358687E24D6236854D3DECD62A392614A0B218E36BB0F6BAF69F689DA"
+        },
+        {
+          "file": "source-manual-bucket-profile-1055.tsv",
+          "sha256": "7996E9540CB5DBE125A64BC137EFF81AE82E0488F5A9E6B7FA1EBD685C7F0098"
+        },
+        {
+          "file": "source-fluid-runtime-profile-1109.tsv",
+          "sha256": "2BEF5AADC2466636ED490D17196B2EBD81C51376485F63CC738D3E09D4F753D9"
+        },
+        {
+          "file": "source-fluid-boundary-slice-1109.tsv",
+          "sha256": "711C3831CF9B91178117BCFD1BF61B623E877FFA9DEAED6CE9EFC62A7BAE2D45"
+        },
+        {
+          "file": "source-manual-bucket-profile-1109.tsv",
+          "sha256": "DCE0BB94C063CFD5E41589D87F8C56B367D64DBBA0A6DC6774743DA98C00621C"
+        }
+      ]
+    },
+    {
+      "env": "XYO_FLUID_FOG_DIRECTORY",
+      "relative": "qa\\milestone-130dev-fluid-fog-reference",
+      "files": [
+        {
+          "file": "source-fluid-fog.tsv",
+          "sha256": "83046969A2E087872073FC067BC0A886F9543CF0733800623EDD8EA61E9892BA"
+        },
+        {
+          "file": "source-water-biome-fog.tsv",
+          "sha256": "B20DABE645663A178234BF5E95B6D0C5909B916417859FACF29CDC9AB78243C4"
+        },
+        {
+          "file": "source-fluid-visual.tsv",
+          "sha256": "2428D1821E9A411FCA7AE6A72305BA7EFD51A1A640680954EDF53378ECC525CB"
+        }
+      ]
+    },
+    {
+      "env": "XYO_MIXED_LEGACY_WORLD_DIR",
+      "relative": "qa\\milestone-508dev-mixed-fluid-scheduler-prestage\\legacy-source-world-v73",
+      "files": [
+        {
+          "file": "original-v73-source-v8-isolated.xyo",
+          "sha256": "9C269687269B884A2DC94A122C49197A98C42D6D2C4A5FD6A2B38AFF11FA84FD"
+        },
+        {
+          "file": "original-v73-source-v9-isolated.xyo",
+          "sha256": "3B6550BDABF769510C0B976F558FD3F5ADC7F0A4D179FC27380529E5FE2E9BC5"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SOURCE_LEGACY_FLUID_DIR",
+      "relative": "qa\\milestone-64dev-fluid-motion-reference",
+      "files": [
+        {
+          "file": "source-fluid-motion.tsv",
+          "sha256": "22D0859DEBCEEC4EDEA4B363797BFE3391F1142EE6A52FB234B38106CCDE2F90"
+        },
+        {
+          "file": "source-fluid-travel.tsv",
+          "sha256": "A94FA16319DF1F024EDD84B8CA79983AD7A88E9925E7D87BB060BAD57B0098AF"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SOURCE_LEGACY_AIR_DIR",
+      "relative": "qa\\milestone-68dev-air-reference",
+      "files": [
+        {
+          "file": "source-air.tsv",
+          "sha256": "FB5EAD5841331D6EAA1D4699A418FAA9E63C3C8FFFA3DF86CC9A8B51A6D5329E"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ENTITY_STREAM_BIOME_DIR",
+      "relative": "qa\\milestone-39dev-biome-reference",
+      "files": [
+        {
+          "file": "source-biome-parameters.tsv",
+          "sha256": "7045378AFDBC2858D76BE2F9D2B1A0E5C543113C474079B5521AECD9A9C09EB2"
+        },
+        {
+          "file": "source-biome-targets.tsv",
+          "sha256": "3E7E3DFFA1510023AB06F5B9A3C8CB3FE4F7ED4F1FDDCFFC2B0FD15082BCA6D6"
+        }
+      ]
+    },
+    {
+      "env": "XYO_VOID_ACTUAL_LEGACY_DIR",
+      "relative": "qa\\milestone-510dev-fluid-entity-interaction-prestage\\full-void-reopen-output",
+      "files": [
+        {
+          "file": "None-reopen_false_10.xyo",
+          "sha256": "E48D2BCC3AB1ECE3B3277159F30302BC17CC47329881171CC7175464166535F9"
+        },
+        {
+          "file": "None-reopen_false_5.xyo",
+          "sha256": "E92A48FE3409C0E219C584A4D0D86AD084E72C243079C5C6483A451E50CACCC3"
+        },
+        {
+          "file": "None-reopen_true_10.xyo",
+          "sha256": "245E267E1837ADCCDB6582FECBFBE6CEDF94D8A8F99DB9946B68A378CE567522"
+        },
+        {
+          "file": "None-reopen_true_5.xyo",
+          "sha256": "2E7B73930F91897EBBFF3D44535D572D80E180FBC4C7EB219BDED441AC192DD0"
+        },
+        {
+          "file": "Some(false)-reopen_false_10.xyo",
+          "sha256": "7ED54A71A8700F1A48D06D83A4464C03ED3DBA337E4F035BE22FDF44F240E523"
+        },
+        {
+          "file": "Some(false)-reopen_false_5.xyo",
+          "sha256": "C09AB1B8ADF1C52EA9E8AF1514FEC6A19DB2AB8B52C556D12F256C7AE672AC30"
+        },
+        {
+          "file": "Some(false)-reopen_true_10.xyo",
+          "sha256": "4EF5C8CC4EBD3B60B0E443F75F79ECD024C8C444870A8C85EC8D9AF0ED665A71"
+        },
+        {
+          "file": "Some(false)-reopen_true_5.xyo",
+          "sha256": "8CAEBC9267A000C66064655C2B67D11476FE46908D15CC03D5F80013FB434BFC"
+        },
+        {
+          "file": "Some(true)-reopen_false_10.xyo",
+          "sha256": "C7428CBBB2197A0ED26461A3146BF3D02FA7F4BC8BCBF33E663C49C9A2AE9D09"
+        },
+        {
+          "file": "Some(true)-reopen_false_5.xyo",
+          "sha256": "AF3FAD86B6E5D55196BFB125D4704B023F43C5CB9803FA47EE7AEB6BF66CD680"
+        },
+        {
+          "file": "Some(true)-reopen_true_10.xyo",
+          "sha256": "09A5D23E0958D4F46464F25B028E7D314BDC5AD0A2FB7BE8C7E86F9C53250F49"
+        },
+        {
+          "file": "Some(true)-reopen_true_5.xyo",
+          "sha256": "265344C7DD30FA3C3B0A7DFA7B600C9221CC14F8F9E23B57438C388B1D162E7A"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DROP_LIFE_DIR",
+      "relative": "qa\\milestone-81dev-drop-lifecycle-reference",
+      "files": [
+        {
+          "file": "source-drop-life.tsv",
+          "sha256": "114E0ECDF0C9A212891E773A84675864985B032FF241D270A9E793DEE7395641"
+        }
+      ]
+    },
+    {
+      "env": "XYO_WEATHER_HEIGHT_REFERENCE",
+      "relative": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\profiles",
+      "files": [
+        {
+          "file": "source-weather-height-states.tsv",
+          "sha256": "3C4ADDED7E8ACE86929B76F7C66F314461B1721F9C5E9C8CE15474D55D856C5E"
+        }
+      ]
+    },
+    {
+      "env": "XYO_GROUND_SHADOW_SUPPORT_DIR",
+      "relative": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles",
+      "files": [
+        {
+          "file": "source-ground-shadow-support-1109.tsv",
+          "sha256": "A1A744B34D48882EF6E69423733DAA18E7D5D5CDC7F4BA814C7177875A39EE56"
+        }
+      ]
+    },
+    {
+      "env": "XYO_CACTUS_FEATURE_REFERENCE",
+      "relative": "qa\\milestone-242dev-cactus-feature-reference",
+      "files": [
+        {
+          "file": "source-cactus-feature.tsv",
+          "sha256": "18C19E9B3B462756B8D77E723F6F16FA824259F07CA99AC657859C1C1FEA05EE"
+        }
+      ]
+    },
+    {
+      "env": "XYO_PLACED_CACTUS_REFERENCE",
+      "relative": "qa\\milestone-243dev-placed-cactus-reference",
+      "files": [
+        {
+          "file": "source-placed-cactus.tsv",
+          "sha256": "2412B8108D1FF33152E3A86B47EA30CD71FE7FA06DC4EEC3C90ED25AF87CB442"
+        }
+      ]
+    },
+    {
+      "env": "XYO_CACTUS_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-247dev-cactus-worldgen-reference",
+      "files": [
+        {
+          "file": "source-cactus-positive-105-141-forward.tsv",
+          "sha256": "2484857ED976A22DF4C5B5CE2A41E612F8274BD17613F776738F1CEA2AE476E5"
+        },
+        {
+          "file": "source-cactus-positive-106-140-forward.tsv",
+          "sha256": "A233ED69BFCB8164D3B3BA14251AC5BE301DCA62A43D22FE7F0E2513E2B93049"
+        },
+        {
+          "file": "source-cactus-positive-475--254-forward.tsv",
+          "sha256": "5FFDE1DE4D93A1EB1122652CEA8F4968826C70876E5183DF3ED8F0F2025DF7B4"
+        },
+        {
+          "file": "source-cactus-positive-88-143-forward.tsv",
+          "sha256": "79F596C64EB847AAF25BC01453E4D72144A27DAFEABC7F9464CFB2E0C5E19CBD"
+        },
+        {
+          "file": "source-cactus-positive-89-144-forward.tsv",
+          "sha256": "5569B6A4E90603E303AEAFF64BA7AA5C60F673D219D02946628C88323419D5AE"
+        },
+        {
+          "file": "source-cactus-positive-89-144-reverse.tsv",
+          "sha256": "981E06E6F42FD0B4EFF36C10C2BE00BA292E76D5812F40CEC01068A85FA77A00"
+        },
+        {
+          "file": "source-cactus-positive-91-148-forward.tsv",
+          "sha256": "CDEACC47AB69D4BBBF64DBA53DB97E82D3B16D826D8ACC566467FC6796E582F4"
+        }
+      ]
+    },
+    {
+      "env": "XYO_CRACKING_ICE_REFERENCE",
+      "relative": "qa\\milestone-499dev-cracking-ice-prestage\\source-profiles",
+      "files": [
+        {
+          "file": "source-decorator-support.tsv",
+          "sha256": "279B7ABCC8E7C06BDB420A8AA3F56C4844CC5772D8281CC2A30F30DEC925B699"
+        },
+        {
+          "file": "source-ice-block-profile.tsv",
+          "sha256": "984DE7FF59E7DD89E94A296722CDB37182D0241D2BFF3886823A079EAFD25B32"
+        },
+        {
+          "file": "source-ice-decor-shapes.tsv",
+          "sha256": "B4ECE8A19ED507027557037AA6BB48DF022EDD707DCC1A6FB5C97D916E74B416"
+        },
+        {
+          "file": "source-lichen-tools.tsv",
+          "sha256": "510AA63304FFA9A5CE31ABB057DDA110AA5C9DF6666AD73A8C8886E7B5B0BE8E"
+        },
+        {
+          "file": "source-placement-support.tsv",
+          "sha256": "3BD9F4D4BE1D7E59941A072A8B641552E60840B35964348E809B58345AF43B8A"
+        }
+      ]
+    },
+    {
+      "env": "XYO_RUNTIME_LIGHT_PROFILES",
+      "relative": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\profiles",
+      "files": [
+        {
+          "file": "states.tsv",
+          "sha256": "F9C93FF5921E71854DEBDBE9157DC8286E7A0D3C955808D46B1431294ECA626A"
+        },
+        {
+          "file": "ao-states.tsv",
+          "sha256": "F6E79A5B45285286C146F84D0D6868479F4344EB4BE95D423F719CFAA272CEDF"
+        },
+        {
+          "file": "ao.bin",
+          "sha256": "822D6FF3605437036375476CE606FCEEF1CF153D3D66F0E649A749055FCB97FE"
+        },
+        {
+          "file": "pairs.bin",
+          "sha256": "331B3A05BB19B5A997937D4E7A74D919D91E6A4DAF219F57A56D891DA85312A4"
+        },
+        {
+          "file": "fixture.bin",
+          "sha256": "E6C962FE431FC058685C4CC05249AE50017B992B779106F88A6DA403B9BCEDF8"
+        },
+        {
+          "file": "geometry.tsv",
+          "sha256": "6AA82E5CCF5608A1E8B6412EDD6FCA94A45B90674D3B818B22A967EEAA40D2FC"
+        }
+      ]
+    },
+    {
+      "env": "XYO_CRACKING_ICE_MODEL_DIR",
+      "relative": "qa\\milestone-499dev-cracking-ice-prestage\\source-model",
+      "files": [
+        {
+          "file": "source-cracking-ice-model.tsv",
+          "sha256": "F252A7BA1C9858A8770E92996BB4585049C64205113745F299FB9ADA007D256F"
+        }
+      ]
+    },
+    {
+      "env": "XYO_Q518_HISTORICAL_LIGHT1011_DIR",
+      "relative": "qa\\milestone-239dev-cactus-reference\\profiles",
+      "files": [
+        {
+          "file": "states.tsv",
+          "sha256": "E51C33E2A4EA536A2C7A86BDF70086AE1A735CEA4C7AE97AA5A828A2BF3310E7"
+        },
+        {
+          "file": "ao-states.tsv",
+          "sha256": "3E56CE3B4F976415E0BE59DEB41D53042DA9EE7F3FAD63B85D7204238F51F387"
+        },
+        {
+          "file": "fixture.bin",
+          "sha256": "C5F2D307FAEE8CD65F26D314E50D238D14E6D5C840C30AE62F691DA22F08300D"
+        },
+        {
+          "file": "pairs.bin",
+          "sha256": "653B1B49F0DC1233FB1F29899A5978BB4C8086DFEEC5CEE366E5BB889FEF7AEA"
+        },
+        {
+          "file": "source-weather-height-states.tsv",
+          "sha256": "4C3BD36D14A9F15BDA0613FF99415E8C55CEC92A3E049D48DEAEB050F77BF125"
+        }
+      ]
+    },
+    {
+      "env": "XYO_Q518_BRITTLE_GROUND_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\brittle-ice-ground-increment",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "2A1F08291AA698131B39045E858F8C0B67070953CE169FE6EC5FB0C761B6272B"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "1FFC7E7DAADFE8F4ADD470259EAA9D660D08D0A817504E52CDF2FB79E41510E5"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "C9F7FDC4954B76F1DF19A85DAA54C5A8ADD811D546C2B70EFEDF97764E940FE3"
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "6957F0E55562B05635571E195F2DD00FDEB7203FA08F0CABD384752FE025917E"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "D904023D9F07A297E9540EFBB4174CC6C8A2D934A792F42E6B08190CB905EA52"
+        },
+        {
+          "file": "source-generated-held-geometry.tsv",
+          "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+        }
+      ]
+    },
+    {
+      "env": "XYO_Q518_BRITTLE_HELD_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\brittle-ice-held-increment",
+      "files": [
+        {
+          "file": "catalog-source-held-items.tsv",
+          "sha256": "2A1F08291AA698131B39045E858F8C0B67070953CE169FE6EC5FB0C761B6272B"
+        },
+        {
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "7E41C82CDD522EFF0C5518ED312FE37336988781A14D9D9122FA8BD2823099E6"
+        },
+        {
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "1E8CF646D47FC19431BB8E9E6E88A604ECC9AA7AC7B3DF15B7E74CACF8AD5B36"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_VEGETATION_PROFILE_REFERENCE",
+      "relative": "qa\\milestone-500dev-dry-vegetation-prestage\\source-profiles",
+      "files": [
+        {
+          "file": "source-decorator-support.tsv",
+          "sha256": "BD33348D24337D60D08AD77D48FF1AD6AFAF9C8DF2AA271CAD95C2C49BD0BAA3"
+        },
+        {
+          "file": "source-ice-block-profile.tsv",
+          "sha256": "A1F3EAAA405B62E168105895A51E17F01EAA13D092AD96FD2380E2FD469CDDCD"
+        },
+        {
+          "file": "source-ice-decor-shapes.tsv",
+          "sha256": "6915467494EFE6FE083C817D55948B6E41998835B6B587FDCA25BF852994DC92"
+        },
+        {
+          "file": "source-lichen-tools.tsv",
+          "sha256": "6AA0EE90A2A4786FFA62D92A643F07F198D4DCF92BD6360CB5561BF006818C94"
+        },
+        {
+          "file": "source-placement-support.tsv",
+          "sha256": "707A854238FC3DE87D40C3B6286580DAD857DE59FCEF60E139EC46382048216D"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_VEGETATION_REFERENCE",
+      "relative": "qa\\milestone-255dev-dry-vegetation-reference",
+      "files": [
+        {
+          "file": "source-dry-vegetation.tsv",
+          "sha256": "8619B396C93B925F1E62DA49F2CEB653718BF21D273ACBCFA881B4856FB7C48F"
+        },
+        {
+          "file": "source-dry-vegetation-offset.tsv",
+          "sha256": "D6E4489D2527D859560870939047BA3AA40A627E772FD4BB9F142E84CE011342"
+        },
+        {
+          "file": "source-dry-vegetation-support.tsv",
+          "sha256": "40394F8A772B8FC320D587676C8641657940DB8ED9E06FE330CB39D618DD43C1"
+        },
+        {
+          "file": "source-dry-vegetation-flags.tsv",
+          "sha256": "015CFECACA2E4F3DF42F81ED3D67BF537A965B1C1520A6EB9CFC71FD7FC72C98"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_VEGETATION_LOOT_REFERENCE",
+      "relative": "qa\\milestone-256dev-dry-vegetation-loot-reference",
+      "files": [
+        {
+          "file": "source-dry-vegetation-loot.tsv",
+          "sha256": "C6C2C9FA55185FAAC95010F68DBC644830220CFD638BE9D397035440C08855D2"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_VEGETATION_MODEL_REFERENCE",
+      "relative": "qa\\milestone-257dev-dry-vegetation-model-reference",
+      "files": [
+        {
+          "file": "source-dry-vegetation-model.tsv",
+          "sha256": "FC39701703A76FD24C784F1E22D4D46C2FD08C812549D97ADDDEA48CEEE21EEF"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_VEGETATION_RUNTIME_REFERENCE",
+      "relative": "qa\\milestone-259dev-dry-vegetation-runtime-reference",
+      "files": [
+        {
+          "file": "source-dry-vegetation-runtime.tsv",
+          "sha256": "753FC5F1DE4F47467F5A9FB27BEFE85FBC4F37A45049F72689B7C0AAD3E5B0BF"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_GROUND_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\dry-vegetation-ground-increment",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "5BFFE0B1B4347507CC0970B64DDC2D36D22FFE2EFED4A5C6D4BAEC2D14977F4C"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "980AF7EFDF53E7781AC79BA108602C2F2CC3F4CF60E2C5B7564EAE2409CB50FF"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "76A5C173847C7D03B254223D18E0ED19D8C0CB963FD260E37790C47BCCE3BF89"
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "637519F3386A98BEC5613BF5A44562AD6995390C5D0D6EF995CDCA44CB40788E"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "2ED0DD1E9CAB66B99771F29E088E3075A046A4BD08A8C0BFD08BB614B9F445AB"
+        },
+        {
+          "file": "source-generated-held-geometry.tsv",
+          "sha256": "1A0408F04ED1444C0034A0EFBBC17228DC6BA73142521654FC490FE2062FE66C"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_HELD_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\dry-vegetation-held-increment",
+      "files": [
+        {
+          "file": "catalog-source-held-items.tsv",
+          "sha256": "5BFFE0B1B4347507CC0970B64DDC2D36D22FFE2EFED4A5C6D4BAEC2D14977F4C"
+        },
+        {
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "6575C9E670A003BF4B6CC9971A484711BBBCCC2D7DF8D0C5B35FBD34C430AC36"
+        },
+        {
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "2BBD40935A168BE240E9349EB70F7AFE334FA26DED21E732AF082BEDFEC1DAF8"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_VEGETATION_FEATURE_REFERENCE",
+      "relative": "qa\\milestone-261dev-dry-vegetation-feature-reference",
+      "files": [
+        {
+          "file": "source-dry-vegetation-feature.tsv",
+          "sha256": "9D87141BE65D27628E6C5741FD71F07C490CE00A8E3BD03D16994AD5CF407F37"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_VEGETATION_PLACED_REFERENCE",
+      "relative": "qa\\milestone-262dev-dry-vegetation-placed-reference",
+      "files": [
+        {
+          "file": "source-placed-dry-vegetation.tsv",
+          "sha256": "E9641C5BDC69F81104D167E23A4C0DC1E13F7DB1B1509869A098618EEEDC6939"
+        }
+      ]
+    },
+    {
+      "env": "XYO_DRY_VEGETATION_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-264dev-dry-vegetation-worldgen-reference",
+      "files": [
+        {
+          "file": "source-dry-positive-105-141-forward.tsv",
+          "sha256": "92A48A984D3C7EAC8AEC0F0D008F3CBC6D89E61002A2F483337B030895698F30"
+        },
+        {
+          "file": "source-dry-positive-105-141-reverse.tsv",
+          "sha256": "DA9F0ECB43687C3486DC1CA8A43781DE3BE86406417A161F1DFD203A8FD659DF"
+        },
+        {
+          "file": "source-dry-positive-106-140-forward.tsv",
+          "sha256": "C49924998769C20CB30DF5DC53FFC6F3C84B9C7D35A13F7CC4D5B128C3B83EA9"
+        },
+        {
+          "file": "source-dry-positive-106-140-reverse.tsv",
+          "sha256": "86B2AF3E95DE4AFF7F6676E0CC21C67ADCB062B78B55E8900D3015F1F8A2253C"
+        },
+        {
+          "file": "source-dry-positive-108-570-forward.tsv",
+          "sha256": "DB76B94C851DE129650F47A09F6DDBB4357B7FA7D1D875812FD5F5F46462AAB7"
+        },
+        {
+          "file": "source-dry-positive-108-570-reverse.tsv",
+          "sha256": "0E3EEC1D460369E9F514E151F05D610FB60C1500EBF97A24AFA30D3E3A40ECC9"
+        },
+        {
+          "file": "source-dry-positive-475--254-forward.tsv",
+          "sha256": "BDE8ADC8669DB78FA1655D5440B0739A9273CDEAA086776B02E88CF27168C6EE"
+        },
+        {
+          "file": "source-dry-positive-475--254-reverse.tsv",
+          "sha256": "7E136256D62AA5A2CE547EB3D1A1AACA633F6B7A9217205C00278C4FAEB54EB0"
+        },
+        {
+          "file": "source-dry-positive-88-143-forward.tsv",
+          "sha256": "A4BA14F3415AEDDBCEEF6D806D6B3A64055525477C206B9DE6E9C48CCCF42A14"
+        },
+        {
+          "file": "source-dry-positive-88-143-reverse.tsv",
+          "sha256": "855E6A01AAE556D3F19584F8111118688184F0C91E1ADBAEA4B3724D3D719E84"
+        },
+        {
+          "file": "source-dry-positive-886-381-forward.tsv",
+          "sha256": "FE59CDD2651CB539F21C8CA929DE2368521C151938333C0333F02705A8F43EB5"
+        },
+        {
+          "file": "source-dry-positive-886-381-reverse.tsv",
+          "sha256": "DF3126612CB86A9A956F64D2F2ED0BE181234650EDFFBEC657F9FFEA6F0851DE"
+        },
+        {
+          "file": "source-dry-positive-89-144-forward.tsv",
+          "sha256": "817C8EF571DACCC9BABBAE57E9436AC6E4B18AF24A8980BE84311C67ADCE4497"
+        },
+        {
+          "file": "source-dry-positive-89-144-reverse.tsv",
+          "sha256": "330E25E41EEFF341064E08CABB1949B9380687EC012FA7D98DFB66C8B3F7EFEC"
+        },
+        {
+          "file": "source-dry-positive-91-148-forward.tsv",
+          "sha256": "30D0A58718E969CD4D813CD5E937C8A2E7FEAAD4D60DBC1CEC44B3A2C9903F8C"
+        },
+        {
+          "file": "source-dry-positive-91-148-reverse.tsv",
+          "sha256": "75AAEB6124A266F18D5E293F966015D4844F9B57325E1822748D6D23269A7026"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ACACIA_PROFILE_REFERENCE",
+      "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles",
+      "files": [
+        {
+          "file": "source-decorator-support.tsv",
+          "sha256": "490306A6416E8E6BDF7CD1471B6F4CA12326487722BDED5EA21A1A5AEFA8C58C"
+        },
+        {
+          "file": "source-ice-block-profile.tsv",
+          "sha256": "C0E3704A9C94D599F599B2F833243DFA39B99D42161682A6B46577AF337F52E2"
+        },
+        {
+          "file": "source-ice-decor-shapes.tsv",
+          "sha256": "D038EB61ABCF5131EC6ABB1EB8B0981D2D7FF589983E27AE1E7A265EE4B95DC9"
+        },
+        {
+          "file": "source-lichen-tools.tsv",
+          "sha256": "F5A3EDBDCA5B94BD60785A295FE0EC7F9AFE8393845802026F00A7591F190B45"
+        },
+        {
+          "file": "source-placement-support.tsv",
+          "sha256": "9A3A8D4EB80DF0C9406A3B769A0CCC0603E091B371219840937C2F4AC4937391"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ACACIA_REFERENCE",
+      "relative": "qa\\milestone-267dev-acacia-tree-reference",
+      "files": [
+        {
+          "file": "source-acacia-feature.tsv",
+          "sha256": "FC2582022B160AE668FA09932E4346D2027BA10CBC605D8929578C4D37D0FE5A"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ACACIA_LEAF_REFERENCE",
+      "relative": "qa\\milestone-271dev-acacia-leaf-reference",
+      "files": [
+        {
+          "file": "source-acacia-leaf-lifecycle.tsv",
+          "sha256": "6944BD148A8E8B12425B93FCAE725AFF1E3CF1D6FF71E99CE0F2932B81C6251E"
+        },
+        {
+          "file": "source-acacia-leaf-loot.tsv",
+          "sha256": "8EDF3AE36831361B61C34BDD038C931C4E8AB77C0848E7F2D3CA5276D5342E22"
+        },
+        {
+          "file": "source-acacia-leaf-tool.tsv",
+          "sha256": "DDC24AEBF1272B01064B8B67343D510B2B70D4D02915B34131E3A08E2782D9BC"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ACACIA_SAPLING_REFERENCE",
+      "relative": "qa\\milestone-272dev-acacia-sapling-reference",
+      "files": [
+        {
+          "file": "source-acacia-grower-selection.tsv",
+          "sha256": "A5C8350D76F3337C65C9F9BB921F0EF72C6E4427602AF606E06E44AAC01AEA69"
+        },
+        {
+          "file": "source-acacia-sapling-growth.tsv",
+          "sha256": "0053218D1381C44DAE8839E5718FE0031A7CC43715182E791A3BE373D34014F1"
+        },
+        {
+          "file": "source-acacia-sapling-meal-v3.tsv",
+          "sha256": "909DD43A2ADEC06A010A199800BA1A6E3A1D5CFFDCB5BD5039D91D8873864A3E"
+        },
+        {
+          "file": "source-acacia-sapling-random-light.tsv",
+          "sha256": "6EF47EEE63D7BA515F9E761C275DEB61B806DD793F0AE969014A10F6A7864056"
+        },
+        {
+          "file": "source-acacia-sapling-support.tsv",
+          "sha256": "04C02C3FA0646DD74CCB0F6C1ED89727E9BD31E0474BD4426BC13A0531C58E89"
+        },
+        {
+          "file": "source-sapling-retry.tsv",
+          "sha256": "AF54B2ED16A1BCE21EE5C7B9BCA14C2F0CFB1072B981231649BF821E4897E7F9"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ACACIA_GROUND_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\acacia-ground-increment",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "CC54FB3CE101A14849164AA682DE0BCD2641CA173B2F5FACBD346A8A8AE4226F"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "0D0E00720F0834CAC68074F4A2DBAE437C0AEE099608A199F1A01D4E3211FB82"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "5E0479DE15010324E89901800F7AE28FD462AC259941CA40960FCF4DE8DE4829"
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "0271B9DD0048C5DAEFD70E596D4B7A7EC1A3375669A8AF523C720BFE6DF632B8"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "AFADFB3272A9ECFDE1239E292BF1F382F4DB3399AD0647D82D33721126F8438B"
+        },
+        {
+          "file": "source-generated-held-geometry.tsv",
+          "sha256": "B56C49622FDAA7CFCCA66F03F61096A9812810539EF8937498033862D6697741"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ACACIA_HELD_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\acacia-held-increment",
+      "files": [
+        {
+          "file": "catalog-source-held-items.tsv",
+          "sha256": "CC54FB3CE101A14849164AA682DE0BCD2641CA173B2F5FACBD346A8A8AE4226F"
+        },
+        {
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "187D4C650F65F372C1F808A861088C6CFC4C88F8BF0D4DB80F473799CCB86611"
+        },
+        {
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "76B91D0A7317B25EF8A50938D80D889CE7872E363DCA862B1594078DCF4580D7"
+        }
+      ]
+    },
+    {
+      "env": "XYO_ACACIA_OVERLAP_REFERENCE",
+      "relative": "qa\\milestone-278dev-acacia-overlap-reference",
+      "files": [
+        {
+          "file": "source-acacia-overlap.tsv",
+          "sha256": "B94DAE7CE6D5161122C76686241D25B3215D70787D5319690C4EA6E3F2D7BBE9"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SAVANNA_SELECTOR_REFERENCE",
+      "relative": "qa\\milestone-274dev-savanna-selector-reference",
+      "files": [
+        {
+          "file": "source-savanna-fallen-selector.tsv",
+          "sha256": "6D9D82034EA417BFB6FF7EFBA92BCA90EA6C1D76FDB7D02EE086609270D0DE77"
+        },
+        {
+          "file": "source-savanna-selector.tsv",
+          "sha256": "B610E5038763EDA8E2BC5F0EA7286533097A045AF7D5D6848ACEF81ACB19D076"
+        },
+        {
+          "file": "source-trees_savanna-candidates.tsv",
+          "sha256": "447986877D6CC8E8B2A347DF237E6BD29727AC228992DA62531279A42CA11EC4"
+        },
+        {
+          "file": "source-trees_windswept_savanna-candidates.tsv",
+          "sha256": "4CDABDE02BE9EC81E6DF90492677D59996988917F524C8F84F951AF34FA78DB9"
+        }
+      ]
+    },
+    {
+      "env": "XYO_SAVANNA_WORLDGEN_REFERENCE",
+      "relative": "qa\\milestone-277dev-savanna-worldgen-reference",
+      "files": [
+        {
+          "file": "source-plateau-508-398-forward.tsv",
+          "sha256": "D191CF725BFD49C5E08BE8DBB2F2629A6FD0EA20E7A27C4E951464A46A80BAE4"
+        },
+        {
+          "file": "source-plateau-508-398-reverse.tsv",
+          "sha256": "981540410BEBE39CCA0A5FCA6A291E9E4B2DF20C3ABFF8C8651C079870FC2C5D"
+        },
+        {
+          "file": "source-savanna-160-118-forward.tsv",
+          "sha256": "3C4D7A0290C064556DC22516DEEEC46F7772985AE0DE846FE024BDD54F82C8E5"
+        },
+        {
+          "file": "source-savanna-160-118-reverse.tsv",
+          "sha256": "0B5FDECDB97678E50DA5A9B7926927A780E07C33443A5BC76E542B8F37EF7213"
+        },
+        {
+          "file": "source-windswept507-212-forward.tsv",
+          "sha256": "621FA4560325DB508930413F248CF0CE48C595BB97F8382E6C65E0B0BE1D0E3E"
+        },
+        {
+          "file": "source-windswept507-212-reverse.tsv",
+          "sha256": "F2A96B1F16BFB48E5F69161619E7BA7F5E2342F634CB428C5EFDB6D59B06D0F2"
+        },
+        {
+          "file": "source-windswept508-212-forward.tsv",
+          "sha256": "1FD61EF331FE2FB69619478D8B3E10C222C05ED62ABDFA4BC2D0C53832AF9322"
+        },
+        {
+          "file": "source-windswept508-212-reverse.tsv",
+          "sha256": "D6E90360DD7B420CCDC01FBA0E53DCAD6F5DB9CDDFC52C54EAA83F4BD1850917"
+        },
+        {
+          "file": "source-windswept510-212-forward.tsv",
+          "sha256": "35D6429123A699014B8E57C9540C41FE166AB24A5E30BFDF39141F19C45E6EAD"
+        },
+        {
+          "file": "source-windswept510-212-reverse.tsv",
+          "sha256": "3AB86FBAD8A0A01AACC0CD38B94341472A97305E1AA44AD0BB08FCD8961367EC"
+        }
+      ]
+    },
+    {
+      "env": "XYO_RUNTIME_LIGHT_PROFILES_1055",
+      "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\profiles",
+      "files": [
+        {
+          "file": "states.tsv",
+          "sha256": "79C40FC0CD968760B1617ADEF27D61ACC9D0EE0402917917BD63F8F0DECA1724"
+        },
+        {
+          "file": "ao-states.tsv",
+          "sha256": "8280DAF14AEE18E81759952AFF92A7B4F97F07F735A47794BAB972284B13609C"
+        },
+        {
+          "file": "ao.bin",
+          "sha256": "822D6FF3605437036375476CE606FCEEF1CF153D3D66F0E649A749055FCB97FE"
+        },
+        {
+          "file": "pairs.bin",
+          "sha256": "21DBAAFCAFD38DDABFB79DA7FBAC03C00B362BAC79390F498949EE1D68F7D19F"
+        },
+        {
+          "file": "fixture.bin",
+          "sha256": "E967A5C0EFD3F45DE1201BC7EF1C95AF36970419CD518EDF62FE1A058FEC4A73"
+        },
+        {
+          "file": "geometry.tsv",
+          "sha256": "6AA82E5CCF5608A1E8B6412EDD6FCA94A45B90674D3B818B22A967EEAA40D2FC"
+        }
+      ]
+    },
+    {
+      "env": "XYO_WEATHER_HEIGHT_REFERENCE_1055",
+      "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\profiles",
+      "files": [
+        {
+          "file": "source-weather-height-states.tsv",
+          "sha256": "EE85857B71E195C04758B4255DCC44D8A4B27AD789B7CD618241D1FA21C740E3"
+        }
+      ]
+    },
+    {
+      "env": "XYO_GROUND_SHADOW_SUPPORT_DIR_1055",
+      "relative": "qa\\milestone-502dev-acacia-runtime-prestage",
+      "files": [
+        {
+          "file": "source-ground-shadow-support-1055.tsv",
+          "sha256": "E66A9269060A094E2DE543060463DF2F1C785CC7A8F94AD78E65DF02F9582A67"
+        }
+      ]
+    },
+    {
+      "env": "XYO_JUNGLE_COCOA_PROFILE_REFERENCE",
+      "relative": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles",
+      "files": [
+        {
+          "file": "source-decorator-support.tsv",
+          "sha256": "1D449180E054CE0CC2E9D9EEB77E52CC574358779ADEB6E7C660F98C184AE41E"
+        },
+        {
+          "file": "source-ice-block-profile.tsv",
+          "sha256": "5483CFBF7000AA6DE62F0EB62B460195BCC4C12C20254AC5243354097F727293"
+        },
+        {
+          "file": "source-ice-decor-shapes.tsv",
+          "sha256": "020B0BD2978B952EEECB3E6CB4D0F256C0B5A1F33220EEE28404749859E4E524"
+        },
+        {
+          "file": "source-lichen-tools.tsv",
+          "sha256": "24DAA67C555C9109C9DA9F68E07194F447BBCDC875F1DE1FC5280429E826319F"
+        },
+        {
+          "file": "source-placement-support.tsv",
+          "sha256": "84AB8F2C2E92CC644D51A2A4B0FFEDA35363521CE27DECFF5583D7F54F89CDA1"
+        }
+      ]
+    },
+    {
+      "env": "XYO_JUNGLE_REFERENCE",
+      "relative": "qa\\milestone-283dev-jungle-tree-reference",
+      "files": [
+        {
+          "file": "source-jungle-feature.tsv",
+          "sha256": "CDDDF53BCD632B52BD4EE5902CC1816DDC3C27C15A5377D59D0C6C9DF025D6A0"
+        }
+      ]
+    },
+    {
+      "env": "XYO_MEGA_JUNGLE_REFERENCE",
+      "relative": "qa\\milestone-288dev-mega-jungle-feature-reference",
+      "files": [
+        {
+          "file": "source-mega-jungle-feature.tsv",
+          "sha256": "E8F597FB171E4553E2730B906E2E7064FA91FDD9EA07F4CDA44B9399FC8DFFBA"
+        }
+      ]
+    },
+    {
+      "env": "XYO_JUNGLE_LEAF_REFERENCE",
+      "relative": "qa\\milestone-289dev-jungle-leaf-reference",
+      "files": [
+        {
+          "file": "source-jungle-leaf-lifecycle.tsv",
+          "sha256": "0D81E12B6D8FD394CD5C1CEB584784BC72F9F27C7DA2242C00FAD9C873C09BF7"
+        },
+        {
+          "file": "source-jungle-leaf-loot.tsv",
+          "sha256": "CD5E730FC3F7724821A02A617A09F3F281403183D5410565FBD30052EF49003E"
+        },
+        {
+          "file": "source-jungle-leaf-tool.tsv",
+          "sha256": "0FF6DC6E748851AB2269D229E97023996E5037D3C93DC0649212A6503FF1FA05"
+        }
+      ]
+    },
+    {
+      "env": "XYO_COCOA_REFERENCE",
+      "relative": "qa\\milestone-290dev-cocoa-lifecycle-reference",
+      "files": [
+        {
+          "file": "source-cocoa-lifecycle.tsv",
+          "sha256": "81F241C15C6F93B7DDA098C259B5018BB438C3036B834ACF00EF45E22DB64ABF"
+        }
+      ]
+    },
+    {
+      "env": "XYO_COCOA_CAMERA_REFERENCE",
+      "relative": "qa\\milestone-291dev-cocoa-placement-camera-reference",
+      "files": [
+        {
+          "file": "source-cocoa-placement-camera.tsv",
+          "sha256": "BB5E33279D10214ADD2C2B5D12A7468B0D31EE6F45084B763808EA2266647016"
+        }
+      ]
+    },
+    {
+      "env": "XYO_JUNGLE_SAPLING_REFERENCE",
+      "relative": "qa\\milestone-295dev-jungle-sapling-reference",
+      "files": [
+        {
+          "file": "source-jungle-grower-selection.tsv",
+          "sha256": "7D3C8A83B4D111DC2DCC469D2CC16243111740338994D83FFFE89B4EDE612FBA"
+        },
+        {
+          "file": "source-jungle-sapling-growth.tsv",
+          "sha256": "3EBBBA9E32A53762AB16A4458E0D59668CB550945DAAF6BED4078F5E3D636B96"
+        },
+        {
+          "file": "source-jungle-sapling-meal-v3.tsv",
+          "sha256": "F7181E79F4FE34ADF7DD81D26C78EC3ABEC913C77080A7715F5052C10CE7C308"
+        },
+        {
+          "file": "source-jungle-sapling-random-light.tsv",
+          "sha256": "E4323809FB0C109AB57C72D852CE87C9BF48C7B7DAB717E9B4A3E8D433F1192B"
+        }
+      ]
+    },
+    {
+      "env": "XYO_JUNGLE_SELECTOR_REFERENCE",
+      "relative": "qa\\milestone-296dev-jungle-selector-reference",
+      "files": [
+        {
+          "file": "source-fallen_jungle_tree-fullheight.tsv",
+          "sha256": "3A56997E716D35FFD0E554636B602011E561071EAC1ADDEB7601ACAFD8C6B9F9"
+        },
+        {
+          "file": "source-jungle_bush-fullheight.tsv",
+          "sha256": "1E78287B6A7968BB418393061A601EE2E4992C01E0D51AE8D1FC6D048D2858E3"
+        },
+        {
+          "file": "source-trees_jungle-fullheight.tsv",
+          "sha256": "BB11059A9C1437B812D08C6342214683FEAFF9AD8ED88470EFD1B0D294393076"
+        },
+        {
+          "file": "source-trees_sparse_jungle-fullheight.tsv",
+          "sha256": "A629B882ED925386656B4B077A1D48398FCD2E408F6B523D2335BF052D7EE63A"
+        }
+      ]
+    },
+    {
+      "env": "XYO_JUNGLE_GROUND_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\jungle-cocoa-ground-increment",
+      "files": [
+        {
+          "file": "catalog-source-ground-items.tsv",
+          "sha256": "6BA2B78CBA74367F60FA516DE4993C5C2A14836C82B58E398E82F1C60E2047BB"
+        },
+        {
+          "file": "source-catalog-ground.tsv",
+          "sha256": "D35E1F6512144B76EBECAA7802C138514080FFD6C64885F6FE7A9100F8234811"
+        },
+        {
+          "file": "source-catalog-ground-normal-light.tsv",
+          "sha256": "C3CCF66F286F10265520267FCC4F947355D23E5EFA89DB92C39DFA10AB3C54FF"
+        },
+        {
+          "file": "source-catalog-clusters.tsv",
+          "sha256": "0B7A560C5A6A98AABCFB097E36AB48AFFED0205C50B2BA5B77DDEFB26017E6CD"
+        },
+        {
+          "file": "source-catalog-inventory-limits.tsv",
+          "sha256": "E46703FEC5A3283E797F7C31C9CBB63F89F86789561B5735FA28023E957F529D"
+        },
+        {
+          "file": "independent-jungle-cocoa-ground-held-source-compatibility.json",
+          "sha256": "753BB689FB059C00D52AE55F640E646737A4446DCFB906F2A90DE9F04F677794"
+        }
+      ]
+    },
+    {
+      "env": "XYO_JUNGLE_HELD_SOURCE_DIR",
+      "relative": "qa\\visual-source-leaf-audit\\jungle-cocoa-held-increment",
+      "files": [
+        {
+          "file": "catalog-source-held-items.tsv",
+          "sha256": "6BA2B78CBA74367F60FA516DE4993C5C2A14836C82B58E398E82F1C60E2047BB"
+        },
+        {
+          "file": "source-inventory-held-items.tsv",
+          "sha256": "693A5EC05251136A584146D825CA25E6CEA2753A28328314B0792C7415CC8BA5"
+        },
+        {
+          "file": "source-inventory-held-item-normal.tsv",
+          "sha256": "6A41D5D0B09CB3EE0D38DCA6D1E153D8A6B2E7970CFA7E9F632BBFC587161F7D"
+        }
+      ]
+    },
+    {
+      "env": "XYO_FLAT_PATH",
+      "relative": "qa\\milestone-85dev-flat-item-reference",
+      "files": [
+        {
+          "file": "source-flat.tsv",
+          "sha256": "E5D8C176C7CF8E8A0F224DCDC94A5D882F5A62BBA849305BAA9B1740766A28F4"
+        },
+        {
+          "file": "source-quad.tsv",
+          "sha256": "94ACB844D5774AD110AEFB966A5719B75BEAC59DDC1DC06218ECE9DAAB4D2C2F"
+        },
+        {
+          "file": "source-flat-cluster.tsv",
+          "sha256": "EFF580EF5FF2CA998DFFF9088E41CA4C4D9C576B325D997DC32F1F08F6602547"
+        },
+        {
+          "file": "source-throw.tsv",
+          "sha256": "9BCC2867E963C9EA0C618110E6A696882FDEB46F75094E94A9B1EA7104D99FC5"
+        }
+      ]
+    }
+  ],
+  "candidateMetadata": [
+    {
+      "source": "qa/milestone-190dev-placed-moss-patch-reference/source-placed-moss-profiles.tsv",
+      "file": "moss-gen-2641/source-placed-moss-profiles.tsv",
+      "sha256": "9A8673A44C23FC7DE13282F6FD863F9DC476D5FC3943191469AE20967B5A599E"
+    },
+    {
+      "source": "qa\\milestone-198dev-spore-blossom-reference\\source-spore-support.tsv",
+      "file": "spore-2641\\source-spore-support.tsv",
+      "rowCount": 37840,
+      "sha256": "7B1447934FE7755CEA467DF4C33CC0F65F3A027FA9167702729AB59E64BF05EF"
+    },
+    {
+      "source": "qa\\milestone-214dev-hanging-roots-reference\\source-hanging-roots.tsv",
+      "file": "hanging-roots-2641\\source-hanging-roots.tsv",
+      "sha256": "7AC3EFF58377B213BC3AA03A01FAA2AD71262F57F69DC9FB7C2FA8029EFD8756",
+      "rowCount": 37840,
+      "rowPrefix": "P\t"
+    },
+    {
+      "rowCount": 37840,
+      "file": "cactus-2641\\source-cactus-support-registry.tsv",
+      "source": "qa\\milestone-239dev-cactus-reference\\source-cactus-support-registry.tsv",
+      "sha256": "80F20555D0D50068F5269838BB692B2D1C054BC92C4A933CFAAEC137F99BC3D6"
+    },
+    {
+      "file": "fluid-render-2641\\source-fluid-compact-registry-v2.tsv",
+      "source": "qa\\visual-source-leaf-audit\\source-fluid-compact-registry-v2.tsv",
+      "sha256": "8A6FFE5F4006AA1B5C930D7727B1AD12F935D41FDA6CC3D9AC33248F8246157D",
+      "rowCount": 37840,
+      "rowPrefix": "I\t"
+    },
+    {
+      "file": "state-registry-2641\\source-native-state-ids.tsv",
+      "source": "qa\\milestone-139dev-wide-native-id\\source-native-state-ids.tsv",
+      "sha256": "C7EAC9F74DE811CA8F01E9A8D5B46430EB74B616E3116FD087ACE19810FEFBF0"
+    },
+    {
+      "file": "source-biome-parameters.tsv",
+      "source": "qa\\milestone-39dev-biome-reference\\source-biome-parameters.tsv",
+      "sha256": "7045378AFDBC2858D76BE2F9D2B1A0E5C543113C474079B5521AECD9A9C09EB2"
+    },
+    {
+      "file": "source-biome-rtree-order.tsv",
+      "source": "qa\\milestone-159dev-fern-generation-reference\\source-biome-rtree-order.tsv",
+      "sha256": "04438F1FCB2131F5797BCA51F12EBDB2D9C5BD5AC2B5D1B0CAB83B496E2082AB"
+    },
+    {
+      "file": "farmland-2641\\source-farmland-support-registry.tsv",
+      "source": "qa\\milestone-174dev-farmland-neighbor-reference\\source-farmland-support-registry.tsv",
+      "sha256": "FA89C4602235D7B42E2CCE17DB2D8E2C8BAD396F2DE13F77877EEACD0F3252DC"
+    },
+    {
+      "file": "lichen-2641\\source-lichen-shapes.tsv",
+      "source": "qa\\milestone-140dev-glow-lichen-reference\\source-lichen-shapes.tsv",
+      "sha256": "361A87EFC72F7E2BF8C7365DBEE1BE10A16393F3B9C4C67CE5ED48A3FCDC79B1"
+    },
+    {
+      "file": "pointed-gen-2641\\source-pointed-solid.tsv",
+      "source": "qa\\milestone-148dev-pointed-worldgen-reference\\source-pointed-solid.tsv",
+      "sha256": "FD10667CA03FF5099A09FB17E2F793E7C955C8C1326345D533C0113E3EC336F1"
+    },
+    {
+      "file": "fluid-runtime-2641\\source-fluid-runtime-profile.tsv",
+      "source": "qa\\visual-source-leaf-audit\\source-fluid-runtime-profile-1109.tsv",
+      "sha256": "2BEF5AADC2466636ED490D17196B2EBD81C51376485F63CC738D3E09D4F753D9",
+      "rowCount": 1109,
+      "rowPrefix": "B\t",
+      "priorSubset": {
+        "relative": "qa\\visual-source-leaf-audit\\source-fluid-runtime-profile-1055.tsv",
+        "sha256": "F1E3451358687E24D6236854D3DECD62A392614A0B218E36BB0F6BAF69F689DA",
+        "rowCount": 1055
+      }
+    },
+    {
+      "file": "fluid-runtime-2641\\source-fluid-boundary-slice.tsv",
+      "source": "qa\\visual-source-leaf-audit\\source-fluid-boundary-slice-1109.tsv",
+      "sha256": "711C3831CF9B91178117BCFD1BF61B623E877FFA9DEAED6CE9EFC62A7BAE2D45"
+    },
+    {
+      "file": "fluid-runtime-2641\\source-manual-bucket-profile.tsv",
+      "source": "qa\\visual-source-leaf-audit\\source-manual-bucket-profile-1109.tsv",
+      "sha256": "DCE0BB94C063CFD5E41589D87F8C56B367D64DBBA0A6DC6774743DA98C00621C",
+      "rowCount": 1109,
+      "rowPrefix": "B\t",
+      "priorSubset": {
+        "relative": "qa\\visual-source-leaf-audit\\source-manual-bucket-profile-1055.tsv",
+        "sha256": "7996E9540CB5DBE125A64BC137EFF81AE82E0488F5A9E6B7FA1EBD685C7F0098",
+        "rowCount": 1055
+      }
+    },
+    {
+      "sha256": "F9C93FF5921E71854DEBDBE9157DC8286E7A0D3C955808D46B1431294ECA626A",
+      "file": "light-2641\\states.tsv",
+      "source": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\profiles\\states.tsv",
+      "rowCount": 1109,
+      "rowPrefix": null,
+      "dropLeadingOrdinal": true,
+      "priorSubset": {
+        "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\profiles\\states.tsv",
+        "sha256": "79C40FC0CD968760B1617ADEF27D61ACC9D0EE0402917917BD63F8F0DECA1724",
+        "rowCount": 1055
+      }
+    },
+    {
+      "sha256": "F6E79A5B45285286C146F84D0D6868479F4344EB4BE95D423F719CFAA272CEDF",
+      "file": "light-2641\\ao-states.tsv",
+      "source": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\profiles\\ao-states.tsv",
+      "rowCount": 1109,
+      "rowPrefix": null,
+      "dropLeadingOrdinal": false,
+      "priorSubset": {
+        "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\profiles\\ao-states.tsv",
+        "sha256": "8280DAF14AEE18E81759952AFF92A7B4F97F07F735A47794BAB972284B13609C",
+        "rowCount": 1055
+      }
+    },
+    {
+      "sha256": "3C4ADDED7E8ACE86929B76F7C66F314461B1721F9C5E9C8CE15474D55D856C5E",
+      "file": "weather-2641\\source-weather-height-states.tsv",
+      "source": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\profiles\\source-weather-height-states.tsv",
+      "rowCount": 1109,
+      "rowPrefix": null,
+      "dropLeadingOrdinal": false,
+      "priorSubset": {
+        "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\profiles\\source-weather-height-states.tsv",
+        "sha256": "EE85857B71E195C04758B4255DCC44D8A4B27AD789B7CD618241D1FA21C740E3",
+        "rowCount": 1055
+      }
+    },
+    {
+      "sha256": "020B0BD2978B952EEECB3E6CB4D0F256C0B5A1F33220EEE28404749859E4E524",
+      "file": "ice-decor-2641\\source-ice-decor-shapes.tsv",
+      "source": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\source-ice-decor-shapes.tsv",
+      "rowCount": 1109,
+      "rowPrefix": null,
+      "dropLeadingOrdinal": false,
+      "priorSubset": {
+        "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\source-ice-decor-shapes.tsv",
+        "sha256": "D038EB61ABCF5131EC6ABB1EB8B0981D2D7FF589983E27AE1E7A265EE4B95DC9",
+        "rowCount": 1055
+      }
+    },
+    {
+      "sha256": "84AB8F2C2E92CC644D51A2A4B0FFEDA35363521CE27DECFF5583D7F54F89CDA1",
+      "file": "ice-decor-2641\\source-placement-support.tsv",
+      "source": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\source-placement-support.tsv",
+      "rowCount": 1109,
+      "rowPrefix": null,
+      "dropLeadingOrdinal": false,
+      "priorSubset": {
+        "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\source-placement-support.tsv",
+        "sha256": "9A3A8D4EB80DF0C9406A3B769A0CCC0603E091B371219840937C2F4AC4937391",
+        "rowCount": 1055
+      }
+    },
+    {
+      "sha256": "24DAA67C555C9109C9DA9F68E07194F447BBCDC875F1DE1FC5280429E826319F",
+      "file": "lichen-2641\\source-lichen-tools.tsv",
+      "source": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\source-lichen-tools.tsv",
+      "rowCount": 1861,
+      "rowPrefix": null,
+      "dropLeadingOrdinal": false,
+      "priorSubset": {
+        "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\source-lichen-tools.tsv",
+        "sha256": "F5A3EDBDCA5B94BD60785A295FE0EC7F9AFE8393845802026F00A7591F190B45",
+        "rowCount": 1807
+      }
+    },
+    {
+      "sha256": "5483CFBF7000AA6DE62F0EB62B460195BCC4C12C20254AC5243354097F727293",
+      "file": "ice-block-2641\\source-ice-block-profile.tsv",
+      "source": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\source-ice-block-profile.tsv",
+      "rowCount": 1109,
+      "rowPrefix": "S\t",
+      "dropLeadingOrdinal": false,
+      "priorSubset": {
+        "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\source-ice-block-profile.tsv",
+        "sha256": "C0E3704A9C94D599F599B2F833243DFA39B99D42161682A6B46577AF337F52E2",
+        "rowCount": 1055
+      }
+    },
+    {
+      "sha256": "1D449180E054CE0CC2E9D9EEB77E52CC574358779ADEB6E7C660F98C184AE41E",
+      "file": "source-decorator-support.tsv",
+      "source": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\source-decorator-support.tsv",
+      "rowCount": 1381,
+      "rowPrefix": null,
+      "dropLeadingOrdinal": false,
+      "priorSubset": {
+        "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-profiles\\source-decorator-support.tsv",
+        "sha256": "490306A6416E8E6BDF7CD1471B6F4CA12326487722BDED5EA21A1A5AEFA8C58C",
+        "rowCount": 1327
+      }
+    },
+    {
+      "file": "shadow-2641\\source-ground-shadow-support.tsv",
+      "source": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\source-ground-shadow-support-1109.tsv",
+      "sha256": "A1A744B34D48882EF6E69423733DAA18E7D5D5CDC7F4BA814C7177875A39EE56",
+      "rowCount": 1109,
+      "rowPrefix": "B\t",
+      "priorSubset": {
+        "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-ground-shadow-support-1055.tsv",
+        "sha256": "E66A9269060A094E2DE543060463DF2F1C785CC7A8F94AD78E65DF02F9582A67",
+        "rowCount": 1055
+      },
+      "dropOrdinalAfterPrefix": true
+    },
+    {
+      "source": "qa\\milestone-255dev-dry-vegetation-reference\\source-dry-vegetation-support.tsv",
+      "sha256": "40394F8A772B8FC320D587676C8641657940DB8ED9E06FE330CB39D618DD43C1",
+      "file": "dry-vegetation-2641\\source-dry-vegetation-support.tsv",
+      "rowCount": 37840,
+      "rowPrefix": null,
+      "dropLeadingOrdinal": false,
+      "priorSubset": null
+    }
+  ],
+  "schema": 1,
+  "referenceSha1": "C51EE711A01FE08367403248F57AB6BE85B372AC",
+  "version": "26.4.1",
+  "candidateHashFile": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\private-rebase-build-hash.txt",
+  "candidateCwd": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\native-run",
+  "suite": "Grouped original direct Jungle sapling/tree and cocoa, source1109, no new natural generation; exact inherited canonical Acacia and water",
+  "candidateTarget": "target\\grouped-jungle-direct-rebase-private",
+  "sourceCountBindings": [
+    {
+      "relative": "src/ice_block.rs",
+      "constant": "SOURCE_ICE_PROFILE_ROWS",
+      "fixture": "ice-block-2641\\source-ice-block-profile.tsv"
+    },
+    {
+      "relative": "src/lightblocks.rs",
+      "constant": "SOURCE_RUNTIME_LIGHT_ROWS",
+      "fixture": "light-2641\\states.tsv"
+    }
+  ],
+  "directFixtures": [
+    {
+      "env": "XYO_CRACKING_ICE_LIFECYCLE_FILE",
+      "relative": "qa\\visual-source-leaf-audit\\source-cracking-ice-lifecycle.tsv",
+      "sha256": "CABE8D1840D63240251ED2FC147216B3D3737F0004C07836FDC635D58E66E6C7"
+    },
+    {
+      "env": "XYO_BLUE_ICE_WATER_SOURCE_FILE",
+      "relative": "qa\\visual-source-leaf-audit\\source-blue-ice-water.tsv",
+      "sha256": "FF638220BB2F77599C85C698F936896A97118E12C6002ACA8CC5C1127B75BB7D"
+    },
+    {
+      "env": "XYO_CRACKING_ICE_QUEUE_MOTION_FILE",
+      "relative": "qa\\visual-source-leaf-audit\\source-cracking-ice-queue-motion-v2.tsv",
+      "sha256": "E23DE5EB56F988A783280BC0858BC1A1CFDDD2FA97CFA1B9242691D6AAEB22E5"
+    },
+    {
+      "env": "XYO_CRACKING_ICE_MINING_FILE",
+      "relative": "qa\\visual-source-leaf-audit\\source-cracking-ice-mining-v2.tsv",
+      "sha256": "79F11B11379CE044434B3CA86A2EB13D6BB2F8FB78A69D1D529F916DB01AA130"
+    },
+    {
+      "env": "XYO_CRACKING_ICE_MIP_FILE",
+      "relative": "qa\\milestone-499dev-cracking-ice-prestage\\source-model\\source-cracking-ice-mip.tsv",
+      "sha256": "9D5556A39A2F8758DD6B34EA31F833F44BF963A4A3FC65E05F01D1A3137D70B5"
+    },
+    {
+      "env": "XYO_BRITTLE_ICE_PLACEMENT_FILE",
+      "relative": "qa\\visual-source-leaf-audit\\source-brittle-ice-placement-v2.tsv",
+      "sha256": "5C51CE335BB035EA25F929D316C5F2521BD635A6EB8126C16DB25DE420A3EA86"
+    },
+    {
+      "env": "XYO_BRITTLE_GUI_SOURCE_FILE",
+      "relative": "qa\\visual-source-leaf-audit\\source-brittle-ice-gui-projection.tsv",
+      "sha256": "C8E6D3DF3D6994D0ABA4701211C09B729BA9786618A5200C52FBD862FC09C112"
+    },
+    {
+      "env": "XYO_SOURCE_ICE_MELT_FLUID_BRIDGE",
+      "relative": "qa\\visual-source-leaf-audit\\source-ice-melt-fluid-bridge.tsv",
+      "sha256": "B45CC10A9A75AE209AEB8CDFBF67E02C427809A4FA31B51917692270E4145CD5"
+    },
+    {
+      "env": "XYO_DRY_MEAL_DROP_SOURCE_FILE",
+      "relative": "qa\\visual-source-leaf-audit\\source-dry-vegetation-meal-drop.tsv",
+      "sha256": "B2444333DA93B131219BCE66A079FF07AD7E292D16213ED913C1C6938952FBE9"
+    },
+    {
+      "env": "XYO_DRY_ROOF_MEAL_SOURCE_FILE",
+      "relative": "qa\\visual-source-leaf-audit\\source-dry-grass-roof-meal.tsv",
+      "sha256": "CD55E3C0A0D8026BD3BE970F2B057CF8FB90C879EC089FDBA2CD32F6B7ADA0CD"
+    },
+    {
+      "env": "XYO_SOURCE_DRY_PLANT_WASHED_LOOT",
+      "relative": "qa\\visual-source-leaf-audit\\source-dry-plant-washed-loot.tsv",
+      "sha256": "8709DD136781F931221B11B3DF861A0F70581D2D2DE6A93B78AED1E7868AB661"
+    },
+    {
+      "env": "XYO_SOURCE_DRY_PLANT_FLUID_WASH",
+      "relative": "qa\\visual-source-leaf-audit\\source-dry-plant-fluid-wash.tsv",
+      "sha256": "77B3716709F13D493DCDA3F2A04F8348724B1413B213FD185F81132E591D8A92"
+    },
+    {
+      "env": "XYO_SOURCE_DRY_PLANT_MANUAL_BUCKET",
+      "relative": "qa\\visual-source-leaf-audit\\source-dry-plant-manual-bucket.tsv",
+      "sha256": "BDE366B92B673BB6AD7AE743416CD288CCD98BE5590CC9AA71B2A705A6F46752"
+    },
+    {
+      "env": "XYO_ACACIA_LEAF_COLOR_REFERENCE",
+      "relative": "qa\\visual-source-leaf-audit\\source-acacia-leaf-colors.tsv",
+      "sha256": "03C2266FBC4236A7DCA61C2DDCED72E355D0F0DB6130409A9B9D423C9FB8B043"
+    },
+    {
+      "env": "XYO_LEAF_MIP_REFERENCE",
+      "relative": "qa\\visual-source-leaf-audit\\source-leaf-mipmap-oracle-seven-species.tsv",
+      "sha256": "CDA9A083F0AA6F2208762A26158F1FF266268D7B85ACF805826A8BA9758D32E7"
+    },
+    {
+      "env": "XYO_GROUND_SHADOW_SUPPORT_REFERENCE",
+      "relative": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\source-ground-shadow-support-1109.tsv",
+      "sha256": "A1A744B34D48882EF6E69423733DAA18E7D5D5CDC7F4BA814C7177875A39EE56"
+    },
+    {
+      "env": "XYO_SOURCE_ACACIA_SAPLING_FLUID_WASH",
+      "relative": "qa\\visual-source-leaf-audit\\source-acacia-sapling-fluid-wash.tsv",
+      "sha256": "AB03653719ED2D8F746F4159C9093B90C71D3F1F25158EE2D7810A11795570BC"
+    },
+    {
+      "env": "XYO_SOURCE_ACACIA_SAPLING_MANUAL_BUCKET",
+      "relative": "qa\\visual-source-leaf-audit\\source-acacia-sapling-manual-bucket.tsv",
+      "sha256": "E63FB746BE3BF70F7252119E571B77967918D7F10CC5A014717F028E32F5DF67"
+    },
+    {
+      "env": "XYO_SOURCE_JUNGLE_COCOA_FLUID_WASH",
+      "relative": "qa\\visual-source-leaf-audit\\source-jungle-cocoa-fluid-wash.tsv",
+      "sha256": "BE9926414927D6F6A7F8A228B22686DC5FD23214A6FF79F1F462200548EEFDDC"
+    },
+    {
+      "env": "XYO_SOURCE_JUNGLE_COCOA_MANUAL_BUCKET",
+      "relative": "qa\\visual-source-leaf-audit\\source-jungle-cocoa-manual-bucket.tsv",
+      "sha256": "38AC87C12B101B4538ECF1C48321C89EE614E827C81C1B7F19E8A8898446518D"
+    },
+    {
+      "env": "XYO_JUNGLE_LEAF_COLOR_REFERENCE",
+      "relative": "qa\\visual-source-leaf-audit\\source-jungle-leaf-colors.tsv",
+      "sha256": "341533795ECD4D2E74708C4DB3DC40B0E335CBB3B193358B9F6068D99B32C3E9"
+    },
+    {
+      "env": "XYO_JUNGLE_COCOA_VISUAL_REFERENCE",
+      "relative": "qa\\visual-source-leaf-audit\\source-jungle-cocoa-visual.tsv",
+      "sha256": "36EFA085D307006D09C253B09CC7308175F2AE6E0FEE1005EB1799D2DFF8935D"
+    },
+    {
+      "env": "XYO_LEAF_MIP_REFERENCE_HISTORICAL",
+      "relative": "qa\\visual-source-leaf-audit\\source-leaf-mipmap-oracle-six-species.tsv",
+      "sha256": "A4E15D63766E09908B25D88B8EC9958C545CC9A4C61A197AA2ABB9D502530CF9"
+    },
+    {
+      "env": "XYO_GROUND_SHADOW_SUPPORT_REFERENCE_HISTORICAL",
+      "relative": "qa\\milestone-502dev-acacia-runtime-prestage\\source-ground-shadow-support-1055.tsv",
+      "sha256": "E66A9269060A094E2DE543060463DF2F1C785CC7A8F94AD78E65DF02F9582A67"
+    },
+    {
+      "env": "XYO_SOURCE_JUNGLE_UNION_COMPATIBILITY",
+      "relative": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\source-profiles\\jungle-1109-exact-profile-compatibility.json",
+      "sha256": "0F1B7F5B670033F467A24DBC9C3EB6D0AE1BF7D6C77A5B77F781F2365C5BA361"
+    },
+    {
+      "env": "XYO_JUNGLE_MEAL_ACTUAL_ORIGIN_REFERENCE",
+      "relative": "qa\\milestone-521dev-grouped-jungle-direct-rebase-prestage\\jungle-mega-actual-origin-source\\source-jungle-meal-two-origins.tsv",
+      "sha256": "14C67C467965F43EFF2C3ACDAFCCD4C980B321A66897BCE55F47FE6F12AAB925"
+    }
+  ]
+}

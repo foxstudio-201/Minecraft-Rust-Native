@@ -1,0 +1,41 @@
+from pathlib import Path
+import hashlib,json
+q=Path(r'D:\dev\26.4.1 Rust\qa\milestone-520dev-grouped-acacia-rebase-prestage');s=q/'native-run'/'src'
+proof=[]
+def edit(name, changes):
+ p=s/name;b=p.read_bytes();x=b
+ for old,new in changes:
+  a,z=old.encode(),new.encode()
+  assert x.count(a)==1,(name,old,x.count(a))
+  x=x.replace(a,z)
+ p.write_bytes(x);proof.append(dict(file=name,before=hashlib.sha256(b).hexdigest().upper(),after=hashlib.sha256(x).hexdigest().upper(),edits=len(changes)))
+edit('fluid_runtime.rs',[
+('const SHA:&str="D41AD17DDD7C2677ACF42F28FF8508D180797FF71060B2704532D0E5C586B747";','const LEGACY_1022_SHA:&str="D41AD17DDD7C2677ACF42F28FF8508D180797FF71060B2704532D0E5C586B747";\nconst SHA:&str="F1E3451358687E24D6236854D3DECD62A392614A0B218E36BB0F6BAF69F689DA";'),
+('assert!(matches!(expected_states,1011|1019|1022));','assert!(matches!(expected_states,1011|1019|1022|1055));'),
+('let dry=[2365,2368,2369].contains(&raw);assert_eq!(flag(2),!ice&&!dry);assert!(!ice||expected_states>=1019);assert!(!dry||expected_states==1022);','let dry=[2365,2368,2369].contains(&raw);let acacia=matches!(raw,38|39|151..=153|379..=406);assert_eq!(flag(2),!ice&&!dry&&!acacia);assert!(!ice||expected_states>=1019);assert!(!dry||expected_states>=1022);assert!(!acacia||expected_states==1055);'),
+('assert!(data.raw[raw].replace(prof).is_none());states+=1;','if matches!(raw,38|39){assert!(!prof.solid&&!prof.dynamic&&prof.may_hold&&!prof.container&&prof.washed&&prof.liquid.is_none()&&prof.shape==0);assert_eq!(prof.holds,(1u64<<33)-1);}if matches!(raw,151..=153){assert!(prof.solid&&!prof.dynamic&&!prof.may_hold&&!prof.container&&!prof.washed&&prof.liquid.is_none()&&prof.shape==1);}if matches!(raw,379..=406){assert!(prof.solid&&!prof.dynamic&&prof.may_hold&&prof.container&&!prof.washed&&prof.shape==1);assert_eq!(prof.holds,1<<1);assert_eq!(prof.liquid,(raw%2==1).then_some(Liquid{kind:FluidKind::Water,level:0}));}assert!(data.raw[raw].replace(prof).is_none());states+=1;'),
+('if expected_states==1022{1019}else{1011}','match expected_states{1055=>1022,1022=>1019,_=>1011}'),
+('assert_eq!(data.raw[raw].is_some(),expected_states==1022);}if verify','assert_eq!(data.raw[raw].is_some(),expected_states>=1022);}for raw in [38,39,151,152,153].into_iter().chain(379..=406){assert_eq!(data.raw[raw].is_some(),expected_states==1055);}if verify'),
+('ProfileSet::parse(std::str::from_utf8(&raw).unwrap(),false,1022)','ProfileSet::parse(std::str::from_utf8(&raw).unwrap(),false,1055)'),
+('assert_eq!(source.lines().filter(|l|dry(l)).count(),3);assert_eq!(source.lines().filter(|l|!dry(l)&&!l.starts_with("END\\t")).collect::<Vec<_>>(),previous.lines().filter(|l|!l.starts_with("END\\t")).collect::<Vec<_>>());let data=ProfileSet::parse(source,true,1022);',
+ 'let old1022=std::fs::read(std::env::var("XYO_SOURCE_FLUID_RUNTIME_PROFILE_1022").expect("Exact original1022 profile required")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&old1022)),LEGACY_1022_SHA);let prior1022=std::str::from_utf8(&old1022).unwrap();assert_eq!(prior1022.lines().filter(|l|dry(l)).count(),3);assert_eq!(prior1022.lines().filter(|l|!dry(l)&&!l.starts_with("END\\t")).collect::<Vec<_>>(),previous.lines().filter(|l|!l.starts_with("END\\t")).collect::<Vec<_>>());let _prior1022=ProfileSet::parse(prior1022,true,1022);let acacia=|l:&str|l.starts_with("B\\t")&&l.split(\'\\t\').nth(1).and_then(|v|v.parse::<u32>().ok()).is_some_and(|raw|matches!(raw,38|39|151..=153|379..=406));assert_eq!(source.lines().filter(|l|acacia(l)).count(),33);assert_eq!(source.lines().filter(|l|!acacia(l)&&!l.starts_with("END\\t")).collect::<Vec<_>>(),prior1022.lines().filter(|l|!l.starts_with("END\\t")).collect::<Vec<_>>());let b_rows=source.lines().filter(|l|l.starts_with("B\\t")).map(|l|{let v=l.split(\'\\t\').collect::<Vec<_>>();(v[1].parse::<u32>().unwrap(),v)}).collect::<std::collections::BTreeMap<_,_>>();for raw in 379..=406{assert_eq!(&b_rows[&raw][4..],&b_rows[&(raw-112)][4..]);}let data=ProfileSet::parse(source,true,1055);'),
+('println!("source_fluid_runtime1022_historical1019_and1011_exact_new3_dry_vegetation_empty_shape_washed=true");let boundary','println!("source_fluid_runtime1022_historical1019_and1011_exact_new3_dry_vegetation_empty_shape_washed=true");println!("source_fluid_runtime1055_historical1022_exact_new33_acacia_leaf28_oak_peer_and_sapling_wash_exact=true");let boundary'),
+])
+edit('manual_bucket.rs',[
+('const SHA:&str="F233BCD6B4B7843070CD6CB420763694B11FAFA207E73ABA2A9A130F7F23020A";','const LEGACY_1022_SHA:&str="F233BCD6B4B7843070CD6CB420763694B11FAFA207E73ABA2A9A130F7F23020A";\n const SHA:&str="7996E9540CB5DBE125A64BC137EFF81AE82E0488F5A9E6B7FA1EBD685C7F0098";'),
+('assert_eq!(v[1],"1022");end=true;','assert_eq!(v[1],"1055");end=true;'),
+('assert!(end);assert_eq!(count,1022);','assert!(end);assert_eq!(count,1055);'),
+('for raw in [2365,2368,2369]{let e=table[raw].unwrap();assert!(!e.air&&e.replace==[true,true]&&!e.container&&!e.fill[0]&&!e.fill[1]&&!e.pickup&&!e.source&&!e.liquid);}table','for raw in [2365,2368,2369,38,39]{let e=table[raw].unwrap();assert!(!e.air&&e.replace==[true,true]&&!e.container&&!e.fill[0]&&!e.fill[1]&&!e.pickup&&!e.source&&!e.liquid);}for raw in 151..=153{let e=table[raw].unwrap();assert!(!e.air&&!e.replace[0]&&!e.replace[1]&&!e.container&&!e.fill[0]&&!e.fill[1]&&!e.pickup&&!e.source&&!e.liquid);}for raw in 379..=406{let e=table[raw].unwrap();assert!(!e.air&&!e.replace[0]&&!e.replace[1]&&e.container&&e.fill[0]&&!e.fill[1]&&e.pickup&&e.source==(raw%2==1)&&!e.liquid);}table'),
+('assert_eq!(t.iter().flatten().count(),1022);','assert_eq!(t.iter().flatten().count(),1055);'),
+('assert_eq!(new.lines().filter(|l|dry(l)).count(),3);assert_eq!(new.lines().filter(|l|!dry(l)&&!l.starts_with("END\\t")).collect::<Vec<_>>(),previous.lines().filter(|l|!l.starts_with("END\\t")).collect::<Vec<_>>());let pure',
+ 'let old1022=std::fs::read(std::env::var("XYO_SOURCE_MANUAL_BUCKET_PROFILE_1022").expect("Exact original1022 bucket source required")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&old1022)),LEGACY_1022_SHA);let prior1022=std::str::from_utf8(&old1022).unwrap();assert_eq!(prior1022.lines().filter(|l|dry(l)).count(),3);assert_eq!(prior1022.lines().filter(|l|!dry(l)&&!l.starts_with("END\\t")).collect::<Vec<_>>(),previous.lines().filter(|l|!l.starts_with("END\\t")).collect::<Vec<_>>());let acacia=|l:&str|l.starts_with("B\\t")&&l.split(\'\\t\').nth(1).and_then(|v|v.parse::<u32>().ok()).is_some_and(|raw|matches!(raw,38|39|151..=153|379..=406));assert_eq!(new.lines().filter(|l|acacia(l)).count(),33);assert_eq!(new.lines().filter(|l|!acacia(l)&&!l.starts_with("END\\t")).collect::<Vec<_>>(),prior1022.lines().filter(|l|!l.starts_with("END\\t")).collect::<Vec<_>>());let b_rows=new.lines().filter(|l|l.starts_with("B\\t")).map(|l|{let v=l.split(\'\\t\').collect::<Vec<_>>();(v[1].parse::<u32>().unwrap(),v)}).collect::<std::collections::BTreeMap<_,_>>();for raw in 379..=406{assert_eq!(&b_rows[&raw][2..11],&b_rows[&(raw-112)][2..11]);}let pure'),
+('println!("source_manual_bucket_eligibility_profiles=1022 exact_historical1019_and1011_new3_dry_vegetation_replaceable=true");}','println!("source_manual_bucket_eligibility_profiles=1022 exact_historical1019_and1011_new3_dry_vegetation_replaceable=true");println!("source_manual_bucket_eligibility_profiles=1055 exact_historical1022_new33_acacia_leaf28_oak_peer=true");}'),
+])
+edit('lightblocks.rs',[
+('actual_production_installed_manual_bucket_profiles=1022 exact_source_hash=true','actual_production_installed_manual_bucket_profiles=1055 exact_source_hash=true'),
+('crate::manual_bucket::installed_profile_count(),1022','crate::manual_bucket::installed_profile_count(),1055'),
+('actual_production_installed_fluid_runtime_profiles=1022 shapes98','actual_production_installed_fluid_runtime_profiles=1055 shapes98'),
+('crate::fluid_runtime::installed_profile_counts(),(1022,98','crate::fluid_runtime::installed_profile_counts(),(1055,98'),
+])
+(q/'acacia-fluid-profile-edits.json').write_text(json.dumps(proof,indent=2)+'\n')
+print(proof)

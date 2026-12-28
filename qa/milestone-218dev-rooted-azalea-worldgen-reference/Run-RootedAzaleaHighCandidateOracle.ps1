@@ -1,0 +1,2 @@
+$ErrorActionPreference='Stop';Set-Location $PSScriptRoot;$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';& "$j\javac.exe" '@candidate-high-compile.args' *> candidate-high-compile.log;if($LASTEXITCODE){$LASTEXITCODE|Set-Content candidate-high-exit.txt;exit 1};& "$j\java.exe" '@candidate-high-run.args' *> candidate-high-run.log;$LASTEXITCODE|Set-Content candidate-high-exit.txt;exit $LASTEXITCODE
+

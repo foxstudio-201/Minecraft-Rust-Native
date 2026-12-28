@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;Set-Location "$q\native-run";$env:CARGO_TARGET_DIR='D:\dev\26.4.1 Rust\target\inventory-portrait-source-foundation-debug';cargo check --offline --tests -j1 *> "$q\private-portrait-foundation-typecheck.log";$LASTEXITCODE|Set-Content "$q\private-portrait-foundation-typecheck-exit.txt";exit $LASTEXITCODE

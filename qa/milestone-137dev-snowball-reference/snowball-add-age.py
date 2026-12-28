@@ -1,0 +1,10 @@
+from pathlib import Path
+p=Path('src/snowball.rs');s=p.read_text()
+s=s.replace('pub removed:bool}','pub removed:bool,pub age:u32}')
+s=s.replace('self.in_water=water(self.pos);','self.in_water=water(self.pos);self.age=self.age.saturating_add(1);')
+s=s.replace('in_water:false,removed:false}','in_water:false,removed:false,age:0}')
+s=s.replace('in_water:wet,removed};','in_water:wet,removed,age:0};')
+s=s.replace('format!("snowball {} {} {} {} {} {} {}",self.pos[0],self.pos[1],self.pos[2],self.velocity[0],self.velocity[1],self.velocity[2],self.in_water)','format!("snowball {} {} {} {} {} {} {} {}",self.pos[0],self.pos[1],self.pos[2],self.velocity[0],self.velocity[1],self.velocity[2],self.in_water,self.age)')
+s=s.replace('f.len()!=8','f.len()!=9')
+s=s.replace('in_water:f[7].parse().ok()?,removed:false})','in_water:f[7].parse().ok()?,removed:false,age:f[8].parse().ok()?})')
+p.write_text(s)

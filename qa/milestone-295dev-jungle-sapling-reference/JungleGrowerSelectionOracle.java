@@ -1,0 +1,5 @@
+import net.minecraft.SharedConstants;import net.minecraft.server.Bootstrap;import net.minecraft.world.level.block.grower.TreeGrower;import net.minecraft.world.level.levelgen.LegacyRandomSource;import net.minecraft.util.RandomSource;import net.minecraft.resources.ResourceKey;import java.io.PrintWriter;
+public class JungleGrowerSelectionOracle{
+ public static void main(String[]a)throws Exception{SharedConstants.tryDetectVersion();Bootstrap.bootStrap();var mega=TreeGrower.class.getDeclaredMethod("getConfiguredMegaFeature",RandomSource.class);mega.setAccessible(true);var normal=TreeGrower.class.getDeclaredMethod("getConfiguredFeature",RandomSource.class,boolean.class);normal.setAccessible(true);try(var out=new PrintWriter(a[0])){for(int seed=-1024;seed<1024;seed++)for(boolean flowers:new boolean[]{false,true}){var r=new LegacyRandomSource(seed);var m=(ResourceKey<?>)mega.invoke(TreeGrower.JUNGLE,r);var n=(ResourceKey<?>)normal.invoke(TreeGrower.JUNGLE,r,flowers);out.printf("%d\t%b\t%s\t%s\t%d%n",seed,flowers,m.identifier(),n.identifier(),r.nextLong());}}System.exit(0);}
+}
+

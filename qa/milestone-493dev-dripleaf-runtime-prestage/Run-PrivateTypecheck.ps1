@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';$q=$PSScriptRoot;$r='D:\dev\26.4.1 Rust';Set-Location "$q\native-run";$env:CARGO_TARGET_DIR="$r\target\dripleaf-power-prestage-typecheck";cargo check --offline --tests -j1 *> "$q/private-typecheck.log";$c=$LASTEXITCODE;$c|Set-Content "$q/private-typecheck-exit.txt";exit $c

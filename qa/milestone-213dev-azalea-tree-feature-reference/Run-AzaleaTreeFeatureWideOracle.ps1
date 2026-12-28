@@ -1,0 +1,2 @@
+$ErrorActionPreference='Stop';Set-Location $PSScriptRoot;$j='C:\Users\user\AppData\Local\XyoLauncher\shared\runtime\java-runtime-epsilon\25.0.5.1-1\bin';& "$j\javac.exe" '@compile.args' *> source-wide-compile.log;if($LASTEXITCODE){$LASTEXITCODE|Set-Content source-wide-exit.txt;exit 1};& "$j\java.exe" '@run-wide.args' *> source-wide-run.log;$LASTEXITCODE|Set-Content source-wide-exit.txt;exit $LASTEXITCODE
+

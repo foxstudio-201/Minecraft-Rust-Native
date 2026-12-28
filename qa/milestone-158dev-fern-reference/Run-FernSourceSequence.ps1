@@ -1,0 +1,1 @@
+$ErrorActionPreference='Stop';Set-Location 'D:\dev\26.4.1 Rust';$q='qa\milestone-158dev-fern-reference';foreach($n in 'Run-LargeFernLifecycleOracle','Run-ProfileOracles','Run-IceProfile'){& pwsh -NoProfile -File "$q\$n.ps1";if($LASTEXITCODE){throw "$n failed"}};'PASS'|Set-Content "$q\fern-source-all-exit.txt"
