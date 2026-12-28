@@ -293,7 +293,7 @@ impl Reference {
         }
         self.read_base_resource(name)
     }
-    fn read_base_resource(&mut self,name:&str)->Result<Vec<u8>>{
+    fn read_base_resource(&mut self, name: &str) -> Result<Vec<u8>> {
         // The indexed external assets layer in 26.4.1 supersedes in-JAR placeholders
         // such as the 1x1 title panoramas. Resource-pack override above remains first.
         if let Some(key) = name.strip_prefix("assets/") {
@@ -322,14 +322,69 @@ impl Reference {
     // priority/overlay stacks (global Java resource-pack regex filters are separate).
     /// Original sound definitions are a resource stack, not a single
     /// highest-priority JSON: later packs may append or replace an event.
-    pub(crate) fn source_sound_definition_layers(&mut self)->Result<Vec<Vec<u8>>>{let name="assets/minecraft/sounds.json";let mut out=vec![self.read_base_resource(name)?];for(src,p)in self.packs.iter_mut(){let mut selected=None;for dir in p.overlays.iter().rev(){let key=format!("{dir}/{name}");if p.names.contains(&key){if let Some(b)=src.read(&key)?{selected=Some(b);break}}}if selected.is_none()&&p.names.contains(name){selected=src.read(name)?;}if let Some(b)=selected{out.push(b);}}Ok(out)}
-    pub(crate) fn selected_texture_pair(&mut self,name:&str)->Result<(Vec<u8>,Option<Vec<u8>>)> {
-        if !name.starts_with("assets/")||!safe(name){return Err("Unsafe source texture resource".into())}let metadata_name=format!("{name}.mcmeta");let mut metadata=None;
-        for (src,p) in self.packs.iter_mut().rev(){
-            let find=|src:&mut Source,key:&str|->Result<Option<Vec<u8>>>{for d in p.overlays.iter().rev(){let k=format!("{d}/{key}");if p.names.contains(&k){if let Some(b)=src.read(&k)?{return Ok(Some(b));}}}if p.names.contains(key){return src.read(key)}Ok(None)};
-            if metadata.is_none(){metadata=find(src,&metadata_name)?;}if let Some(image)=find(src,name)?{return Ok((image,metadata));}
+    pub(crate) fn source_sound_definition_layers(&mut self) -> Result<Vec<Vec<u8>>> {
+        let name = "assets/minecraft/sounds.json";
+        let mut out = vec![self.read_base_resource(name)?];
+        for (src, p) in self.packs.iter_mut() {
+            let mut selected = None;
+            for dir in p.overlays.iter().rev() {
+                let key = format!("{dir}/{name}");
+                if p.names.contains(&key) {
+                    if let Some(b) = src.read(&key)? {
+                        selected = Some(b);
+                        break;
+                    }
+                }
+            }
+            if selected.is_none() && p.names.contains(name) {
+                selected = src.read(name)?;
+            }
+            if let Some(b) = selected {
+                out.push(b);
+            }
         }
-        let image=self.read_base_resource(name)?;if metadata.is_none(){metadata=match self.read_base_resource(&metadata_name){Ok(b)=>Some(b),Err(e)if e.starts_with("Missing resource:")=>None,Err(e)=>return Err(e)};}Ok((image,metadata))
+        Ok(out)
+    }
+    pub(crate) fn selected_texture_pair(
+        &mut self,
+        name: &str,
+    ) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
+        if !name.starts_with("assets/") || !safe(name) {
+            return Err("Unsafe source texture resource".into());
+        }
+        let metadata_name = format!("{name}.mcmeta");
+        let mut metadata = None;
+        for (src, p) in self.packs.iter_mut().rev() {
+            let find = |src: &mut Source, key: &str| -> Result<Option<Vec<u8>>> {
+                for d in p.overlays.iter().rev() {
+                    let k = format!("{d}/{key}");
+                    if p.names.contains(&k) {
+                        if let Some(b) = src.read(&k)? {
+                            return Ok(Some(b));
+                        }
+                    }
+                }
+                if p.names.contains(key) {
+                    return src.read(key);
+                }
+                Ok(None)
+            };
+            if metadata.is_none() {
+                metadata = find(src, &metadata_name)?;
+            }
+            if let Some(image) = find(src, name)? {
+                return Ok((image, metadata));
+            }
+        }
+        let image = self.read_base_resource(name)?;
+        if metadata.is_none() {
+            metadata = match self.read_base_resource(&metadata_name) {
+                Ok(b) => Some(b),
+                Err(e) if e.starts_with("Missing resource:") => None,
+                Err(e) => return Err(e),
+            };
+        }
+        Ok((image, metadata))
     }
     pub(crate) fn json(&mut self, name: &str) -> Result<Value> {
         json(&self.read(name)?)
@@ -1078,7 +1133,16 @@ fn build_model_examples(
         "spruce_sapling",
         props(&[("stage", "0")]),
     ));
-    cases.push(("acacia_sapling".into(),"acacia_sapling",props(&[("stage","0")])));
+    cases.push((
+        "acacia_sapling".into(),
+        "acacia_sapling",
+        props(&[("stage", "0")]),
+    ));
+    cases.push((
+        "jungle_sapling".into(),
+        "jungle_sapling",
+        props(&[("stage", "0")]),
+    ));
     cases.push(("poppy".into(), "poppy", BTreeMap::new()));
     for n in ["lilac", "rose_bush", "peony"] {
         for h in ["upper", "lower"] {
@@ -1479,17 +1543,26 @@ pub(crate) fn validated_cube(mesh: &[ModelQuad]) -> Result<()> {
 }
 /// Original authored variants used by the actual world atlas loader. These
 /// partial plant meshes must never pass through the six-face cube validator.
-fn dripleaf_source_variant(b:NativeId)->Option<(&'static str,u16,usize,usize)>{
-    let angle=|f:u8|[0,180,270,90][f as usize];
-    if let Some(d)=crate::big_dripleaf::Big::decode(b){
-        let (model,faces,culls)=match d.tilt{
-            None=>("big_dripleaf_stem",4,0),
-            Some(crate::big_dripleaf::Tilt::None|crate::big_dripleaf::Tilt::Unstable)=>("big_dripleaf",12,3),
-            Some(crate::big_dripleaf::Tilt::Partial)=>("big_dripleaf_partial_tilt",12,2),
-            Some(crate::big_dripleaf::Tilt::Full)=>("big_dripleaf_full_tilt",12,2),
-        };return Some((model,angle(d.facing),faces,culls))
+fn dripleaf_source_variant(b: NativeId) -> Option<(&'static str, u16, usize, usize)> {
+    let angle = |f: u8| [0, 180, 270, 90][f as usize];
+    if let Some(d) = crate::big_dripleaf::Big::decode(b) {
+        let (model, faces, culls) = match d.tilt {
+            None => ("big_dripleaf_stem", 4, 0),
+            Some(crate::big_dripleaf::Tilt::None | crate::big_dripleaf::Tilt::Unstable) => {
+                ("big_dripleaf", 12, 3)
+            }
+            Some(crate::big_dripleaf::Tilt::Partial) => ("big_dripleaf_partial_tilt", 12, 2),
+            Some(crate::big_dripleaf::Tilt::Full) => ("big_dripleaf_full_tilt", 12, 2),
+        };
+        return Some((model, angle(d.facing), faces, culls));
     }
-    crate::small_dripleaf::Small::decode(b).map(|d|if d.upper{("small_dripleaf_top",angle(d.facing),22,0)}else{("small_dripleaf_bottom",angle(d.facing),4,0)})
+    crate::small_dripleaf::Small::decode(b).map(|d| {
+        if d.upper {
+            ("small_dripleaf_top", angle(d.facing), 22, 0)
+        } else {
+            ("small_dripleaf_bottom", angle(d.facing), 4, 0)
+        }
+    })
 }
 fn source_cube(
     r: &mut Reference,
@@ -1523,7 +1596,16 @@ fn source_cube(
     if list.is_empty() {
         return Err("Empty cube weighted variants".into());
     }
-    if name=="rooted_dirt"{let turns=list.iter().map(|v|v["y"].as_i64().unwrap_or(0)).collect::<Vec<_>>();if turns!=[0,90,180,270]||list.iter().any(|v|v["weight"].as_u64().unwrap_or(1)!=1){return Err("Original rooted dirt four equal weighted Y rotations mismatch".into())}}
+    if name == "rooted_dirt" {
+        let turns = list
+            .iter()
+            .map(|v| v["y"].as_i64().unwrap_or(0))
+            .collect::<Vec<_>>();
+        if turns != [0, 90, 180, 270] || list.iter().any(|v| v["weight"].as_u64().unwrap_or(1) != 1)
+        {
+            return Err("Original rooted dirt four equal weighted Y rotations mismatch".into());
+        }
+    }
     let mut out = Vec::new();
     for v in list {
         let w = v["weight"].as_u64().unwrap_or(1);
@@ -1532,41 +1614,90 @@ fn source_cube(
         }
         let mesh = bake_variant(r, v, tiles, grass)?;
         if name == "cactus" {
-            if v["model"].as_str()!=Some("minecraft:block/cactus")||v["x"].as_u64().unwrap_or(0)!=0||
-                v["y"].as_u64().unwrap_or(0)!=0||v["uvlock"].as_bool().unwrap_or(false)||w!=1||
-                mesh.len()!=6||mesh.iter().filter(|q|q.cull_face.is_some()).count()!=2||
-                mesh.iter().any(|q|q.tint_index.is_some()||q.cull_face.is_some_and(|f|f!=2&&f!=3)){
-                return Err("Original cactus full caps and inset four side planes mismatch".into())
+            if v["model"].as_str() != Some("minecraft:block/cactus")
+                || v["x"].as_u64().unwrap_or(0) != 0
+                || v["y"].as_u64().unwrap_or(0) != 0
+                || v["uvlock"].as_bool().unwrap_or(false)
+                || w != 1
+                || mesh.len() != 6
+                || mesh.iter().filter(|q| q.cull_face.is_some()).count() != 2
+                || mesh.iter().any(|q| {
+                    q.tint_index.is_some() || q.cull_face.is_some_and(|f| f != 2 && f != 3)
+                })
+            {
+                return Err("Original cactus full caps and inset four side planes mismatch".into());
             }
         } else if name == "cactus_flower" {
-            if v["model"].as_str()!=Some("minecraft:block/cactus_flower")||v["x"].as_u64().unwrap_or(0)!=0||
-                v["y"].as_u64().unwrap_or(0)!=0||v["uvlock"].as_bool().unwrap_or(false)||w!=1||
-                mesh.len()!=4||mesh.iter().any(|q|q.cull_face.is_some()||q.tint_index.is_some()||q.ambient_occlusion){
-                return Err("Original cactus flower untinted four-cross model mismatch".into())
+            if v["model"].as_str() != Some("minecraft:block/cactus_flower")
+                || v["x"].as_u64().unwrap_or(0) != 0
+                || v["y"].as_u64().unwrap_or(0) != 0
+                || v["uvlock"].as_bool().unwrap_or(false)
+                || w != 1
+                || mesh.len() != 4
+                || mesh
+                    .iter()
+                    .any(|q| q.cull_face.is_some() || q.tint_index.is_some() || q.ambient_occlusion)
+            {
+                return Err("Original cactus flower untinted four-cross model mismatch".into());
             }
         } else if crate::dry_vegetation::is(b) {
             // Original all three blockstates resolve one untinted cross (four authored
             // faces, upward shade, no cullface or ambient occlusion), not a full cube.
-            let authored=format!("minecraft:block/{name}");
-            if !matches!(name,"dead_bush"|"short_dry_grass"|"tall_dry_grass")||
-                v["model"].as_str()!=Some(authored.as_str())||v["x"].as_u64().unwrap_or(0)!=0||
-                v["y"].as_u64().unwrap_or(0)!=0||v["uvlock"].as_bool().unwrap_or(false)||w!=1||
-                mesh.len()!=4||mesh.iter().any(|q|q.cull_face.is_some()||q.tint_index.is_some()||q.ambient_occlusion){
-                return Err(format!("Original dry vegetation authored untinted four-cross model mismatch {name}"))
+            let authored = format!("minecraft:block/{name}");
+            if !matches!(name, "dead_bush" | "short_dry_grass" | "tall_dry_grass")
+                || v["model"].as_str() != Some(authored.as_str())
+                || v["x"].as_u64().unwrap_or(0) != 0
+                || v["y"].as_u64().unwrap_or(0) != 0
+                || v["uvlock"].as_bool().unwrap_or(false)
+                || w != 1
+                || mesh.len() != 4
+                || mesh
+                    .iter()
+                    .any(|q| q.cull_face.is_some() || q.tint_index.is_some() || q.ambient_occlusion)
+            {
+                return Err(format!(
+                    "Original dry vegetation authored untinted four-cross model mismatch {name}"
+                ));
             }
-        } else if let Some((model,angle,faces,culls))=dripleaf_source_variant(b){
-            let authored=format!("minecraft:block/{model}");
-            if v["model"].as_str()!=Some(authored.as_str())||v["y"].as_u64().unwrap_or(0)!=angle as u64||
-                v["x"].as_u64().unwrap_or(0)!=0||v["uvlock"].as_bool().unwrap_or(false)||w!=1||
-                mesh.len()!=faces||mesh.iter().filter(|q|q.cull_face.is_some()).count()!=culls||
-                mesh.iter().any(|q|q.tint_index.is_some()){
-                return Err(format!("Original dripleaf authored partial geometry mismatch {name} {model} {angle}"))
+        } else if let Some(cocoa) = crate::cocoa::Cocoa::decode(b) {
+            // The original pod has six body faces plus two authored stalk faces.
+            let authored=format!("minecraft:block/cocoa_stage{}",cocoa.age);
+            let angle=match cocoa.facing {crate::cocoa::Dir::South=>0,crate::cocoa::Dir::West=>90,crate::cocoa::Dir::North=>180,crate::cocoa::Dir::East=>270,_=>unreachable!()};
+            if name!="cocoa" || v["model"].as_str()!=Some(authored.as_str())
+                || v["x"].as_u64().unwrap_or(0)!=0 || v["y"].as_u64().unwrap_or(0)!=angle
+                || v["uvlock"].as_bool().unwrap_or(false) || w!=1 || mesh.len()!=8
+                || mesh.iter().any(|q|q.cull_face.is_some()||q.tint_index.is_some()||q.ambient_occlusion) {
+                return Err(format!("Original cocoa authored six body and two stalk faces mismatch {authored} {angle}"));
+            }
+        } else if let Some((model, angle, faces, culls)) = dripleaf_source_variant(b) {
+            let authored = format!("minecraft:block/{model}");
+            if v["model"].as_str() != Some(authored.as_str())
+                || v["y"].as_u64().unwrap_or(0) != angle as u64
+                || v["x"].as_u64().unwrap_or(0) != 0
+                || v["uvlock"].as_bool().unwrap_or(false)
+                || w != 1
+                || mesh.len() != faces
+                || mesh.iter().filter(|q| q.cull_face.is_some()).count() != culls
+                || mesh.iter().any(|q| q.tint_index.is_some())
+            {
+                return Err(format!(
+                    "Original dripleaf authored partial geometry mismatch {name} {model} {angle}"
+                ));
             }
         } else if name == "sugar_cane" {
-            if v["model"].as_str()!=Some("minecraft:block/sugar_cane")||v["y"].as_u64().unwrap_or(0)!=0||
-                v["x"].as_u64().unwrap_or(0)!=0||v["uvlock"].as_bool().unwrap_or(false)||w!=1||
-                mesh.len()!=4||mesh.iter().any(|q|q.tint_index!=Some(0)||q.cull_face.is_some()||q.ambient_occlusion){
-                return Err("Original sugar cane tinted nonculling four-cross geometry mismatch".into())
+            if v["model"].as_str() != Some("minecraft:block/sugar_cane")
+                || v["y"].as_u64().unwrap_or(0) != 0
+                || v["x"].as_u64().unwrap_or(0) != 0
+                || v["uvlock"].as_bool().unwrap_or(false)
+                || w != 1
+                || mesh.len() != 4
+                || mesh.iter().any(|q| {
+                    q.tint_index != Some(0) || q.cull_face.is_some() || q.ambient_occlusion
+                })
+            {
+                return Err(
+                    "Original sugar cane tinted nonculling four-cross geometry mismatch".into(),
+                );
             }
         } else if name == "powder_snow" {
             // Source model has six thin two-sided walls, not one opaque full cube.
@@ -1576,7 +1707,13 @@ fn source_cube(
                 return Err("Unexpected powder snow source shell".into());
             }
         } else if name == "hanging_roots" {
-            if mesh.len()!=4||mesh.iter().any(|q|q.cull_face.is_some()||q.tint_index.is_some()||q.ambient_occlusion){return Err("Original hanging roots crossed four-quad model mismatch".into())}
+            if mesh.len() != 4
+                || mesh
+                    .iter()
+                    .any(|q| q.cull_face.is_some() || q.tint_index.is_some() || q.ambient_occlusion)
+            {
+                return Err("Original hanging roots crossed four-quad model mismatch".into());
+            }
         } else if name == "spore_blossom" {
             if mesh.len() != 10 || mesh.iter().any(|q| q.cull_face.is_some()) {
                 return Err("Original spore blossom 10-quad nonculling model geometry".into());
@@ -1604,7 +1741,9 @@ fn source_cube(
     Ok(out)
 }
 pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Result<Atlas> {
-    if crate::hanging_roots::installed_profile_count()? != 37840{return Err("Original hanging roots support unavailable at atlas startup".into())}
+    if crate::hanging_roots::installed_profile_count()? != 37840 {
+        return Err("Original hanging roots support unavailable at atlas startup".into());
+    }
     let biome = r.json("data/minecraft/worldgen/biome/plains.json")?;
     let t = biome["temperature"].as_f64().unwrap_or(0.8);
     let h = biome["downfall"].as_f64().unwrap_or(0.4);
@@ -1698,7 +1837,7 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
     let mut models = build_model_examples(r, &mut tile_keys, grass, foliage, &mut report)?;
     let mut weights = BTreeMap::new();
     let leaf_colors = crate::leaf_visual::Colors::load(r)?;
-    let grass_colors=Some(crate::grass_visual::Colors::load(r)?);
+    let grass_colors = Some(crate::grass_visual::Colors::load(r)?);
     for b in crate::world::playable_block_ids().filter(|&b| crate::oak_leaves::is_leaf(b)) {
         let key = format!("leaf/{b}");
         let state = crate::palette::game_state(b);
@@ -1718,7 +1857,14 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                     "0f8bd311b8d310bbce764b595cc826cd9f152703df964d98aef59cb136849bdc",
                     160,
                 ),
-                "minecraft:acacia_leaves" => ("3e9ca11316b9a2e2c1f71cc2ff2b9c09058fbf3676abf111b4ebba3e3d32f2b5",148),
+                "minecraft:acacia_leaves" => (
+                    "3e9ca11316b9a2e2c1f71cc2ff2b9c09058fbf3676abf111b4ebba3e3d32f2b5",
+                    148,
+                ),
+                "minecraft:jungle_leaves" => (
+                    "99a39b2ee9b128010eb29ad6ffa9028830e664470900dc658dfb206378afb3df",
+                    178,
+                ),
                 "minecraft:azalea_leaves" => (
                     "1992078b629cdd1f06fe981f0999750a7ef599e4d4d1e759284b0d86989fe52d",
                     197,
@@ -1741,7 +1887,12 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             for (_, mesh) in &variants {
                 if mesh.len() != 6
                     || mesh.iter().any(|q| {
-                        q.tint_index != if crate::azalea_leaf::species(b).is_some(){None}else{Some(0)}
+                        q.tint_index
+                            != if crate::azalea_leaf::species(b).is_some() {
+                                None
+                            } else {
+                                Some(0)
+                            }
                             || q.cull_face.is_none()
                             || tile_keys[q.tile].len() != 1
                             || tile_keys[q.tile][0].path != path
@@ -1788,21 +1939,46 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
         .chain(crate::world::CLAY..=crate::world::DEEPSLATE_EMERALD_ORE)
         .chain([crate::dripstone::BLOCK])
         .chain(crate::snowy::STATES)
-        .chain([crate::ice_block::BLOCK]).chain(crate::cracking_ice::FROSTED..=crate::cracking_ice::END)
+        .chain([crate::ice_block::BLOCK])
+        .chain(crate::cracking_ice::FROSTED..=crate::cracking_ice::END)
         .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
         .chain([crate::birch_tree::LEAF_END])
         .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
-        .chain([crate::spruce_tree::LEAF_END]).chain(crate::acacia_tree::LOG_X..=crate::acacia_tree::LOG_Z).chain([crate::acacia_tree::LEAF_END]).chain([crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END])
+        .chain([crate::spruce_tree::LEAF_END])
+        .chain(crate::acacia_tree::LOG_X..=crate::acacia_tree::LOG_Z)
+        .chain([crate::acacia_tree::LEAF_END])
+        .chain(crate::jungle_tree::log_ids())
+        .chain([crate::jungle_tree::LEAF_END])
+        .chain(crate::cocoa::START..=crate::cocoa::END)
+        .chain([crate::azalea_leaf::END, crate::azalea_leaf::FLOWER_END])
         .chain(crate::moss::BLOCKS)
         .chain(crate::moss_veg::BLOCKS)
-        .chain([crate::spore_blossom::BLOCK,crate::hanging_roots::DRY,crate::hanging_roots::DIRT]).chain(crate::big_dripleaf::HEAD..=crate::small_dripleaf::END).chain([crate::redstone_power::BLOCK,crate::sugar_cane::START,crate::cactus::START,crate::cactus::FLOWER]).chain(crate::dry_vegetation::BLOCKS)
+        .chain([
+            crate::spore_blossom::BLOCK,
+            crate::hanging_roots::DRY,
+            crate::hanging_roots::DIRT,
+        ])
+        .chain(crate::big_dripleaf::HEAD..=crate::small_dripleaf::END)
+        .chain([
+            crate::redstone_power::BLOCK,
+            crate::sugar_cane::START,
+            crate::cactus::START,
+            crate::cactus::FLOWER,
+        ])
+        .chain(crate::dry_vegetation::BLOCKS)
     {
         let key = crate::world::generic_cube_key(b).ok_or("Missing cube key")?;
         let variants = source_cube(
             r,
             b,
             &mut tile_keys,
-            if crate::sugar_cane::is(b)||crate::azalea_leaf::species(b).is_some(){[255;3]} else if crate::acacia_tree::profile(b).is_some(){[72,181,24]} else if crate::spruce_tree::leaf_profile(b).is_some() {
+            if crate::sugar_cane::is(b) || crate::azalea_leaf::species(b).is_some() {
+                [255; 3]
+            } else if crate::jungle_tree::profile(b).is_some()
+                || crate::acacia_tree::profile(b).is_some()
+            {
+                [72, 181, 24]
+            } else if crate::spruce_tree::leaf_profile(b).is_some() {
                 [97, 153, 97]
             } else if crate::birch_tree::leaf_profile(b).is_some() {
                 [128, 167, 85]
@@ -1954,9 +2130,19 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
             .map(|p| std::fs::read_to_string(p))
             .transpose()
             .map_err(|e| e.to_string())?;
-        let cactus_bias_expected=std::env::var("XYO_CACTUS_BIASED_MIP_REFERENCE").ok().map(|p|std::fs::read_to_string(p)).transpose().map_err(|e|e.to_string())?;
-        if let Some(rows)=&cactus_bias_expected{if format!("{:X}",Sha256::digest(rows.as_bytes()))!="8F76DE4066CE3935BD196F079F2057B24BBA60D587D4E11C17624A713D48D5A6"{return Err("Original cactus biased mip oracle hash mismatch".into())}}
-        let mut cactus_bias_count=0usize;
+        let cactus_bias_expected = std::env::var("XYO_CACTUS_BIASED_MIP_REFERENCE")
+            .ok()
+            .map(|p| std::fs::read_to_string(p))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        if let Some(rows) = &cactus_bias_expected {
+            if format!("{:X}", Sha256::digest(rows.as_bytes()))
+                != "8F76DE4066CE3935BD196F079F2057B24BBA60D587D4E11C17624A713D48D5A6"
+            {
+                return Err("Original cactus biased mip oracle hash mismatch".into());
+            }
+        }
+        let mut cactus_bias_count = 0usize;
         let mut count = 0;
         let mut mean_count = 0;
         for (tile, layers) in tile_keys.iter().enumerate() {
@@ -1991,7 +2177,12 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 .unwrap_or(0.) as f32;
             // Original Java cactus top/side AUTO→CUTOUT have authored alpha
             // bias .1 after coverage scale each mip; not a shader cutoff change.
-            let cactus_bias=matches!(path.as_str(),"assets/minecraft/textures/block/cactus_side.png"|"assets/minecraft/textures/block/cactus_top.png")&&strategy==Strategy::Cutout&&bias.to_bits()==0.1f32.to_bits();
+            let cactus_bias = matches!(
+                path.as_str(),
+                "assets/minecraft/textures/block/cactus_side.png"
+                    | "assets/minecraft/textures/block/cactus_top.png"
+            ) && strategy == Strategy::Cutout
+                && bias.to_bits() == 0.1f32.to_bits();
             let mean = strategy == Strategy::Mean && img.rgba.chunks_exact(4).all(|p| p[3] == 255);
             if !mean
                 && !matches!(
@@ -2013,11 +2204,27 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 .and_then(|p| p.strip_suffix(".png"));
             for (level, src) in mip.iter().enumerate() {
                 if r.packs.is_empty() {
-                    if cactus_bias{
-                        if let Some(rows)=&cactus_bias_expected{
-                            let id=name.ok_or("Source cactus texture name absent")?;
-                            let want=rows.lines().find_map(|line|{let f=line.split('\t').collect::<Vec<_>>();(f.len()==8&&f[0]=="L"&&f[1]==id&&f[2]=="0"&&f[3]==level.to_string()).then(||f[6])}).ok_or("Missing exact original cactus biased mip row")?;
-                            let actual=format!("{:x}",Sha256::digest(src));if actual!=want{return Err(format!("Original cactus biased mip mismatch {path} {level}: {actual} {want}"))}
+                    if cactus_bias {
+                        if let Some(rows) = &cactus_bias_expected {
+                            let id = name.ok_or("Source cactus texture name absent")?;
+                            let want = rows
+                                .lines()
+                                .find_map(|line| {
+                                    let f = line.split('\t').collect::<Vec<_>>();
+                                    (f.len() == 8
+                                        && f[0] == "L"
+                                        && f[1] == id
+                                        && f[2] == "0"
+                                        && f[3] == level.to_string())
+                                    .then(|| f[6])
+                                })
+                                .ok_or("Missing exact original cactus biased mip row")?;
+                            let actual = format!("{:x}", Sha256::digest(src));
+                            if actual != want {
+                                return Err(format!(
+                                    "Original cactus biased mip mismatch {path} {level}: {actual} {want}"
+                                ));
+                            }
                         }
                     } else if let Some(rows) = if mean {
                         mean_expected.as_ref()
@@ -2082,7 +2289,10 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                     Sha256::digest(src)
                 ));
             }
-            if cactus_bias{cactus_bias_count+=1;report.push_str(&format!("source_cactus_biased_cutout_atlas_tile={path} bias=0.1 source_generated_levels=5\n"));}
+            if cactus_bias {
+                cactus_bias_count += 1;
+                report.push_str(&format!("source_cactus_biased_cutout_atlas_tile={path} bias=0.1 source_generated_levels=5\n"));
+            }
             leaf_mip_tiles[tile] = true;
             if mean {
                 mean_count += 1
@@ -2090,7 +2300,17 @@ pub(crate) fn build_atlas(r: &mut Reference, include_shape_proof: bool) -> Resul
                 count += 1;
             }
         }
-        if cactus_bias_expected.is_some()&&r.packs.is_empty(){if cactus_bias_count!=2{return Err(format!("Original two cactus biased atlas tiles expected, got {cactus_bias_count}"))}eprintln!("source_cactus_biased_cutout_java_match_tiles={cactus_bias_count} levels={}",cactus_bias_count*5);}
+        if cactus_bias_expected.is_some() && r.packs.is_empty() {
+            if cactus_bias_count != 2 {
+                return Err(format!(
+                    "Original two cactus biased atlas tiles expected, got {cactus_bias_count}"
+                ));
+            }
+            eprintln!(
+                "source_cactus_biased_cutout_java_match_tiles={cactus_bias_count} levels={}",
+                cactus_bias_count * 5
+            );
+        }
         report.push_str(&format!(
             "source_static_single_layer_opaque_mean_atlas_tiles={mean_count}\n"
         ));
@@ -2679,7 +2899,13 @@ fn source_noncube_crack_geometry_when_supplied() {
     );
 }
 
-fn bake_ground_definition_variant(m:Definition,v:&Value,tile_keys:&mut Vec<Vec<Layer>>,grass:[u8;3],source_implicit_uv:bool)->Result<Vec<ModelQuad>>{
+fn bake_ground_definition_variant(
+    m: Definition,
+    v: &Value,
+    tile_keys: &mut Vec<Vec<Layer>>,
+    grass: [u8; 3],
+    source_implicit_uv: bool,
+) -> Result<Vec<ModelQuad>> {
     let x = v["x"].as_i64().unwrap_or(0) as f32;
     let y = v["y"].as_i64().unwrap_or(0) as f32;
     if x % 90. != 0. || y % 90. != 0. {
@@ -2718,7 +2944,11 @@ fn bake_ground_definition_variant(m:Definition,v:&Value,tile_keys:&mut Vec<Vec<L
             if item.is_null() {
                 continue;
             }
-            let uvrect = if source_implicit_uv && item["uv"].is_null(){ground_source_default_uv(*face,from.map(|x|x*16.),to.map(|x|x*16.))?}else{face_uv(item)?};
+            let uvrect = if source_implicit_uv && item["uv"].is_null() {
+                ground_source_default_uv(*face, from.map(|x| x * 16.), to.map(|x| x * 16.))?
+            } else {
+                face_uv(item)?
+            };
             let rotation = item["rotation"].as_u64().unwrap_or(0) as usize;
             if ![0, 90, 180, 270].contains(&rotation) {
                 return Err("Unsupported model face UV rotation".into());
@@ -2811,199 +3041,1597 @@ fn bake_ground_definition_variant(m:Definition,v:&Value,tile_keys:&mut Vec<Vec<L
     Ok(out)
 }
 /// Exact original FaceBakery.defaultFaceUV, held cuboid path only. Existing world path unchanged.
-fn ground_source_default_uv(face:&str,a:[f32;3],b:[f32;3])->Result<[f32;4]>{let[x0,y0,z0]=a;let[x1,y1,z1]=b;Ok(match face{"down"=>[x0,16.-z1,x1,16.-z0],"up"=>[x0,z0,x1,z1],"north"=>[16.-x1,16.-y1,16.-x0,16.-y0],"south"=>[x0,16.-y1,x1,16.-y0],"west"=>[z0,16.-y1,z1,16.-y0],"east"=>[16.-z1,16.-y1,16.-z0,16.-y0],_=>return Err("Source face direction missing".into())})}
-
-
-fn ground_region_alpha(image:&Image,uv:[[f32;2];4])->(bool,bool){
- let minx=uv.iter().map(|v|v[0]).fold(f32::INFINITY,f32::min);let maxx=uv.iter().map(|v|v[0]).fold(f32::NEG_INFINITY,f32::max);
- let miny=uv.iter().map(|v|v[1]).fold(f32::INFINITY,f32::min);let maxy=uv.iter().map(|v|v[1]).fold(f32::NEG_INFINITY,f32::max);
- let x0=(minx*image.width as f32).floor().clamp(0.,image.width as f32)as usize;let x1=(maxx*image.width as f32).ceil().clamp(0.,image.width as f32)as usize;
- let y0=(miny*image.height as f32).floor().clamp(0.,image.height as f32)as usize;let y1=(maxy*image.height as f32).ceil().clamp(0.,image.height as f32)as usize;
- let mut out=(false,false);for y in y0..y1{for x in x0..x1{let a=image.rgba[(y*image.width+x)*4+3];out.0|=a==0;out.1|=a>0&&a<255;}}out
-}
-pub(crate) fn ground_tint(r:&mut Reference,v:&Value)->Result<Option<[u8;3]>>{
- let Some(ts)=v["tints"].as_array()else{return Ok(Some([255;3]));};if ts.is_empty(){return Ok(Some([255;3]));}if ts.len()!=1{return Ok(None)};
- match ts[0]["type"].as_str(){Some("minecraft:constant")=>{let v=ts[0]["value"].as_i64().ok_or("Source constant tint missing")? as u32;Ok(Some([(v>>16)as u8,(v>>8)as u8,v as u8]))},Some("minecraft:grass")=>{let t=ts[0]["temperature"].as_f64().ok_or("Source grass tint temperature missing")? as f32;let h=ts[0]["downfall"].as_f64().ok_or("Source grass tint downfall missing")? as f32;Ok(Some(tint_map(r,"assets/minecraft/textures/colormap/grass.png",t as f64,h as f64)?))},_=>Ok(None)}
-}
-fn ground_alpha_with_animation(image:&Image,anim:Option<&crate::fluid::Animation>,uv:[[f32;2];4])->(bool,bool){
- if let Some(a)=anim{a.sequence.iter().fold((false,false),|out,(f,_)|{let im=Image{width:a.width as usize,height:a.height as usize,rgba:a.pixels[*f].clone()};let x=ground_region_alpha(&im,uv);(out.0||x.0,out.1||x.1)})}else{ground_region_alpha(image,uv)}
+fn ground_source_default_uv(face: &str, a: [f32; 3], b: [f32; 3]) -> Result<[f32; 4]> {
+    let [x0, y0, z0] = a;
+    let [x1, y1, z1] = b;
+    Ok(match face {
+        "down" => [x0, 16. - z1, x1, 16. - z0],
+        "up" => [x0, z0, x1, z1],
+        "north" => [16. - x1, 16. - y1, 16. - x0, 16. - y0],
+        "south" => [x0, 16. - y1, x1, 16. - y0],
+        "west" => [z0, 16. - y1, z1, 16. - y0],
+        "east" => [16. - z1, 16. - y1, 16. - z0, 16. - y0],
+        _ => return Err("Source face direction missing".into()),
+    })
 }
 
-pub(crate) struct GroundTexture {pub path:String,pub image:Image,pub animation:Option<std::sync::Arc<crate::fluid::Animation>>}
-pub(crate) struct GroundItemAsset {pub id:crate::world::NativeId,pub name:String,pub quads:Vec<ModelQuad>,pub textures:Vec<GroundTexture>,pub tints:Vec<[u8;3]>,pub alpha:Vec<(bool,bool)>,pub transform:crate::item_transform::Transform,pub held:[crate::item_transform::Transform;2],pub gui:crate::item_transform::Transform,pub bounds:([f32;3],[f32;3]),pub seed:u64,pub generated:bool}
-fn ground_generated_layer(r:&mut Reference,id:&str)->Result<Option<String>>{let mut cur=id.to_owned();let mut vars=BTreeMap::<String,String>::new();for _ in 0..32{let local=cur.strip_prefix("minecraft:").unwrap_or(&cur);if local=="builtin/generated"{if vars.keys().any(|k|k.starts_with("layer")&&k!="layer0"){return Err("Ground generated multilayer requires explicit source geometry".into())}return Ok(Some(texture_ref("#layer0",&vars)?))}if local.starts_with("builtin/"){return Ok(None)}let m=r.json(&path(&cur,"models","json")?)?;if let Some(t)=m["textures"].as_object(){for(k,v)in t{vars.entry(k.clone()).or_insert_with(||v.as_str().unwrap_or("").to_owned());}}if let Some(p)=m["parent"].as_str(){cur=p.to_owned()}else{return Ok(None)}}Err("Ground source model parent cycle".into())}
-fn ground_texture(r:&mut Reference,p:&str)->Result<GroundTexture>{let animated=match r.read(&format!("{p}.mcmeta")){Ok(b)=>serde_json::from_slice::<Value>(&b).map_err(|e|e.to_string())?.get("animation").is_some(),Err(e)if e.starts_with("Missing resource:")=>false,Err(e)=>return Err(e)};let (image,animation)=if animated{let a=std::sync::Arc::new(crate::fluid::Animation::load_path(r,p,true)?);let im=Image{width:a.width as usize,height:a.height as usize,rgba:a.interpolated_rgba(0)};(im,Some(a))}else{(png(r.read(p)?)?,None)};Ok(GroundTexture{path:p.into(),image,animation})}
-pub(crate) fn load_ground_catalog(r:&mut Reference)->Result<BTreeMap<crate::world::NativeId,GroundItemAsset>>{
- use crate::world::*;let mut names=BTreeMap::<NativeId,Vec<String>>::new();let paths=r.names.iter().filter(|n|n.starts_with("assets/minecraft/items/")&&n.ends_with(".json")).cloned().collect::<Vec<_>>();for p in paths{let n=p.strip_prefix("assets/minecraft/items/").unwrap().strip_suffix(".json").unwrap();if let Some(id)=crate::craft::item_id(&format!("minecraft:{n}")){if CATALOG.contains(&id){names.entry(id).or_default().push(n.into());}}}let cat=crate::source_catalog::installed()?;for &id in &CATALOG{if !names.contains_key(&id){if let Some(n)=cat.source_item(id).or_else(||cat.source_block(id).map(|s|s.name.as_str())){if cat.source_item_id(n).is_some(){if let Some(n)=n.strip_prefix("minecraft:"){names.insert(id,vec![n.into()]);}}}}}
- let mut out=BTreeMap::new();for &id in &CATALOG{let candidates=names.get(&id).ok_or_else(||format!("Missing exact source ground item {id}"))?;if candidates.len()!=1{return Err(format!("Ambiguous source ground item {id}: {candidates:?}"))}let name=&candidates[0];let item=r.json(&format!("assets/minecraft/items/{name}.json"))?;let v=&item["model"];if v["type"].as_str()!=Some("minecraft:model"){return Err(format!("Unsupported source ground dispatch {name}"))}let tint=ground_tint(r,v)?.ok_or_else(||format!("Unsupported source ground tint {name}"))?;let model_id=v["model"].as_str().ok_or("Missing source ground model")?;let source_id=cat.source_item_id(&format!("minecraft:{name}")).ok_or("Missing original registry item")?;let seed=(source_id-crate::source_catalog::ITEM_BASE)as u64;
- let (quads,textures,tints,generated)=if let Some(layer)=ground_generated_layer(r,model_id)?{let tex=ground_texture(r,&layer)?;if tex.animation.is_some(){return Err(format!("Animated generated ground model {name} needs union source edges"))}let edges=crate::ground_generated::edges(&tex.image);let mesh=crate::ground_generated::quads(&tex.image,&edges);let quads=mesh.into_iter().map(|mut q|{q.v.reverse();ModelQuad{ambient_occlusion:false,pos:q.v.map(|v|[v[0],v[1],v[2]]),uv:q.v.map(|v|[v[3],v[4]]),tile:0,shade:1.,tint_index:Some(0),cull_face:None}}).collect::<Vec<_>>();let tints=vec![tint;quads.len()];(quads,vec![tex],tints,true)}else{let m=model(r,model_id,0)?;if m.elements.iter().any(|e|e["light_emission"].as_u64().unwrap_or(0)!=0||e["faces"].as_object().is_some_and(|f|f.values().any(|v|v["tintindex"].as_i64().unwrap_or(-1)>0))){return Err(format!("Unsupported source ground emission/tint {name}"))}let mut tiles=Vec::new();let q=bake_ground_definition_variant(m,v,&mut tiles,[255;3],true)?;let mut tex=Vec::new();for layers in tiles{if layers.len()!=1{return Err(format!("Unexpected ground multilayer {name}"))}tex.push(ground_texture(r,&layers[0].path)?);}let colors=q.iter().map(|q|if q.tint_index==Some(0){tint}else{[255;3]}).collect();(q,tex,colors,false)};if quads.is_empty(){return Err(format!("Empty ground model {name}"))}let alpha=quads.iter().map(|q|ground_alpha_with_animation(&textures[q.tile].image,textures[q.tile].animation.as_deref(),q.uv)).collect();let transform=crate::item_transform::Transform::load(r,model_id,"ground")?;let held=[crate::item_transform::Transform::load(r,model_id,"thirdperson_righthand")?,crate::item_transform::Transform::load(r,model_id,"thirdperson_lefthand")?];let gui=crate::item_transform::Transform::load(r,model_id,"gui")?;let bounds=crate::ground_item_geometry::bounds(&quads,transform);out.insert(id,GroundItemAsset{id,name:name.clone(),quads,textures,tints,alpha,transform,held,gui,bounds,seed,generated});}
- if out.len()!=CATALOG.len(){return Err("Ground item catalog incomplete".into())}Ok(out)
+fn ground_region_alpha(image: &Image, uv: [[f32; 2]; 4]) -> (bool, bool) {
+    let minx = uv.iter().map(|v| v[0]).fold(f32::INFINITY, f32::min);
+    let maxx = uv.iter().map(|v| v[0]).fold(f32::NEG_INFINITY, f32::max);
+    let miny = uv.iter().map(|v| v[1]).fold(f32::INFINITY, f32::min);
+    let maxy = uv.iter().map(|v| v[1]).fold(f32::NEG_INFINITY, f32::max);
+    let x0 = (minx * image.width as f32)
+        .floor()
+        .clamp(0., image.width as f32) as usize;
+    let x1 = (maxx * image.width as f32)
+        .ceil()
+        .clamp(0., image.width as f32) as usize;
+    let y0 = (miny * image.height as f32)
+        .floor()
+        .clamp(0., image.height as f32) as usize;
+    let y1 = (maxy * image.height as f32)
+        .ceil()
+        .clamp(0., image.height as f32) as usize;
+    let mut out = (false, false);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let a = image.rgba[(y * image.width + x) * 4 + 3];
+            out.0 |= a == 0;
+            out.1 |= a > 0 && a < 255;
+        }
+    }
+    out
+}
+pub(crate) fn ground_tint(r: &mut Reference, v: &Value) -> Result<Option<[u8; 3]>> {
+    let Some(ts) = v["tints"].as_array() else {
+        return Ok(Some([255; 3]));
+    };
+    if ts.is_empty() {
+        return Ok(Some([255; 3]));
+    }
+    if ts.len() != 1 {
+        return Ok(None);
+    };
+    match ts[0]["type"].as_str() {
+        Some("minecraft:constant") => {
+            let v = ts[0]["value"]
+                .as_i64()
+                .ok_or("Source constant tint missing")? as u32;
+            Ok(Some([(v >> 16) as u8, (v >> 8) as u8, v as u8]))
+        }
+        Some("minecraft:grass") => {
+            let t = ts[0]["temperature"]
+                .as_f64()
+                .ok_or("Source grass tint temperature missing")? as f32;
+            let h = ts[0]["downfall"]
+                .as_f64()
+                .ok_or("Source grass tint downfall missing")? as f32;
+            Ok(Some(tint_map(
+                r,
+                "assets/minecraft/textures/colormap/grass.png",
+                t as f64,
+                h as f64,
+            )?))
+        }
+        _ => Ok(None),
+    }
+}
+fn ground_alpha_with_animation(
+    image: &Image,
+    anim: Option<&crate::fluid::Animation>,
+    uv: [[f32; 2]; 4],
+) -> (bool, bool) {
+    if let Some(a) = anim {
+        a.sequence.iter().fold((false, false), |out, (f, _)| {
+            let im = Image {
+                width: a.width as usize,
+                height: a.height as usize,
+                rgba: a.pixels[*f].clone(),
+            };
+            let x = ground_region_alpha(&im, uv);
+            (out.0 || x.0, out.1 || x.1)
+        })
+    } else {
+        ground_region_alpha(image, uv)
+    }
 }
 
-
-#[test]fn source_hanging_roots_cross_and_rooted_dirt_weighted_models_when_supplied(){
-    if std::env::var_os("XYO_HANGING_ROOTS_REFERENCE").is_none(){return}
-    use crate::hanging_roots as roots;use sha2::{Digest,Sha256};
-    let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut r=Reference::open(&jar,None,&[]).unwrap();let mut tiles=Vec::new();let dry=source_cube(&mut r,roots::DRY,&mut tiles,[255;3]).unwrap();let wet=source_cube(&mut r,roots::WET,&mut tiles,[255;3]).unwrap();assert_eq!(dry.len(),1);assert_eq!(wet.len(),1);assert_eq!((dry[0].0,wet[0].0),(1,1));assert_eq!((dry[0].1.len(),wet[0].1.len()),(4,4));
-    for(a,b) in dry[0].1.iter().zip(&wet[0].1){assert_eq!(a.pos,b.pos);assert_eq!(a.uv,b.uv);assert_eq!(a.tile,b.tile);assert_eq!(a.cull_face,None);assert_eq!(a.tint_index,None);assert!(!a.ambient_occlusion);assert_eq!(a.shade,1.);assert!(a.uv.iter().flatten().all(|&u|u==0.||u==1.));assert_eq!(tiles[a.tile].len(),1);assert_eq!(tiles[a.tile][0].path,"assets/minecraft/textures/block/hanging_roots.png");}
-    let dirt=source_cube(&mut r,roots::DIRT,&mut tiles,[255;3]).unwrap();assert_eq!(dirt.iter().map(|v|v.0).collect::<Vec<_>>(),vec![1;4]);for(_,mesh) in &dirt{assert_eq!(mesh.len(),6);assert!(mesh.iter().all(|q|q.cull_face.is_some()&&q.tint_index.is_none()&&tiles[q.tile].len()==1&&tiles[q.tile][0].path=="assets/minecraft/textures/block/rooted_dirt.png"));}
-    for(name,sha,opaque) in [("hanging_roots","bfe8bb1612ead1b08f8bfdf7733cd209a2d53feda208e773942e9fc451b277b3",75),("rooted_dirt","cde6726cb342dbbc372e840de1f373f1e0b62910d86f2236dfc3782fc123dde3",256)]{let img=png(r.read(&format!("assets/minecraft/textures/block/{name}.png")).unwrap()).unwrap();assert_eq!((img.width,img.height),(16,16));assert_eq!(format!("{:x}",Sha256::digest(&img.rgba)),sha);assert_eq!(img.rgba.chunks_exact(4).filter(|v|v[3]==255).count(),opaque);}
-    let source=r.base_json("assets/minecraft/items/hanging_roots.json").unwrap();let model=source["model"]["model"].as_str().unwrap();assert_eq!(ground_generated_layer(&mut r,model).unwrap(),Some("assets/minecraft/textures/block/hanging_roots.png".into()));let source=r.base_json("assets/minecraft/items/rooted_dirt.json").unwrap();assert_eq!(source["model"]["model"],"minecraft:block/rooted_dirt");
-    println!("source_hanging_roots_dry_wet_cross8_quads_untinted_non_culling_up_shade=true source_rooted_dirt_four_equal_weighted_24_quads=true original_texture_alpha_hash_and_item_model_exact=true");
+pub(crate) struct GroundTexture {
+    pub path: String,
+    pub image: Image,
+    pub animation: Option<std::sync::Arc<crate::fluid::Animation>>,
+}
+pub(crate) struct GroundItemAsset {
+    pub id: crate::world::NativeId,
+    pub name: String,
+    pub quads: Vec<ModelQuad>,
+    pub textures: Vec<GroundTexture>,
+    pub tints: Vec<[u8; 3]>,
+    pub alpha: Vec<(bool, bool)>,
+    pub transform: crate::item_transform::Transform,
+    pub held: [crate::item_transform::Transform; 2],
+    pub gui: crate::item_transform::Transform,
+    pub bounds: ([f32; 3], [f32; 3]),
+    pub seed: u64,
+    pub generated: bool,
+}
+fn ground_generated_layer(r: &mut Reference, id: &str) -> Result<Option<String>> {
+    let mut cur = id.to_owned();
+    let mut vars = BTreeMap::<String, String>::new();
+    for _ in 0..32 {
+        let local = cur.strip_prefix("minecraft:").unwrap_or(&cur);
+        if local == "builtin/generated" {
+            if vars.keys().any(|k| k.starts_with("layer") && k != "layer0") {
+                return Err("Ground generated multilayer requires explicit source geometry".into());
+            }
+            return Ok(Some(texture_ref("#layer0", &vars)?));
+        }
+        if local.starts_with("builtin/") {
+            return Ok(None);
+        }
+        let m = r.json(&path(&cur, "models", "json")?)?;
+        if let Some(t) = m["textures"].as_object() {
+            for (k, v) in t {
+                vars.entry(k.clone())
+                    .or_insert_with(|| v.as_str().unwrap_or("").to_owned());
+            }
+        }
+        if let Some(p) = m["parent"].as_str() {
+            cur = p.to_owned()
+        } else {
+            return Ok(None);
+        }
+    }
+    Err("Ground source model parent cycle".into())
+}
+fn ground_texture(r: &mut Reference, p: &str) -> Result<GroundTexture> {
+    let animated = match r.read(&format!("{p}.mcmeta")) {
+        Ok(b) => serde_json::from_slice::<Value>(&b)
+            .map_err(|e| e.to_string())?
+            .get("animation")
+            .is_some(),
+        Err(e) if e.starts_with("Missing resource:") => false,
+        Err(e) => return Err(e),
+    };
+    let (image, animation) = if animated {
+        let a = std::sync::Arc::new(crate::fluid::Animation::load_path(r, p, true)?);
+        let im = Image {
+            width: a.width as usize,
+            height: a.height as usize,
+            rgba: a.interpolated_rgba(0),
+        };
+        (im, Some(a))
+    } else {
+        (png(r.read(p)?)?, None)
+    };
+    Ok(GroundTexture {
+        path: p.into(),
+        image,
+        animation,
+    })
+}
+pub(crate) fn load_ground_catalog(
+    r: &mut Reference,
+) -> Result<BTreeMap<crate::world::NativeId, GroundItemAsset>> {
+    use crate::world::*;
+    let mut names = BTreeMap::<NativeId, Vec<String>>::new();
+    let paths = r
+        .names
+        .iter()
+        .filter(|n| n.starts_with("assets/minecraft/items/") && n.ends_with(".json"))
+        .cloned()
+        .collect::<Vec<_>>();
+    for p in paths {
+        let n = p
+            .strip_prefix("assets/minecraft/items/")
+            .unwrap()
+            .strip_suffix(".json")
+            .unwrap();
+        if let Some(id) = crate::craft::item_id(&format!("minecraft:{n}")) {
+            if CATALOG.contains(&id) {
+                names.entry(id).or_default().push(n.into());
+            }
+        }
+    }
+    let cat = crate::source_catalog::installed()?;
+    for &id in &CATALOG {
+        if !names.contains_key(&id) {
+            if let Some(n) = cat
+                .source_item(id)
+                .or_else(|| cat.source_block(id).map(|s| s.name.as_str()))
+            {
+                if cat.source_item_id(n).is_some() {
+                    if let Some(n) = n.strip_prefix("minecraft:") {
+                        names.insert(id, vec![n.into()]);
+                    }
+                }
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    for &id in &CATALOG {
+        let candidates = names
+            .get(&id)
+            .ok_or_else(|| format!("Missing exact source ground item {id}"))?;
+        if candidates.len() != 1 {
+            return Err(format!("Ambiguous source ground item {id}: {candidates:?}"));
+        }
+        let name = &candidates[0];
+        let item = r.json(&format!("assets/minecraft/items/{name}.json"))?;
+        let v = &item["model"];
+        if v["type"].as_str() != Some("minecraft:model") {
+            return Err(format!("Unsupported source ground dispatch {name}"));
+        }
+        let tint =
+            ground_tint(r, v)?.ok_or_else(|| format!("Unsupported source ground tint {name}"))?;
+        let model_id = v["model"].as_str().ok_or("Missing source ground model")?;
+        let source_id = cat
+            .source_item_id(&format!("minecraft:{name}"))
+            .ok_or("Missing original registry item")?;
+        let seed = (source_id - crate::source_catalog::ITEM_BASE) as u64;
+        let (quads, textures, tints, generated) =
+            if let Some(layer) = ground_generated_layer(r, model_id)? {
+                let tex = ground_texture(r, &layer)?;
+                if tex.animation.is_some() {
+                    return Err(format!(
+                        "Animated generated ground model {name} needs union source edges"
+                    ));
+                }
+                let edges = crate::ground_generated::edges(&tex.image);
+                let mesh = crate::ground_generated::quads(&tex.image, &edges);
+                let quads = mesh
+                    .into_iter()
+                    .map(|mut q| {
+                        q.v.reverse();
+                        ModelQuad {
+                            ambient_occlusion: false,
+                            pos: q.v.map(|v| [v[0], v[1], v[2]]),
+                            uv: q.v.map(|v| [v[3], v[4]]),
+                            tile: 0,
+                            shade: 1.,
+                            tint_index: Some(0),
+                            cull_face: None,
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let tints = vec![tint; quads.len()];
+                (quads, vec![tex], tints, true)
+            } else {
+                let m = model(r, model_id, 0)?;
+                if m.elements.iter().any(|e| {
+                    e["light_emission"].as_u64().unwrap_or(0) != 0
+                        || e["faces"].as_object().is_some_and(|f| {
+                            f.values()
+                                .any(|v| v["tintindex"].as_i64().unwrap_or(-1) > 0)
+                        })
+                }) {
+                    return Err(format!("Unsupported source ground emission/tint {name}"));
+                }
+                let mut tiles = Vec::new();
+                let q = bake_ground_definition_variant(m, v, &mut tiles, [255; 3], true)?;
+                let mut tex = Vec::new();
+                for layers in tiles {
+                    if layers.len() != 1 {
+                        return Err(format!("Unexpected ground multilayer {name}"));
+                    }
+                    tex.push(ground_texture(r, &layers[0].path)?);
+                }
+                let colors = q
+                    .iter()
+                    .map(|q| {
+                        if q.tint_index == Some(0) {
+                            tint
+                        } else {
+                            [255; 3]
+                        }
+                    })
+                    .collect();
+                (q, tex, colors, false)
+            };
+        if quads.is_empty() {
+            return Err(format!("Empty ground model {name}"));
+        }
+        let alpha = quads
+            .iter()
+            .map(|q| {
+                ground_alpha_with_animation(
+                    &textures[q.tile].image,
+                    textures[q.tile].animation.as_deref(),
+                    q.uv,
+                )
+            })
+            .collect();
+        let transform = crate::item_transform::Transform::load(r, model_id, "ground")?;
+        let held = [
+            crate::item_transform::Transform::load(r, model_id, "thirdperson_righthand")?,
+            crate::item_transform::Transform::load(r, model_id, "thirdperson_lefthand")?,
+        ];
+        let gui = crate::item_transform::Transform::load(r, model_id, "gui")?;
+        let bounds = crate::ground_item_geometry::bounds(&quads, transform);
+        out.insert(
+            id,
+            GroundItemAsset {
+                id,
+                name: name.clone(),
+                quads,
+                textures,
+                tints,
+                alpha,
+                transform,
+                held,
+                gui,
+                bounds,
+                seed,
+                generated,
+            },
+        );
+    }
+    if out.len() != CATALOG.len() {
+        return Err("Ground item catalog incomplete".into());
+    }
+    Ok(out)
 }
 
-#[test]fn source_gui_item_projection_when_supplied(){let Ok(dir)=std::env::var("XYO_GUI_ITEM_PROJECTION_REFERENCE")else{return};let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();use crate::gui_item_geometry as gui;let models=load_ground_catalog(&mut r).unwrap();
-#[derive(Default)]struct Q{normal:[f32;3],shade:f32,verts:Vec<[f32;5]>}
-let mut grouped=std::collections::BTreeMap::<String,std::collections::BTreeMap<usize,Q>>::new();let mut total=0;let mut max=0f32;
-let raw=std::fs::read(std::path::Path::new(&dir).join("source-gui-item-projection.tsv")).unwrap();use sha2::{Digest,Sha256};assert_eq!(format!("{:X}",Sha256::digest(&raw)),"D902D01F7C190E06781F84274860FD2F4C155C6A6962C0E3F71365B4117FD786");let red=std::fs::read(std::path::Path::new(&dir).with_file_name("visual-source-leaf-audit").join("source-redstone-gui-projection.tsv")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&red)),"CB6658C476E94793A979E9485F4A75EA8FC79BD43E02FB1C094F188EE2413E60");for l in std::str::from_utf8(&raw).unwrap().lines().chain(std::str::from_utf8(&red).unwrap().lines()){let v=l.split('\t').collect::<Vec<_>>();match v[0]{"L"=>{let got=gui::light_vectors();for i in 0..6{let delta=(got[i/3][i%3]-v[i+1].parse::<f32>().unwrap()).abs();max=max.max(delta);assert!(delta<0.000002,"{l} actual {got:?}");}},"Q"=>{let q=grouped.entry(v[1].to_owned()).or_default().entry(v[2].parse().unwrap()).or_default();q.normal=std::array::from_fn(|i|v[i+4].parse().unwrap());q.shade=v[7].parse().unwrap();},"V"=>{grouped.entry(v[1].to_owned()).or_default().entry(v[2].parse().unwrap()).or_default().verts.push(std::array::from_fn(|i|v[4+i].parse().unwrap()));total+=1;},_=>panic!("{l}")}}
-let mut count=0;
-for(name,expected)in &grouped{let id=crate::craft::item_id(&format!("minecraft:{name}")).unwrap();let m=&models[&id];let projected=m.quads.iter().map(|q|gui::project(q,m.gui)).collect::<Vec<_>>();assert_eq!(projected.len(),expected.len());let mut used=std::collections::BTreeSet::new();
-for(j,q)in expected{let mut best=f32::INFINITY;let mut near=0;let mut hit=None;for(i,p)in projected.iter().enumerate(){if used.contains(&i)||(0..3).any(|n|(p.normal[n]-q.normal[n]).abs()>=0.000002){continue}let v:Vec<[f32;5]>=(0..4).map(|n|[p.pos[n][0],p.pos[n][1],p.pos[n][2],p.uv[n][0],p.uv[n][1]]).collect();for rev in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let b=if rev{(offset+4-k)%4}else{(offset+k)%4};for n in 0..5{d=d.max((q.verts[k][n]-v[b][n]).abs());}}if d<best{best=d;near=i;}if d<0.00001{hit=Some((i,d));break}}if hit.is_some(){break}}if hit.is_some(){break}}
-let Some((i,d))=hit else{panic!("GUI source projection mismatch {name}/{j} nearest={near} max_error={best}")};used.insert(i);max=max.max(d);let p=projected[i];for n in 0..3{assert!((p.normal[n]-q.normal[n]).abs()<0.000002,"GUI normal {name}/{j} got {:?} expected {:?}",p.normal,q.normal)}assert!((p.shade-q.shade).abs()<0.000002,"GUI shade {name}/{j} got {} expected {}",p.shade,q.shade);count+=1;}}
-assert_eq!((grouped.len(),count,total),(3,40,160));println!("source_gui_item_projection models={} exact_quads={} projected_vertices={} source_lighting_and_normals_exact=true max_error={max}",grouped.len(),count,total);}
-
-#[test]fn source_cracking_ice_gui_projection_when_supplied(){let Ok(dir)=std::env::var("XYO_BRITTLE_GUI_SOURCE_FILE")else{return};let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();use crate::gui_item_geometry as gui;let models=load_ground_catalog(&mut r).unwrap();
-#[derive(Default)]struct Q{normal:[f32;3],shade:f32,verts:Vec<[f32;5]>}
-let mut grouped=std::collections::BTreeMap::<String,std::collections::BTreeMap<usize,Q>>::new();let mut total=0;let mut max=0f32;
-let raw=std::fs::read(&dir).unwrap();use sha2::{Digest,Sha256};assert_eq!(format!("{:X}",Sha256::digest(&raw)),"C8E6D3DF3D6994D0ABA4701211C09B729BA9786618A5200C52FBD862FC09C112");for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();match v[0]{"L"=>{let got=gui::light_vectors();for i in 0..6{let delta=(got[i/3][i%3]-v[i+1].parse::<f32>().unwrap()).abs();max=max.max(delta);assert!(delta<0.000002,"{l} actual {got:?}");}},"Q"=>{let q=grouped.entry(v[1].to_owned()).or_default().entry(v[2].parse().unwrap()).or_default();q.normal=std::array::from_fn(|i|v[i+4].parse().unwrap());q.shade=v[7].parse().unwrap();},"V"=>{grouped.entry(v[1].to_owned()).or_default().entry(v[2].parse().unwrap()).or_default().verts.push(std::array::from_fn(|i|v[4+i].parse().unwrap()));total+=1;},_=>panic!("{l}")}}
-let mut count=0;
-for(name,expected)in &grouped{let id=crate::craft::item_id(&format!("minecraft:{name}")).unwrap();let m=&models[&id];let projected=m.quads.iter().map(|q|gui::project(q,m.gui)).collect::<Vec<_>>();assert_eq!(projected.len(),expected.len());let mut used=std::collections::BTreeSet::new();
-for(j,q)in expected{let mut best=f32::INFINITY;let mut near=0;let mut hit=None;for(i,p)in projected.iter().enumerate(){if used.contains(&i)||(0..3).any(|n|(p.normal[n]-q.normal[n]).abs()>=0.000002){continue}let v:Vec<[f32;5]>=(0..4).map(|n|[p.pos[n][0],p.pos[n][1],p.pos[n][2],p.uv[n][0],p.uv[n][1]]).collect();for rev in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let b=if rev{(offset+4-k)%4}else{(offset+k)%4};for n in 0..5{d=d.max((q.verts[k][n]-v[b][n]).abs());}}if d<best{best=d;near=i;}if d<0.00001{hit=Some((i,d));break}}if hit.is_some(){break}}if hit.is_some(){break}}
-let Some((i,d))=hit else{panic!("GUI source projection mismatch {name}/{j} nearest={near} max_error={best}")};used.insert(i);max=max.max(d);let p=projected[i];for n in 0..3{assert!((p.normal[n]-q.normal[n]).abs()<0.000002,"GUI normal {name}/{j} got {:?} expected {:?}",p.normal,q.normal)}assert!((p.shade-q.shade).abs()<0.000002,"GUI shade {name}/{j} got {} expected {}",p.shade,q.shade);count+=1;}}
-assert_eq!((grouped.len(),count,total),(1,6,24));println!("source_cracking_ice_gui_projection models={} exact_quads={} projected_vertices={} source_lighting_and_normals_exact=true max_error={max}",grouped.len(),count,total);}
-
-#[test]fn source_dripleaf_model_geometry_when_supplied(){
- let Ok(dir)=std::env::var("XYO_DRIPLEAF_MODEL_GEOMETRY_REFERENCE")else{return};let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();
- #[derive(Default)]struct Q{texture:String,verts:Vec<[f32;5]>}
- let mut groups=std::collections::BTreeMap::<(String,u16),std::collections::BTreeMap<usize,Q>>::new();let mut total=0;
- for l in std::fs::read_to_string(std::path::Path::new(&dir).join("source-dripleaf-model-geometry.tsv")).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();let group=groups.entry((v[1].to_owned(),v[2].parse().unwrap())).or_default();match v[0]{"Q"=>{let id=v[6].strip_prefix("minecraft:").unwrap_or(v[6]);assert_eq!(v[7],"-1");assert_eq!(v[9],"0");group.entry(v[3].parse().unwrap()).or_default().texture=format!("assets/minecraft/textures/{id}.png");},"V"=>{let n=v[3].parse().unwrap();let a=std::array::from_fn(|i|v[5+i].parse::<f32>().unwrap());group.entry(n).or_default().verts.push(a);total+=1;},"M"=>assert_eq!(group.len(),v[3].parse::<usize>().unwrap()),_=>panic!("{l}")}}
- let mut count=0;let mut max=0f32;
- for((model,angle),expected)in &groups{let mut tiles=Vec::new();let mesh=bake_variant(&mut r,&serde_json::json!({"model":format!("minecraft:block/{model}"),"y":angle}),&mut tiles,[255;3]).unwrap();assert_eq!(mesh.len(),expected.len(),"{model} {angle}");let mut used=std::collections::BTreeSet::new();
- for (j,source) in expected{assert_eq!(source.verts.len(),4);let mut matched=None;let mut best=f32::INFINITY;let mut bestidx=0;
- for (i,q) in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue;}assert_eq!(tiles[q.tile][0].tint,[255;3]);let v:Vec<[f32;5]>=(0..4).map(|i|[q.pos[i][0],q.pos[i][1],q.pos[i][2],q.uv[i][0],q.uv[i][1]]).collect();for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let b=if reverse{(offset+4-k)%4}else{(offset+k)%4};for n in 0..5{d=d.max((source.verts[k][n]-v[b][n]).abs());}}if d<best{best=d;bestidx=i;}if d<0.000002{matched=Some((i,d));break;}}if matched.is_some(){break;}}if matched.is_some(){break;}}
- let Some((i,d))=matched else{panic!("source geometry mismatch {model} angle={angle} quad={j} tex={} closest={bestidx} max_error={best} expected={:?} native pos={:?} uv={:?}",source.texture,source.verts,mesh[bestidx].pos,mesh[bestidx].uv)};used.insert(i);max=max.max(d);count+=1;}}
- // Bind all 56 actual raw state routes through the precise production loader,
- // not only direct bake_variant. Compare each routed mesh against the same
- // original Java FaceBakery source quads matched by texture/UV/geometry.
- let(mut state_count,mut route_quads)=(0usize,0usize);
- for b in crate::big_dripleaf::HEAD..=crate::small_dripleaf::END{
-   let(model,angle,faces,culls)=dripleaf_source_variant(b).expect("source route for all dripleaf raw states");
-   let expected=&groups[&(model.to_owned(),angle)];let mut tiles=Vec::new();
-   let routed=source_cube(&mut r,b,&mut tiles,[255;3]).expect("actual atlas source partial route");
-   assert_eq!(routed.len(),1);let(weight,mesh)=&routed[0];assert_eq!(*weight,1);assert_eq!(mesh.len(),faces);assert_eq!(mesh.len(),expected.len());assert_eq!(mesh.iter().filter(|q|q.cull_face.is_some()).count(),culls);
-   let mut used=std::collections::BTreeSet::new();
-   for (j,source) in expected{let mut matched=None;
-     for(i,q)in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue}
-       assert_eq!(tiles[q.tile][0].tint,[255;3]);let verts:Vec<[f32;5]>=(0..4).map(|k|[q.pos[k][0],q.pos[k][1],q.pos[k][2],q.uv[k][0],q.uv[k][1]]).collect();
-       for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let n=if reverse{(offset+4-k)%4}else{(offset+k)%4};for c in 0..5{d=d.max((source.verts[k][c]-verts[n][c]).abs());}}if d<0.000002{matched=Some(i);break}}if matched.is_some(){break}}
-       if matched.is_some(){break}
-     }
-     let i=matched.unwrap_or_else(||panic!("Actual atlas partial route {b} {model} {angle} quad {j}"));assert!(used.insert(i));route_quads+=1;
-   }state_count+=1;
- }
- assert_eq!((state_count,route_quads),(56,624));println!("source_dripleaf_production_atlas56_states624_quads_actual_route_exact=true");
-assert_eq!((groups.len(),count,total),(24,264,1056));println!("source_dripleaf_actual_FaceBakery={} model variants exact paired positions+textureUV={} vertex_count={} max_error={max}",groups.len(),count,total);}
-
-#[test]fn source_sugar_cane_model_geometry_when_supplied(){
- let Ok(dir)=std::env::var("XYO_SUGAR_CANE_MODEL_GEOMETRY_REFERENCE")else{return};let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();
- #[derive(Default)]struct Q{texture:String,verts:Vec<[f32;5]>}
- let mut groups=std::collections::BTreeMap::<(String,u16),std::collections::BTreeMap<usize,Q>>::new();let mut total=0;
- for l in std::fs::read_to_string(std::path::Path::new(&dir).join("source-sugar-cane-model.tsv")).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();let group=groups.entry((v[1].to_owned(),v[2].parse().unwrap())).or_default();match v[0]{"Q"=>{let id=v[6].strip_prefix("minecraft:").unwrap_or(v[6]);assert_eq!(v[7],"0");assert_eq!(v[8],"up");assert_eq!(v[9],"0");group.entry(v[3].parse().unwrap()).or_default().texture=format!("assets/minecraft/textures/{id}.png");},"V"=>{let n=v[3].parse().unwrap();let a=std::array::from_fn(|i|v[5+i].parse::<f32>().unwrap());group.entry(n).or_default().verts.push(a);total+=1;},"M"=>assert_eq!(group.len(),v[3].parse::<usize>().unwrap()),_=>panic!("{l}")}}
- let mut count=0;let mut max=0f32;
- for((model,angle),expected)in &groups{let mut tiles=Vec::new();let mesh=bake_variant(&mut r,&serde_json::json!({"model":format!("minecraft:block/{model}"),"y":angle}),&mut tiles,[255;3]).unwrap();assert_eq!(mesh.len(),expected.len(),"{model} {angle}");let mut used=std::collections::BTreeSet::new();
- for (j,source) in expected{assert_eq!(source.verts.len(),4);let mut matched=None;let mut best=f32::INFINITY;let mut bestidx=0;
- for (i,q) in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue;}assert_eq!(tiles[q.tile][0].tint,[255;3]);assert_eq!(q.tint_index,Some(0));assert!(q.cull_face.is_none());assert!(!q.ambient_occlusion);let v:Vec<[f32;5]>=(0..4).map(|i|[q.pos[i][0],q.pos[i][1],q.pos[i][2],q.uv[i][0],q.uv[i][1]]).collect();for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let b=if reverse{(offset+4-k)%4}else{(offset+k)%4};for n in 0..5{d=d.max((source.verts[k][n]-v[b][n]).abs());}}if d<best{best=d;bestidx=i;}if d<0.000002{matched=Some((i,d));break;}}if matched.is_some(){break;}}if matched.is_some(){break;}}
- let Some((i,d))=matched else{panic!("source geometry mismatch {model} angle={angle} quad={j} tex={} closest={bestidx} max_error={best} expected={:?} native pos={:?} uv={:?}",source.texture,source.verts,mesh[bestidx].pos,mesh[bestidx].uv)};used.insert(i);max=max.max(d);count+=1;}}
- let expected=&groups[&("sugar_cane".to_owned(),0)];let mut route_quads=0usize;
- for b in crate::sugar_cane::START..=crate::sugar_cane::END{
-   let mut tiles=Vec::new();let routed=source_cube(&mut r,b,&mut tiles,[255;3]).expect("Actual source cane atlas path");
-   assert_eq!(routed.len(),1);assert_eq!(routed[0].0,1);let mesh=&routed[0].1;assert_eq!(mesh.len(),4);
-   let mut used=std::collections::BTreeSet::new();
-   for (j,source) in expected{let mut matched=None;
-     for(i,q)in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue}
-       assert_eq!(tiles[q.tile][0].tint,[255;3]);assert_eq!(q.tint_index,Some(0));assert!(q.cull_face.is_none());assert!(!q.ambient_occlusion);
-       let verts:Vec<[f32;5]>=(0..4).map(|k|[q.pos[k][0],q.pos[k][1],q.pos[k][2],q.uv[k][0],q.uv[k][1]]).collect();
-       for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let n=if reverse{(offset+4-k)%4}else{(offset+k)%4};for c in 0..5{d=d.max((source.verts[k][c]-verts[n][c]).abs());}}if d<0.000002{matched=Some(i);break}}if matched.is_some(){break}}
-       if matched.is_some(){break}
-     }
-     let i=matched.unwrap_or_else(||panic!("Actual source cane atlas state {b} quad {j}"));assert!(used.insert(i));route_quads+=1;
-   }
- }
- assert_eq!(route_quads,64);println!("source_sugar_cane_production_atlas16_states64_quads_actual_route_exact=true");
-assert_eq!((groups.len(),count,total),(1,4,16));println!("source_sugar_cane_actual_FaceBakery={} model variants exact paired positions+textureUV={} vertex_count={} max_error={max}",groups.len(),count,total);}
-
-#[test]fn source_cactus_world_geometry_when_supplied(){
- use sha2::{Digest,Sha256};let Ok(dir)=std::env::var("XYO_CACTUS_MODEL_GEOMETRY_REFERENCE")else{return};let raw=std::fs::read(std::path::Path::new(&dir).join("source-cactus-model.tsv")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"0CBF5A27B615DD33310B9157BC59700BF7338CFC4FF049BFC22FA2267821B575");
- let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();#[derive(Default)]struct Q{texture:String,verts:Vec<[f32;5]>}
- let mut groups=std::collections::BTreeMap::<String,std::collections::BTreeMap<usize,Q>>::new();let mut total=0;
- for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();assert_eq!(v[2],"0");let group=groups.entry(v[1].to_owned()).or_default();match v[0]{"Q"=>{assert_eq!(v[7],"-1");assert_eq!(v[9],"0");let id=v[6].strip_prefix("minecraft:").unwrap_or(v[6]);group.entry(v[3].parse().unwrap()).or_default().texture=format!("assets/minecraft/textures/{id}.png");},"V"=>{let n=v[3].parse().unwrap();let a=std::array::from_fn(|i|v[5+i].parse::<f32>().unwrap());group.entry(n).or_default().verts.push(a);total+=1;},"M"=>assert_eq!(group.len(),v[3].parse::<usize>().unwrap()),_=>panic!("{l}")}}
- let mut route_quads=0usize;let mut max=0f32;
- for b in crate::cactus::START..=crate::cactus::FLOWER{
-   let is_flower=b==crate::cactus::FLOWER;let expected=&groups[if is_flower{"cactus_flower"}else{"cactus"}];
-   let mut tiles=Vec::new();let routed=source_cube(&mut r,b,&mut tiles,[255;3]).expect("Actual source cactus atlas path");
-   assert_eq!(routed.len(),1);assert_eq!(routed[0].0,1);let mesh=&routed[0].1;assert_eq!(mesh.len(),if is_flower{4}else{6});assert_eq!(mesh.iter().filter(|q|q.cull_face.is_some()).count(),if is_flower{0}else{2});
-   let mut used=std::collections::BTreeSet::new();
-   for (j,source) in expected{let mut matched=None;assert_eq!(source.verts.len(),4);
-     for(i,q)in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue}
-       assert_eq!(tiles[q.tile][0].tint,[255;3]);assert!(q.tint_index.is_none());if is_flower{assert!(q.cull_face.is_none());assert!(!q.ambient_occlusion)}
-       let verts:Vec<[f32;5]>=(0..4).map(|k|[q.pos[k][0],q.pos[k][1],q.pos[k][2],q.uv[k][0],q.uv[k][1]]).collect();
-       for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let n=if reverse{(offset+4-k)%4}else{(offset+k)%4};for c in 0..5{d=d.max((source.verts[k][c]-verts[n][c]).abs());}}if d<0.000002{matched=Some((i,d));break}}if matched.is_some(){break}}
-       if matched.is_some(){break}
-     }
-     let(i,d)=matched.unwrap_or_else(||panic!("Actual source cactus atlas state {b} quad {j}"));assert!(used.insert(i));route_quads+=1;max=max.max(d);
-   }
- }
- assert_eq!((groups.len(),total,route_quads),(2,40,100));println!("source_cactus_production_atlas17_states100_quads_actual_source_FaceBakery_exact_max={max}");
+#[test]
+fn source_hanging_roots_cross_and_rooted_dirt_weighted_models_when_supplied() {
+    if std::env::var_os("XYO_HANGING_ROOTS_REFERENCE").is_none() {
+        return;
+    }
+    use crate::hanging_roots as roots;
+    use sha2::{Digest, Sha256};
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = Reference::open(&jar, None, &[]).unwrap();
+    let mut tiles = Vec::new();
+    let dry = source_cube(&mut r, roots::DRY, &mut tiles, [255; 3]).unwrap();
+    let wet = source_cube(&mut r, roots::WET, &mut tiles, [255; 3]).unwrap();
+    assert_eq!(dry.len(), 1);
+    assert_eq!(wet.len(), 1);
+    assert_eq!((dry[0].0, wet[0].0), (1, 1));
+    assert_eq!((dry[0].1.len(), wet[0].1.len()), (4, 4));
+    for (a, b) in dry[0].1.iter().zip(&wet[0].1) {
+        assert_eq!(a.pos, b.pos);
+        assert_eq!(a.uv, b.uv);
+        assert_eq!(a.tile, b.tile);
+        assert_eq!(a.cull_face, None);
+        assert_eq!(a.tint_index, None);
+        assert!(!a.ambient_occlusion);
+        assert_eq!(a.shade, 1.);
+        assert!(a.uv.iter().flatten().all(|&u| u == 0. || u == 1.));
+        assert_eq!(tiles[a.tile].len(), 1);
+        assert_eq!(
+            tiles[a.tile][0].path,
+            "assets/minecraft/textures/block/hanging_roots.png"
+        );
+    }
+    let dirt = source_cube(&mut r, roots::DIRT, &mut tiles, [255; 3]).unwrap();
+    assert_eq!(dirt.iter().map(|v| v.0).collect::<Vec<_>>(), vec![1; 4]);
+    for (_, mesh) in &dirt {
+        assert_eq!(mesh.len(), 6);
+        assert!(mesh.iter().all(|q| q.cull_face.is_some()
+            && q.tint_index.is_none()
+            && tiles[q.tile].len() == 1
+            && tiles[q.tile][0].path == "assets/minecraft/textures/block/rooted_dirt.png"));
+    }
+    for (name, sha, opaque) in [
+        (
+            "hanging_roots",
+            "bfe8bb1612ead1b08f8bfdf7733cd209a2d53feda208e773942e9fc451b277b3",
+            75,
+        ),
+        (
+            "rooted_dirt",
+            "cde6726cb342dbbc372e840de1f373f1e0b62910d86f2236dfc3782fc123dde3",
+            256,
+        ),
+    ] {
+        let img = png(r
+            .read(&format!("assets/minecraft/textures/block/{name}.png"))
+            .unwrap())
+        .unwrap();
+        assert_eq!((img.width, img.height), (16, 16));
+        assert_eq!(format!("{:x}", Sha256::digest(&img.rgba)), sha);
+        assert_eq!(
+            img.rgba.chunks_exact(4).filter(|v| v[3] == 255).count(),
+            opaque
+        );
+    }
+    let source = r
+        .base_json("assets/minecraft/items/hanging_roots.json")
+        .unwrap();
+    let model = source["model"]["model"].as_str().unwrap();
+    assert_eq!(
+        ground_generated_layer(&mut r, model).unwrap(),
+        Some("assets/minecraft/textures/block/hanging_roots.png".into())
+    );
+    let source = r
+        .base_json("assets/minecraft/items/rooted_dirt.json")
+        .unwrap();
+    assert_eq!(source["model"]["model"], "minecraft:block/rooted_dirt");
+    println!(
+        "source_hanging_roots_dry_wet_cross8_quads_untinted_non_culling_up_shade=true source_rooted_dirt_four_equal_weighted_24_quads=true original_texture_alpha_hash_and_item_model_exact=true"
+    );
 }
 
-#[test]fn source_cactus_biased_mips_when_supplied(){
- use sha2::{Digest,Sha256};use crate::leaf_mipmap::{Strategy,source_mips};
- let Ok(path)=std::env::var("XYO_CACTUS_BIASED_MIP_REFERENCE")else{return};let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"8F76DE4066CE3935BD196F079F2057B24BBA60D587D4E11C17624A713D48D5A6");
- let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();let(mut cases,mut levels)=(0usize,0usize);let mut current=None;let mut alpha4=std::collections::BTreeMap::new();
- for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="C"{
-   let id=v[1];let control=v[2].parse::<u8>().unwrap();let path=format!("assets/minecraft/textures/block/{id}.png");let img=png(r.read(&path).unwrap()).unwrap();assert_eq!(format!("{:x}",Sha256::digest(&img.rgba)),v[6]);
-   let meta=r.read(&format!("{path}.mcmeta")).ok().map(|raw|serde_json::from_slice::<Value>(&raw).unwrap());let strat=meta.as_ref().and_then(|j|j["texture"]["mipmap_strategy"].as_str());let s=Strategy::parse(strat).unwrap();
-   assert_eq!(format!("{s:?}").to_ascii_uppercase().replace("STRICTCUTOUT","STRICT_CUTOUT"),v[3]);let original=meta.as_ref().and_then(|j|j["texture"]["alpha_cutoff_bias"].as_f64()).unwrap_or(0.) as f32;let bias=if control==0{original}else{0.};assert_eq!(bias,v[4].parse::<f32>().unwrap());assert!(img.rgba.chunks_exact(4).any(|p|p[3]==0));assert!(img.rgba.chunks_exact(4).all(|p|p[3]==0||p[3]==255));
-   current=Some((id.to_owned(),control,source_mips(&img.rgba,img.width,img.height,4,s,bias)));cases+=1;
- }else{assert_eq!(v[0],"L");let(id,control,ms)=current.as_ref().unwrap();assert_eq!(v[1],id);assert_eq!(*control,v[2].parse::<u8>().unwrap());let i=v[3].parse::<usize>().unwrap();assert_eq!(format!("{:x}",Sha256::digest(&ms[i])),v[6],"Original Java cactus source mip {l}");assert_eq!(ms[i].len(),v[4].parse::<usize>().unwrap()*v[5].parse::<usize>().unwrap()*4);if i==4{alpha4.insert((id.clone(),*control),ms[i][3]);}levels+=1;}}
- assert_eq!((cases,levels),(8,40));assert_eq!(alpha4[&("cactus_side".into(),0)],232);assert_eq!(alpha4[&("cactus_side".into(),1)],160);assert_eq!(alpha4[&("cactus_top".into(),0)],232);assert_eq!(alpha4[&("cactus_top".into(),1)],150);println!("source_cactus_biased_mips_original4_control2_levels40_exact_side_top232_zero_bias160_150=true");
+#[test]
+fn source_gui_item_projection_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_GUI_ITEM_PROJECTION_REFERENCE") else {
+        return;
+    };
+    let mut r = Reference::open(
+        &std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),
+        None,
+        &[],
+    )
+    .unwrap();
+    use crate::gui_item_geometry as gui;
+    let models = load_ground_catalog(&mut r).unwrap();
+    #[derive(Default)]
+    struct Q {
+        normal: [f32; 3],
+        shade: f32,
+        verts: Vec<[f32; 5]>,
+    }
+    let mut grouped =
+        std::collections::BTreeMap::<String, std::collections::BTreeMap<usize, Q>>::new();
+    let mut total = 0;
+    let mut max = 0f32;
+    let raw =
+        std::fs::read(std::path::Path::new(&dir).join("source-gui-item-projection.tsv")).unwrap();
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&raw)),
+        "D902D01F7C190E06781F84274860FD2F4C155C6A6962C0E3F71365B4117FD786"
+    );
+    let red = std::fs::read(
+        std::path::Path::new(&dir)
+            .with_file_name("visual-source-leaf-audit")
+            .join("source-redstone-gui-projection.tsv"),
+    )
+    .unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&red)),
+        "CB6658C476E94793A979E9485F4A75EA8FC79BD43E02FB1C094F188EE2413E60"
+    );
+    for l in std::str::from_utf8(&raw)
+        .unwrap()
+        .lines()
+        .chain(std::str::from_utf8(&red).unwrap().lines())
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "L" => {
+                let got = gui::light_vectors();
+                for i in 0..6 {
+                    let delta = (got[i / 3][i % 3] - v[i + 1].parse::<f32>().unwrap()).abs();
+                    max = max.max(delta);
+                    assert!(delta < 0.000002, "{l} actual {got:?}");
+                }
+            }
+            "Q" => {
+                let q = grouped
+                    .entry(v[1].to_owned())
+                    .or_default()
+                    .entry(v[2].parse().unwrap())
+                    .or_default();
+                q.normal = std::array::from_fn(|i| v[i + 4].parse().unwrap());
+                q.shade = v[7].parse().unwrap();
+            }
+            "V" => {
+                grouped
+                    .entry(v[1].to_owned())
+                    .or_default()
+                    .entry(v[2].parse().unwrap())
+                    .or_default()
+                    .verts
+                    .push(std::array::from_fn(|i| v[4 + i].parse().unwrap()));
+                total += 1;
+            }
+            _ => panic!("{l}"),
+        }
+    }
+    let mut count = 0;
+    for (name, expected) in &grouped {
+        let id = crate::craft::item_id(&format!("minecraft:{name}")).unwrap();
+        let m = &models[&id];
+        let projected = m
+            .quads
+            .iter()
+            .map(|q| gui::project(q, m.gui))
+            .collect::<Vec<_>>();
+        assert_eq!(projected.len(), expected.len());
+        let mut used = std::collections::BTreeSet::new();
+        for (j, q) in expected {
+            let mut best = f32::INFINITY;
+            let mut near = 0;
+            let mut hit = None;
+            for (i, p) in projected.iter().enumerate() {
+                if used.contains(&i)
+                    || (0..3).any(|n| (p.normal[n] - q.normal[n]).abs() >= 0.000002)
+                {
+                    continue;
+                }
+                let v: Vec<[f32; 5]> = (0..4)
+                    .map(|n| {
+                        [
+                            p.pos[n][0],
+                            p.pos[n][1],
+                            p.pos[n][2],
+                            p.uv[n][0],
+                            p.uv[n][1],
+                        ]
+                    })
+                    .collect();
+                for rev in [false, true] {
+                    for offset in 0..4 {
+                        let mut d = 0f32;
+                        for k in 0..4 {
+                            let b = if rev {
+                                (offset + 4 - k) % 4
+                            } else {
+                                (offset + k) % 4
+                            };
+                            for n in 0..5 {
+                                d = d.max((q.verts[k][n] - v[b][n]).abs());
+                            }
+                        }
+                        if d < best {
+                            best = d;
+                            near = i;
+                        }
+                        if d < 0.00001 {
+                            hit = Some((i, d));
+                            break;
+                        }
+                    }
+                    if hit.is_some() {
+                        break;
+                    }
+                }
+                if hit.is_some() {
+                    break;
+                }
+            }
+            let Some((i, d)) = hit else {
+                panic!("GUI source projection mismatch {name}/{j} nearest={near} max_error={best}")
+            };
+            used.insert(i);
+            max = max.max(d);
+            let p = projected[i];
+            for n in 0..3 {
+                assert!(
+                    (p.normal[n] - q.normal[n]).abs() < 0.000002,
+                    "GUI normal {name}/{j} got {:?} expected {:?}",
+                    p.normal,
+                    q.normal
+                )
+            }
+            assert!(
+                (p.shade - q.shade).abs() < 0.000002,
+                "GUI shade {name}/{j} got {} expected {}",
+                p.shade,
+                q.shade
+            );
+            count += 1;
+        }
+    }
+    assert_eq!((grouped.len(), count, total), (3, 40, 160));
+    println!(
+        "source_gui_item_projection models={} exact_quads={} projected_vertices={} source_lighting_and_normals_exact=true max_error={max}",
+        grouped.len(),
+        count,
+        total
+    );
 }
 
-#[test]fn source_cracking_ice_world_geometry_when_supplied(){
- use sha2::{Digest,Sha256};let Ok(dir)=std::env::var("XYO_CRACKING_ICE_MODEL_DIR")else{return};let raw=std::fs::read(std::path::Path::new(&dir).join("source-cracking-ice-model.tsv")).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"F252A7BA1C9858A8770E92996BB4585049C64205113745F299FB9ADA007D256F");
- let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();#[derive(Default)]struct Q{texture:String,verts:Vec<[f32;5]>}
- let mut groups=std::collections::BTreeMap::<String,std::collections::BTreeMap<usize,Q>>::new();let mut total=0;
- for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();assert_eq!(v[2],"0");let group=groups.entry(v[1].to_owned()).or_default();match v[0]{"Q"=>{assert_eq!(v[7],"-1");assert_eq!(v[9],"0");let id=v[6].strip_prefix("minecraft:").unwrap_or(v[6]);group.entry(v[3].parse().unwrap()).or_default().texture=format!("assets/minecraft/textures/{id}.png");},"V"=>{let n=v[3].parse().unwrap();let a=std::array::from_fn(|i|v[5+i].parse::<f32>().unwrap());group.entry(n).or_default().verts.push(a);total+=1;},"M"=>assert_eq!(group.len(),v[3].parse::<usize>().unwrap()),_=>panic!("{l}")}}
- let mut route_quads=0usize;let mut max=0f32;
- for b in crate::cracking_ice::FROSTED..=crate::cracking_ice::END{
-   let k=crate::cracking_ice::kind(b).unwrap();let name=format!("{}_{}",if k==crate::cracking_ice::FROSTED{"frosted_ice"}else{"brittle_ice"},crate::cracking_ice::age(b).unwrap());let expected=&groups[&name];
-   let mut tiles=Vec::new();let routed=source_cube(&mut r,b,&mut tiles,[255;3]).expect("Actual source cracking ice atlas path");
-   assert_eq!(routed.len(),1);assert_eq!(routed[0].0,1);let mesh=&routed[0].1;assert_eq!(mesh.len(),6);assert_eq!(mesh.iter().filter(|q|q.cull_face.is_some()).count(),6);
-   let mut used=std::collections::BTreeSet::new();
-   for (j,source) in expected{let mut matched=None;assert_eq!(source.verts.len(),4);
-     for(i,q)in mesh.iter().enumerate(){if used.contains(&i)||tiles[q.tile].len()!=1||tiles[q.tile][0].path!=source.texture{continue}
-       assert_eq!(tiles[q.tile][0].tint,[255;3]);assert!(q.tint_index.is_none());assert!(q.cull_face.is_some());
-       let verts:Vec<[f32;5]>=(0..4).map(|k|[q.pos[k][0],q.pos[k][1],q.pos[k][2],q.uv[k][0],q.uv[k][1]]).collect();
-       for reverse in [false,true]{for offset in 0..4{let mut d=0f32;for k in 0..4{let n=if reverse{(offset+4-k)%4}else{(offset+k)%4};for c in 0..5{d=d.max((source.verts[k][c]-verts[n][c]).abs());}}if d<0.000002{matched=Some((i,d));break}}if matched.is_some(){break}}
-       if matched.is_some(){break}
-     }
-     let(i,d)=matched.unwrap_or_else(||panic!("Actual source cracking ice atlas state {b} quad {j}"));assert!(used.insert(i));route_quads+=1;max=max.max(d);
-   }
- }
- assert_eq!((groups.len(),total,route_quads),(8,192,48));println!("source_cracking_ice_production_atlas8_states48_quads_actual_source_FaceBakery_exact_max={max}");
+#[test]
+fn source_cracking_ice_gui_projection_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_BRITTLE_GUI_SOURCE_FILE") else {
+        return;
+    };
+    let mut r = Reference::open(
+        &std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),
+        None,
+        &[],
+    )
+    .unwrap();
+    use crate::gui_item_geometry as gui;
+    let models = load_ground_catalog(&mut r).unwrap();
+    #[derive(Default)]
+    struct Q {
+        normal: [f32; 3],
+        shade: f32,
+        verts: Vec<[f32; 5]>,
+    }
+    let mut grouped =
+        std::collections::BTreeMap::<String, std::collections::BTreeMap<usize, Q>>::new();
+    let mut total = 0;
+    let mut max = 0f32;
+    let raw = std::fs::read(&dir).unwrap();
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&raw)),
+        "C8E6D3DF3D6994D0ABA4701211C09B729BA9786618A5200C52FBD862FC09C112"
+    );
+    for l in std::str::from_utf8(&raw).unwrap().lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        match v[0] {
+            "L" => {
+                let got = gui::light_vectors();
+                for i in 0..6 {
+                    let delta = (got[i / 3][i % 3] - v[i + 1].parse::<f32>().unwrap()).abs();
+                    max = max.max(delta);
+                    assert!(delta < 0.000002, "{l} actual {got:?}");
+                }
+            }
+            "Q" => {
+                let q = grouped
+                    .entry(v[1].to_owned())
+                    .or_default()
+                    .entry(v[2].parse().unwrap())
+                    .or_default();
+                q.normal = std::array::from_fn(|i| v[i + 4].parse().unwrap());
+                q.shade = v[7].parse().unwrap();
+            }
+            "V" => {
+                grouped
+                    .entry(v[1].to_owned())
+                    .or_default()
+                    .entry(v[2].parse().unwrap())
+                    .or_default()
+                    .verts
+                    .push(std::array::from_fn(|i| v[4 + i].parse().unwrap()));
+                total += 1;
+            }
+            _ => panic!("{l}"),
+        }
+    }
+    let mut count = 0;
+    for (name, expected) in &grouped {
+        let id = crate::craft::item_id(&format!("minecraft:{name}")).unwrap();
+        let m = &models[&id];
+        let projected = m
+            .quads
+            .iter()
+            .map(|q| gui::project(q, m.gui))
+            .collect::<Vec<_>>();
+        assert_eq!(projected.len(), expected.len());
+        let mut used = std::collections::BTreeSet::new();
+        for (j, q) in expected {
+            let mut best = f32::INFINITY;
+            let mut near = 0;
+            let mut hit = None;
+            for (i, p) in projected.iter().enumerate() {
+                if used.contains(&i)
+                    || (0..3).any(|n| (p.normal[n] - q.normal[n]).abs() >= 0.000002)
+                {
+                    continue;
+                }
+                let v: Vec<[f32; 5]> = (0..4)
+                    .map(|n| {
+                        [
+                            p.pos[n][0],
+                            p.pos[n][1],
+                            p.pos[n][2],
+                            p.uv[n][0],
+                            p.uv[n][1],
+                        ]
+                    })
+                    .collect();
+                for rev in [false, true] {
+                    for offset in 0..4 {
+                        let mut d = 0f32;
+                        for k in 0..4 {
+                            let b = if rev {
+                                (offset + 4 - k) % 4
+                            } else {
+                                (offset + k) % 4
+                            };
+                            for n in 0..5 {
+                                d = d.max((q.verts[k][n] - v[b][n]).abs());
+                            }
+                        }
+                        if d < best {
+                            best = d;
+                            near = i;
+                        }
+                        if d < 0.00001 {
+                            hit = Some((i, d));
+                            break;
+                        }
+                    }
+                    if hit.is_some() {
+                        break;
+                    }
+                }
+                if hit.is_some() {
+                    break;
+                }
+            }
+            let Some((i, d)) = hit else {
+                panic!("GUI source projection mismatch {name}/{j} nearest={near} max_error={best}")
+            };
+            used.insert(i);
+            max = max.max(d);
+            let p = projected[i];
+            for n in 0..3 {
+                assert!(
+                    (p.normal[n] - q.normal[n]).abs() < 0.000002,
+                    "GUI normal {name}/{j} got {:?} expected {:?}",
+                    p.normal,
+                    q.normal
+                )
+            }
+            assert!(
+                (p.shade - q.shade).abs() < 0.000002,
+                "GUI shade {name}/{j} got {} expected {}",
+                p.shade,
+                q.shade
+            );
+            count += 1;
+        }
+    }
+    assert_eq!((grouped.len(), count, total), (1, 6, 24));
+    println!(
+        "source_cracking_ice_gui_projection models={} exact_quads={} projected_vertices={} source_lighting_and_normals_exact=true max_error={max}",
+        grouped.len(),
+        count,
+        total
+    );
 }
 
-#[test]fn source_cracking_ice_mips_when_supplied(){
- use sha2::{Digest,Sha256};use crate::leaf_mipmap::{Strategy,source_mips};
- let Ok(path)=std::env::var("XYO_CRACKING_ICE_MIP_FILE")else{return};let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"9D5556A39A2F8758DD6B34EA31F833F44BF963A4A3FC65E05F01D1A3137D70B5");
- let mut r=Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();let(mut cases,mut levels)=(0usize,0usize);let mut current=None;let mut alpha4=std::collections::BTreeMap::new();
- for l in std::str::from_utf8(&raw).unwrap().lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="C"{
-   let id=v[1];let control=v[2].parse::<u8>().unwrap();let path=format!("assets/minecraft/textures/block/{id}.png");let img=png(r.read(&path).unwrap()).unwrap();assert_eq!(format!("{:x}",Sha256::digest(&img.rgba)),v[6]);
-   let meta=r.read(&format!("{path}.mcmeta")).ok().map(|raw|serde_json::from_slice::<Value>(&raw).unwrap());let strat=meta.as_ref().and_then(|j|j["texture"]["mipmap_strategy"].as_str());let s=Strategy::parse(strat).unwrap();
-   assert_eq!(format!("{s:?}").to_ascii_uppercase().replace("STRICTCUTOUT","STRICT_CUTOUT"),v[3]);let original=meta.as_ref().and_then(|j|j["texture"]["alpha_cutoff_bias"].as_f64()).unwrap_or(0.) as f32;let bias=if control==0{original}else{0.};assert_eq!(bias,v[4].parse::<f32>().unwrap());assert!(meta.is_none());assert_eq!(s.resolved(&img.rgba),Strategy::Mean);assert_eq!(v[5],"Transparency[hasTransparent=false, hasTranslucent=true]");assert!(img.rgba.chunks_exact(4).all(|p|p[3]>0));assert!(img.rgba.chunks_exact(4).any(|p|p[3]<255));
-   current=Some((id.to_owned(),control,source_mips(&img.rgba,img.width,img.height,4,s,bias)));cases+=1;
- }else{assert_eq!(v[0],"L");let(id,control,ms)=current.as_ref().unwrap();assert_eq!(v[1],id);assert_eq!(*control,v[2].parse::<u8>().unwrap());let i=v[3].parse::<usize>().unwrap();assert_eq!(format!("{:x}",Sha256::digest(&ms[i])),v[6],"Original Java cracking ice source mip {l}");assert_eq!(ms[i].len(),v[4].parse::<usize>().unwrap()*v[5].parse::<usize>().unwrap()*4);if i==4{alpha4.insert((id.clone(),*control),ms[i][3]);}levels+=1;}}
- assert_eq!((cases,levels),(8,40));assert_eq!(alpha4.len(),8);println!("source_cracking_ice_mips_original8_levels40_exact_auto_mean_partial_alpha=true");
+#[test]
+fn source_dripleaf_model_geometry_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_DRIPLEAF_MODEL_GEOMETRY_REFERENCE") else {
+        return;
+    };
+    let mut r = Reference::open(
+        &std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),
+        None,
+        &[],
+    )
+    .unwrap();
+    #[derive(Default)]
+    struct Q {
+        texture: String,
+        verts: Vec<[f32; 5]>,
+    }
+    let mut groups =
+        std::collections::BTreeMap::<(String, u16), std::collections::BTreeMap<usize, Q>>::new();
+    let mut total = 0;
+    for l in std::fs::read_to_string(
+        std::path::Path::new(&dir).join("source-dripleaf-model-geometry.tsv"),
+    )
+    .unwrap()
+    .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        let group = groups
+            .entry((v[1].to_owned(), v[2].parse().unwrap()))
+            .or_default();
+        match v[0] {
+            "Q" => {
+                let id = v[6].strip_prefix("minecraft:").unwrap_or(v[6]);
+                assert_eq!(v[7], "-1");
+                assert_eq!(v[9], "0");
+                group.entry(v[3].parse().unwrap()).or_default().texture =
+                    format!("assets/minecraft/textures/{id}.png");
+            }
+            "V" => {
+                let n = v[3].parse().unwrap();
+                let a = std::array::from_fn(|i| v[5 + i].parse::<f32>().unwrap());
+                group.entry(n).or_default().verts.push(a);
+                total += 1;
+            }
+            "M" => assert_eq!(group.len(), v[3].parse::<usize>().unwrap()),
+            _ => panic!("{l}"),
+        }
+    }
+    let mut count = 0;
+    let mut max = 0f32;
+    for ((model, angle), expected) in &groups {
+        let mut tiles = Vec::new();
+        let mesh = bake_variant(
+            &mut r,
+            &serde_json::json!({"model":format!("minecraft:block/{model}"),"y":angle}),
+            &mut tiles,
+            [255; 3],
+        )
+        .unwrap();
+        assert_eq!(mesh.len(), expected.len(), "{model} {angle}");
+        let mut used = std::collections::BTreeSet::new();
+        for (j, source) in expected {
+            assert_eq!(source.verts.len(), 4);
+            let mut matched = None;
+            let mut best = f32::INFINITY;
+            let mut bestidx = 0;
+            for (i, q) in mesh.iter().enumerate() {
+                if used.contains(&i)
+                    || tiles[q.tile].len() != 1
+                    || tiles[q.tile][0].path != source.texture
+                {
+                    continue;
+                }
+                assert_eq!(tiles[q.tile][0].tint, [255; 3]);
+                let v: Vec<[f32; 5]> = (0..4)
+                    .map(|i| {
+                        [
+                            q.pos[i][0],
+                            q.pos[i][1],
+                            q.pos[i][2],
+                            q.uv[i][0],
+                            q.uv[i][1],
+                        ]
+                    })
+                    .collect();
+                for reverse in [false, true] {
+                    for offset in 0..4 {
+                        let mut d = 0f32;
+                        for k in 0..4 {
+                            let b = if reverse {
+                                (offset + 4 - k) % 4
+                            } else {
+                                (offset + k) % 4
+                            };
+                            for n in 0..5 {
+                                d = d.max((source.verts[k][n] - v[b][n]).abs());
+                            }
+                        }
+                        if d < best {
+                            best = d;
+                            bestidx = i;
+                        }
+                        if d < 0.000002 {
+                            matched = Some((i, d));
+                            break;
+                        }
+                    }
+                    if matched.is_some() {
+                        break;
+                    }
+                }
+                if matched.is_some() {
+                    break;
+                }
+            }
+            let Some((i, d)) = matched else {
+                panic!(
+                    "source geometry mismatch {model} angle={angle} quad={j} tex={} closest={bestidx} max_error={best} expected={:?} native pos={:?} uv={:?}",
+                    source.texture, source.verts, mesh[bestidx].pos, mesh[bestidx].uv
+                )
+            };
+            used.insert(i);
+            max = max.max(d);
+            count += 1;
+        }
+    }
+    // Bind all 56 actual raw state routes through the precise production loader,
+    // not only direct bake_variant. Compare each routed mesh against the same
+    // original Java FaceBakery source quads matched by texture/UV/geometry.
+    let (mut state_count, mut route_quads) = (0usize, 0usize);
+    for b in crate::big_dripleaf::HEAD..=crate::small_dripleaf::END {
+        let (model, angle, faces, culls) =
+            dripleaf_source_variant(b).expect("source route for all dripleaf raw states");
+        let expected = &groups[&(model.to_owned(), angle)];
+        let mut tiles = Vec::new();
+        let routed = source_cube(&mut r, b, &mut tiles, [255; 3])
+            .expect("actual atlas source partial route");
+        assert_eq!(routed.len(), 1);
+        let (weight, mesh) = &routed[0];
+        assert_eq!(*weight, 1);
+        assert_eq!(mesh.len(), faces);
+        assert_eq!(mesh.len(), expected.len());
+        assert_eq!(mesh.iter().filter(|q| q.cull_face.is_some()).count(), culls);
+        let mut used = std::collections::BTreeSet::new();
+        for (j, source) in expected {
+            let mut matched = None;
+            for (i, q) in mesh.iter().enumerate() {
+                if used.contains(&i)
+                    || tiles[q.tile].len() != 1
+                    || tiles[q.tile][0].path != source.texture
+                {
+                    continue;
+                }
+                assert_eq!(tiles[q.tile][0].tint, [255; 3]);
+                let verts: Vec<[f32; 5]> = (0..4)
+                    .map(|k| {
+                        [
+                            q.pos[k][0],
+                            q.pos[k][1],
+                            q.pos[k][2],
+                            q.uv[k][0],
+                            q.uv[k][1],
+                        ]
+                    })
+                    .collect();
+                for reverse in [false, true] {
+                    for offset in 0..4 {
+                        let mut d = 0f32;
+                        for k in 0..4 {
+                            let n = if reverse {
+                                (offset + 4 - k) % 4
+                            } else {
+                                (offset + k) % 4
+                            };
+                            for c in 0..5 {
+                                d = d.max((source.verts[k][c] - verts[n][c]).abs());
+                            }
+                        }
+                        if d < 0.000002 {
+                            matched = Some(i);
+                            break;
+                        }
+                    }
+                    if matched.is_some() {
+                        break;
+                    }
+                }
+                if matched.is_some() {
+                    break;
+                }
+            }
+            let i = matched.unwrap_or_else(|| {
+                panic!("Actual atlas partial route {b} {model} {angle} quad {j}")
+            });
+            assert!(used.insert(i));
+            route_quads += 1;
+        }
+        state_count += 1;
+    }
+    assert_eq!((state_count, route_quads), (56, 624));
+    println!("source_dripleaf_production_atlas56_states624_quads_actual_route_exact=true");
+    assert_eq!((groups.len(), count, total), (24, 264, 1056));
+    println!(
+        "source_dripleaf_actual_FaceBakery={} model variants exact paired positions+textureUV={} vertex_count={} max_error={max}",
+        groups.len(),
+        count,
+        total
+    );
+}
+
+#[test]
+fn source_sugar_cane_model_geometry_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_SUGAR_CANE_MODEL_GEOMETRY_REFERENCE") else {
+        return;
+    };
+    let mut r = Reference::open(
+        &std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),
+        None,
+        &[],
+    )
+    .unwrap();
+    #[derive(Default)]
+    struct Q {
+        texture: String,
+        verts: Vec<[f32; 5]>,
+    }
+    let mut groups =
+        std::collections::BTreeMap::<(String, u16), std::collections::BTreeMap<usize, Q>>::new();
+    let mut total = 0;
+    for l in std::fs::read_to_string(std::path::Path::new(&dir).join("source-sugar-cane-model.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let v = l.split('\t').collect::<Vec<_>>();
+        let group = groups
+            .entry((v[1].to_owned(), v[2].parse().unwrap()))
+            .or_default();
+        match v[0] {
+            "Q" => {
+                let id = v[6].strip_prefix("minecraft:").unwrap_or(v[6]);
+                assert_eq!(v[7], "0");
+                assert_eq!(v[8], "up");
+                assert_eq!(v[9], "0");
+                group.entry(v[3].parse().unwrap()).or_default().texture =
+                    format!("assets/minecraft/textures/{id}.png");
+            }
+            "V" => {
+                let n = v[3].parse().unwrap();
+                let a = std::array::from_fn(|i| v[5 + i].parse::<f32>().unwrap());
+                group.entry(n).or_default().verts.push(a);
+                total += 1;
+            }
+            "M" => assert_eq!(group.len(), v[3].parse::<usize>().unwrap()),
+            _ => panic!("{l}"),
+        }
+    }
+    let mut count = 0;
+    let mut max = 0f32;
+    for ((model, angle), expected) in &groups {
+        let mut tiles = Vec::new();
+        let mesh = bake_variant(
+            &mut r,
+            &serde_json::json!({"model":format!("minecraft:block/{model}"),"y":angle}),
+            &mut tiles,
+            [255; 3],
+        )
+        .unwrap();
+        assert_eq!(mesh.len(), expected.len(), "{model} {angle}");
+        let mut used = std::collections::BTreeSet::new();
+        for (j, source) in expected {
+            assert_eq!(source.verts.len(), 4);
+            let mut matched = None;
+            let mut best = f32::INFINITY;
+            let mut bestidx = 0;
+            for (i, q) in mesh.iter().enumerate() {
+                if used.contains(&i)
+                    || tiles[q.tile].len() != 1
+                    || tiles[q.tile][0].path != source.texture
+                {
+                    continue;
+                }
+                assert_eq!(tiles[q.tile][0].tint, [255; 3]);
+                assert_eq!(q.tint_index, Some(0));
+                assert!(q.cull_face.is_none());
+                assert!(!q.ambient_occlusion);
+                let v: Vec<[f32; 5]> = (0..4)
+                    .map(|i| {
+                        [
+                            q.pos[i][0],
+                            q.pos[i][1],
+                            q.pos[i][2],
+                            q.uv[i][0],
+                            q.uv[i][1],
+                        ]
+                    })
+                    .collect();
+                for reverse in [false, true] {
+                    for offset in 0..4 {
+                        let mut d = 0f32;
+                        for k in 0..4 {
+                            let b = if reverse {
+                                (offset + 4 - k) % 4
+                            } else {
+                                (offset + k) % 4
+                            };
+                            for n in 0..5 {
+                                d = d.max((source.verts[k][n] - v[b][n]).abs());
+                            }
+                        }
+                        if d < best {
+                            best = d;
+                            bestidx = i;
+                        }
+                        if d < 0.000002 {
+                            matched = Some((i, d));
+                            break;
+                        }
+                    }
+                    if matched.is_some() {
+                        break;
+                    }
+                }
+                if matched.is_some() {
+                    break;
+                }
+            }
+            let Some((i, d)) = matched else {
+                panic!(
+                    "source geometry mismatch {model} angle={angle} quad={j} tex={} closest={bestidx} max_error={best} expected={:?} native pos={:?} uv={:?}",
+                    source.texture, source.verts, mesh[bestidx].pos, mesh[bestidx].uv
+                )
+            };
+            used.insert(i);
+            max = max.max(d);
+            count += 1;
+        }
+    }
+    let expected = &groups[&("sugar_cane".to_owned(), 0)];
+    let mut route_quads = 0usize;
+    for b in crate::sugar_cane::START..=crate::sugar_cane::END {
+        let mut tiles = Vec::new();
+        let routed =
+            source_cube(&mut r, b, &mut tiles, [255; 3]).expect("Actual source cane atlas path");
+        assert_eq!(routed.len(), 1);
+        assert_eq!(routed[0].0, 1);
+        let mesh = &routed[0].1;
+        assert_eq!(mesh.len(), 4);
+        let mut used = std::collections::BTreeSet::new();
+        for (j, source) in expected {
+            let mut matched = None;
+            for (i, q) in mesh.iter().enumerate() {
+                if used.contains(&i)
+                    || tiles[q.tile].len() != 1
+                    || tiles[q.tile][0].path != source.texture
+                {
+                    continue;
+                }
+                assert_eq!(tiles[q.tile][0].tint, [255; 3]);
+                assert_eq!(q.tint_index, Some(0));
+                assert!(q.cull_face.is_none());
+                assert!(!q.ambient_occlusion);
+                let verts: Vec<[f32; 5]> = (0..4)
+                    .map(|k| {
+                        [
+                            q.pos[k][0],
+                            q.pos[k][1],
+                            q.pos[k][2],
+                            q.uv[k][0],
+                            q.uv[k][1],
+                        ]
+                    })
+                    .collect();
+                for reverse in [false, true] {
+                    for offset in 0..4 {
+                        let mut d = 0f32;
+                        for k in 0..4 {
+                            let n = if reverse {
+                                (offset + 4 - k) % 4
+                            } else {
+                                (offset + k) % 4
+                            };
+                            for c in 0..5 {
+                                d = d.max((source.verts[k][c] - verts[n][c]).abs());
+                            }
+                        }
+                        if d < 0.000002 {
+                            matched = Some(i);
+                            break;
+                        }
+                    }
+                    if matched.is_some() {
+                        break;
+                    }
+                }
+                if matched.is_some() {
+                    break;
+                }
+            }
+            let i =
+                matched.unwrap_or_else(|| panic!("Actual source cane atlas state {b} quad {j}"));
+            assert!(used.insert(i));
+            route_quads += 1;
+        }
+    }
+    assert_eq!(route_quads, 64);
+    println!("source_sugar_cane_production_atlas16_states64_quads_actual_route_exact=true");
+    assert_eq!((groups.len(), count, total), (1, 4, 16));
+    println!(
+        "source_sugar_cane_actual_FaceBakery={} model variants exact paired positions+textureUV={} vertex_count={} max_error={max}",
+        groups.len(),
+        count,
+        total
+    );
+}
+
+#[test]
+fn source_cactus_world_geometry_when_supplied() {
+    use sha2::{Digest, Sha256};
+    let Ok(dir) = std::env::var("XYO_CACTUS_MODEL_GEOMETRY_REFERENCE") else {
+        return;
+    };
+    let raw = std::fs::read(std::path::Path::new(&dir).join("source-cactus-model.tsv")).unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&raw)),
+        "0CBF5A27B615DD33310B9157BC59700BF7338CFC4FF049BFC22FA2267821B575"
+    );
+    let mut r = Reference::open(
+        &std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),
+        None,
+        &[],
+    )
+    .unwrap();
+    #[derive(Default)]
+    struct Q {
+        texture: String,
+        verts: Vec<[f32; 5]>,
+    }
+    let mut groups =
+        std::collections::BTreeMap::<String, std::collections::BTreeMap<usize, Q>>::new();
+    let mut total = 0;
+    for l in std::str::from_utf8(&raw).unwrap().lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        assert_eq!(v[2], "0");
+        let group = groups.entry(v[1].to_owned()).or_default();
+        match v[0] {
+            "Q" => {
+                assert_eq!(v[7], "-1");
+                assert_eq!(v[9], "0");
+                let id = v[6].strip_prefix("minecraft:").unwrap_or(v[6]);
+                group.entry(v[3].parse().unwrap()).or_default().texture =
+                    format!("assets/minecraft/textures/{id}.png");
+            }
+            "V" => {
+                let n = v[3].parse().unwrap();
+                let a = std::array::from_fn(|i| v[5 + i].parse::<f32>().unwrap());
+                group.entry(n).or_default().verts.push(a);
+                total += 1;
+            }
+            "M" => assert_eq!(group.len(), v[3].parse::<usize>().unwrap()),
+            _ => panic!("{l}"),
+        }
+    }
+    let mut route_quads = 0usize;
+    let mut max = 0f32;
+    for b in crate::cactus::START..=crate::cactus::FLOWER {
+        let is_flower = b == crate::cactus::FLOWER;
+        let expected = &groups[if is_flower { "cactus_flower" } else { "cactus" }];
+        let mut tiles = Vec::new();
+        let routed =
+            source_cube(&mut r, b, &mut tiles, [255; 3]).expect("Actual source cactus atlas path");
+        assert_eq!(routed.len(), 1);
+        assert_eq!(routed[0].0, 1);
+        let mesh = &routed[0].1;
+        assert_eq!(mesh.len(), if is_flower { 4 } else { 6 });
+        assert_eq!(
+            mesh.iter().filter(|q| q.cull_face.is_some()).count(),
+            if is_flower { 0 } else { 2 }
+        );
+        let mut used = std::collections::BTreeSet::new();
+        for (j, source) in expected {
+            let mut matched = None;
+            assert_eq!(source.verts.len(), 4);
+            for (i, q) in mesh.iter().enumerate() {
+                if used.contains(&i)
+                    || tiles[q.tile].len() != 1
+                    || tiles[q.tile][0].path != source.texture
+                {
+                    continue;
+                }
+                assert_eq!(tiles[q.tile][0].tint, [255; 3]);
+                assert!(q.tint_index.is_none());
+                if is_flower {
+                    assert!(q.cull_face.is_none());
+                    assert!(!q.ambient_occlusion)
+                }
+                let verts: Vec<[f32; 5]> = (0..4)
+                    .map(|k| {
+                        [
+                            q.pos[k][0],
+                            q.pos[k][1],
+                            q.pos[k][2],
+                            q.uv[k][0],
+                            q.uv[k][1],
+                        ]
+                    })
+                    .collect();
+                for reverse in [false, true] {
+                    for offset in 0..4 {
+                        let mut d = 0f32;
+                        for k in 0..4 {
+                            let n = if reverse {
+                                (offset + 4 - k) % 4
+                            } else {
+                                (offset + k) % 4
+                            };
+                            for c in 0..5 {
+                                d = d.max((source.verts[k][c] - verts[n][c]).abs());
+                            }
+                        }
+                        if d < 0.000002 {
+                            matched = Some((i, d));
+                            break;
+                        }
+                    }
+                    if matched.is_some() {
+                        break;
+                    }
+                }
+                if matched.is_some() {
+                    break;
+                }
+            }
+            let (i, d) =
+                matched.unwrap_or_else(|| panic!("Actual source cactus atlas state {b} quad {j}"));
+            assert!(used.insert(i));
+            route_quads += 1;
+            max = max.max(d);
+        }
+    }
+    assert_eq!((groups.len(), total, route_quads), (2, 40, 100));
+    println!(
+        "source_cactus_production_atlas17_states100_quads_actual_source_FaceBakery_exact_max={max}"
+    );
+}
+
+#[test]
+fn source_cactus_biased_mips_when_supplied() {
+    use crate::leaf_mipmap::{Strategy, source_mips};
+    use sha2::{Digest, Sha256};
+    let Ok(path) = std::env::var("XYO_CACTUS_BIASED_MIP_REFERENCE") else {
+        return;
+    };
+    let raw = std::fs::read(path).unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&raw)),
+        "8F76DE4066CE3935BD196F079F2057B24BBA60D587D4E11C17624A713D48D5A6"
+    );
+    let mut r = Reference::open(
+        &std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),
+        None,
+        &[],
+    )
+    .unwrap();
+    let (mut cases, mut levels) = (0usize, 0usize);
+    let mut current = None;
+    let mut alpha4 = std::collections::BTreeMap::new();
+    for l in std::str::from_utf8(&raw).unwrap().lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        if v[0] == "C" {
+            let id = v[1];
+            let control = v[2].parse::<u8>().unwrap();
+            let path = format!("assets/minecraft/textures/block/{id}.png");
+            let img = png(r.read(&path).unwrap()).unwrap();
+            assert_eq!(format!("{:x}", Sha256::digest(&img.rgba)), v[6]);
+            let meta = r
+                .read(&format!("{path}.mcmeta"))
+                .ok()
+                .map(|raw| serde_json::from_slice::<Value>(&raw).unwrap());
+            let strat = meta
+                .as_ref()
+                .and_then(|j| j["texture"]["mipmap_strategy"].as_str());
+            let s = Strategy::parse(strat).unwrap();
+            assert_eq!(
+                format!("{s:?}")
+                    .to_ascii_uppercase()
+                    .replace("STRICTCUTOUT", "STRICT_CUTOUT"),
+                v[3]
+            );
+            let original = meta
+                .as_ref()
+                .and_then(|j| j["texture"]["alpha_cutoff_bias"].as_f64())
+                .unwrap_or(0.) as f32;
+            let bias = if control == 0 { original } else { 0. };
+            assert_eq!(bias, v[4].parse::<f32>().unwrap());
+            assert!(img.rgba.chunks_exact(4).any(|p| p[3] == 0));
+            assert!(img.rgba.chunks_exact(4).all(|p| p[3] == 0 || p[3] == 255));
+            current = Some((
+                id.to_owned(),
+                control,
+                source_mips(&img.rgba, img.width, img.height, 4, s, bias),
+            ));
+            cases += 1;
+        } else {
+            assert_eq!(v[0], "L");
+            let (id, control, ms) = current.as_ref().unwrap();
+            assert_eq!(v[1], id);
+            assert_eq!(*control, v[2].parse::<u8>().unwrap());
+            let i = v[3].parse::<usize>().unwrap();
+            assert_eq!(
+                format!("{:x}", Sha256::digest(&ms[i])),
+                v[6],
+                "Original Java cactus source mip {l}"
+            );
+            assert_eq!(
+                ms[i].len(),
+                v[4].parse::<usize>().unwrap() * v[5].parse::<usize>().unwrap() * 4
+            );
+            if i == 4 {
+                alpha4.insert((id.clone(), *control), ms[i][3]);
+            }
+            levels += 1;
+        }
+    }
+    assert_eq!((cases, levels), (8, 40));
+    assert_eq!(alpha4[&("cactus_side".into(), 0)], 232);
+    assert_eq!(alpha4[&("cactus_side".into(), 1)], 160);
+    assert_eq!(alpha4[&("cactus_top".into(), 0)], 232);
+    assert_eq!(alpha4[&("cactus_top".into(), 1)], 150);
+    println!(
+        "source_cactus_biased_mips_original4_control2_levels40_exact_side_top232_zero_bias160_150=true"
+    );
+}
+
+#[test]
+fn source_cracking_ice_world_geometry_when_supplied() {
+    use sha2::{Digest, Sha256};
+    let Ok(dir) = std::env::var("XYO_CRACKING_ICE_MODEL_DIR") else {
+        return;
+    };
+    let raw =
+        std::fs::read(std::path::Path::new(&dir).join("source-cracking-ice-model.tsv")).unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&raw)),
+        "F252A7BA1C9858A8770E92996BB4585049C64205113745F299FB9ADA007D256F"
+    );
+    let mut r = Reference::open(
+        &std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),
+        None,
+        &[],
+    )
+    .unwrap();
+    #[derive(Default)]
+    struct Q {
+        texture: String,
+        verts: Vec<[f32; 5]>,
+    }
+    let mut groups =
+        std::collections::BTreeMap::<String, std::collections::BTreeMap<usize, Q>>::new();
+    let mut total = 0;
+    for l in std::str::from_utf8(&raw).unwrap().lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        assert_eq!(v[2], "0");
+        let group = groups.entry(v[1].to_owned()).or_default();
+        match v[0] {
+            "Q" => {
+                assert_eq!(v[7], "-1");
+                assert_eq!(v[9], "0");
+                let id = v[6].strip_prefix("minecraft:").unwrap_or(v[6]);
+                group.entry(v[3].parse().unwrap()).or_default().texture =
+                    format!("assets/minecraft/textures/{id}.png");
+            }
+            "V" => {
+                let n = v[3].parse().unwrap();
+                let a = std::array::from_fn(|i| v[5 + i].parse::<f32>().unwrap());
+                group.entry(n).or_default().verts.push(a);
+                total += 1;
+            }
+            "M" => assert_eq!(group.len(), v[3].parse::<usize>().unwrap()),
+            _ => panic!("{l}"),
+        }
+    }
+    let mut route_quads = 0usize;
+    let mut max = 0f32;
+    for b in crate::cracking_ice::FROSTED..=crate::cracking_ice::END {
+        let k = crate::cracking_ice::kind(b).unwrap();
+        let name = format!(
+            "{}_{}",
+            if k == crate::cracking_ice::FROSTED {
+                "frosted_ice"
+            } else {
+                "brittle_ice"
+            },
+            crate::cracking_ice::age(b).unwrap()
+        );
+        let expected = &groups[&name];
+        let mut tiles = Vec::new();
+        let routed = source_cube(&mut r, b, &mut tiles, [255; 3])
+            .expect("Actual source cracking ice atlas path");
+        assert_eq!(routed.len(), 1);
+        assert_eq!(routed[0].0, 1);
+        let mesh = &routed[0].1;
+        assert_eq!(mesh.len(), 6);
+        assert_eq!(mesh.iter().filter(|q| q.cull_face.is_some()).count(), 6);
+        let mut used = std::collections::BTreeSet::new();
+        for (j, source) in expected {
+            let mut matched = None;
+            assert_eq!(source.verts.len(), 4);
+            for (i, q) in mesh.iter().enumerate() {
+                if used.contains(&i)
+                    || tiles[q.tile].len() != 1
+                    || tiles[q.tile][0].path != source.texture
+                {
+                    continue;
+                }
+                assert_eq!(tiles[q.tile][0].tint, [255; 3]);
+                assert!(q.tint_index.is_none());
+                assert!(q.cull_face.is_some());
+                let verts: Vec<[f32; 5]> = (0..4)
+                    .map(|k| {
+                        [
+                            q.pos[k][0],
+                            q.pos[k][1],
+                            q.pos[k][2],
+                            q.uv[k][0],
+                            q.uv[k][1],
+                        ]
+                    })
+                    .collect();
+                for reverse in [false, true] {
+                    for offset in 0..4 {
+                        let mut d = 0f32;
+                        for k in 0..4 {
+                            let n = if reverse {
+                                (offset + 4 - k) % 4
+                            } else {
+                                (offset + k) % 4
+                            };
+                            for c in 0..5 {
+                                d = d.max((source.verts[k][c] - verts[n][c]).abs());
+                            }
+                        }
+                        if d < 0.000002 {
+                            matched = Some((i, d));
+                            break;
+                        }
+                    }
+                    if matched.is_some() {
+                        break;
+                    }
+                }
+                if matched.is_some() {
+                    break;
+                }
+            }
+            let (i, d) = matched
+                .unwrap_or_else(|| panic!("Actual source cracking ice atlas state {b} quad {j}"));
+            assert!(used.insert(i));
+            route_quads += 1;
+            max = max.max(d);
+        }
+    }
+    assert_eq!((groups.len(), total, route_quads), (8, 192, 48));
+    println!(
+        "source_cracking_ice_production_atlas8_states48_quads_actual_source_FaceBakery_exact_max={max}"
+    );
+}
+
+#[test]
+fn source_cracking_ice_mips_when_supplied() {
+    use crate::leaf_mipmap::{Strategy, source_mips};
+    use sha2::{Digest, Sha256};
+    let Ok(path) = std::env::var("XYO_CRACKING_ICE_MIP_FILE") else {
+        return;
+    };
+    let raw = std::fs::read(path).unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&raw)),
+        "9D5556A39A2F8758DD6B34EA31F833F44BF963A4A3FC65E05F01D1A3137D70B5"
+    );
+    let mut r = Reference::open(
+        &std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),
+        None,
+        &[],
+    )
+    .unwrap();
+    let (mut cases, mut levels) = (0usize, 0usize);
+    let mut current = None;
+    let mut alpha4 = std::collections::BTreeMap::new();
+    for l in std::str::from_utf8(&raw).unwrap().lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        if v[0] == "C" {
+            let id = v[1];
+            let control = v[2].parse::<u8>().unwrap();
+            let path = format!("assets/minecraft/textures/block/{id}.png");
+            let img = png(r.read(&path).unwrap()).unwrap();
+            assert_eq!(format!("{:x}", Sha256::digest(&img.rgba)), v[6]);
+            let meta = r
+                .read(&format!("{path}.mcmeta"))
+                .ok()
+                .map(|raw| serde_json::from_slice::<Value>(&raw).unwrap());
+            let strat = meta
+                .as_ref()
+                .and_then(|j| j["texture"]["mipmap_strategy"].as_str());
+            let s = Strategy::parse(strat).unwrap();
+            assert_eq!(
+                format!("{s:?}")
+                    .to_ascii_uppercase()
+                    .replace("STRICTCUTOUT", "STRICT_CUTOUT"),
+                v[3]
+            );
+            let original = meta
+                .as_ref()
+                .and_then(|j| j["texture"]["alpha_cutoff_bias"].as_f64())
+                .unwrap_or(0.) as f32;
+            let bias = if control == 0 { original } else { 0. };
+            assert_eq!(bias, v[4].parse::<f32>().unwrap());
+            assert!(meta.is_none());
+            assert_eq!(s.resolved(&img.rgba), Strategy::Mean);
+            assert_eq!(
+                v[5],
+                "Transparency[hasTransparent=false, hasTranslucent=true]"
+            );
+            assert!(img.rgba.chunks_exact(4).all(|p| p[3] > 0));
+            assert!(img.rgba.chunks_exact(4).any(|p| p[3] < 255));
+            current = Some((
+                id.to_owned(),
+                control,
+                source_mips(&img.rgba, img.width, img.height, 4, s, bias),
+            ));
+            cases += 1;
+        } else {
+            assert_eq!(v[0], "L");
+            let (id, control, ms) = current.as_ref().unwrap();
+            assert_eq!(v[1], id);
+            assert_eq!(*control, v[2].parse::<u8>().unwrap());
+            let i = v[3].parse::<usize>().unwrap();
+            assert_eq!(
+                format!("{:x}", Sha256::digest(&ms[i])),
+                v[6],
+                "Original Java cracking ice source mip {l}"
+            );
+            assert_eq!(
+                ms[i].len(),
+                v[4].parse::<usize>().unwrap() * v[5].parse::<usize>().unwrap() * 4
+            );
+            if i == 4 {
+                alpha4.insert((id.clone(), *control), ms[i][3]);
+            }
+            levels += 1;
+        }
+    }
+    assert_eq!((cases, levels), (8, 40));
+    assert_eq!(alpha4.len(), 8);
+    println!("source_cracking_ice_mips_original8_levels40_exact_auto_mean_partial_alpha=true");
 }
 
 #[test]
@@ -3025,9 +4653,10 @@ fn source_dry_vegetation_model_geometry_when_supplied() {
     let mut groups =
         std::collections::BTreeMap::<(String, u16), std::collections::BTreeMap<usize, Q>>::new();
     let mut total = 0;
-    for l in std::fs::read_to_string(std::path::Path::new(&dir).join("source-dry-vegetation-model.tsv"))
-        .unwrap()
-        .lines()
+    for l in
+        std::fs::read_to_string(std::path::Path::new(&dir).join("source-dry-vegetation-model.tsv"))
+            .unwrap()
+            .lines()
     {
         let v = l.split('\t').collect::<Vec<_>>();
         let group = groups
@@ -3056,11 +4685,18 @@ fn source_dry_vegetation_model_geometry_when_supplied() {
     let mut max = 0f32;
     for ((model, angle), expected) in &groups {
         let mut tiles = Vec::new();
-        assert_eq!(*angle,0);
-        let state=match model.as_str(){"dead_bush"=>crate::dry_vegetation::DEAD,"short_dry_grass"=>crate::dry_vegetation::SHORT,"tall_dry_grass"=>crate::dry_vegetation::TALL,_=>panic!("Unexpected source dry model {model}")};
-        let routed=source_cube(&mut r,state,&mut tiles,[255;3]).expect("Actual source dry vegetation atlas route");
-        assert_eq!(routed.len(),1);assert_eq!(routed[0].0,1);
-        let mesh=&routed[0].1;
+        assert_eq!(*angle, 0);
+        let state = match model.as_str() {
+            "dead_bush" => crate::dry_vegetation::DEAD,
+            "short_dry_grass" => crate::dry_vegetation::SHORT,
+            "tall_dry_grass" => crate::dry_vegetation::TALL,
+            _ => panic!("Unexpected source dry model {model}"),
+        };
+        let routed = source_cube(&mut r, state, &mut tiles, [255; 3])
+            .expect("Actual source dry vegetation atlas route");
+        assert_eq!(routed.len(), 1);
+        assert_eq!(routed[0].0, 1);
+        let mesh = &routed[0].1;
         assert_eq!(mesh.len(), expected.len(), "{model} {angle}");
         let mut used = std::collections::BTreeSet::new();
         for (j, source) in expected {
@@ -3077,7 +4713,8 @@ fn source_dry_vegetation_model_geometry_when_supplied() {
                 }
                 assert_eq!(tiles[q.tile][0].tint, [255; 3]);
                 assert_eq!(q.tint_index, None);
-                assert!(q.cull_face.is_none());assert!(!q.ambient_occlusion);
+                assert!(q.cull_face.is_none());
+                assert!(!q.ambient_occlusion);
                 let v: Vec<[f32; 5]> = (0..4)
                     .map(|i| {
                         [
@@ -3133,47 +4770,178 @@ fn source_dry_vegetation_model_geometry_when_supplied() {
     assert_eq!((groups.len(), count, total), (3, 12, 48));
     // Exercise the whole startup atlas (not only an isolated bake) so a valid
     // four-cross model cannot accidentally be routed through the cube validator.
-    let atlas=build_atlas(&mut r,false).expect("Actual complete source atlas startup");
-    assert_eq!((atlas.width,atlas.height),(221*16,16));
-    for (i,b) in crate::dry_vegetation::BLOCKS.into_iter().enumerate(){
-        let key=crate::world::generic_cube_key(b).unwrap();
-        let model=key.strip_prefix("cube/").unwrap();let mesh=&atlas.models[&key];
-        assert_eq!(mesh.len(),4);assert!(mesh.iter().all(|q|q.tile==218+i&&q.cull_face.is_none()&&q.tint_index.is_none()&&!q.ambient_occlusion));
-        let image=png(r.read(&format!("assets/minecraft/textures/block/{model}.png")).unwrap()).unwrap();
-        assert_eq!((image.width,image.height),(16,16));assert!(atlas.leaf_mip_tiles[218+i]);
-        let mut opaque=0;
-        for y in 0..16{for x in 0..16{let s=(y*16+x)*4;let a=(y*atlas.width as usize+(218+i)*16+x)*4;
-            assert_eq!(atlas.image[a+3],image.rgba[s+3]);assert!(matches!(image.rgba[s+3],0|255));
-            if image.rgba[s+3]==255{assert_eq!(&atlas.image[a..a+4],&image.rgba[s..s+4]);opaque+=1;}
-        }}
-        assert_eq!(opaque,[78,48,107][i]);
+    let atlas = build_atlas(&mut r, false).expect("Actual complete source atlas startup");
+    // Three authored cocoa textures, raw and tinted Jungle leaf, sapling,
+    // and four side/end sources for normal/stripped logs add ten layers.
+    assert_eq!((atlas.width, atlas.height), ((221+10) * 16, 16));
+    for (i, b) in crate::dry_vegetation::BLOCKS.into_iter().enumerate() {
+        let key = crate::world::generic_cube_key(b).unwrap();
+        let model = key.strip_prefix("cube/").unwrap();
+        let mesh = &atlas.models[&key];
+        assert_eq!(mesh.len(), 4);
+        assert!(mesh.iter().all(|q| q.tile == 228 + i
+            && q.cull_face.is_none()
+            && q.tint_index.is_none()
+            && !q.ambient_occlusion));
+        let image = png(r
+            .read(&format!("assets/minecraft/textures/block/{model}.png"))
+            .unwrap())
+        .unwrap();
+        assert_eq!((image.width, image.height), (16, 16));
+        assert!(atlas.leaf_mip_tiles[228 + i]);
+        let mut opaque = 0;
+        for y in 0..16 {
+            for x in 0..16 {
+                let s = (y * 16 + x) * 4;
+                let a = (y * atlas.width as usize + (228 + i) * 16 + x) * 4;
+                assert_eq!(atlas.image[a + 3], image.rgba[s + 3]);
+                assert!(matches!(image.rgba[s + 3], 0 | 255));
+                if image.rgba[s + 3] == 255 {
+                    assert_eq!(&atlas.image[a..a + 4], &image.rgba[s..s + 4]);
+                    opaque += 1;
+                }
+            }
+        }
+        assert_eq!(opaque, [78, 48, 107][i]);
     }
     // Original Acacia adds five distinct terrain layer keys: authored sapling,
     // log side/end, raw untinted leaf and the existing inventory-style tinted leaf.
-    let tile_matches=|tile:usize,image:&Image,tint:[u8;3]|->bool{
-      if (image.width,image.height)!=(16,16){return false}
-      (0..16).all(|y|(0..16).all(|x|{
-        let s=(y*16+x)*4;let a=(y*atlas.width as usize+tile*16+x)*4;
-        let src=&image.rgba[s..s+4];let dst=&atlas.image[a..a+4];
-        dst[3]==src[3]&&(src[3]==0||(0..3).all(|k|dst[k]==((src[k]as f32*tint[k]as f32/255.0).round()as u8)))
-      }))
+    let tile_matches = |tile: usize, image: &Image, tint: [u8; 3]| -> bool {
+        if (image.width, image.height) != (16, 16) {
+            return false;
+        }
+        (0..16).all(|y| {
+            (0..16).all(|x| {
+                let s = (y * 16 + x) * 4;
+                let a = (y * atlas.width as usize + tile * 16 + x) * 4;
+                let src = &image.rgba[s..s + 4];
+                let dst = &atlas.image[a..a + 4];
+                dst[3] == src[3]
+                    && (src[3] == 0
+                        || (0..3).all(|k| {
+                            dst[k] == ((src[k] as f32 * tint[k] as f32 / 255.0).round() as u8)
+                        }))
+            })
+        })
     };
     use crate::acacia_tree as ac;
-    let sap=&atlas.models["acacia_sapling"];assert_eq!(sap.len(),4);
-    let st=sap[0].tile;assert!(sap.iter().all(|q|q.tile==st&&q.cull_face.is_none()&&q.tint_index.is_none()&&!q.ambient_occlusion));
-    let sprite=png(r.read("assets/minecraft/textures/block/acacia_sapling.png").unwrap()).unwrap();assert!(tile_matches(st,&sprite,[255;3])&&atlas.leaf_mip_tiles[st]);
-    let log_side=png(r.read("assets/minecraft/textures/block/acacia_log.png").unwrap()).unwrap();let log_top=png(r.read("assets/minecraft/textures/block/acacia_log_top.png").unwrap()).unwrap();
-    let mut log_tiles=std::collections::BTreeSet::new();
-    for b in ac::LOG_X..=ac::LOG_Z{let key=crate::world::generic_cube_key(b).unwrap();let mesh=&atlas.models[&key];assert_eq!(mesh.len(),6);for q in mesh{assert!(q.cull_face.is_some()&&q.tint_index.is_none());assert!(tile_matches(q.tile,&log_side,[255;3])||tile_matches(q.tile,&log_top,[255;3]));log_tiles.insert(q.tile);}}
-    assert_eq!(log_tiles.len(),2);assert!(log_tiles.iter().any(|&t|tile_matches(t,&log_side,[255;3]))&&log_tiles.iter().any(|&t|tile_matches(t,&log_top,[255;3])));
-    let leaf=png(r.read("assets/minecraft/textures/block/acacia_leaves.png").unwrap()).unwrap();
-    let lt=atlas.models[&format!("leaf/{}",ac::LEAF_END)][0].tile;
-    for b in ac::LEAF_START..=ac::LEAF_END{let m=&atlas.models[&format!("leaf/{b}")];assert_eq!(m.len(),6);assert!(m.iter().all(|q|q.tile==lt&&q.tint_index==Some(0)&&q.cull_face.is_some()));}
+    let sap = &atlas.models["acacia_sapling"];
+    assert_eq!(sap.len(), 4);
+    let st = sap[0].tile;
+    assert!(sap.iter().all(|q| q.tile == st
+        && q.cull_face.is_none()
+        && q.tint_index.is_none()
+        && !q.ambient_occlusion));
+    let sprite = png(r
+        .read("assets/minecraft/textures/block/acacia_sapling.png")
+        .unwrap())
+    .unwrap();
+    assert!(tile_matches(st, &sprite, [255; 3]) && atlas.leaf_mip_tiles[st]);
+    let log_side = png(r
+        .read("assets/minecraft/textures/block/acacia_log.png")
+        .unwrap())
+    .unwrap();
+    let log_top = png(r
+        .read("assets/minecraft/textures/block/acacia_log_top.png")
+        .unwrap())
+    .unwrap();
+    let mut log_tiles = std::collections::BTreeSet::new();
+    for b in ac::LOG_X..=ac::LOG_Z {
+        let key = crate::world::generic_cube_key(b).unwrap();
+        let mesh = &atlas.models[&key];
+        assert_eq!(mesh.len(), 6);
+        for q in mesh {
+            assert!(q.cull_face.is_some() && q.tint_index.is_none());
+            assert!(
+                tile_matches(q.tile, &log_side, [255; 3])
+                    || tile_matches(q.tile, &log_top, [255; 3])
+            );
+            log_tiles.insert(q.tile);
+        }
+    }
+    assert_eq!(log_tiles.len(), 2);
+    assert!(
+        log_tiles
+            .iter()
+            .any(|&t| tile_matches(t, &log_side, [255; 3]))
+            && log_tiles
+                .iter()
+                .any(|&t| tile_matches(t, &log_top, [255; 3]))
+    );
+    let leaf = png(r
+        .read("assets/minecraft/textures/block/acacia_leaves.png")
+        .unwrap())
+    .unwrap();
+    let lt = atlas.models[&format!("leaf/{}", ac::LEAF_END)][0].tile;
+    for b in ac::LEAF_START..=ac::LEAF_END {
+        let m = &atlas.models[&format!("leaf/{b}")];
+        assert_eq!(m.len(), 6);
+        assert!(
+            m.iter()
+                .all(|q| q.tile == lt && q.tint_index == Some(0) && q.cull_face.is_some())
+        );
+    }
+    assert!(tile_matches(lt, &leaf, [255; 3]) && atlas.leaf_mip_tiles[lt]);
+    let tinted = &atlas.models["cube/acacia_leaves"];
+    assert_eq!(tinted.len(), 6);
+    let tt = tinted[0].tile;
+    assert!(
+        tinted
+            .iter()
+            .all(|q| q.tile == tt && q.tint_index == Some(0))
+    );
+    assert!(tile_matches(tt, &leaf, [72, 181, 24]));
+    let all = log_tiles
+        .into_iter()
+        .chain([st, lt, tt])
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(all.len(), 5);
+    use crate::jungle_tree as j;
+    let sap=&atlas.models["jungle_sapling"];
+    let st=sap[0].tile;
+    let sprite=png(r.read("assets/minecraft/textures/block/jungle_sapling.png").unwrap()).unwrap();
+    assert_eq!(sap.len(),4);
+    assert!(sap.iter().all(|q|q.tile==st&&q.cull_face.is_none()&&q.tint_index.is_none()&&!q.ambient_occlusion));
+    assert!(tile_matches(st,&sprite,[255;3])&&atlas.leaf_mip_tiles[st]);
+    let sources=["jungle_log","jungle_log_top","stripped_jungle_log","stripped_jungle_log_top"].map(|name|png(r.read(&format!("assets/minecraft/textures/block/{name}.png")).unwrap()).unwrap());
+    let mut jt=std::collections::BTreeSet::new();
+    for b in j::log_ids(){
+        let mesh=&atlas.models[&crate::world::generic_cube_key(b).unwrap()];
+        assert_eq!(mesh.len(),6);
+        for q in mesh {assert!(q.cull_face.is_some()&&q.tint_index.is_none());assert!(sources.iter().any(|im|tile_matches(q.tile,im,[255;3])));jt.insert(q.tile);}
+    }
+    assert_eq!(jt.len(),4);
+    assert!(sources.iter().all(|im|jt.iter().any(|&t|tile_matches(t,im,[255;3]))));
+    let leaf=png(r.read("assets/minecraft/textures/block/jungle_leaves.png").unwrap()).unwrap();
+    let lt=atlas.models[&format!("leaf/{}",j::LEAF_END)][0].tile;
+    for b in j::LEAF_START..=j::LEAF_END{
+        let m=&atlas.models[&format!("leaf/{b}")];assert_eq!(m.len(),6);
+        assert!(m.iter().all(|q|q.tile==lt&&q.tint_index==Some(0)&&q.cull_face.is_some()));
+    }
     assert!(tile_matches(lt,&leaf,[255;3])&&atlas.leaf_mip_tiles[lt]);
-    let tinted=&atlas.models["cube/acacia_leaves"];assert_eq!(tinted.len(),6);let tt=tinted[0].tile;assert!(tinted.iter().all(|q|q.tile==tt&&q.tint_index==Some(0)));assert!(tile_matches(tt,&leaf,[72,181,24]));
-    let all=log_tiles.into_iter().chain([st,lt,tt]).collect::<std::collections::BTreeSet<_>>();assert_eq!(all.len(),5);
-    println!("source_acacia_production_atlas5_new_layer_keys28_leaf_states3_logs1_sapling_source_alpha_opaque_rgb_exact=true");
-    println!("source_dry_vegetation_production_atlas3_states12_quads_actual_complete_atlas221_tiles_source_alpha_and_opaque_rgb_exact=true");
+    let tt=atlas.models["cube/jungle_leaves"][0].tile;
+    assert!(tile_matches(tt,&leaf,[72,181,24]));
+    let mut ct=std::collections::BTreeSet::new();
+    for b in crate::cocoa::START..=crate::cocoa::END{
+        let c=crate::cocoa::Cocoa::decode(b).unwrap();
+        let mesh=&atlas.models[&crate::world::generic_cube_key(b).unwrap()];
+        let im=png(r.read(&format!("assets/minecraft/textures/block/cocoa_stage{}.png",c.age)).unwrap()).unwrap();
+        assert_eq!(mesh.len(),8);
+        let t=mesh[0].tile;
+        assert!(mesh.iter().all(|q|q.tile==t&&q.tint_index.is_none()&&q.cull_face.is_none()&&!q.ambient_occlusion));
+        assert!(tile_matches(t,&im,[255;3])&&atlas.leaf_mip_tiles[t]);ct.insert(t);
+    }
+    assert_eq!(ct.len(),3);
+    let new_layers=jt.into_iter().chain(ct).chain([st,lt,tt]).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(new_layers.len(),10);
+    println!("source_jungle_cocoa_production_atlas10_new_layer_keys28_leaf_states12_log_wood_states12_cocoa_states96_quads_source_alpha_and_opaque_rgb_exact=true");
+
+    println!(
+        "source_acacia_production_atlas5_new_layer_keys28_leaf_states3_logs1_sapling_source_alpha_opaque_rgb_exact=true"
+    );
+    println!(
+        "source_dry_vegetation_production_atlas3_states12_quads_actual_complete_atlas231_tiles_source_alpha_and_opaque_rgb_exact=true"
+    );
     println!(
         "source_dry_vegetation_actual_FaceBakery={} model variants exact paired positions+textureUV={} vertex_count={} max_error={max}",
         groups.len(),

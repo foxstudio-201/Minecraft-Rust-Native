@@ -1455,6 +1455,11 @@ unsafe fn run(mut cfg: Launch) -> Result<(), String> {
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_NATURAL_SAVANNA_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;natural_savanna_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;fs::write(dir.join("natural-savanna-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(())
         }
+        if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_JUNGLE_COCOA_RUNTIME_ONLY_QA").is_some()){
+            let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;
+            unsafe{jungle_cocoa_direct_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;}
+            fs::write(dir.join("jungle-cocoa-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
+        }
         if let Some(dir)=cfg.proof.as_ref().filter(|_|std::env::var_os("XYO_ACACIA_RUNTIME_ONLY_QA").is_some()){
             let env=env_source.as_ref().ok_or("Source environment missing")?;let sky=sky_source.as_ref().ok_or("Source sky missing")?;let moon=moon_source.as_ref().ok_or("Source moon missing")?;unsafe{acacia_tree_visual_proof(&cfg,&mut renderer,dir,env,sky,moon)?;}fs::write(dir.join("acacia-focused-pass.txt"),"PASS").map_err(|e|e.to_string())?;return Ok(());
         }
@@ -20383,7 +20388,7 @@ unsafe fn source_drop_fall_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:
 unsafe fn ground_catalog_runtime_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
  renderer.set_improved_transparency(false);
  let (cx,cz)=(-6072,-1480);let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn();for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.health=20.;p.motion_position=None;p.motion_velocity=None;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;w.stream(p.x,p.z,2);for dx in -20..=20{for dz in -20..=20{for y in 111..=118{w.set((cx+dx,y,cz+dz),AIR);}w.set((cx+dx,110,cz+dz),STONE);}}w.clock.total=6000;let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);assert_eq!(renderer.source_ground_model_count(),CATALOG.len());let mut rows=Vec::new();let mut recovered=0;let mut first=true;
- let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let berry_scope=std::env::var_os("XYO_GROUND_GLOW_BERRY_ONLY_QA").is_some();let spore_scope=std::env::var_os("XYO_GROUND_SPORE_ONLY_QA").is_some();let azalea_scope=std::env::var_os("XYO_GROUND_AZALEA_ONLY_QA").is_some();let roots_scope=std::env::var_os("XYO_GROUND_ROOTS_ONLY_QA").is_some();let dripleaf_scope=std::env::var_os("XYO_GROUND_DRIPLEAF_ONLY_QA").is_some();let sugar_scope=std::env::var_os("XYO_GROUND_SUGAR_CANE_ONLY_QA").is_some();let cactus_scope=std::env::var_os("XYO_GROUND_CACTUS_ONLY_QA").is_some();let cracking_ice_scope=std::env::var_os("XYO_GROUND_BRITTLE_ICE_ONLY_QA").is_some();let dry_scope=std::env::var_os("XYO_GROUND_DRY_ONLY_QA").is_some();let acacia_scope=std::env::var_os("XYO_GROUND_ACACIA_ONLY_QA").is_some();assert!((pack_scope as u8+berry_scope as u8+spore_scope as u8+azalea_scope as u8+roots_scope as u8+dripleaf_scope as u8+sugar_scope as u8+cactus_scope as u8+cracking_ice_scope as u8+dry_scope as u8+acacia_scope as u8)<=1);let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else if berry_scope{vec![crate::cave_vines::BERRY_ITEM]}else if spore_scope{vec![crate::spore_blossom::ITEM]}else if azalea_scope{vec![crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END]}else if roots_scope{vec![crate::hanging_roots::DIRT,crate::hanging_roots::ITEM]}else if dripleaf_scope{vec![crate::redstone_power::BLOCK,crate::big_dripleaf::ITEM,crate::small_dripleaf::ITEM]}else if sugar_scope{vec![crate::sugar_cane::ITEM]}else if cactus_scope{vec![crate::cactus::ITEM,crate::cactus::FLOWER_ITEM]}else if cracking_ice_scope{vec![crate::cracking_ice::BRITTLE_ITEM]}else if dry_scope{crate::dry_vegetation::ITEMS.to_vec()}else if acacia_scope{vec![crate::acacia_tree::LOG_Y,crate::acacia_tree::LEAF_END,crate::acacia_tree::SAPLING_ITEM]}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
+ let pack_scope=std::env::var_os("XYO_GROUND_PACK_ONLY_QA").is_some();let berry_scope=std::env::var_os("XYO_GROUND_GLOW_BERRY_ONLY_QA").is_some();let spore_scope=std::env::var_os("XYO_GROUND_SPORE_ONLY_QA").is_some();let azalea_scope=std::env::var_os("XYO_GROUND_AZALEA_ONLY_QA").is_some();let roots_scope=std::env::var_os("XYO_GROUND_ROOTS_ONLY_QA").is_some();let dripleaf_scope=std::env::var_os("XYO_GROUND_DRIPLEAF_ONLY_QA").is_some();let sugar_scope=std::env::var_os("XYO_GROUND_SUGAR_CANE_ONLY_QA").is_some();let cactus_scope=std::env::var_os("XYO_GROUND_CACTUS_ONLY_QA").is_some();let cracking_ice_scope=std::env::var_os("XYO_GROUND_BRITTLE_ICE_ONLY_QA").is_some();let dry_scope=std::env::var_os("XYO_GROUND_DRY_ONLY_QA").is_some();let acacia_scope=std::env::var_os("XYO_GROUND_ACACIA_ONLY_QA").is_some();let jungle_scope=std::env::var_os("XYO_GROUND_JUNGLE_COCOA_ONLY_QA").is_some();assert!((pack_scope as u8+berry_scope as u8+spore_scope as u8+azalea_scope as u8+roots_scope as u8+dripleaf_scope as u8+sugar_scope as u8+cactus_scope as u8+cracking_ice_scope as u8+dry_scope as u8+acacia_scope as u8+jungle_scope as u8)<=1);let ids:Vec<NativeId>=if pack_scope{vec![DIRT,crate::lichen_interactions::BONE_MEAL]}else if berry_scope{vec![crate::cave_vines::BERRY_ITEM]}else if spore_scope{vec![crate::spore_blossom::ITEM]}else if azalea_scope{vec![crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END]}else if roots_scope{vec![crate::hanging_roots::DIRT,crate::hanging_roots::ITEM]}else if dripleaf_scope{vec![crate::redstone_power::BLOCK,crate::big_dripleaf::ITEM,crate::small_dripleaf::ITEM]}else if sugar_scope{vec![crate::sugar_cane::ITEM]}else if cactus_scope{vec![crate::cactus::ITEM,crate::cactus::FLOWER_ITEM]}else if cracking_ice_scope{vec![crate::cracking_ice::BRITTLE_ITEM]}else if dry_scope{crate::dry_vegetation::ITEMS.to_vec()}else if acacia_scope{vec![crate::acacia_tree::LOG_Y,crate::acacia_tree::LEAF_END,crate::acacia_tree::SAPLING_ITEM]}else if jungle_scope{crate::jungle_tree::LOG_BASES.into_iter().map(|x|x+1).chain([crate::jungle_tree::LEAF_END,crate::jungle_tree::SAPLING_ITEM,crate::cocoa::BEANS]).collect()}else{CATALOG.to_vec()};for &id in &ids{assert!(w.drops.is_empty());for i in 0..37{p.set_inventory_stack(i,ItemStack::EMPTY)}p.selected=0;p.x=cx as f32+0.5;p.y=111.;p.z=cz as f32+0.5;p.yaw=0.;p.pitch=0.;p.motion_position=None;p.motion_velocity=None;let wear=if tool_item(id)&&max_damage(id)>7{7}else{0};let item=ItemStack::new(id,max_stack(id).min(17)).with_damage(wear);p.set_inventory_stack(27,item);assert!(w.drop_selected(&mut p,true));assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,item);assert_eq!(p.inventory_stack(27),ItemStack::EMPTY);p.x=cx as f32-19.;p.z=cz as f32-19.;for _ in 0..50{w.tick_drops(&mut p);}assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].body.delay,0);assert!(w.drops[0].body.grounded,"Actual Q entity not grounded {id}");let body=w.drops[0].body;
  renderer.set_ground_shadows(false);
  let mut camera=p;camera.motion_position=None;camera.camera_eye_override=Some(0.85);camera.x=body.pos[0]as f32+0.7;camera.y=body.pos[1]as f32;camera.z=body.pos[2]as f32+1.65;let eye=camera.eye();let target=[body.pos[0]as f32,body.pos[1]as f32+0.24,body.pos[2]as f32];let d=[target[0]-eye[0],target[1]-eye[1],target[2]-eye[2]];camera.yaw=d[0].atan2(-d[2]).to_degrees();camera.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();assert_eq!(w.get(eye[0].floor()as i32,eye[1].floor()as i32,eye[2].floor()as i32),AIR);live.refresh(renderer,&mut w,&camera,env,sky,moon)?;renderer.sync(&mut w,&camera);let((block_light,sky_light),rgb)=renderer.source_ground_probe(&w.drops[0]).ok_or("Missing actual ground lighting")?;
  // Actual gameplay throw/settled entity, not an icon pasted into scene. Diagnostic fixed animation sample uses original source age/bob, separately recorded from actual throw age.
@@ -21815,4 +21820,78 @@ unsafe fn natural_savanna_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&s
  report+=&format!("scene={label} original_forward_reverse_exact={count} targeted_tree_source_cells={focus_count} source_root={root:?} actual_eye={e:?} full_target_projected_bounds={bounds:?} visible_trunk_rays={} visible_canopy_rays={} all_original_scene_state_save_reopened=true no_terrain_edits=true\n",logs.len(),leaves.len());
  }
  renderer.set_qa_fluid_frame(None);fs::write(dir.join("native-savanna-natural-proof.txt"),report).map_err(|e|e.to_string())?;Ok(())
+}}
+
+mod jungle_tree;
+mod cocoa;
+mod jungle_sapling;
+
+unsafe fn jungle_cocoa_direct_visual_proof(cfg:&Launch,renderer:&mut Renderer,dir:&std::path::Path,env:&environment::Environment,sky:&environment::SkyEnvironment,moon:&stars::MoonTimeline)->Result<(),String>{unsafe{
+ use crate::jungle_tree as j;use crate::cocoa::{Cocoa,Dir};use crate::jungle_sapling as js;
+ let root=(-6081,111,-1480);
+ let mut live=LiveEnvironment::new(lightblocks::installed_profiles()?,lightblocks::installed_profiles()?);
+ let mut capture=|w:&mut World,p:&Player,name:&str|->Result<(),String>{
+  live.refresh(renderer,w,p,env,sky,moon)?;renderer.sync(w,p);renderer.draw(w,p,1280,720);
+  Renderer::capture(&dir.join(name),1280,720).map_err(|e|e.to_string())
+ };
+ let mut frame=Vec::new();
+ for scene in 0..=1{
+  let mut w=new_normal_world(cfg,2641)?;let mut p=w.spawn_survival();
+  p.x=root.0 as f32+0.5;p.y=root.1 as f32;p.z=root.2 as f32-3.5;p.motion_position=None;p.motion_velocity=None;p.grounded=true;
+  w.stream(p.x,p.z,3);
+  // Controlled Normal-world platform, not a natural tree claim.
+  // Diagnostic camera corridor outside the exact original source cell compare. No game-tick effects survive setup.
+  for dx in -14..=14{for dz in -22..=-9{for dy in 0..=16{let q=(root.0+dx,root.1+dy,root.2+dz);if w.get(q.0,q.1,q.2)!=AIR{w.set(q,AIR);}}}}
+  js::prepare_direct_case(&mut w,root,if scene==1{2}else{0});
+  w.drops.clear();
+  p.yaw=180.;p.pitch=((root.1 as f32+0.25-(p.y+1.62))/4.).atan().to_degrees();
+  if scene==0{
+   assert!(w.set(root,AIR));p.selected=0;p.set_inventory_stack(27,ItemStack::new(j::SAPLING_ITEM,2));
+   p.pitch=((root.1 as f32-0.001-(p.y+1.62))/4.).atan().to_degrees();
+   assert_eq!(w.hit(p.eye(),p.direction(),4.5).map(|h|h.block),Some((root.0,root.1-1,root.2)));
+   assert!(w.interact_item(&mut p,true));assert_eq!(w.get(root.0,root.1,root.2),j::SAPLING_0);assert_eq!(p.inventory_stack(27).count,1);
+   p.pitch=((root.1 as f32+0.25-(p.y+1.62))/4.).atan().to_degrees();
+   capture(&mut w,&p,"native-jungle-sapling-planted.bmp")?;
+   p.set_inventory_stack(27,ItemStack::new(crate::lichen_interactions::BONE_MEAL,5));w.weather_rng.state=crate::farm::FarmRandom::new(-31i64 as u64).random;
+   assert!(w.interact_item(&mut p,true));assert_eq!(p.inventory_stack(27).count,4);assert_eq!(w.get(root.0,root.1,root.2),j::SAPLING_1);let mut rr=w.weather_rng;assert_eq!(rr.next_long(),6541254794398953614);
+  }else{
+   let got=js::perform_direct_meal(&mut w,&mut p,root,2)?;assert!(got.is_empty());
+   capture(&mut w,&p,"native-jungle-mega-blocked.bmp")?;
+   assert!(w.set((root.0,root.1+3,root.2),AIR));
+   capture(&mut w,&p,"native-jungle-mega-before.bmp")?;
+  }
+  let actual=js::perform_direct_meal(&mut w,&mut p,root,scene)?;
+  let expected=if scene==0{68}else{440};assert_eq!(actual.len(),expected);
+  // Eye is outside actual source tree bounds; use ordinary Normal-world renderer.
+  p.x=root.0 as f32+7.5;p.y=root.1 as f32+4.;p.z=root.2 as f32-19.5;p.grounded=false;
+  let eye=p.eye();let target=[root.0 as f32+0.5,root.1 as f32+6.,root.2 as f32+0.5];let d=[target[0]-eye[0],target[1]-eye[1],target[2]-eye[2]];
+  p.yaw=d[0].atan2(-d[2]).to_degrees();p.pitch=d[1].atan2((d[0]*d[0]+d[2]*d[2]).sqrt()).to_degrees();
+  assert_eq!(w.get(eye[0].floor() as i32,eye[1].floor() as i32,eye[2].floor() as i32),AIR);
+  let mut min=[f64::INFINITY;2];let mut max=[f64::NEG_INFINITY;2];let(sy,cy)=(p.yaw as f64).to_radians().sin_cos();let(sp,cp)=(p.pitch as f64).to_radians().sin_cos();
+  let right=[cy,0.,sy];let up=[-sy*sp,cp,cy*sp];let forward=[sy*cp,sp,-cy*cp];let scale=360./35f64.to_radians().tan();
+  for (&(x,y,z),&b) in &actual{if b==AIR||y<0{continue}for a in 0..=1{for h in 0..=1{for c in 0..=1{
+   let r=[(root.0+x+a)as f64-eye[0]as f64,(root.1+y+h)as f64-eye[1]as f64,(root.2+z+c)as f64-eye[2]as f64];let dot=|v:[f64;3]|r[0]*v[0]+r[1]*v[1]+r[2]*v[2];let depth=dot(forward);assert!(depth>0.1);
+   let s=[640.+scale*dot(right)/depth,360.-scale*dot(up)/depth];for i in 0..2{min[i]=min[i].min(s[i]);max[i]=max[i].max(s[i]);}
+  }}}}
+  assert!(min[0]>=60.&&min[1]>=35.&&max[0]<=1220.&&max[1]<=635.,"Actual direct Jungle tree whole visible bounds {min:?} {max:?}");
+  let name=if scene==0{"native-jungle-single-grown.bmp"}else{"native-jungle-mega-grown.bmp"};capture(&mut w,&p,name)?;
+  if scene==1{
+   let save=dir.join("jungle-mega-grown-isolated.xyo");w.save(&save,&p).map_err(|e|e.to_string())?;let(mut rw,rp)=World::restore_with_source(&save,|seed|open_source_terrain(cfg,seed)).map_err(|e|e.to_string())?;rw.stream(rp.x,rp.z,3);
+   for (&(x,y,z),&b) in &actual{assert_eq!(rw.get(root.0+x,root.1+y,root.2+z),b);}assert_eq!(rw.weather_rng.state,w.weather_rng.state);assert_eq!(rw.leaf_queue,w.leaf_queue);assert_eq!(rp.inventory_stack(27),p.inventory_stack(27));
+   capture(&mut rw,&rp,"native-jungle-mega-reopened.bmp")?;
+  }
+  frame.push(format!("scene={scene} exact_source_changed={expected} source_Level_rng_inventory=true whole_source_projection={min:?}/{max:?} eye={eye:?}"));
+ }
+ // Same-cell Cocoa outline/ray source control, actual Survival right-click and support loss.
+ let mut w=new_normal_world(cfg,2641)?;let c=root;let support=(c.0+1,c.1,c.2);let mut p=w.spawn_survival();p.x=c.0 as f32-2.5;p.y=c.1 as f32-1.12;p.z=c.2 as f32+0.5;p.motion_position=None;p.motion_velocity=None;p.grounded=false;p.yaw=90.;p.pitch=0.;w.stream(p.x,p.z,3);
+ for dx in -9..=9{for dz in -9..=9{for dy in -2..=8{let pos=(c.0+dx,c.1+dy,c.2+dz);let want=if dy==-2{GRASS}else{AIR};if w.get(pos.0,pos.1,pos.2)!=want{w.set(pos,want);}}}}
+ w.drops.clear();assert!(w.set(support,j::LOG_Y));p.selected=0;p.set_inventory_stack(27,ItemStack::new(crate::cocoa::BEANS,3));assert_eq!(w.hit(p.eye(),p.direction(),4.5).map(|h|h.block),Some(support));assert!(w.interact_item(&mut p,true));assert_eq!(w.get(c.0,c.1,c.2),Cocoa{age:0,facing:Dir::East}.encode());assert_eq!(p.inventory_stack(27).count,2);
+ let target_hit=w.hit([c.0 as f32-2.5,c.1 as f32+0.55,c.2 as f32+0.5],[1.,0.,0.],4.5).unwrap();let adjacent=w.hit([c.0 as f32-2.5,c.1 as f32+0.55,c.2 as f32+0.10],[1.,0.,0.],4.5).unwrap();assert_eq!(target_hit.block,c);assert_eq!(adjacent.block,support);assert_eq!(target_hit.face,(-1,0,0));assert_eq!(adjacent.face,(-1,0,0));
+ capture(&mut w,&p,"native-cocoa-placed-age0.bmp")?;
+ p.set_inventory_stack(27,ItemStack::new(crate::lichen_interactions::BONE_MEAL,3));assert!(w.interact_item(&mut p,true));assert!(w.interact_item(&mut p,true));assert!(!w.interact_item(&mut p,true));assert_eq!(p.inventory_stack(27).count,1);assert_eq!(w.get(c.0,c.1,c.2),Cocoa{age:2,facing:Dir::East}.encode());
+ capture(&mut w,&p,"native-cocoa-grown-age2.bmp")?;
+ assert!(w.set(support,AIR));assert_eq!(w.get(c.0,c.1,c.2),AIR);assert_eq!(w.drops.len(),1);assert_eq!(w.drops[0].stack,ItemStack::new(crate::cocoa::BEANS,3));
+ capture(&mut w,&p,"native-cocoa-support-loss-beans.bmp")?;
+ frame.push("cocoa_source_age0_east_actual_hit_and_adjacent_miss_same_cell=true meal2_age2_count3_support_loss=true".into());
+ fs::write(dir.join("native-jungle-cocoa-runtime-proof.txt"),frame.join("\n")).map_err(|e|e.to_string())?;Ok(())
 }}

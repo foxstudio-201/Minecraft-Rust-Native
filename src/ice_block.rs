@@ -10,11 +10,11 @@ struct State {
     liquid: bool,
     skip: [bool; 6],
 }
-const SOURCE_ICE_PROFILE_ROWS: usize = 1055;
+const SOURCE_ICE_PROFILE_ROWS: usize = 1109;
 static TABLE: OnceLock<Result<BTreeMap<String, State>, String>> = OnceLock::new();
 fn load() -> Result<BTreeMap<String, State>, String> {
     #[cfg(test)]
-    let dir = std::env::var("XYO_ACACIA_PROFILE_REFERENCE").or_else(|_|std::env::var("XYO_DRY_VEGETATION_PROFILE_REFERENCE")).or_else(|_|std::env::var("XYO_CRACKING_ICE_REFERENCE")).or_else(|_|std::env::var("XYO_CACTUS_REFERENCE").or_else(|_|std::env::var("XYO_SUGAR_CANE_REFERENCE"))).or_else(|_|std::env::var("XYO_DRIPLEAF_POWER_REFERENCE")).or_else(|_|std::env::var("XYO_BIG_DRIPLEAF_REFERENCE")).or_else(|_|std::env::var("XYO_HANGING_ROOTS_REFERENCE")).or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE"))
+    let dir = std::env::var("XYO_JUNGLE_COCOA_PROFILE_REFERENCE").or_else(|_|std::env::var("XYO_ACACIA_PROFILE_REFERENCE")).or_else(|_|std::env::var("XYO_DRY_VEGETATION_PROFILE_REFERENCE")).or_else(|_|std::env::var("XYO_CRACKING_ICE_REFERENCE")).or_else(|_|std::env::var("XYO_CACTUS_REFERENCE").or_else(|_|std::env::var("XYO_SUGAR_CANE_REFERENCE"))).or_else(|_|std::env::var("XYO_DRIPLEAF_POWER_REFERENCE")).or_else(|_|std::env::var("XYO_BIG_DRIPLEAF_REFERENCE")).or_else(|_|std::env::var("XYO_HANGING_ROOTS_REFERENCE")).or_else(|_|std::env::var("XYO_AZALEA_LEAF_REFERENCE")).or_else(|_|std::env::var("XYO_SPORE_BLOSSOM_REFERENCE"))
         .or_else(|_| std::env::var("XYO_CAVE_VINES_REFERENCE"))
         .or_else(|_| std::env::var("XYO_PALE_MOSS_CARPET_REFERENCE"))
         .or_else(|_| std::env::var("XYO_MOSS_VEGETATION_REFERENCE"))
@@ -43,7 +43,7 @@ fn load() -> Result<BTreeMap<String, State>, String> {
     };
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&bytes))
-        != "c0e3704a9c94d599f599b2f833243dfa39b99d42161682a6b46577af337f52e2"
+        != "5483cfbf7000aa6de62f0eb62b460195bcc4c12c20254ac5243354097f727293"
     {
         return Err("Source ice profile hash".into());
     }

@@ -38,17 +38,29 @@ pub fn profile(name: &str) -> Option<(f32, bool)> {
         "grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((2.0f32, true)),
-        "oak_log" | "birch_log" | "spruce_log" | "acacia_log" => Some((1.0f32, true)),
-        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((1.0f32, true)),
+        "oak_log"
+        | "birch_log"
+        | "spruce_log"
+        | "acacia_log"
+        | "jungle_log"
+        | "stripped_jungle_log"
+        | "jungle_wood"
+        | "stripped_jungle_wood" => Some((1.0f32, true)),
+        "oak_leaves"
+        | "birch_leaves"
+        | "spruce_leaves"
+        | "acacia_leaves"
+        | "jungle_leaves"
+        | "azalea_leaves"
+        | "flowering_azalea_leaves" => Some((1.0f32, true)),
         "sand" => Some((1.0f32, true)),
         "oak_planks" => Some((1.0f32, true)),
         "bedrock" => Some((1.0f32, true)),
         "oak_slab" => Some((1.0f32, true)),
         "oak_stairs" => Some((1.0f32, true)),
         "oak_fence" => Some((1.0f32, true)),
-        "short_grass" | "oak_sapling" | "birch_sapling" | "spruce_sapling" | "acacia_sapling" | "wheat" => {
-            Some((1.0f32, true))
-        }
+        "short_grass" | "oak_sapling" | "birch_sapling" | "spruce_sapling" | "acacia_sapling"
+        | "jungle_sapling" | "wheat" => Some((1.0f32, true)),
         "dandelion" | "poppy" | "lilac" | "rose_bush" | "peony" | "lily_of_the_valley"
         | "allium" | "azure_bluet" | "red_tulip" | "orange_tulip" | "white_tulip"
         | "pink_tulip" | "oxeye_daisy" | "cornflower" => Some((1.0f32, true)),
@@ -168,9 +180,18 @@ pub fn bar(damage: u16) -> (bool, u8, u32) {
 }
 /// Source-backed state-dependent wear for implemented blocks. Preserve ordinary
 /// zero-hardness non-shears behavior and the previously verified plant cases.
-pub fn after_mining_for_block(stack:ItemStack,block:NativeId,hardness:f32)->ItemStack {
-    let shear_plant=stack.id==crate::lichen::SHEARS&&(crate::tall_grass::is_tall(block)||crate::fern::is_large(block)||block==crate::fern::FERN||block==SHORT_GRASS||crate::hanging_roots::is_root(block)||crate::small_dripleaf::Small::decode(block).is_some()||crate::sugar_cane::is(block)||block==crate::cactus::FLOWER||crate::dry_vegetation::is(block));
-    after_mining(stack,if shear_plant{1.}else{hardness})
+pub fn after_mining_for_block(stack: ItemStack, block: NativeId, hardness: f32) -> ItemStack {
+    let shear_plant = stack.id == crate::lichen::SHEARS
+        && (crate::tall_grass::is_tall(block)
+            || crate::fern::is_large(block)
+            || block == crate::fern::FERN
+            || block == SHORT_GRASS
+            || crate::hanging_roots::is_root(block)
+            || crate::small_dripleaf::Small::decode(block).is_some()
+            || crate::sugar_cane::is(block)
+            || block == crate::cactus::FLOWER
+            || crate::dry_vegetation::is(block));
+    after_mining(stack, if shear_plant { 1. } else { hardness })
 }
 pub fn after_mining(stack: ItemStack, hardness: f32) -> ItemStack {
     if !tool_item(stack.id) || hardness == 0. {
@@ -306,8 +327,32 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         return Some((1., false));
     }
     let local = name.strip_prefix("minecraft:").unwrap_or(name);
-    if matches!(local,"cactus"|"cactus_flower"|"dead_bush"|"short_dry_grass"|"tall_dry_grass"){return Some((1.,false))}if local=="sugar_cane"{return Some((1.,false))}
-    if local=="redstone_block"{return Some(match id{WOODEN_PICKAXE=>(2.,true),STONE_PICKAXE=>(4.,true),IRON_PICKAXE=>(6.,true),_=>(1.,false)})}if matches!(local,"small_dripleaf"|"big_dripleaf"|"big_dripleaf_stem"|"hanging_roots"){return Some((1.,true))}if local=="rooted_dirt"&&!shovel(id){return Some((1.,true))}
+    if matches!(
+        local,
+        "cocoa" | "cactus" | "cactus_flower" | "dead_bush" | "short_dry_grass" | "tall_dry_grass"
+    ) {
+        return Some((1., false));
+    }
+    if local == "sugar_cane" {
+        return Some((1., false));
+    }
+    if local == "redstone_block" {
+        return Some(match id {
+            WOODEN_PICKAXE => (2., true),
+            STONE_PICKAXE => (4., true),
+            IRON_PICKAXE => (6., true),
+            _ => (1., false),
+        });
+    }
+    if matches!(
+        local,
+        "small_dripleaf" | "big_dripleaf" | "big_dripleaf_stem" | "hanging_roots"
+    ) {
+        return Some((1., true));
+    }
+    if local == "rooted_dirt" && !shovel(id) {
+        return Some((1., true));
+    }
     if matches!(local, "cave_vines" | "cave_vines_plant") {
         return Some((1., true));
     }
@@ -324,8 +369,16 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
             (1., false)
         });
     }
-    if matches!(local, "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves")
-        && id == crate::lichen::SHEARS
+    if matches!(
+        local,
+        "oak_leaves"
+            | "birch_leaves"
+            | "spruce_leaves"
+            | "acacia_leaves"
+            | "jungle_leaves"
+            | "azalea_leaves"
+            | "flowering_azalea_leaves"
+    ) && id == crate::lichen::SHEARS
     {
         return Some((15.0, true));
     }
@@ -338,7 +391,21 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
     if matches!(local, "tall_grass" | "fern" | "large_fern") {
         return Some((1.0, false));
     }
-    if local=="frosted_ice"{return Some((1.,true))} if local=="brittle_ice"{return Some((match id{WOODEN_PICKAXE=>2.,STONE_PICKAXE=>4.,IRON_PICKAXE=>6.,_=>1.},true))} if local == "ice" {
+    if local == "frosted_ice" {
+        return Some((1., true));
+    }
+    if local == "brittle_ice" {
+        return Some((
+            match id {
+                WOODEN_PICKAXE => 2.,
+                STONE_PICKAXE => 4.,
+                IRON_PICKAXE => 6.,
+                _ => 1.,
+            },
+            true,
+        ));
+    }
+    if local == "ice" {
         return Some((
             match id {
                 WOODEN_PICKAXE => 2.,
@@ -442,7 +509,13 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
             (
                 if matches!(
                     name.strip_prefix("minecraft:").unwrap_or(name),
-                    "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves"
+                    "oak_leaves"
+                        | "birch_leaves"
+                        | "spruce_leaves"
+                        | "acacia_leaves"
+                        | "jungle_leaves"
+                        | "azalea_leaves"
+                        | "flowering_azalea_leaves"
                 ) {
                     2.
                 } else {
@@ -490,17 +563,29 @@ pub fn profile_for(id: NativeId, name: &str) -> Option<(f32, bool)> {
         "grass_block" => Some((1.0f32, true)),
         "dirt" | "farmland" => Some((1.0f32, true)),
         "stone" | "furnace" => Some((4.0f32, true)),
-        "oak_log" | "birch_log" | "spruce_log" | "acacia_log" => Some((1.0f32, true)),
-        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((1.0f32, true)),
+        "oak_log"
+        | "birch_log"
+        | "spruce_log"
+        | "acacia_log"
+        | "jungle_log"
+        | "stripped_jungle_log"
+        | "jungle_wood"
+        | "stripped_jungle_wood" => Some((1.0f32, true)),
+        "oak_leaves"
+        | "birch_leaves"
+        | "spruce_leaves"
+        | "acacia_leaves"
+        | "jungle_leaves"
+        | "azalea_leaves"
+        | "flowering_azalea_leaves" => Some((1.0f32, true)),
         "sand" => Some((1.0f32, true)),
         "oak_planks" => Some((1.0f32, true)),
         "bedrock" => Some((1.0f32, true)),
         "oak_slab" => Some((1.0f32, true)),
         "oak_stairs" => Some((1.0f32, true)),
         "oak_fence" => Some((1.0f32, true)),
-        "short_grass" | "oak_sapling" | "birch_sapling" | "spruce_sapling" | "acacia_sapling" | "wheat" => {
-            Some((1.0f32, true))
-        }
+        "short_grass" | "oak_sapling" | "birch_sapling" | "spruce_sapling" | "acacia_sapling"
+        | "jungle_sapling" | "wheat" => Some((1.0f32, true)),
         "dandelion" | "poppy" | "lilac" | "rose_bush" | "peony" | "lily_of_the_valley"
         | "allium" | "azure_bluet" | "red_tulip" | "orange_tulip" | "white_tulip"
         | "pink_tulip" | "oxeye_daisy" | "cornflower" => Some((1.0f32, true)),
