@@ -1556,11 +1556,11 @@ pub fn installed_profiles() -> Result<std::path::PathBuf> {
     for (file, expected) in [
         (
             "states.tsv",
-            "27d015971c5ffbb22ccb50e26138d1cd6a57edb02583cb3321a555395d7b583d",
+            "c51fd4d30569c977fc032146fe522eec094dabb3cafb5a772ed41fe3082729d0",
         ),
         (
             "ao-states.tsv",
-            "cb470808e6d2d09610b7ec2a2a9cd1f729fd64270e76209368bb2c1964e53c5c",
+            "598a0922d4e121055931777af5d1d41f7434162def9647c270ac16bc3731ff51",
         ),
     ] {
         let bytes = std::fs::read(path.join(file))
@@ -1585,7 +1585,7 @@ impl LocalBlockLight {
         use sha2::{Digest, Sha256};
         let bytes = read(&dir.join("states.tsv"), 2 * 1024 * 1024)?;
         if format!("{:x}", Sha256::digest(&bytes))
-            != "27d015971c5ffbb22ccb50e26138d1cd6a57edb02583cb3321a555395d7b583d"
+            != "c51fd4d30569c977fc032146fe522eec094dabb3cafb5a772ed41fe3082729d0"
         {
             return Err("Source local block-light profile hash".into());
         }
@@ -1915,7 +1915,7 @@ fn source_local_sky_light_when_supplied() {
     );
 }
 /// Shared production startup and CPU preflight: require all newly expanded installed data.
-const SOURCE_RUNTIME_LIGHT_ROWS: usize = 1019;
+const SOURCE_RUNTIME_LIGHT_ROWS: usize = 1022;
 pub fn preflight_installed_runtime_profiles() -> Result<std::path::PathBuf> {
     let path = installed_profiles()?;
     let states =
@@ -1952,8 +1952,8 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         return;
     }
     let path = preflight_installed_runtime_profiles().unwrap();
-    assert!(std::env::var_os("XYO_SOURCE_FLUID_COMPACT_PROFILE").is_none(),"Installed fluid profile must not use test override");assert_eq!(crate::fluid_render_geometry::installed_profile_counts(),(37840,636));println!("actual_production_installed_fluid_render_profiles=37840 unique636 exact_source_hash=true");assert!(std::env::var_os("XYO_SOURCE_FLUID_RUNTIME_PROFILE").is_none()&&std::env::var_os("XYO_SOURCE_FLUID_BOUNDARY_SLICE").is_none(),"Installed source runtime must not use test override");assert_eq!(crate::fluid_runtime::installed_profile_counts(),(1019,98,5376,207936));println!("actual_production_installed_fluid_runtime_profiles=1019 shapes98 dynamic5376 facepairs207936 exact_source_hash=true");
-    assert!(std::env::var_os("XYO_SOURCE_MANUAL_BUCKET_PROFILE").is_none());assert_eq!(crate::manual_bucket::installed_profile_count(),1019);println!("actual_production_installed_manual_bucket_profiles=1019 exact_source_hash=true");
+    assert!(std::env::var_os("XYO_SOURCE_FLUID_COMPACT_PROFILE").is_none(),"Installed fluid profile must not use test override");assert_eq!(crate::fluid_render_geometry::installed_profile_counts(),(37840,636));println!("actual_production_installed_fluid_render_profiles=37840 unique636 exact_source_hash=true");assert!(std::env::var_os("XYO_SOURCE_FLUID_RUNTIME_PROFILE").is_none()&&std::env::var_os("XYO_SOURCE_FLUID_BOUNDARY_SLICE").is_none(),"Installed source runtime must not use test override");assert_eq!(crate::fluid_runtime::installed_profile_counts(),(1022,98,5376,207936));println!("actual_production_installed_fluid_runtime_profiles=1022 shapes98 dynamic5376 facepairs207936 exact_source_hash=true");
+    assert!(std::env::var_os("XYO_SOURCE_MANUAL_BUCKET_PROFILE").is_none());assert_eq!(crate::manual_bucket::installed_profile_count(),1022);println!("actual_production_installed_manual_bucket_profiles=1022 exact_source_hash=true");
     assert!(std::env::var_os("XYO_HANGING_ROOTS_REFERENCE").is_none());assert_eq!(crate::hanging_roots::installed_profile_count().unwrap(),37840);println!("actual_production_hanging_roots_support_profiles=37840 exact_source_hash=true");
     assert!(std::env::var_os("XYO_SPORE_BLOSSOM_REFERENCE").is_none(),"Installed spore support must not use test override");assert_eq!(crate::spore_blossom::installed_profile_count().unwrap(),37840);println!("actual_production_spore_support_profiles=37840 exact_source_hash=true");
     assert!(
@@ -1971,7 +1971,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         (SOURCE_RUNTIME_LIGHT_ROWS, SOURCE_RUNTIME_LIGHT_ROWS)
     );
     println!(
-        "actual_production_precipitation_motion_and_support_profiles=1019,1019 original_subsets_861_retained=true"
+        "actual_production_precipitation_motion_and_support_profiles=1022,1022 original_subsets_861_retained=true"
     );
     let moss = crate::moss_feature::MossGen::load(&mut reference)
         .unwrap()
@@ -1979,7 +1979,7 @@ fn source_installed_runtime_all_profiles_when_supplied() {
         .unwrap();
     assert!(moss.ceiling_enabled());
     println!("actual_production_ceiling_source_config_enabled=true");
-    let cactus=crate::cactus::installed().unwrap();assert_eq!(cactus.len(),37840);println!("actual_production_cactus_support_profiles=37840 exact_source_hash=true");let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),1019);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=1019 original_catalog_models={} exact=true",ground.len());
+    assert!(std::env::var_os("XYO_DRY_VEGETATION_REFERENCE").is_none());assert_eq!(crate::dry_vegetation::installed().unwrap().len(),37840);println!("actual_production_dry_vegetation_support_profiles=37840 exact_source_hash=true");let cactus=crate::cactus::installed().unwrap();assert_eq!(cactus.len(),37840);println!("actual_production_cactus_support_profiles=37840 exact_source_hash=true");let shadows=crate::shadow_support::ShadowProfiles::installed().unwrap();assert_eq!(shadows.len(),1022);let ground=crate::assets::load_ground_catalog(&mut reference).unwrap();assert_eq!(ground.len(),crate::world::CATALOG.len());println!("actual_production_installed_ground_shadow_profiles=1022 original_catalog_models={} exact=true",ground.len());
     let original = std::env::current_exe()
         .unwrap()
         .parent()

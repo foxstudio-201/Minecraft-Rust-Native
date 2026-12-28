@@ -4006,7 +4006,7 @@ impl Renderer {
 
 /// Actual source BlockBehaviour.Properties.OffsetFunction. Selection shapes
 /// for these six plants remain fixed local AABBs; never offset collision/ray.
-pub fn source_model_offset(b: NativeId, p: Pos) -> [f64; 3] {
+pub fn source_model_offset(b: NativeId, p: Pos) -> [f64; 3] {if crate::dry_vegetation::is(b){return crate::dry_vegetation::offset(b,p)}
     if crate::small_dripleaf::Small::decode(b).is_some(){return crate::small_dripleaf::offset(p)}
     if crate::pointed::profile(b).is_some() {
         return crate::pointed::offset(p);

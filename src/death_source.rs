@@ -149,7 +149,7 @@ fn actual_all_supported_catalog_death_drop_restore_recovery_when_supplied(){
     use std::collections::BTreeMap;
     let Ok(output)=std::env::var("XYO_DEATH_ALL_CATALOG_OUTPUT")else{return};
     let out=std::path::PathBuf::from(output);assert!(!out.exists());std::fs::create_dir_all(&out).unwrap();
-    assert_eq!(CATALOG.len(),175);let all=CATALOG.iter().copied().collect::<std::collections::BTreeSet<_>>();assert_eq!(all.len(),175);
+    assert_eq!(CATALOG.len(),178);let all=CATALOG.iter().copied().collect::<std::collections::BTreeSet<_>>();assert_eq!(all.len(),178);
     // Bind exact original Java per-item limits for currently supported 162 + two additions.
     // Only 11 currently supported items are damageable; broader staged tool work is not canonical yet.
     use sha2::{Digest,Sha256};
@@ -157,7 +157,7 @@ fn actual_all_supported_catalog_death_drop_restore_recovery_when_supplied(){
     for (relative,sha,count) in [
         ("milestone-444dev-original-all-catalog-ground-reference/source-catalog-inventory-limits.tsv","85939B2DA76FBFB5E0747CA95240F541973154646D78C952211231FE6C3842E4",162),
         ("visual-source-leaf-audit/glow-berries-ground-increment/source-catalog-inventory-limits.tsv","349566275FB40B44F9A9169E4A68C2CB08770BDA31E777F2EA1E5CA10B76E650",1),
-        ("visual-source-leaf-audit/spore-blossom-ground-increment/source-catalog-inventory-limits.tsv","C4EDC9D3A02295C1F5FD32969EEA9A57C22C73629B405D67442DF645084F0308",1),("visual-source-leaf-audit/azalea-leaf-ground-increment/source-catalog-inventory-limits.tsv","10EB58F7161899A765982461FEA57B5715E5D68EA8F75E23F3179E0A7D52F938",2),("visual-source-leaf-audit/rooted-hanging-ground-increment/source-catalog-inventory-limits.tsv","0815F6731801FBE382562BF469E3FE35FF00C97BEEFE74B6BB5EF78C3E543979",2),("visual-source-leaf-audit/dripleaf-redstone-ground-increment/source-catalog-inventory-limits.tsv","F952AE1A4C8F0603A352A6D80927E5D03EB7CA9F44F21197EB82CBBCC9F04E99",3),("visual-source-leaf-audit/sugar-cane-ground-increment/source-catalog-inventory-limits.tsv","5FEDB410018D38BC483BCE7E6D2C03F34646119373064E6DDCE01616769EBBE4",1),("visual-source-leaf-audit/cactus-ground-increment/source-catalog-inventory-limits.tsv","D24956C5D099BE415095570F601492408A5B8BFC69F26BEB3A37921BE4C435E5",2),("visual-source-leaf-audit/brittle-ice-ground-increment/source-catalog-inventory-limits.tsv","D904023D9F07A297E9540EFBB4174CC6C8A2D934A792F42E6B08190CB905EA52",1)]{
+        ("visual-source-leaf-audit/spore-blossom-ground-increment/source-catalog-inventory-limits.tsv","C4EDC9D3A02295C1F5FD32969EEA9A57C22C73629B405D67442DF645084F0308",1),("visual-source-leaf-audit/azalea-leaf-ground-increment/source-catalog-inventory-limits.tsv","10EB58F7161899A765982461FEA57B5715E5D68EA8F75E23F3179E0A7D52F938",2),("visual-source-leaf-audit/rooted-hanging-ground-increment/source-catalog-inventory-limits.tsv","0815F6731801FBE382562BF469E3FE35FF00C97BEEFE74B6BB5EF78C3E543979",2),("visual-source-leaf-audit/dripleaf-redstone-ground-increment/source-catalog-inventory-limits.tsv","F952AE1A4C8F0603A352A6D80927E5D03EB7CA9F44F21197EB82CBBCC9F04E99",3),("visual-source-leaf-audit/sugar-cane-ground-increment/source-catalog-inventory-limits.tsv","5FEDB410018D38BC483BCE7E6D2C03F34646119373064E6DDCE01616769EBBE4",1),("visual-source-leaf-audit/cactus-ground-increment/source-catalog-inventory-limits.tsv","D24956C5D099BE415095570F601492408A5B8BFC69F26BEB3A37921BE4C435E5",2),("visual-source-leaf-audit/brittle-ice-ground-increment/source-catalog-inventory-limits.tsv","D904023D9F07A297E9540EFBB4174CC6C8A2D934A792F42E6B08190CB905EA52",1),("visual-source-leaf-audit/dry-vegetation-ground-increment/source-catalog-inventory-limits.tsv","2ED0DD1E9CAB66B99771F29E088E3075A046A4BD08A8C0BFD08BB614B9F445AB",3)]{
         let bytes=std::fs::read(source_root.join(relative)).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&bytes)),sha);let text=std::str::from_utf8(&bytes).unwrap();assert_eq!(text.lines().count(),count);
         for l in text.lines(){let v=l.split('\t').collect::<Vec<_>>();assert_eq!(v.len(),5);let id=v[0].parse().unwrap();let row=(v[2].parse().unwrap(),v[3].parse().unwrap(),v[4].parse().unwrap());assert!(limits.insert(id,row).is_none());}
     }
@@ -190,7 +190,7 @@ fn actual_all_supported_catalog_death_drop_restore_recovery_when_supplied(){
         assert!(w.drops.is_empty(),"Death recovery lost catalog batch {batch}");assert_eq!(totals(&p),before);for _ in 0..10{w.tick_drops(&mut p);}assert_eq!(totals(&p),before);
         let recovered=out.join(format!("catalog-{batch}-recovered.xyo"));w.save(&recovered,&p).unwrap();let(w,p)=World::restore(&recovered).unwrap();assert!(w.drops.is_empty());assert_eq!(totals(&p),before);verified+=ids.len();
     }
-    assert_eq!((verified,kept),(175,175));assert_eq!(wear_items,expected_wear);println!("actual_death_catalog175_five_batches_source_stack_and_wear_retained_save_mid_dead_respawn_delay40_recover_once_no_duplicate=true keep_true_all175_exact=true near_break_wear_items={wear_items}");
+    assert_eq!((verified,kept),(178,178));assert_eq!(wear_items,expected_wear);println!("actual_death_catalog178_five_batches_source_stack_and_wear_retained_save_mid_dead_respawn_delay40_recover_once_no_duplicate=true keep_true_all178_exact=true near_break_wear_items={wear_items}");
 }
 
 

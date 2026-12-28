@@ -15,7 +15,7 @@ pub struct Recipes {
 pub(crate) fn item_id(name: &str) -> Option<NativeId> {
     let key = name.strip_prefix("minecraft:")?;
     match key {
-        "stick" => Some(STICK),
+        "dead_bush"=>Some(crate::dry_vegetation::DEAD_ITEM),"short_dry_grass"=>Some(crate::dry_vegetation::SHORT_ITEM),"tall_dry_grass"=>Some(crate::dry_vegetation::TALL_ITEM),"stick" => Some(STICK),
         "wooden_pickaxe" => Some(WOODEN_PICKAXE),
         "stone_pickaxe" => Some(STONE_PICKAXE),
         "raw_copper" => Some(RAW_COPPER),

@@ -4061,5 +4061,32 @@
     "limitations": [
       "Natural source age0 cactus north4/south3, no naturally generated flower claim; direct frosted/brittle ages, pending ticks/real stepping and melt to water/first due flow across seam, source bridge and old/new runtime/manual profile checks. No Silk Touch enchantment implementation. Source-derived GUI/ground and cold/historical cave local source causal comparison, no broad exact Java framebuffer or water client parity. Metadata-only old world/cactus runner recoveries preserved. No full worldgen or unsupported future block parity."
     ]
+  },
+  "sourceGroupedDryVegetation": {
+    "checkpoint": "19.9-dev",
+    "verifiedExeSha256": "100EC533C98AD751583A40D1760FBD7372A16E851A3343A5516EA0944FAAA6B1",
+    "nativeTests": 523,
+    "sourceBlockProfiles": 1022,
+    "historicalSourceFluidRuntimeProfiles": 1011,
+    "previousSourceFluidRuntimeProfiles": 1019,
+    "sourceFluidRuntimeProfiles": 1022,
+    "sourceManualBucketProfiles": 1022,
+    "sourceGroundModels": 178,
+    "sourceDryVegetationStates": 3,
+    "actualNaturalDrySelectedStates": 29,
+    "sourceMigrationSelectedStates": 12,
+    "originalDryWashCases": 30,
+    "originalDryBucketCases": 36,
+    "originalDryLootCases": 12,
+    "actualNewDryCaptures": 24,
+    "actualInheritedAndCurrentPhases": 24,
+    "verifiedLosslessExports": 236,
+    "sourceMetadataFiles": 24,
+    "changedMetadataFiles": 11,
+    "addedMetadataFiles": 1,
+    "actualSourceAudioProcessOnly": true,
+    "limitations": [
+      "Original direct dead bush and short/tall dry grass support, tools and meal, selected natural source positions and v40 migration; source wash and bucket cases. Existing source water and cold gates retained. No full worldgen, arbitrary GPU/Java framebuffer, material audio, or unsupported-block parity. Local atlas-edge source-specific attribution rather than exact measured GPU sampling."
+    ]
   }
 }
