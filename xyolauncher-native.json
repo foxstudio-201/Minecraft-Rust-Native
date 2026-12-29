@@ -4116,5 +4116,32 @@
     "limitations": [
       "Original direct sapling growth, retry, leaves and wet lifecycle, selected Savanna and windswept natural source route, v41 migration and source sapling wash/bucket controls. Existing water/dry/cold gates retained. Source compatibility and actual local atlas/filter causal isolation only; unsampled terrain fronts/fragment rounding not exact GPU telemetry. No whole worldgen, arbitrary framebuffer, material audio or unsupported-block parity."
     ]
+  },
+  "sourceGroupedJungleCocoa": {
+    "checkpoint": "20.2-dev",
+    "verifiedExeSha256": "564095150DD7F96A76C5F1346445D743CFFD2DB3AB2E87200320159006CC373A",
+    "nativeTests": 552,
+    "sourceBlockProfiles": 1109,
+    "historicalSourceFluidRuntimeProfiles": 1011,
+    "previousSourceFluidRuntimeProfiles": 1055,
+    "sourceFluidRuntimeProfiles": 1109,
+    "sourceManualBucketProfiles": 1109,
+    "sourceGroundModels": 188,
+    "sourceJungleLeafStates": 28,
+    "sourceJungleCocoaDirectActualCaptures": 26,
+    "sourceJungleDirectSingleTreeWrites": 68,
+    "sourceJungleDirectTranslatedMegaTreeWrites": 440,
+    "sourceCocoaStates": 12,
+    "actualInheritedAndCurrentPhases": 29,
+    "verifiedLosslessExports": 281,
+    "actualExtendedFrames": 127,
+    "actualLightFrames": 21,
+    "installedSourceLoaderTests": 1,
+    "sourceMetadataFiles": 24,
+    "changedMetadataFiles": 12,
+    "actualSourceAudioProcessOnly": true,
+    "limitations": [
+      "Original direct Jungle sapling/tree growth, leaf lifecycle and Cocoa placement/growth/support, selected exercised inherited content and water/dark lighting controls. Natural Jungle/worldgen not implemented in this checkpoint. No blanket Java framebuffer parity; warm/foliage/surface exact GPU per-fragment contribution remains unmeasured. q115 historical external C inputs unavailable; independently reviewed new 22 source cases (10 natural no-op and 12 controls) exact 14872 states,16 writes,23 queue; not historical input parity or natural positive event parity. Recovered original-source fixtures with missing historical file hashes are scoped semantic regeneration, not byte parity."
+    ]
   }
 }

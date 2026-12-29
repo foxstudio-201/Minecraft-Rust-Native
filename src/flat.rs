@@ -41,7 +41,7 @@ pub const NAMES: [&str; 37] = [
     "snowball","wooden_shovel","stone_shovel","iron_shovel","golden_shovel","diamond_shovel","netherite_shovel",
 ];
 pub fn is_flat(id: NativeId) -> bool {
-    (200..=236).contains(&id)||crate::forest_flower::item(id)||id==crate::cave_vines::BERRY_ITEM||id==crate::hanging_roots::ITEM||id==crate::sugar_cane::ITEM||id==crate::cactus::FLOWER_ITEM||crate::dry_vegetation::ITEMS.contains(&id)||matches!(id,SHORT_GRASS|crate::tall_grass::ITEM|crate::fern::FERN_ITEM|crate::fern::ITEM|crate::decorators::VINE_ITEM|crate::decorators::BROWN_ITEM|crate::decorators::RED_ITEM|crate::oak_sapling::POPPY_ITEM|crate::birch_tree::SAPLING_ITEM|crate::spruce_tree::SAPLING_ITEM|crate::acacia_tree::SAPLING_ITEM|crate::lichen::LICHEN_ITEM|crate::lichen::SHEARS|crate::lichen_interactions::BONE_MEAL|crate::pointed::ITEM)
+    (200..=236).contains(&id)||crate::forest_flower::item(id)||id==crate::cave_vines::BERRY_ITEM||id==crate::hanging_roots::ITEM||id==crate::sugar_cane::ITEM||id==crate::cactus::FLOWER_ITEM||crate::dry_vegetation::ITEMS.contains(&id)||matches!(id,SHORT_GRASS|crate::tall_grass::ITEM|crate::fern::FERN_ITEM|crate::fern::ITEM|crate::decorators::VINE_ITEM|crate::decorators::BROWN_ITEM|crate::decorators::RED_ITEM|crate::oak_sapling::POPPY_ITEM|crate::birch_tree::SAPLING_ITEM|crate::spruce_tree::SAPLING_ITEM|crate::acacia_tree::SAPLING_ITEM|crate::jungle_tree::SAPLING_ITEM|crate::cocoa::BEANS|crate::lichen::LICHEN_ITEM|crate::lichen::SHEARS|crate::lichen_interactions::BONE_MEAL|crate::pointed::ITEM)
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -184,7 +184,7 @@ fn asset_path(kind: &str, name: &str, extension: &str) -> String {
 }
 pub fn load(r: &mut Reference) -> Result<Vec<FlatAsset>, String> {
     let mut out = Vec::new();
-    for (id, name) in NAMES.into_iter().enumerate().map(|(i,n)|(200+i as NativeId,n)).chain([(crate::sugar_cane::ITEM,"sugar_cane"),(crate::cactus::FLOWER_ITEM,"cactus_flower"),(crate::dry_vegetation::DEAD_ITEM,"dead_bush"),(crate::dry_vegetation::SHORT_ITEM,"short_dry_grass"),(crate::dry_vegetation::TALL_ITEM,"tall_dry_grass"),(crate::hanging_roots::ITEM,"hanging_roots"),(crate::cave_vines::BERRY_ITEM,"glow_berries"),(crate::lichen::LICHEN_ITEM,"glow_lichen"),(crate::lichen::SHEARS,"shears"),(crate::lichen_interactions::BONE_MEAL,"bone_meal"),(crate::pointed::ITEM,"pointed_dripstone"),(SHORT_GRASS,"short_grass"),(crate::tall_grass::ITEM,"tall_grass"),(crate::fern::FERN_ITEM,"fern"),(crate::fern::ITEM,"large_fern"),(crate::decorators::VINE_ITEM,"vine"),(crate::decorators::BROWN_ITEM,"brown_mushroom"),(crate::decorators::RED_ITEM,"red_mushroom"),(crate::oak_sapling::POPPY_ITEM,"poppy"),(crate::birch_tree::SAPLING_ITEM,"birch_sapling"),(crate::spruce_tree::SAPLING_ITEM,"spruce_sapling"),(crate::acacia_tree::SAPLING_ITEM,"acacia_sapling"),(crate::forest_flower::LILAC_ITEM,"lilac"),(crate::forest_flower::ROSE_ITEM,"rose_bush"),(crate::forest_flower::PEONY_ITEM,"peony"),(crate::forest_flower::LILY_ITEM,"lily_of_the_valley"),(crate::forest_flower::ALLIUM_ITEM,"allium"),(crate::forest_flower::AZURE_BLUET_ITEM,"azure_bluet"),(crate::forest_flower::RED_TULIP_ITEM,"red_tulip"),(crate::forest_flower::ORANGE_TULIP_ITEM,"orange_tulip"),(crate::forest_flower::WHITE_TULIP_ITEM,"white_tulip"),(crate::forest_flower::PINK_TULIP_ITEM,"pink_tulip"),(crate::forest_flower::OXEYE_DAISY_ITEM,"oxeye_daisy"),(crate::forest_flower::CORNFLOWER_ITEM,"cornflower")]) {
+    for (id, name) in NAMES.into_iter().enumerate().map(|(i,n)|(200+i as NativeId,n)).chain([(crate::sugar_cane::ITEM,"sugar_cane"),(crate::cactus::FLOWER_ITEM,"cactus_flower"),(crate::dry_vegetation::DEAD_ITEM,"dead_bush"),(crate::dry_vegetation::SHORT_ITEM,"short_dry_grass"),(crate::dry_vegetation::TALL_ITEM,"tall_dry_grass"),(crate::hanging_roots::ITEM,"hanging_roots"),(crate::cave_vines::BERRY_ITEM,"glow_berries"),(crate::lichen::LICHEN_ITEM,"glow_lichen"),(crate::lichen::SHEARS,"shears"),(crate::lichen_interactions::BONE_MEAL,"bone_meal"),(crate::pointed::ITEM,"pointed_dripstone"),(SHORT_GRASS,"short_grass"),(crate::tall_grass::ITEM,"tall_grass"),(crate::fern::FERN_ITEM,"fern"),(crate::fern::ITEM,"large_fern"),(crate::decorators::VINE_ITEM,"vine"),(crate::decorators::BROWN_ITEM,"brown_mushroom"),(crate::decorators::RED_ITEM,"red_mushroom"),(crate::oak_sapling::POPPY_ITEM,"poppy"),(crate::birch_tree::SAPLING_ITEM,"birch_sapling"),(crate::spruce_tree::SAPLING_ITEM,"spruce_sapling"),(crate::acacia_tree::SAPLING_ITEM,"acacia_sapling"),(crate::jungle_tree::SAPLING_ITEM,"jungle_sapling"),(crate::cocoa::BEANS,"cocoa_beans"),(crate::forest_flower::LILAC_ITEM,"lilac"),(crate::forest_flower::ROSE_ITEM,"rose_bush"),(crate::forest_flower::PEONY_ITEM,"peony"),(crate::forest_flower::LILY_ITEM,"lily_of_the_valley"),(crate::forest_flower::ALLIUM_ITEM,"allium"),(crate::forest_flower::AZURE_BLUET_ITEM,"azure_bluet"),(crate::forest_flower::RED_TULIP_ITEM,"red_tulip"),(crate::forest_flower::ORANGE_TULIP_ITEM,"orange_tulip"),(crate::forest_flower::WHITE_TULIP_ITEM,"white_tulip"),(crate::forest_flower::PINK_TULIP_ITEM,"pink_tulip"),(crate::forest_flower::OXEYE_DAISY_ITEM,"oxeye_daisy"),(crate::forest_flower::CORNFLOWER_ITEM,"cornflower")]) {
         let initial: Value =
             serde_json::from_slice(&r.read(&format!("assets/minecraft/items/{name}.json"))?)
                 .map_err(|e| e.to_string())?;
@@ -492,6 +492,21 @@ mod tests {
         ) {
             let mut r = Reference::open(Path::new(&jar), None, &[]).unwrap();
             let items = load(&mut r).unwrap();
+            // Original Java generated item routes: block/jungle_sapling and item/cocoa_beans.
+            // Verify all source-generated catalog identities exactly once, and both new original
+            // textures plus the original q413 generated quad counts before runtime startup.
+            let flat_catalog=CATALOG.iter().copied().filter(|&id|is_flat(id)).collect::<BTreeSet<_>>();
+            let ids=items.iter().map(|v|v.id).collect::<BTreeSet<_>>();
+            assert_eq!(ids.len(),items.len());
+            assert_eq!(ids,flat_catalog);
+            for (id,path,count) in [(crate::jungle_tree::SAPLING_ITEM,"assets/minecraft/textures/block/jungle_sapling.png",56),(crate::cocoa::BEANS,"assets/minecraft/textures/item/cocoa_beans.png",66)] {
+                let source=assets::png(r.read(path).unwrap()).unwrap();
+                let actual=items.iter().find(|m|m.id==id).unwrap();
+                assert_eq!((actual.image.width,actual.image.height),(source.width,source.height));
+                assert_eq!(actual.image.rgba,source.rgba);
+                assert_eq!(actual.quads.len(),count);
+            }
+            println!("source_jungle_cocoa_flat_icons_original_generated_rgba_and_quads56_66_exact=true all_generated_catalog_routes={}",ids.len());
             println!("{}", verify(Path::new(&dir), &items).unwrap());
             println!("{}", verify_throw(Path::new(&dir)).unwrap());
         }

@@ -116,7 +116,8 @@ pub const CRYSTAL_START: NativeId = 169;
 pub const CRYSTAL_END: NativeId = 180;
 pub const MAX_STATE: NativeId = 180;
 pub fn block_valid(b: NativeId) -> bool {
-    crate::wet_fence_stairs::is_wet(b) || b <= MAX_STATE
+    crate::wet_fence_stairs::is_wet(b)
+        || b <= MAX_STATE
         || crate::lichen::is_lichen(b)
         || b == crate::dripstone::BLOCK
         || crate::pointed::profile(b).is_some()
@@ -130,7 +131,10 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::hive::profile(b).is_some()
         || b == crate::oak_sapling::POPPY
         || crate::birch_tree::is_playable(b)
-        || crate::spruce_tree::is_playable(b)||crate::acacia_tree::is_playable(b)
+        || crate::spruce_tree::is_playable(b)
+        || crate::acacia_tree::is_playable(b)
+        || crate::jungle_tree::is_playable(b)
+        || crate::cocoa::Cocoa::decode(b).is_some()
         || crate::forest_flower::is_flower(b)
         || crate::moss::is_moss(b)
         || crate::moss_veg::is_vegetation(b)
@@ -147,7 +151,9 @@ pub fn block_valid(b: NativeId) -> bool {
         || crate::dry_vegetation::is(b)
 }
 pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
-    (0..=MAX_STATE).chain([crate::wet_fence_stairs::FENCE_WET]).chain(crate::wet_fence_stairs::STAIRS_WET)
+    (0..=MAX_STATE)
+        .chain([crate::wet_fence_stairs::FENCE_WET])
+        .chain(crate::wet_fence_stairs::STAIRS_WET)
         .chain(
             (crate::source_catalog::BLOCK_BASE + crate::lichen::RAW_START)
                 ..=(crate::source_catalog::BLOCK_BASE + crate::lichen::RAW_END),
@@ -173,7 +179,14 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
         .chain([crate::birch_tree::SAPLING_0, crate::birch_tree::SAPLING_1])
         .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
         .chain(crate::spruce_tree::LEAF_START..=crate::spruce_tree::LEAF_END)
-        .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1]).chain(crate::acacia_tree::LOG_X..=crate::acacia_tree::LOG_Z).chain(crate::acacia_tree::LEAF_START..=crate::acacia_tree::LEAF_END).chain([crate::acacia_tree::SAPLING_0,crate::acacia_tree::SAPLING_1])
+        .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1])
+        .chain(crate::acacia_tree::LOG_X..=crate::acacia_tree::LOG_Z)
+        .chain(crate::acacia_tree::LEAF_START..=crate::acacia_tree::LEAF_END)
+        .chain([crate::acacia_tree::SAPLING_0, crate::acacia_tree::SAPLING_1])
+        .chain(crate::jungle_tree::log_ids())
+        .chain(crate::jungle_tree::LEAF_START..=crate::jungle_tree::LEAF_END)
+        .chain([crate::jungle_tree::SAPLING_0, crate::jungle_tree::SAPLING_1])
+        .chain(crate::cocoa::START..=crate::cocoa::END)
         .chain(crate::forest_flower::STATES)
         .chain(crate::moss::BLOCKS)
         .chain(crate::moss_veg::BLOCKS)
@@ -186,7 +199,10 @@ pub fn playable_block_ids() -> impl Iterator<Item = NativeId> {
             crate::hanging_roots::DIRT,
         ])
         .chain(crate::big_dripleaf::HEAD..=crate::small_dripleaf::END)
-        .chain(crate::sugar_cane::START..=crate::sugar_cane::END).chain(crate::cactus::START..=crate::cactus::FLOWER).chain(crate::cracking_ice::FROSTED..=crate::cracking_ice::END).chain(crate::dry_vegetation::BLOCKS)
+        .chain(crate::sugar_cane::START..=crate::sugar_cane::END)
+        .chain(crate::cactus::START..=crate::cactus::FLOWER)
+        .chain(crate::cracking_ice::FROSTED..=crate::cracking_ice::END)
+        .chain(crate::dry_vegetation::BLOCKS)
         .chain([crate::redstone_power::BLOCK])
         .chain(crate::azalea_leaf::START..=crate::azalea_leaf::FLOWER_END)
 }
@@ -326,7 +342,8 @@ pub fn slab_shape(b: NativeId) -> u8 {
     }
 }
 pub fn contained_fluid(b: NativeId) -> Option<(crate::fluid::FluidKind, u8)> {
-    if wet_slab(b) || crate::wet_fence_stairs::is_wet(b)
+    if wet_slab(b)
+        || crate::wet_fence_stairs::is_wet(b)
         || crystal_state(b).is_some_and(|(_, wet)| wet)
         || crate::lichen::profile(b).is_some_and(|p| p.wet)
         || crate::pointed::profile(b).is_some_and(|p| p.wet)
@@ -367,13 +384,61 @@ pub fn furnace(b: NativeId) -> bool {
 pub fn furnace_id(f: usize, lit: bool) -> NativeId {
     FURNACE_START + (f * 2) as NativeId + NativeId::from(lit)
 }
-pub fn generic_cube_key(b: NativeId) -> Option<String> {if let Some(key)=crate::dry_vegetation::model_key(b){return Some(key.into())}
-    if b==crate::cracking_ice::BRITTLE_ITEM{return generic_cube_key(crate::cracking_ice::BRITTLE)}if let Some(k)=crate::cracking_ice::kind(b){return Some(format!("cube/{}/age={}",if k==crate::cracking_ice::FROSTED{"frosted_ice"}else{"brittle_ice"},b-k));}
-    if crate::cactus::is_cactus(b)||b==crate::cactus::ITEM{return Some("cube/cactus".into())}if b==crate::cactus::FLOWER||b==crate::cactus::FLOWER_ITEM{return Some("cube/cactus_flower".into())}if crate::sugar_cane::is(b){return Some("cube/sugar_cane".into())}
-    if b==crate::redstone_power::BLOCK{return Some("cube/redstone_block".into())}
-    if crate::dripleaf_runtime::is(b){return Some(format!("cube/dripleaf/{b}"))}
-    if b==crate::small_dripleaf::ITEM{return Some(format!("cube/dripleaf/{}",crate::small_dripleaf::Small{facing:0,upper:true,wet:false}.encode()))}
-    if b==crate::big_dripleaf::ITEM{return Some(format!("cube/dripleaf/{}",crate::big_dripleaf::Big{facing:0,tilt:Some(crate::big_dripleaf::Tilt::None),wet:false}.encode()))}
+pub fn generic_cube_key(b: NativeId) -> Option<String> {
+    if let Some(key) = crate::dry_vegetation::model_key(b) {
+        return Some(key.into());
+    }
+    if b == crate::cracking_ice::BRITTLE_ITEM {
+        return generic_cube_key(crate::cracking_ice::BRITTLE);
+    }
+    if let Some(k) = crate::cracking_ice::kind(b) {
+        return Some(format!(
+            "cube/{}/age={}",
+            if k == crate::cracking_ice::FROSTED {
+                "frosted_ice"
+            } else {
+                "brittle_ice"
+            },
+            b - k
+        ));
+    }
+    if crate::cactus::is_cactus(b) || b == crate::cactus::ITEM {
+        return Some("cube/cactus".into());
+    }
+    if b == crate::cactus::FLOWER || b == crate::cactus::FLOWER_ITEM {
+        return Some("cube/cactus_flower".into());
+    }
+    if crate::sugar_cane::is(b) {
+        return Some("cube/sugar_cane".into());
+    }
+    if b == crate::redstone_power::BLOCK {
+        return Some("cube/redstone_block".into());
+    }
+    if crate::dripleaf_runtime::is(b) {
+        return Some(format!("cube/dripleaf/{b}"));
+    }
+    if b == crate::small_dripleaf::ITEM {
+        return Some(format!(
+            "cube/dripleaf/{}",
+            crate::small_dripleaf::Small {
+                facing: 0,
+                upper: true,
+                wet: false
+            }
+            .encode()
+        ));
+    }
+    if b == crate::big_dripleaf::ITEM {
+        return Some(format!(
+            "cube/dripleaf/{}",
+            crate::big_dripleaf::Big {
+                facing: 0,
+                tilt: Some(crate::big_dripleaf::Tilt::None),
+                wet: false
+            }
+            .encode()
+        ));
+    }
 
     if crate::hanging_roots::is_root(b) || b == crate::hanging_roots::ITEM {
         return Some("cube/hanging_roots".into());
@@ -400,7 +465,25 @@ pub fn generic_cube_key(b: NativeId) -> Option<String> {if let Some(key)=crate::
     if let Some(n) = crate::moss::name(b) {
         return Some(format!("cube/{n}"));
     }
-    if crate::acacia_tree::profile(b).is_some(){return Some("cube/acacia_leaves".into());}if crate::acacia_tree::log(b){return Some(format!("cube/acacia_log/axis={}",["x","y","z"][(b-crate::acacia_tree::LOG_X)as usize]));}if crate::spruce_tree::leaf_profile(b).is_some() {
+    if crate::cocoa::Cocoa::decode(b).is_some() {
+        return Some(format!("cube/cocoa/{b}"));
+    }
+    if crate::jungle_tree::profile(b).is_some() {
+        return Some("cube/jungle_leaves".into());
+    }
+    if let Some((_, name, axis)) = crate::jungle_tree::log_variant(b) {
+        return Some(format!("cube/{name}/axis={}", ["x", "y", "z"][axis]));
+    }
+    if crate::acacia_tree::profile(b).is_some() {
+        return Some("cube/acacia_leaves".into());
+    }
+    if crate::acacia_tree::log(b) {
+        return Some(format!(
+            "cube/acacia_log/axis={}",
+            ["x", "y", "z"][(b - crate::acacia_tree::LOG_X) as usize]
+        ));
+    }
+    if crate::spruce_tree::leaf_profile(b).is_some() {
         return Some("cube/spruce_leaves".into());
     }
     if crate::spruce_tree::log(b) {
@@ -520,7 +603,7 @@ pub fn food_item(b: NativeId) -> bool {
 pub fn bucket_item(b: NativeId) -> bool {
     matches!(b, BUCKET | WATER_BUCKET | LAVA_BUCKET | POWDER_SNOW_BUCKET)
 }
-pub const CATALOG: [NativeId; 181] = [
+pub const CATALOG: [NativeId; 188] = [
     GRASS,
     DIRT,
     STONE,
@@ -664,7 +747,17 @@ pub const CATALOG: [NativeId; 181] = [
     crate::birch_tree::SAPLING_ITEM,
     crate::spruce_tree::LOG_Y,
     crate::spruce_tree::LEAF_END,
-    crate::spruce_tree::SAPLING_ITEM,crate::acacia_tree::LOG_Y,crate::acacia_tree::LEAF_END,crate::acacia_tree::SAPLING_ITEM,
+    crate::spruce_tree::SAPLING_ITEM,
+    crate::acacia_tree::LOG_Y,
+    crate::acacia_tree::LEAF_END,
+    crate::acacia_tree::SAPLING_ITEM,
+    crate::jungle_tree::LOG_Y,
+    crate::jungle_tree::LOG_BASES[1] + 1,
+    crate::jungle_tree::LOG_BASES[2] + 1,
+    crate::jungle_tree::LOG_BASES[3] + 1,
+    crate::jungle_tree::LEAF_END,
+    crate::jungle_tree::SAPLING_ITEM,
+    crate::cocoa::BEANS,
     crate::forest_flower::LILAC_ITEM,
     crate::forest_flower::ROSE_ITEM,
     crate::forest_flower::PEONY_ITEM,
@@ -689,7 +782,16 @@ pub const CATALOG: [NativeId; 181] = [
     crate::azalea_leaf::FLOWER_END,
     crate::hanging_roots::ITEM,
     crate::hanging_roots::DIRT,
-    crate::small_dripleaf::ITEM,crate::big_dripleaf::ITEM,crate::redstone_power::BLOCK,crate::sugar_cane::ITEM,crate::cactus::ITEM,crate::cactus::FLOWER_ITEM,crate::cracking_ice::BRITTLE_ITEM,crate::dry_vegetation::DEAD_ITEM,crate::dry_vegetation::SHORT_ITEM,crate::dry_vegetation::TALL_ITEM,
+    crate::small_dripleaf::ITEM,
+    crate::big_dripleaf::ITEM,
+    crate::redstone_power::BLOCK,
+    crate::sugar_cane::ITEM,
+    crate::cactus::ITEM,
+    crate::cactus::FLOWER_ITEM,
+    crate::cracking_ice::BRITTLE_ITEM,
+    crate::dry_vegetation::DEAD_ITEM,
+    crate::dry_vegetation::SHORT_ITEM,
+    crate::dry_vegetation::TALL_ITEM,
 ];
 pub fn creative_max_row() -> usize {
     CATALOG.len().div_ceil(9).saturating_sub(5)
@@ -697,7 +799,9 @@ pub fn creative_max_row() -> usize {
 pub fn sapling(b: NativeId) -> bool {
     matches!(b, SAPLING_STAGE0 | SAPLING_STAGE1)
         || crate::birch_sapling::is_sapling(b)
-        || crate::spruce_tree::is_sapling(b)||crate::acacia_tree::is_sapling(b)
+        || crate::spruce_tree::is_sapling(b)
+        || crate::acacia_tree::is_sapling(b)
+        || crate::jungle_tree::is_sapling(b)
 }
 pub fn sapling_soil(b: NativeId) -> bool {
     crate::grass_gen::supports_short_grass(b)
@@ -708,7 +812,10 @@ pub fn farmland(b: NativeId) -> bool {
 pub fn wheat(b: NativeId) -> bool {
     (WHEAT_START..=WHEAT_END).contains(&b)
 }
-pub fn plant(b: NativeId) -> bool {if crate::dry_vegetation::is(b){return true}
+pub fn plant(b: NativeId) -> bool {
+    if crate::dry_vegetation::is(b) {
+        return true;
+    }
     b == SHORT_GRASS
         || b == DANDELION
         || b == crate::oak_sapling::POPPY
@@ -799,7 +906,9 @@ pub const SHAPES: [&str; 5] = [
     "outer_right",
 ];
 pub fn stair_state(b: NativeId) -> Option<(usize, bool)> {
-    if let Some(s)=crate::wet_fence_stairs::stair(b){return Some(s)}
+    if let Some(s) = crate::wet_fence_stairs::stair(b) {
+        return Some(s);
+    }
     if (STAIR_START..=STAIR_END).contains(&b) {
         let n = (b - STAIR_START) as usize;
         Some((n % 4, n >= 4))
@@ -858,11 +967,36 @@ pub fn slab_model(b: NativeId) -> Option<&'static str> {
         _ => None,
     }
 }
-pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {if crate::dry_vegetation::is(b){return crate::dry_vegetation::selection(b)}
-    if crate::cactus::is(b){return crate::cactus::selection(b)}if crate::sugar_cane::is(b){return Some(crate::sugar_cane::selection())}
-    if b==crate::redstone_power::BLOCK{return Some(([0.;3],[1.;3]))}
-    if crate::small_dripleaf::Small::decode(b).is_some(){return Some(crate::small_dripleaf::selection())}
-    if let Some(s)=crate::big_dripleaf::Big::decode(b){let boxes=s.shapes().0;let mut a=boxes[0];for b in boxes{for i in 0..3{a.0[i]=a.0[i].min(b.0[i]);a.1[i]=a.1[i].max(b.1[i]);}}return Some(a)}
+pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {
+    if let Some(c) = crate::cocoa::Cocoa::decode(b) {
+        return Some(c.shape());
+    }
+    if crate::dry_vegetation::is(b) {
+        return crate::dry_vegetation::selection(b);
+    }
+    if crate::cactus::is(b) {
+        return crate::cactus::selection(b);
+    }
+    if crate::sugar_cane::is(b) {
+        return Some(crate::sugar_cane::selection());
+    }
+    if b == crate::redstone_power::BLOCK {
+        return Some(([0.; 3], [1.; 3]));
+    }
+    if crate::small_dripleaf::Small::decode(b).is_some() {
+        return Some(crate::small_dripleaf::selection());
+    }
+    if let Some(s) = crate::big_dripleaf::Big::decode(b) {
+        let boxes = s.shapes().0;
+        let mut a = boxes[0];
+        for b in boxes {
+            for i in 0..3 {
+                a.0[i] = a.0[i].min(b.0[i]);
+                a.1[i] = a.1[i].max(b.1[i]);
+            }
+        }
+        return Some(a);
+    }
 
     match b {
         crate::spore_blossom::BLOCK => Some(crate::spore_blossom::selection()),
@@ -888,7 +1022,15 @@ pub fn bounds(b: NativeId) -> Option<([f32; 3], [f32; 3])> {if crate::dry_vegeta
     }
 }
 pub fn occludes(b: NativeId, face: usize, range: (f32, f32)) -> bool {
-    if b == crate::spore_blossom::BLOCK || crate::hanging_roots::is_root(b)||crate::dripleaf_runtime::is(b)||crate::sugar_cane::is(b)||crate::cactus::is(b) {
+    if crate::cocoa::Cocoa::decode(b).is_some() {
+        return false;
+    }
+    if b == crate::spore_blossom::BLOCK
+        || crate::hanging_roots::is_root(b)
+        || crate::dripleaf_runtime::is(b)
+        || crate::sugar_cane::is(b)
+        || crate::cactus::is(b)
+    {
         return false;
     }
     if crate::cave_vines::decode(b).is_some() {
@@ -984,7 +1126,11 @@ impl Chunk {
     fn set(&mut self, x: i32, y: i32, z: i32, b: NativeId) {
         let sec = y.div_euclid(16).wrapping_sub(self.min_y.div_euclid(16)) as usize;
         let index = Self::index(x, y, z);
-        let tickable = |b| b == crate::ice_block::BLOCK || snow_layer(b).is_some();
+        let tickable = |b| {
+            b == crate::ice_block::BLOCK
+                || snow_layer(b).is_some()
+                || crate::cocoa::Cocoa::decode(b).is_some_and(|s| s.age < 2)
+        };
         let was = self.frozen_counts[sec] != 0
             && self.sections[sec].projected(index).is_some_and(tickable);
         let now = tickable(b);
@@ -1068,11 +1214,11 @@ impl PlayerPose {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Player {
     pub death_view: crate::death_camera::DeathView,
-    pub death_camera_previous_position: Option<[f64;3]>,
+    pub death_camera_previous_position: Option<[f64; 3]>,
     pub fire_ticks: i16,
-    pub extinguish_sound_cooldown:i32,
-    pub water_effect_random:Option<crate::weather::LegacyWeatherRng>,
-    pub water_entry:crate::water_motion_effects::EntryTracker,
+    pub extinguish_sound_cooldown: i32,
+    pub water_effect_random: Option<crate::weather::LegacyWeatherRng>,
+    pub water_entry: crate::water_motion_effects::EntryTracker,
     pub void_damage: crate::void_source::IsolatedVoidCooldown,
     pub death_cause: crate::death_rule::Cause,
     pub motion_position: Option<[f64; 3]>,
@@ -1274,11 +1420,13 @@ impl Player {
     // Original Camera.alignWithEntity interpolates old/current double foot position
     // then adds the f32 eye height. Grounded standing death keeps its source 1.62.
     // Previous position is transient and resets to current on restored saves.
-    pub fn death_camera_eye(&self, partial:f32)->[f64;3]{
-        let now=self.physical_position();let old=self.death_camera_previous_position.unwrap_or(now);
-        let t=partial.clamp(0.,1.) as f64;
-        let mut pos=std::array::from_fn(|i|old[i]+t*(now[i]-old[i]));
-        pos[1]+=self.camera_eye_override.unwrap_or(self.pose.eye()) as f64;pos
+    pub fn death_camera_eye(&self, partial: f32) -> [f64; 3] {
+        let now = self.physical_position();
+        let old = self.death_camera_previous_position.unwrap_or(now);
+        let t = partial.clamp(0., 1.) as f64;
+        let mut pos = std::array::from_fn(|i| old[i] + t * (now[i] - old[i]));
+        pos[1] += self.camera_eye_override.unwrap_or(self.pose.eye()) as f64;
+        pos
     }
     pub fn eye(&self) -> [f32; 3] {
         [
@@ -1288,7 +1436,9 @@ impl Player {
         ]
     }
     pub fn direction(&self) -> [f32; 3] {
-        if self.pitch.abs()==90.0{return [0.,self.pitch.signum(),0.]}
+        if self.pitch.abs() == 90.0 {
+            return [0., self.pitch.signum(), 0.];
+        }
         let (s, c) = self.yaw.to_radians().sin_cos();
         let (v, h) = self.pitch.to_radians().sin_cos();
         [s * h, v, -c * h]
@@ -1296,7 +1446,7 @@ impl Player {
 }
 pub struct World {
     // Runtime identity only; never serialized or used by terrain RNG.
-    pub instance_id:u64,
+    pub instance_id: u64,
     pub seed: u64,
     pub clock: crate::clock::Clock,
     gameplay_light_tick: Option<i64>,
@@ -1318,17 +1468,17 @@ pub struct World {
     pub farm_random: Option<crate::farm::FarmRandom>,
     pub falling: crate::falling::Falling,
     pub leaf_queue: crate::oak_leaves::Queue,
-    cracking_ice_neighbor_stack: Vec<(Pos,NativeId,usize)>,
+    cracking_ice_neighbor_stack: Vec<(Pos, NativeId, usize)>,
     cracking_ice_neighbor_active: bool,
     pub generated_hives: crate::hive::Store,
     pub furnaces: BTreeMap<Pos, crate::furnace::Furnace>,
     pub(crate) water_queue: crate::fluid::WaterQueue,
     pub(crate) lava_queue: crate::fluid::WaterQueue,
-    mixed_fluid:crate::fluid_scheduler::MixedFluidTicks,
+    mixed_fluid: crate::fluid_scheduler::MixedFluidTicks,
     // Actual original LevelChunkTicks pending SavedTick list while the chunk is unregistered.
-    parked_fluid:BTreeMap<crate::fluid_scheduler::ChunkKey,Vec<crate::fluid_scheduler::Saved>>,
-    mixed_fluid_sequence:i64,
-    mixed_fluid_revisions:(u64,u64),
+    parked_fluid: BTreeMap<crate::fluid_scheduler::ChunkKey, Vec<crate::fluid_scheduler::Saved>>,
+    mixed_fluid_sequence: i64,
+    mixed_fluid_revisions: (u64, u64),
     pub(crate) fast_lava: bool,
     pub water_tick: u64,
     pub water_running: bool,
@@ -1531,8 +1681,8 @@ pub fn generated(seed: u64, x: i32, y: i32, z: i32) -> NativeId {
 }
 impl World {
     pub fn new(seed: u64) -> Self {
-        static NEXT_WORLD:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(1);
-        let instance_id=NEXT_WORLD.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+        static NEXT_WORLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let instance_id = NEXT_WORLD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self {
             seed,
             clock: Default::default(),
@@ -1562,7 +1712,10 @@ impl World {
             furnaces: BTreeMap::new(),
             water_queue: crate::fluid::WaterQueue::new(),
             lava_queue: crate::fluid::WaterQueue::new(),
-            mixed_fluid:Default::default(),parked_fluid:Default::default(),mixed_fluid_sequence:0,mixed_fluid_revisions:(0,0),
+            mixed_fluid: Default::default(),
+            parked_fluid: Default::default(),
+            mixed_fluid_sequence: 0,
+            mixed_fluid_revisions: (0, 0),
             fast_lava: false,
             water_tick: 0,
             water_running: false,
@@ -1593,7 +1746,15 @@ impl World {
     pub fn source_generator_marker(&self) -> Option<&'static str> {
         self.source.as_ref().map(|s| s.borrow().generator_marker())
     }
-    pub fn client_generation_digest(&self)->Option<String>{use sha2::{Digest,Sha256};self.source.as_ref().map(|s|format!("{:x}",Sha256::digest(s.borrow().encode_decoration().as_bytes())))}
+    pub fn client_generation_digest(&self) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        self.source.as_ref().map(|s| {
+            format!(
+                "{:x}",
+                Sha256::digest(s.borrow().encode_decoration().as_bytes())
+            )
+        })
+    }
     pub fn source_error(&self) -> Option<String> {
         self.source.as_ref().and_then(|s| s.borrow().error.clone())
     }
@@ -1687,9 +1848,16 @@ impl World {
         self.flush_source_tree_runtime();
         self.chunks.insert(k, c);
         self.reenter_fluid_container(k);
-        self.region_revision=self.region_revision.wrapping_add(1);
+        self.region_revision = self.region_revision.wrapping_add(1);
         // A copied client region changes its border when a neighbor arrives.
-        for dx in -1..=1{for dz in -1..=1{let q=(k.0+dx,k.1+dz);if self.chunks.contains_key(&q){self.dirty.insert(q);}}}
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let q = (k.0 + dx, k.1 + dz);
+                if self.chunks.contains_key(&q) {
+                    self.dirty.insert(q);
+                }
+            }
+        }
     }
     pub fn stream(&mut self, x: f32, z: f32, radius: i32) {
         let k = Self::key(x.floor() as i32, z.floor() as i32);
@@ -1703,12 +1871,23 @@ impl World {
         }
         self.flush_source_tree_runtime();
         self.process_ready_source_postprocessing(k, radius);
-        let old_count=self.chunks.len();
+        let old_count = self.chunks.len();
         // Real Native eviction, not merely an inactive registered scheduler predicate.
-        let mut evicted=self.chunks.keys().copied().filter(|&(a,b)|(a-k.0).abs()>radius+1||(b-k.1).abs()>radius+1).collect::<Vec<_>>();evicted.sort();
-        for key in evicted{self.park_fluid_container(key);self.chunks.remove(&key);}
+        let mut evicted = self
+            .chunks
+            .keys()
+            .copied()
+            .filter(|&(a, b)| (a - k.0).abs() > radius + 1 || (b - k.1).abs() > radius + 1)
+            .collect::<Vec<_>>();
+        evicted.sort();
+        for key in evicted {
+            self.park_fluid_container(key);
+            self.chunks.remove(&key);
+        }
 
-        if self.chunks.len()!=old_count{self.region_revision=self.region_revision.wrapping_add(1);}
+        if self.chunks.len() != old_count {
+            self.region_revision = self.region_revision.wrapping_add(1);
+        }
         self.dirty.retain(|k| self.chunks.contains_key(k));
     }
     fn process_ready_source_postprocessing(&mut self, center: Key, radius: i32) {
@@ -1750,8 +1929,11 @@ impl World {
                     self.begin_water_clock();
                 }
                 for (p, b, d) in ticks {
-                    if b == WATER_START {self.schedule_fluid_delay(p,crate::fluid::FluidKind::Water,d as u64);}
-                    else if b == LAVA_START {self.schedule_fluid_delay(p,crate::fluid::FluidKind::Lava,d as u64);}
+                    if b == WATER_START {
+                        self.schedule_fluid_delay(p, crate::fluid::FluidKind::Water, d as u64);
+                    } else if b == LAVA_START {
+                        self.schedule_fluid_delay(p, crate::fluid::FluidKind::Lava, d as u64);
+                    }
                 }
                 // The official LevelChunk.postProcessGeneration calls fluid.tick immediately,
                 // rather than scheduling its first event at +5/+30 ticks.
@@ -1800,7 +1982,15 @@ impl World {
                         // Source BlockColumn may mark blocks replaced by later decoration.
                         // Preserve nonfluid source state until equivalent neighbour-shape function exists.
                         self.water_deferred += 1;
-                        if (std::env::var_os("XYO_MIXED_FLUID_ONLY_QA").is_some()||std::env::var_os("XYO_FLUID_UNLOAD_ONLY_QA").is_some()){let state=self.get(p.0,p.1,p.2);eprintln!("MIXED_DEFER\tpostprocess_nonfluid\t{}\t{}\t{}\t{}\t{}",p.0,p.1,p.2,state,self.water_deferred);}
+                        if (std::env::var_os("XYO_MIXED_FLUID_ONLY_QA").is_some()
+                            || std::env::var_os("XYO_FLUID_UNLOAD_ONLY_QA").is_some())
+                        {
+                            let state = self.get(p.0, p.1, p.2);
+                            eprintln!(
+                                "MIXED_DEFER\tpostprocess_nonfluid\t{}\t{}\t{}\t{}\t{}",
+                                p.0, p.1, p.2, state, self.water_deferred
+                            );
+                        }
                     }
                 }
                 if self.source_error().is_some() {
@@ -1819,10 +2009,16 @@ impl World {
             .as_ref()
             .map_or(0, |s| s.borrow().post_processed_count())
     }
-    pub fn client_render_get(&self,x:i32,y:i32,z:i32)->NativeId{
-        if self.source.is_none(){return self.get(x,y,z)}
-        if y<self.min_y()||y>=self.max_y(){return AIR}
-        self.chunks.get(&Self::key(x,z)).map_or(AIR,|c|c.get(x.rem_euclid(CHUNK),y,z.rem_euclid(CHUNK)))
+    pub fn client_render_get(&self, x: i32, y: i32, z: i32) -> NativeId {
+        if self.source.is_none() {
+            return self.get(x, y, z);
+        }
+        if y < self.min_y() || y >= self.max_y() {
+            return AIR;
+        }
+        self.chunks
+            .get(&Self::key(x, z))
+            .map_or(AIR, |c| c.get(x.rem_euclid(CHUNK), y, z.rem_euclid(CHUNK)))
     }
     pub fn get(&self, x: i32, y: i32, z: i32) -> NativeId {
         if y < self.min_y() || y >= self.max_y() {
@@ -1837,15 +2033,37 @@ impl World {
             .unwrap_or_else(|| self.base(x, y, z))
     }
     pub fn fertilize_oak_sapling(&mut self, p: Pos) -> bool {
-        // Original acacia BoneMealItem uses the shared Level LegacyRandomSource.
-        // Existing oak/birch/spruce routes retain their prior scope, not changed here.
-        if crate::acacia_tree::is_sapling(self.get(p.0,p.1,p.2)){
-            let Ok(spec)=crate::acacia_sapling::installed()else{return false};
+        // Original Jungle BoneMealItem also uses the shared Level LegacyRandomSource.
+        if crate::jungle_tree::is_sapling(self.get(p.0,p.1,p.2)){
+            let Ok(spec)=crate::jungle_sapling::installed() else {return false;};
             let mut rng=crate::farm::FarmRandom{selector:0,random:self.weather_rng.state};
             let (accepted,plan)=spec.bonemeal(p,&mut rng,&|q:Pos|self.get(q.0,q.1,q.2),self.min_y(),self.max_y());
             self.weather_rng.state=rng.random;
-            if let Some((cells,hive))=plan{let _=self.apply_oak_feature(cells,hive);}
-            return accepted
+            if let Some(cells)=plan{let _=self.apply_oak_feature(cells,None);}
+            return accepted;
+        }
+        // Original acacia BoneMealItem uses the shared Level LegacyRandomSource.
+        // Existing oak/birch/spruce routes retain their prior scope, not changed here.
+        if crate::acacia_tree::is_sapling(self.get(p.0, p.1, p.2)) {
+            let Ok(spec) = crate::acacia_sapling::installed() else {
+                return false;
+            };
+            let mut rng = crate::farm::FarmRandom {
+                selector: 0,
+                random: self.weather_rng.state,
+            };
+            let (accepted, plan) = spec.bonemeal(
+                p,
+                &mut rng,
+                &|q: Pos| self.get(q.0, q.1, q.2),
+                self.min_y(),
+                self.max_y(),
+            );
+            self.weather_rng.state = rng.random;
+            if let Some((cells, hive)) = plan {
+                let _ = self.apply_oak_feature(cells, hive);
+            }
+            return accepted;
         }
         let mut rng = self
             .farm_random
@@ -1876,8 +2094,23 @@ impl World {
         }
         ok
     }
-    pub fn apply_azalea_feature(&mut self,cells:std::collections::BTreeMap<Pos,NativeId>,water:Vec<Pos>)->bool{
-        if !self.apply_oak_feature(cells,None){return false}if !water.is_empty(){if !self.water_running{self.begin_water_clock();}for p in water{self.schedule_fluid(p,crate::fluid::FluidKind::Water);}}true
+    pub fn apply_azalea_feature(
+        &mut self,
+        cells: std::collections::BTreeMap<Pos, NativeId>,
+        water: Vec<Pos>,
+    ) -> bool {
+        if !self.apply_oak_feature(cells, None) {
+            return false;
+        }
+        if !water.is_empty() {
+            if !self.water_running {
+                self.begin_water_clock();
+            }
+            for p in water {
+                self.schedule_fluid(p, crate::fluid::FluidKind::Water);
+            }
+        }
+        true
     }
     pub fn apply_oak_feature(
         &mut self,
@@ -1945,17 +2178,39 @@ impl World {
     }
     // CrackingIceBlock.slightlyMelt writes age with source flags2 (no neighbor
     // notification); actual Frosted onPlace still schedules its own delay.
-    pub(crate) fn set_cracking_ice_age_state(&mut self,p:Pos,b:NativeId)->bool{
-        let(x,y,z)=p;let old=self.get(x,y,z);let k=crate::cracking_ice::kind(old);
-        if k.is_none()||k!=crate::cracking_ice::kind(b)||b!=old+1||!((self.min_y()+1)..self.max_y()).contains(&y){return false}
-        self.leaf_queue.track(p,b);self.revision=self.revision.wrapping_add(1);
-        if b==self.base(x,y,z){self.edits.remove(&p);}else{self.edits.insert(p,b);}
-        let key=Self::key(x,z);if let Some(c)=self.chunks.get_mut(&key){c.set(x.rem_euclid(CHUNK),y,z.rem_euclid(CHUNK),b);}
-        self.dirty.insert(key);for(dx,dz)in[(-1,0),(1,0),(0,-1),(0,1)]{self.dirty.insert(Self::key(x+dx,z+dz));}
-        crate::cracking_ice::on_place(self,p,b);true
+    pub(crate) fn set_cracking_ice_age_state(&mut self, p: Pos, b: NativeId) -> bool {
+        let (x, y, z) = p;
+        let old = self.get(x, y, z);
+        let k = crate::cracking_ice::kind(old);
+        if k.is_none()
+            || k != crate::cracking_ice::kind(b)
+            || b != old + 1
+            || !((self.min_y() + 1)..self.max_y()).contains(&y)
+        {
+            return false;
+        }
+        self.leaf_queue.track(p, b);
+        self.revision = self.revision.wrapping_add(1);
+        if b == self.base(x, y, z) {
+            self.edits.remove(&p);
+        } else {
+            self.edits.insert(p, b);
+        }
+        let key = Self::key(x, z);
+        if let Some(c) = self.chunks.get_mut(&key) {
+            c.set(x.rem_euclid(CHUNK), y, z.rem_euclid(CHUNK), b);
+        }
+        self.dirty.insert(key);
+        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            self.dirty.insert(Self::key(x + dx, z + dz));
+        }
+        crate::cracking_ice::on_place(self, p, b);
+        true
     }
-    pub fn set(&mut self, p: Pos, b: NativeId) -> bool { self.set_with_fluid_schedule(p,b,true) }
-    fn set_with_fluid_schedule(&mut self,p:Pos,b:NativeId,auto_own_fluid:bool)->bool {
+    pub fn set(&mut self, p: Pos, b: NativeId) -> bool {
+        self.set_with_fluid_schedule(p, b, true)
+    }
+    fn set_with_fluid_schedule(&mut self, p: Pos, b: NativeId, auto_own_fluid: bool) -> bool {
         let (x, y, z) = p;
         if !((self.min_y() + 1)..self.max_y()).contains(&y)
             || !block_valid(b)
@@ -1993,19 +2248,21 @@ impl World {
         for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
             self.dirty.insert(Self::key(x + dx, z + dz));
         }
-        crate::cracking_ice::on_place(self,p,b);
+        crate::cracking_ice::on_place(self, p, b);
         // Original LiquidBlock.onPlace checks horizontal Blue Ice for all water levels.
         // Existing fluid queue is not cancelled; only the source block changes.
-        let brittle_converted=self.react_brittle_at(p);
-        self.notify_cracking_ice_neighbors(p,old);
-        if brittle_converted{return true;}
+        let brittle_converted = self.react_brittle_at(p);
+        self.notify_cracking_ice_neighbors(p, old);
+        if brittle_converted {
+            return true;
+        }
         // LiquidBlock.onPlace and neighborChanged: source-ordered lava contact reaction.
         if fluid_state(b).is_some_and(|(k, _)| k == crate::fluid::FluidKind::Lava) {
             if self.react_lava_at(p) {
                 return true;
             }
         }
-        self.notify_water_change(p,b,auto_own_fluid);
+        self.notify_water_change(p, b, auto_own_fluid);
         // Leaves use BlockBehaviour.UPDATE_SHAPE_ORDER: west,east,north,south,down,up.
         // Keep the prior unrelated snow/fluids/decorator order unchanged.
         for (dx, dy, dz) in [
@@ -2068,8 +2325,21 @@ impl World {
                     self.spawn_drop(v, ItemStack::new(crate::pale_carpet::START, 1));
                 }
             }
-            if crate::dry_vegetation::is(id){crate::dry_vegetation::neighbor(self,v,id);}if crate::sugar_cane::is(id){crate::sugar_cane::neighbor(self,v,id);}if crate::cactus::is(id){crate::cactus::neighbor(self,v,id);}
-            if crate::dripleaf_runtime::is(id){crate::dripleaf_runtime::neighbor(self,v,id,p);}
+            if crate::dry_vegetation::is(id) {
+                crate::dry_vegetation::neighbor(self, v, id);
+            }
+            if crate::sugar_cane::is(id) {
+                crate::sugar_cane::neighbor(self, v, id);
+            }
+            if crate::cocoa::Cocoa::decode(id).is_some() {
+                crate::cocoa::neighbor(self, v, id, p);
+            }
+            if crate::cactus::is(id) {
+                crate::cactus::neighbor(self, v, id);
+            }
+            if crate::dripleaf_runtime::is(id) {
+                crate::dripleaf_runtime::neighbor(self, v, id, p);
+            }
             if crate::hanging_roots::is_root(id) {
                 if let Ok((next, tick)) =
                     crate::hanging_roots::update(id, self.get(v.0, v.1 + 1, v.2), dy == -1)
@@ -2155,11 +2425,15 @@ impl World {
                     if stack.id != AIR {
                         self.spawn_drop((x, y + 1, z), stack);
                     }
+                } else if crate::jungle_tree::is_sapling(above) {
+                    self.spawn_fluid_block_drop((x,y+1,z),ItemStack::new(crate::jungle_tree::SAPLING_ITEM,1));
                 } else if sapling(above) {
                     self.spawn_drop(
                         (x, y + 1, z),
                         ItemStack::new(
-                            if crate::acacia_tree::is_sapling(above){crate::acacia_tree::SAPLING_ITEM}else if crate::spruce_tree::is_sapling(above) {
+                            if crate::acacia_tree::is_sapling(above) {
+                                crate::acacia_tree::SAPLING_ITEM
+                            } else if crate::spruce_tree::is_sapling(above) {
                                 crate::spruce_tree::SAPLING_ITEM
                             } else if crate::birch_sapling::is_sapling(above) {
                                 crate::birch_tree::SAPLING_ITEM
@@ -2207,33 +2481,76 @@ impl World {
         }
         true
     }
-    fn pure_water_blue_contact(&self,p:Pos)->bool{
-        fluid_state(self.get(p.0,p.1,p.2)).is_some_and(|(k,_)|k==crate::fluid::FluidKind::Water)
-        &&DIRECTIONS.iter().any(|&(dx,dz)|self.get(p.0+dx,p.1,p.2+dz)==BLUE_ICE)
+    fn pure_water_blue_contact(&self, p: Pos) -> bool {
+        fluid_state(self.get(p.0, p.1, p.2))
+            .is_some_and(|(k, _)| k == crate::fluid::FluidKind::Water)
+            && DIRECTIONS
+                .iter()
+                .any(|&(dx, dz)| self.get(p.0 + dx, p.1, p.2 + dz) == BLUE_ICE)
     }
-    fn react_brittle_at(&mut self,p:Pos)->bool{
-        self.pure_water_blue_contact(p)&&self.set(p,crate::cracking_ice::BRITTLE)
+    fn react_brittle_at(&mut self, p: Pos) -> bool {
+        self.pure_water_blue_contact(p) && self.set(p, crate::cracking_ice::BRITTLE)
     }
-    fn notify_cracking_ice_neighbors(&mut self,p:Pos,old:NativeId){
+    fn notify_cracking_ice_neighbors(&mut self, p: Pos, old: NativeId) {
         // Native explicit stack prevents long source ice-removal chains overflowing
         // the original 1MiB release stack. Source NeighborUpdater order is W,E,D,U,N,S.
-        const DIRS:[Pos;6]=[(-1,0,0),(1,0,0),(0,-1,0),(0,1,0),(0,0,-1),(0,0,1)];
-        let frost_removed=crate::cracking_ice::kind(old)==Some(crate::cracking_ice::FROSTED)&&crate::cracking_ice::kind(self.get(p.0,p.1,p.2))!=Some(crate::cracking_ice::FROSTED);
-        if !frost_removed&&!DIRS.iter().any(|&(x,y,z)|self.pure_water_blue_contact((p.0+x,p.1+y,p.2+z))){return}
-        self.cracking_ice_neighbor_stack.push((p,if frost_removed{crate::cracking_ice::FROSTED}else{AIR},0));
-        if self.cracking_ice_neighbor_active{return}
-        self.cracking_ice_neighbor_active=true;
-        while let Some(&(center,kind,index))=self.cracking_ice_neighbor_stack.last(){
-            if index==DIRS.len(){self.cracking_ice_neighbor_stack.pop();continue}
-            self.cracking_ice_neighbor_stack.last_mut().unwrap().2+=1;
-            let(x,y,z)=DIRS[index];let v=(center.0+x,center.1+y,center.2+z);
-            if kind==crate::cracking_ice::FROSTED&&crate::cracking_ice::kind(self.get(v.0,v.1,v.2))==Some(crate::cracking_ice::FROSTED){
-                let count=crate::cracking_ice::MELT_DIRECTIONS.iter().filter(|&&(x,y,z)|crate::cracking_ice::kind(self.get(v.0+x,v.1+y,v.2+z))==Some(crate::cracking_ice::FROSTED)).count();
-                if crate::cracking_ice::frost_neighbor_should_melt(kind,count){self.set(v,WATER_START);}
+        const DIRS: [Pos; 6] = [
+            (-1, 0, 0),
+            (1, 0, 0),
+            (0, -1, 0),
+            (0, 1, 0),
+            (0, 0, -1),
+            (0, 0, 1),
+        ];
+        let frost_removed = crate::cracking_ice::kind(old) == Some(crate::cracking_ice::FROSTED)
+            && crate::cracking_ice::kind(self.get(p.0, p.1, p.2))
+                != Some(crate::cracking_ice::FROSTED);
+        if !frost_removed
+            && !DIRS
+                .iter()
+                .any(|&(x, y, z)| self.pure_water_blue_contact((p.0 + x, p.1 + y, p.2 + z)))
+        {
+            return;
+        }
+        self.cracking_ice_neighbor_stack.push((
+            p,
+            if frost_removed {
+                crate::cracking_ice::FROSTED
+            } else {
+                AIR
+            },
+            0,
+        ));
+        if self.cracking_ice_neighbor_active {
+            return;
+        }
+        self.cracking_ice_neighbor_active = true;
+        while let Some(&(center, kind, index)) = self.cracking_ice_neighbor_stack.last() {
+            if index == DIRS.len() {
+                self.cracking_ice_neighbor_stack.pop();
+                continue;
+            }
+            self.cracking_ice_neighbor_stack.last_mut().unwrap().2 += 1;
+            let (x, y, z) = DIRS[index];
+            let v = (center.0 + x, center.1 + y, center.2 + z);
+            if kind == crate::cracking_ice::FROSTED
+                && crate::cracking_ice::kind(self.get(v.0, v.1, v.2))
+                    == Some(crate::cracking_ice::FROSTED)
+            {
+                let count = crate::cracking_ice::MELT_DIRECTIONS
+                    .iter()
+                    .filter(|&&(x, y, z)| {
+                        crate::cracking_ice::kind(self.get(v.0 + x, v.1 + y, v.2 + z))
+                            == Some(crate::cracking_ice::FROSTED)
+                    })
+                    .count();
+                if crate::cracking_ice::frost_neighbor_should_melt(kind, count) {
+                    self.set(v, WATER_START);
+                }
             }
             self.react_brittle_at(v);
         }
-        self.cracking_ice_neighbor_active=false;
+        self.cracking_ice_neighbor_active = false;
     }
     fn react_lava_at(&mut self, p: Pos) -> bool {
         if !fluid_state(self.get(p.0, p.1, p.2))
@@ -2259,59 +2576,278 @@ impl World {
     }
     pub(crate) fn schedule_fluid(&mut self, p: Pos, k: crate::fluid::FluidKind) {
         let (d, _) = crate::fluid::delay_and_drop(k, self.fast_lava);
-        self.schedule_fluid_delay(p,k,d as u64);
+        self.schedule_fluid_delay(p, k, d as u64);
     }
-    fn fluid_revisions(&self)->(u64,u64){(self.water_queue.revision,self.lava_queue.revision)}
+    fn fluid_revisions(&self) -> (u64, u64) {
+        (self.water_queue.revision, self.lava_queue.revision)
+    }
     // Old saves and explicit diagnostic mirror resets have no mixed chronology.
     // Preserve known local sequence, water then lava, never invent a historical cross-kind order.
-    fn legacy_fluid_core(&self)->Result<(crate::fluid_scheduler::MixedFluidTicks,i64),String>{
-        use crate::{fluid::FluidKind,fluid_scheduler::{MixedFluidTicks,Tick,Priority,chunk_key}};
-        let mut core=MixedFluidTicks::default();let mut next=0i64;
-        for(kind,q)in [(FluidKind::Water,&self.water_queue),(FluidKind::Lava,&self.lava_queue)]{
-            let mut rows=q.pending.iter().map(|(&(d,s),&p)|(s,d,p)).collect::<Vec<_>>();rows.sort_by_key(|x|x.0);
-            for(_,d,p)in rows{let due=i64::try_from(d).map_err(|_|"Fluid due outside source signed range")?;core.ensure_container(chunk_key(p));assert!(core.schedule(Tick{kind,pos:p,due,priority:Priority::Normal,order:next}));next+=1;}
-        }Ok((core,next))
+    fn legacy_fluid_core(&self) -> Result<(crate::fluid_scheduler::MixedFluidTicks, i64), String> {
+        use crate::{
+            fluid::FluidKind,
+            fluid_scheduler::{MixedFluidTicks, Priority, Tick, chunk_key},
+        };
+        let mut core = MixedFluidTicks::default();
+        let mut next = 0i64;
+        for (kind, q) in [
+            (FluidKind::Water, &self.water_queue),
+            (FluidKind::Lava, &self.lava_queue),
+        ] {
+            let mut rows = q
+                .pending
+                .iter()
+                .map(|(&(d, s), &p)| (s, d, p))
+                .collect::<Vec<_>>();
+            rows.sort_by_key(|x| x.0);
+            for (_, d, p) in rows {
+                let due = i64::try_from(d).map_err(|_| "Fluid due outside source signed range")?;
+                core.ensure_container(chunk_key(p));
+                assert!(core.schedule(Tick {
+                    kind,
+                    pos: p,
+                    due,
+                    priority: Priority::Normal,
+                    order: next
+                }));
+                next += 1;
+            }
+        }
+        Ok((core, next))
     }
-    fn sync_mixed_fluid(&mut self){if self.mixed_fluid_revisions!=self.fluid_revisions(){let(core,next)=self.legacy_fluid_core().expect("Validated fluid due range");self.mixed_fluid=core;self.parked_fluid.clear();self.mixed_fluid_sequence=next;self.mixed_fluid_revisions=self.fluid_revisions();}}
-    fn park_fluid_container(&mut self,key:Key){
-        use crate::fluid_scheduler::pack_chunk;self.sync_mixed_fluid();let key=pack_chunk(key.0,key.1);if let Some(queue)=self.mixed_fluid.remove_container(key){let now=i64::try_from(self.water_tick).expect("Fluid clock source range");let saved=queue.pack(now);if !saved.is_empty(){assert!(self.parked_fluid.insert(key,saved).is_none());}}
+    fn sync_mixed_fluid(&mut self) {
+        if self.mixed_fluid_revisions != self.fluid_revisions() {
+            let (core, next) = self.legacy_fluid_core().expect("Validated fluid due range");
+            self.mixed_fluid = core;
+            self.parked_fluid.clear();
+            self.mixed_fluid_sequence = next;
+            self.mixed_fluid_revisions = self.fluid_revisions();
+        }
     }
-    fn reenter_fluid_container(&mut self,key:Key){
-        use crate::fluid_scheduler::{pack_chunk,ChunkTicks};self.sync_mixed_fluid();let key=pack_chunk(key.0,key.1);let Some(rows)=self.parked_fluid.remove(&key)else{return};let now=i64::try_from(self.water_tick).expect("Fluid clock source range");let container=ChunkTicks::unpack(&rows,now).expect("Validated original parked source list");
-        for t in container.drain_order(){let due=u64::try_from(t.due).expect("Validated source due");let q=if t.kind==crate::fluid::FluidKind::Water{&mut self.water_queue}else{&mut self.lava_queue};assert!(q.retime_pos(t.pos,due));}
+    fn park_fluid_container(&mut self, key: Key) {
+        use crate::fluid_scheduler::pack_chunk;
+        self.sync_mixed_fluid();
+        let key = pack_chunk(key.0, key.1);
+        if let Some(queue) = self.mixed_fluid.remove_container(key) {
+            let now = i64::try_from(self.water_tick).expect("Fluid clock source range");
+            let saved = queue.pack(now);
+            if !saved.is_empty() {
+                assert!(self.parked_fluid.insert(key, saved).is_none());
+            }
+        }
+    }
+    fn reenter_fluid_container(&mut self, key: Key) {
+        use crate::fluid_scheduler::{ChunkTicks, pack_chunk};
+        self.sync_mixed_fluid();
+        let key = pack_chunk(key.0, key.1);
+        let Some(rows) = self.parked_fluid.remove(&key) else {
+            return;
+        };
+        let now = i64::try_from(self.water_tick).expect("Fluid clock source range");
+        let container =
+            ChunkTicks::unpack(&rows, now).expect("Validated original parked source list");
+        for t in container.drain_order() {
+            let due = u64::try_from(t.due).expect("Validated source due");
+            let q = if t.kind == crate::fluid::FluidKind::Water {
+                &mut self.water_queue
+            } else {
+                &mut self.lava_queue
+            };
+            assert!(q.retime_pos(t.pos, due));
+        }
         // Original LevelTicks rejects schedules while this known container is unregistered.
-        assert!(self.mixed_fluid.remove_container(key).is_none(),"Parked source identity cannot also be registered");
-        assert!(self.mixed_fluid.add_container(key,container));self.mixed_fluid_revisions=self.fluid_revisions();
+        assert!(
+            self.mixed_fluid.remove_container(key).is_none(),
+            "Parked source identity cannot also be registered"
+        );
+        assert!(self.mixed_fluid.add_container(key, container));
+        self.mixed_fluid_revisions = self.fluid_revisions();
     }
-    fn packed_fluid_save(&self)->io::Result<(BTreeMap<u64,Vec<crate::fluid_scheduler::Saved>>,BTreeMap<(bool,Pos),u64>)>{
-        use crate::fluid_scheduler::Saved;let invalid=||io::Error::new(io::ErrorKind::InvalidData,"Mixed fluid source save mismatch/range");let now=i64::try_from(self.water_tick).map_err(|_|invalid())?;
-        let legacy;let current=self.mixed_fluid_revisions==self.fluid_revisions();let core=if current{&self.mixed_fluid}else{legacy=self.legacy_fluid_core().map_err(|_|invalid())?.0;&legacy};let mut lists=if current{self.parked_fluid.clone()}else{BTreeMap::new()};
-        for key in core.keys(){if lists.contains_key(&key){return Err(invalid())}let mut rows=core.drain_order(key).unwrap();rows.sort_by_key(|t|t.order);for t in rows{let delay=i32::try_from(t.due.checked_sub(now).ok_or_else(invalid)?).map_err(|_|invalid())?;let q=if t.kind==crate::fluid::FluidKind::Water{&self.water_queue}else{&self.lava_queue};if q.pending_key(t.pos).map(|x|x.0)!=Some(t.due as u64){return Err(invalid())}lists.entry(key).or_default().push(Saved{kind:t.kind,pos:t.pos,delay,priority:t.priority});}}
-        let mut due=BTreeMap::new();for rows in lists.values(){for t in rows{let lava=t.kind==crate::fluid::FluidKind::Lava;let q=if lava{&self.lava_queue}else{&self.water_queue};if q.pending_key(t.pos).is_none(){return Err(invalid())}let time=now.checked_add(t.delay as i64).and_then(|t|u64::try_from(t).ok()).ok_or_else(invalid)?;if due.insert((lava,t.pos),time).is_some(){return Err(invalid())}}}
-        if due.len()!=self.pending_water_ticks(){return Err(invalid())}Ok((lists,due))
+    fn packed_fluid_save(
+        &self,
+    ) -> io::Result<(
+        BTreeMap<u64, Vec<crate::fluid_scheduler::Saved>>,
+        BTreeMap<(bool, Pos), u64>,
+    )> {
+        use crate::fluid_scheduler::Saved;
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Mixed fluid source save mismatch/range",
+            )
+        };
+        let now = i64::try_from(self.water_tick).map_err(|_| invalid())?;
+        let legacy;
+        let current = self.mixed_fluid_revisions == self.fluid_revisions();
+        let core = if current {
+            &self.mixed_fluid
+        } else {
+            legacy = self.legacy_fluid_core().map_err(|_| invalid())?.0;
+            &legacy
+        };
+        let mut lists = if current {
+            self.parked_fluid.clone()
+        } else {
+            BTreeMap::new()
+        };
+        for key in core.keys() {
+            if lists.contains_key(&key) {
+                return Err(invalid());
+            }
+            let mut rows = core.drain_order(key).unwrap();
+            rows.sort_by_key(|t| t.order);
+            for t in rows {
+                let delay = i32::try_from(t.due.checked_sub(now).ok_or_else(invalid)?)
+                    .map_err(|_| invalid())?;
+                let q = if t.kind == crate::fluid::FluidKind::Water {
+                    &self.water_queue
+                } else {
+                    &self.lava_queue
+                };
+                if q.pending_key(t.pos).map(|x| x.0) != Some(t.due as u64) {
+                    return Err(invalid());
+                }
+                lists.entry(key).or_default().push(Saved {
+                    kind: t.kind,
+                    pos: t.pos,
+                    delay,
+                    priority: t.priority,
+                });
+            }
+        }
+        let mut due = BTreeMap::new();
+        for rows in lists.values() {
+            for t in rows {
+                let lava = t.kind == crate::fluid::FluidKind::Lava;
+                let q = if lava {
+                    &self.lava_queue
+                } else {
+                    &self.water_queue
+                };
+                if q.pending_key(t.pos).is_none() {
+                    return Err(invalid());
+                }
+                let time = now
+                    .checked_add(t.delay as i64)
+                    .and_then(|t| u64::try_from(t).ok())
+                    .ok_or_else(invalid)?;
+                if due.insert((lava, t.pos), time).is_some() {
+                    return Err(invalid());
+                }
+            }
+        }
+        if due.len() != self.pending_water_ticks() {
+            return Err(invalid());
+        }
+        Ok((lists, due))
     }
-    pub(crate) fn schedule_fluid_at(&mut self,p:Pos,k:crate::fluid::FluidKind,due:u64,priority:crate::fluid_scheduler::Priority){
-        use crate::fluid_scheduler::{Tick,chunk_key};self.sync_mixed_fluid();let order=self.mixed_fluid_sequence;self.mixed_fluid_sequence=order.checked_add(1).expect("Fluid sequence overflow");let key=chunk_key(p);if self.parked_fluid.contains_key(&key)&&!self.chunks.contains_key(&Self::key(p.0,p.2)){return}let mirror=if k==crate::fluid::FluidKind::Water{&self.water_queue}else{&self.lava_queue};if mirror.positions.contains(&p){return}self.mixed_fluid.ensure_container(chunk_key(p));
-        let accepted=self.mixed_fluid.schedule(Tick{kind:k,pos:p,due:i64::try_from(due).expect("Fluid due outside source signed range"),priority,order});
-        let q=if k==crate::fluid::FluidKind::Water{&mut self.water_queue}else{&mut self.lava_queue};assert_eq!(accepted,!q.positions.contains(&p));if accepted{q.schedule(p,due);}self.mixed_fluid_revisions=self.fluid_revisions();
+    pub(crate) fn schedule_fluid_at(
+        &mut self,
+        p: Pos,
+        k: crate::fluid::FluidKind,
+        due: u64,
+        priority: crate::fluid_scheduler::Priority,
+    ) {
+        use crate::fluid_scheduler::{Tick, chunk_key};
+        self.sync_mixed_fluid();
+        let order = self.mixed_fluid_sequence;
+        self.mixed_fluid_sequence = order.checked_add(1).expect("Fluid sequence overflow");
+        let key = chunk_key(p);
+        if self.parked_fluid.contains_key(&key) && !self.chunks.contains_key(&Self::key(p.0, p.2)) {
+            return;
+        }
+        let mirror = if k == crate::fluid::FluidKind::Water {
+            &self.water_queue
+        } else {
+            &self.lava_queue
+        };
+        if mirror.positions.contains(&p) {
+            return;
+        }
+        self.mixed_fluid.ensure_container(chunk_key(p));
+        let accepted = self.mixed_fluid.schedule(Tick {
+            kind: k,
+            pos: p,
+            due: i64::try_from(due).expect("Fluid due outside source signed range"),
+            priority,
+            order,
+        });
+        let q = if k == crate::fluid::FluidKind::Water {
+            &mut self.water_queue
+        } else {
+            &mut self.lava_queue
+        };
+        assert_eq!(accepted, !q.positions.contains(&p));
+        if accepted {
+            q.schedule(p, due);
+        }
+        self.mixed_fluid_revisions = self.fluid_revisions();
     }
-    fn schedule_fluid_delay(&mut self,p:Pos,k:crate::fluid::FluidKind,delay:u64){
-        self.schedule_fluid_at(p,k,self.water_tick+delay,crate::fluid_scheduler::Priority::Normal);
+    fn schedule_fluid_delay(&mut self, p: Pos, k: crate::fluid::FluidKind, delay: u64) {
+        self.schedule_fluid_at(
+            p,
+            k,
+            self.water_tick + delay,
+            crate::fluid_scheduler::Priority::Normal,
+        );
     }
-    fn drain_fluid_mirrors(&mut self,due:&[crate::fluid_scheduler::Tick]){
-        for t in due{let q=if t.kind==crate::fluid::FluidKind::Water{&mut self.water_queue}else{&mut self.lava_queue};assert_eq!(q.remove_pos(t.pos).map(|v|v.0),Some(t.due as u64));self.mixed_fluid.prune_empty(crate::fluid_scheduler::chunk_key(t.pos));}self.mixed_fluid_revisions=self.fluid_revisions();
+    fn drain_fluid_mirrors(&mut self, due: &[crate::fluid_scheduler::Tick]) {
+        for t in due {
+            let q = if t.kind == crate::fluid::FluidKind::Water {
+                &mut self.water_queue
+            } else {
+                &mut self.lava_queue
+            };
+            assert_eq!(q.remove_pos(t.pos).map(|v| v.0), Some(t.due as u64));
+            self.mixed_fluid
+                .prune_empty(crate::fluid_scheduler::chunk_key(t.pos));
+        }
+        self.mixed_fluid_revisions = self.fluid_revisions();
     }
-    #[cfg(test)]fn collect_mixed_fluid(&mut self,budget:usize,active:impl Fn(crate::fluid_scheduler::ChunkKey)->bool)->Vec<crate::fluid_scheduler::Tick>{self.sync_mixed_fluid();let due=self.mixed_fluid.collect(i64::try_from(self.water_tick).expect("Fluid clock outside source signed range"),budget,active);self.drain_fluid_mirrors(&due);due}
-    fn notify_water_change(&mut self,p:Pos,b:NativeId,auto_own_fluid:bool){
-        if self.water_running&&auto_own_fluid{if let Some((k,_))=contained_fluid(b){self.schedule_fluid(p,k);}}
+    #[cfg(test)]
+    fn collect_mixed_fluid(
+        &mut self,
+        budget: usize,
+        active: impl Fn(crate::fluid_scheduler::ChunkKey) -> bool,
+    ) -> Vec<crate::fluid_scheduler::Tick> {
+        self.sync_mixed_fluid();
+        let due = self.mixed_fluid.collect(
+            i64::try_from(self.water_tick).expect("Fluid clock outside source signed range"),
+            budget,
+            active,
+        );
+        self.drain_fluid_mirrors(&due);
+        due
+    }
+    fn notify_water_change(&mut self, p: Pos, b: NativeId, auto_own_fluid: bool) {
+        if self.water_running && auto_own_fluid {
+            if let Some((k, _)) = contained_fluid(b) {
+                self.schedule_fluid(p, k);
+            }
+        }
         // Original NeighborUpdater order. LiquidBlock.neighborChanged checks
         // reaction first, then queues the still-existing fluid. Do not enqueue
         // a new stale lava tick merely because it is about to become obsidian;
         // any genuinely preexisting old pending event is left intact.
-        for(dx,dy,dz)in [(-1,0,0),(1,0,0),(0,-1,0),(0,1,0),(0,0,-1),(0,0,1)]{
-            let q=(p.0+dx,p.1+dy,p.2+dz);
-            if self.react_lava_at(q){continue}
-            if self.water_running{if let Some((k,_))=contained_fluid(self.get(q.0,q.1,q.2)){if !(k==crate::fluid::FluidKind::Water&&self.pure_water_blue_contact(q)){self.schedule_fluid(q,k);}}}
+        for (dx, dy, dz) in [
+            (-1, 0, 0),
+            (1, 0, 0),
+            (0, -1, 0),
+            (0, 1, 0),
+            (0, 0, -1),
+            (0, 0, 1),
+        ] {
+            let q = (p.0 + dx, p.1 + dy, p.2 + dz);
+            if self.react_lava_at(q) {
+                continue;
+            }
+            if self.water_running {
+                if let Some((k, _)) = contained_fluid(self.get(q.0, q.1, q.2)) {
+                    if !(k == crate::fluid::FluidKind::Water && self.pure_water_blue_contact(q)) {
+                        self.schedule_fluid(q, k);
+                    }
+                }
+            }
         }
     }
     pub fn begin_water_clock(&mut self) {
@@ -2340,23 +2876,59 @@ impl World {
             self.begin_water_clock();
         }
         self.water_tick += 1;
-        self.dispatch_mixed_fluid_current(None,|_,_|{})
+        self.dispatch_mixed_fluid_current(None, |_, _| {})
     }
     // The game and source diagnostics share the same current-time scheduler dispatch. The
     // optional inactive registered key and observer are only supplied by the explicit QA path.
-    pub(crate) fn dispatch_mixed_fluid_current(&mut self,inactive:Option<Key>,mut observe:impl FnMut(&World,crate::fluid_scheduler::Tick))->Vec<Pos>{
-        self.sync_mixed_fluid();let chunks=&self.chunks;let selected=self.mixed_fluid.collect(i64::try_from(self.water_tick).expect("Fluid clock outside source signed range"),crate::fluid_scheduler::SOURCE_SERVER_FLUID_BUDGET,|key|{let k=(key as u32 as i32,(key>>32)as u32 as i32);chunks.contains_key(&k)&&inactive!=Some(k)});
-        self.drain_fluid_mirrors(&selected);let mut due=Vec::with_capacity(selected.len());for event in selected{observe(self,event);due.push(event.pos);self.process_fluid_event(event.kind,event.pos);}due
+    pub(crate) fn dispatch_mixed_fluid_current(
+        &mut self,
+        inactive: Option<Key>,
+        mut observe: impl FnMut(&World, crate::fluid_scheduler::Tick),
+    ) -> Vec<Pos> {
+        self.sync_mixed_fluid();
+        let chunks = &self.chunks;
+        let selected = self.mixed_fluid.collect(
+            i64::try_from(self.water_tick).expect("Fluid clock outside source signed range"),
+            crate::fluid_scheduler::SOURCE_SERVER_FLUID_BUDGET,
+            |key| {
+                let k = (key as u32 as i32, (key >> 32) as u32 as i32);
+                chunks.contains_key(&k) && inactive != Some(k)
+            },
+        );
+        self.drain_fluid_mirrors(&selected);
+        let mut due = Vec::with_capacity(selected.len());
+        for event in selected {
+            observe(self, event);
+            due.push(event.pos);
+            self.process_fluid_event(event.kind, event.pos);
+        }
+        due
     }
-    pub(crate) fn registered_fluid_count(&self)->usize{self.mixed_fluid.count()}
-    pub(crate) fn fluid_scheduler_chunk(&self,key:Key)->Vec<crate::fluid_scheduler::Tick>{self.mixed_fluid.drain_order(crate::fluid_scheduler::pack_chunk(key.0,key.1)).unwrap_or_default()}
-    pub(crate) fn fluid_parked_chunk(&self,key:Key)->Option<&[crate::fluid_scheduler::Saved]>{self.parked_fluid.get(&crate::fluid_scheduler::pack_chunk(key.0,key.1)).map(Vec::as_slice)}
+    pub(crate) fn registered_fluid_count(&self) -> usize {
+        self.mixed_fluid.count()
+    }
+    pub(crate) fn fluid_scheduler_chunk(&self, key: Key) -> Vec<crate::fluid_scheduler::Tick> {
+        self.mixed_fluid
+            .drain_order(crate::fluid_scheduler::pack_chunk(key.0, key.1))
+            .unwrap_or_default()
+    }
+    pub(crate) fn fluid_parked_chunk(&self, key: Key) -> Option<&[crate::fluid_scheduler::Saved]> {
+        self.parked_fluid
+            .get(&crate::fluid_scheduler::pack_chunk(key.0, key.1))
+            .map(Vec::as_slice)
+    }
     pub(crate) fn process_fluid_event(&mut self, kind: crate::fluid::FluidKind, p: Pos) {
         // Source FlowingFluid examines only queried wall/target/height/slope
         // states. A distant supported plant or partial block must not defer
         // the entire event. Keep exact Level side effects in the adapter.
-        let fast_lava=self.fast_lava;
-        crate::fluid_runtime::tick(self,p,kind,kind==crate::fluid::FluidKind::Water,fast_lava);
+        let fast_lava = self.fast_lava;
+        crate::fluid_runtime::tick(
+            self,
+            p,
+            kind,
+            kind == crate::fluid::FluidKind::Water,
+            fast_lava,
+        );
     }
 
     /// Original fresh Survival player starts with empty inventory. The existing spawn() remains the explicit
@@ -2398,9 +2970,14 @@ impl World {
                     };
                     if self.get(x, h + 1, z) == AIR && self.get(x, h + 2, z) == AIR {
                         return Player {
-                            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                            death_view: crate::death_camera::DeathView::default(),
+                            death_camera_previous_position: None,
                             death_cause: crate::death_rule::Cause::Unknown,
-                            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                            fire_ticks: 0,
+                            extinguish_sound_cooldown: 0,
+                            water_effect_random: None,
+                            water_entry: Default::default(),
+                            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                             motion_position: None,
                             motion_velocity: None,
                             jump_delay: 0,
@@ -2438,9 +3015,14 @@ impl World {
             }
         }
         Player {
-            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_view: crate::death_camera::DeathView::default(),
+            death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks: 0,
+            extinguish_sound_cooldown: 0,
+            water_effect_random: None,
+            water_entry: Default::default(),
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -2482,12 +3064,22 @@ impl World {
             table_crafting: [crate::world::ItemStack::EMPTY; 9],
         }
     }
-    pub fn stair_shape(&self,p:Pos,f:usize,top:bool)->usize{self.stair_shape_query(p,f,top,|q|self.get(q.0,q.1,q.2))}
-    pub fn client_stair_shape(&self,p:Pos,f:usize,top:bool)->usize{self.stair_shape_query(p,f,top,|q|self.client_render_get(q.0,q.1,q.2))}
-    fn stair_shape_query(&self, p: Pos, f: usize, top: bool,read:impl Fn(Pos)->NativeId+Copy) -> usize {
+    pub fn stair_shape(&self, p: Pos, f: usize, top: bool) -> usize {
+        self.stair_shape_query(p, f, top, |q| self.get(q.0, q.1, q.2))
+    }
+    pub fn client_stair_shape(&self, p: Pos, f: usize, top: bool) -> usize {
+        self.stair_shape_query(p, f, top, |q| self.client_render_get(q.0, q.1, q.2))
+    }
+    fn stair_shape_query(
+        &self,
+        p: Pos,
+        f: usize,
+        top: bool,
+        read: impl Fn(Pos) -> NativeId + Copy,
+    ) -> usize {
         let adjacent = |d: usize| {
             let (x, z) = DIRECTIONS[d];
-            stair_state(read((p.0+x,p.1,p.2+z)))
+            stair_state(read((p.0 + x, p.1, p.2 + z)))
         };
         let clear = |d: usize| adjacent(d) != Some((f, top));
         if let Some((other, half)) = adjacent(f) {
@@ -2502,9 +3094,13 @@ impl World {
         }
         0
     }
-    pub fn fence_mask(&self,p:Pos)->u8{self.fence_mask_query(p,|q|self.get(q.0,q.1,q.2))}
-    pub fn client_fence_mask(&self,p:Pos)->u8{self.fence_mask_query(p,|q|self.client_render_get(q.0,q.1,q.2))}
-    fn fence_mask_query(&self, p: Pos,read:impl Fn(Pos)->NativeId+Copy) -> u8 {
+    pub fn fence_mask(&self, p: Pos) -> u8 {
+        self.fence_mask_query(p, |q| self.get(q.0, q.1, q.2))
+    }
+    pub fn client_fence_mask(&self, p: Pos) -> u8 {
+        self.fence_mask_query(p, |q| self.client_render_get(q.0, q.1, q.2))
+    }
+    fn fence_mask_query(&self, p: Pos, read: impl Fn(Pos) -> NativeId + Copy) -> u8 {
         let mut mask = 0;
         for (i, (dx, dz)) in DIRECTIONS.iter().enumerate() {
             let q = (p.0 + dx, p.1, p.2 + dz);
@@ -2515,13 +3111,15 @@ impl World {
                     && !crate::oak_leaves::is_leaf(b)
                     && !plant(b)
                     && b != crate::spore_blossom::BLOCK
-                    && !crate::hanging_roots::is_root(b) && !crate::dripleaf_runtime::is(b) && !crate::sugar_cane::is(b)
+                    && !crate::hanging_roots::is_root(b)
+                    && !crate::dripleaf_runtime::is(b)
+                    && !crate::sugar_cane::is(b)
                     && crate::cave_vines::decode(b).is_none()
                     && !crate::lichen::is_lichen(b)
                     && crate::pointed::profile(b).is_none()
                     && slab_shape(b) == 0
                     && (stair_state(b).is_none() || {
-                        let m = self.occupied_mask_query(q,read);
+                        let m = self.occupied_mask_query(q, read);
                         let side = [0xcc, 0x55, 0x33, 0xaa][i];
                         m & side == side
                     }));
@@ -2531,9 +3129,13 @@ impl World {
         }
         mask
     }
-    pub fn model_key(&self,p:Pos,b:NativeId)->Option<String>{self.model_key_query(p,b,false)}
-    pub fn client_model_key(&self,p:Pos,b:NativeId)->Option<String>{self.model_key_query(p,b,true)}
-    fn model_key_query(&self, p: Pos, b: NativeId,client:bool) -> Option<String> {
+    pub fn model_key(&self, p: Pos, b: NativeId) -> Option<String> {
+        self.model_key_query(p, b, false)
+    }
+    pub fn client_model_key(&self, p: Pos, b: NativeId) -> Option<String> {
+        self.model_key_query(p, b, true)
+    }
+    fn model_key_query(&self, p: Pos, b: NativeId, client: bool) -> Option<String> {
         if let Some(k) = crate::cave_vines::model_key(b) {
             return Some(k);
         }
@@ -2569,7 +3171,16 @@ impl World {
                 let (f, _) = crystal_state(b).unwrap();
                 return Some(format!("ice_crystal/{}", CRYSTAL_FACING[f]));
             }
-            b if crate::wet_fence_stairs::is_fence(b) => return Some(format!("oak_fence/{}", if client{self.client_fence_mask(p)}else{self.fence_mask(p)})),
+            b if crate::wet_fence_stairs::is_fence(b) => {
+                return Some(format!(
+                    "oak_fence/{}",
+                    if client {
+                        self.client_fence_mask(p)
+                    } else {
+                        self.fence_mask(p)
+                    }
+                ));
+            }
             SHORT_GRASS => return Some("short_grass".into()),
             DANDELION => return Some("dandelion".into()),
             b if b == crate::oak_sapling::POPPY => return Some("poppy".into()),
@@ -2577,7 +3188,13 @@ impl World {
             crate::birch_tree::SAPLING_0 | crate::birch_tree::SAPLING_1 => {
                 return Some("birch_sapling".into());
             }
-            crate::acacia_tree::SAPLING_0|crate::acacia_tree::SAPLING_1=>{return Some("acacia_sapling".into());} crate::spruce_tree::SAPLING_0 | crate::spruce_tree::SAPLING_1 => {
+            crate::jungle_tree::SAPLING_0 | crate::jungle_tree::SAPLING_1 => {
+                return Some("jungle_sapling".into());
+            }
+            crate::acacia_tree::SAPLING_0 | crate::acacia_tree::SAPLING_1 => {
+                return Some("acacia_sapling".into());
+            }
+            crate::spruce_tree::SAPLING_0 | crate::spruce_tree::SAPLING_1 => {
                 return Some("spruce_sapling".into());
             }
             b if farmland(b) => return Some(format!("farmland/{}", b - FARMLAND_START)),
@@ -2589,15 +3206,23 @@ impl World {
                 "oak_stairs/{}/{}/{}",
                 FACING[f],
                 if top { "top" } else { "bottom" },
-                SHAPES[if client{self.client_stair_shape(p,f,top)}else{self.stair_shape(p,f,top)}]
+                SHAPES[if client {
+                    self.client_stair_shape(p, f, top)
+                } else {
+                    self.stair_shape(p, f, top)
+                }]
             ))
         } else {
             slab_model(b).map(str::to_owned)
         }
     }
-    pub fn occupied_mask(&self,p:Pos)->u8{self.occupied_mask_query(p,|q|self.get(q.0,q.1,q.2))}
-    pub fn client_occupied_mask(&self,p:Pos)->u8{self.occupied_mask_query(p,|q|self.client_render_get(q.0,q.1,q.2))}
-    fn occupied_mask_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->u8{
+    pub fn occupied_mask(&self, p: Pos) -> u8 {
+        self.occupied_mask_query(p, |q| self.get(q.0, q.1, q.2))
+    }
+    pub fn client_occupied_mask(&self, p: Pos) -> u8 {
+        self.occupied_mask_query(p, |q| self.client_render_get(q.0, q.1, q.2))
+    }
+    fn occupied_mask_query(&self, p: Pos, read: impl Fn(Pos) -> NativeId + Copy) -> u8 {
         let b = read(p);
         if crate::lichen::is_lichen(b)
             || crate::pointed::profile(b).is_some()
@@ -2606,7 +3231,7 @@ impl World {
             return 0;
         }
         if let Some((f, top)) = stair_state(b) {
-            stair_mask(f, top, self.stair_shape_query(p,f,top,read))
+            stair_mask(f, top, self.stair_shape_query(p, f, top, read))
         } else {
             match b {
                 AIR => 0,
@@ -2617,12 +3242,43 @@ impl World {
             }
         }
     }
-    pub fn boxes(&self,p:Pos)->[Option<Box3>;8]{self.boxes_query(p,|q|self.get(q.0,q.1,q.2))}
-    fn boxes_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->[Option<Box3>;8]{
-        let b=read(p);
-        if crate::dry_vegetation::is(b){let mut out=[None;8];out[0]=crate::dry_vegetation::selection(b);return out;}if crate::cactus::is(b){let mut out=[None;8];out[0]=crate::cactus::selection(b);return out;}if crate::sugar_cane::is(b){let mut out=[None;8];out[0]=Some(crate::sugar_cane::selection());return out;}
-        if crate::small_dripleaf::Small::decode(b).is_some(){let mut out=[None;8];out[0]=Some(crate::small_dripleaf::selection());return out;}if let Some(s)=crate::big_dripleaf::Big::decode(b){let mut out=[None;8];for(i,b)in s.shapes().0.into_iter().enumerate(){out[i]=Some(b);}return out;}
-        if crate::hanging_roots::is_root(b){let mut out=[None;8];out[0]=Some(crate::hanging_roots::selection());return out;}
+    pub fn boxes(&self, p: Pos) -> [Option<Box3>; 8] {
+        self.boxes_query(p, |q| self.get(q.0, q.1, q.2))
+    }
+    fn boxes_query(&self, p: Pos, read: impl Fn(Pos) -> NativeId + Copy) -> [Option<Box3>; 8] {
+        let b = read(p);
+        if crate::dry_vegetation::is(b) {
+            let mut out = [None; 8];
+            out[0] = crate::dry_vegetation::selection(b);
+            return out;
+        }
+        if crate::cactus::is(b) {
+            let mut out = [None; 8];
+            out[0] = crate::cactus::selection(b);
+            return out;
+        }
+        if crate::sugar_cane::is(b) {
+            let mut out = [None; 8];
+            out[0] = Some(crate::sugar_cane::selection());
+            return out;
+        }
+        if crate::small_dripleaf::Small::decode(b).is_some() {
+            let mut out = [None; 8];
+            out[0] = Some(crate::small_dripleaf::selection());
+            return out;
+        }
+        if let Some(s) = crate::big_dripleaf::Big::decode(b) {
+            let mut out = [None; 8];
+            for (i, b) in s.shapes().0.into_iter().enumerate() {
+                out[i] = Some(b);
+            }
+            return out;
+        }
+        if crate::hanging_roots::is_root(b) {
+            let mut out = [None; 8];
+            out[0] = Some(crate::hanging_roots::selection());
+            return out;
+        }
         if b == crate::spore_blossom::BLOCK {
             let mut out = [None; 8];
             out[0] = Some(crate::spore_blossom::selection());
@@ -2652,7 +3308,7 @@ impl World {
         }
         let mut out = [None; 8];
         if crate::wet_fence_stairs::is_fence(b) {
-            let m = self.fence_mask_query(p,read);
+            let m = self.fence_mask_query(p, read);
             out[0] = Some(([0.375, 0., 0.375], [0.625, 1., 0.625]));
             for (i, (a, b)) in [
                 ([0.375, 0., 0.], [0.625, 1., 0.375]),
@@ -2689,7 +3345,7 @@ impl World {
             out[0] = bounds(b);
             return out;
         }
-        let mask = self.occupied_mask_query(p,read);
+        let mask = self.occupied_mask_query(p, read);
         for i in 0..8 {
             if mask & (1 << i) != 0 {
                 let x = (i % 2) as f32 * 0.5;
@@ -2700,12 +3356,39 @@ impl World {
         }
         out
     }
-    pub fn collision_boxes(&self,p:Pos)->[Option<Box3>;8]{self.collision_boxes_query(p,|q|self.get(q.0,q.1,q.2))}
-    pub fn client_collision_boxes(&self,p:Pos)->[Option<Box3>;8]{self.collision_boxes_query(p,|q|self.client_render_get(q.0,q.1,q.2))}
-    fn collision_boxes_query(&self,p:Pos,read:impl Fn(Pos)->NativeId+Copy)->[Option<Box3>;8]{
-        let b=read(p);
-        if crate::dry_vegetation::is(b){return [None;8]}if crate::cactus::is(b){let mut out=[None;8];out[0]=crate::cactus::collision(b);return out;}if crate::sugar_cane::is(b){return [None;8]}
-        if crate::small_dripleaf::Small::decode(b).is_some(){return [None;8]}if let Some(s)=crate::big_dripleaf::Big::decode(b){let mut out=[None;8];for(i,b)in s.shapes().1.into_iter().enumerate(){out[i]=Some(b);}return out;}
+    pub fn collision_boxes(&self, p: Pos) -> [Option<Box3>; 8] {
+        self.collision_boxes_query(p, |q| self.get(q.0, q.1, q.2))
+    }
+    pub fn client_collision_boxes(&self, p: Pos) -> [Option<Box3>; 8] {
+        self.collision_boxes_query(p, |q| self.client_render_get(q.0, q.1, q.2))
+    }
+    fn collision_boxes_query(
+        &self,
+        p: Pos,
+        read: impl Fn(Pos) -> NativeId + Copy,
+    ) -> [Option<Box3>; 8] {
+        let b = read(p);
+        if crate::dry_vegetation::is(b) {
+            return [None; 8];
+        }
+        if crate::cactus::is(b) {
+            let mut out = [None; 8];
+            out[0] = crate::cactus::collision(b);
+            return out;
+        }
+        if crate::sugar_cane::is(b) {
+            return [None; 8];
+        }
+        if crate::small_dripleaf::Small::decode(b).is_some() {
+            return [None; 8];
+        }
+        if let Some(s) = crate::big_dripleaf::Big::decode(b) {
+            let mut out = [None; 8];
+            for (i, b) in s.shapes().1.into_iter().enumerate() {
+                out[i] = Some(b);
+            }
+            return out;
+        }
         if b == crate::spore_blossom::BLOCK || crate::hanging_roots::is_root(b) {
             return [None; 8];
         }
@@ -2714,8 +3397,14 @@ impl World {
         }
         // Original no-entity collision context: mud is 14/16 high, powder snow empty.
         // Entity-specific powder snow collision remains in collision::groups_snow.
-        if b == POWDER_SNOW { return [None; 8]; }
-        if b == MUD { let mut out = [None; 8]; out[0] = Some(([0.;3], [1.,0.875,1.])); return out; }
+        if b == POWDER_SNOW {
+            return [None; 8];
+        }
+        if b == MUD {
+            let mut out = [None; 8];
+            out[0] = Some(([0.; 3], [1., 0.875, 1.]));
+            return out;
+        }
         if let Some(s) = crate::pale_carpet::decode(b) {
             return crate::pale_carpet::collision(s);
         }
@@ -2729,7 +3418,7 @@ impl World {
             }
             out
         } else {
-            self.boxes_query(p,read)
+            self.boxes_query(p, read)
         }
     }
     pub fn solid_body(&self, x: f32, y: f32, z: f32) -> bool {
@@ -2813,7 +3502,33 @@ impl World {
         self.travel_tick_controls(p, forward, side, jump, sprint, shift, authoritative);
         self.redstone_step(p)
     }
-    pub fn gameplay_travel_tick_with_weather(&mut self,p:&mut Player,forward:f32,side:f32,jump:bool,sprint:bool,shift:bool,authoritative:bool,weather:Option<(&crate::precipitation_tick::Runtime,&crate::lightblocks::LocalBlockLight)>)->Result<(bool,crate::fluid_survival::FluidTickEffects),String>{let effects=self.travel_tick_controls_with_weather(p,forward,side,jump,sprint,shift,authoritative,true,weather)?;Ok((self.redstone_step(p),effects))}
+    pub fn gameplay_travel_tick_with_weather(
+        &mut self,
+        p: &mut Player,
+        forward: f32,
+        side: f32,
+        jump: bool,
+        sprint: bool,
+        shift: bool,
+        authoritative: bool,
+        weather: Option<(
+            &crate::precipitation_tick::Runtime,
+            &crate::lightblocks::LocalBlockLight,
+        )>,
+    ) -> Result<(bool, crate::fluid_survival::FluidTickEffects), String> {
+        let effects = self.travel_tick_controls_with_weather(
+            p,
+            forward,
+            side,
+            jump,
+            sprint,
+            shift,
+            authoritative,
+            true,
+            weather,
+        )?;
+        Ok((self.redstone_step(p), effects))
+    }
     pub fn travel_tick_controls(
         &self,
         p: &mut Player,
@@ -2824,7 +3539,16 @@ impl World {
         shift: bool,
         authoritative: bool,
     ) {
-        self.travel_tick_controls_with_regen(p,forward,side,jump,sprint,shift,authoritative,true);
+        self.travel_tick_controls_with_regen(
+            p,
+            forward,
+            side,
+            jump,
+            sprint,
+            shift,
+            authoritative,
+            true,
+        );
     }
     pub fn travel_tick_controls_with_regen(
         &self,
@@ -2837,18 +3561,64 @@ impl World {
         authoritative: bool,
         regen: bool,
     ) {
-        self.travel_tick_controls_with_weather(p,forward,side,jump,sprint,shift,authoritative,regen,None).expect("No-rain compatibility travel route");
+        self.travel_tick_controls_with_weather(
+            p,
+            forward,
+            side,
+            jump,
+            sprint,
+            shift,
+            authoritative,
+            regen,
+            None,
+        )
+        .expect("No-rain compatibility travel route");
     }
-    pub fn travel_tick_controls_with_weather(&self,p:&mut Player,forward:f32,side:f32,jump:bool,sprint:bool,shift:bool,authoritative:bool,regen:bool,weather:Option<(&crate::precipitation_tick::Runtime,&crate::lightblocks::LocalBlockLight)>)->Result<crate::fluid_survival::FluidTickEffects,String>{
-        let mut fluid_effects=crate::fluid_survival::FluidTickEffects::default();
+    pub fn travel_tick_controls_with_weather(
+        &self,
+        p: &mut Player,
+        forward: f32,
+        side: f32,
+        jump: bool,
+        sprint: bool,
+        shift: bool,
+        authoritative: bool,
+        regen: bool,
+        weather: Option<(
+            &crate::precipitation_tick::Runtime,
+            &crate::lightblocks::LocalBlockLight,
+        )>,
+    ) -> Result<crate::fluid_survival::FluidTickEffects, String> {
+        let mut fluid_effects = crate::fluid_survival::FluidTickEffects::default();
         if p.health <= 0. {
             return Ok(fluid_effects);
         }
         let sprint = sprint && p.food > 6;
         let pos = p.physical_position();
-        if authoritative {let prior_hurt=p.void_damage.hurt;let hit=p.void_damage.observe_server_tick(self.min_y(),pos[1],&mut p.health);if hit{p.death_view.hurt_duration=10;p.death_view.hurt_dir=0.;}if hit||prior_hurt>0{p.death_view.hurt_time=p.void_damage.hurt as u8;}if hit&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Void;p.death_view.death_time=1;p.death_camera_previous_position=Some(pos);}}
+        if authoritative {
+            let prior_hurt = p.void_damage.hurt;
+            let hit = p
+                .void_damage
+                .observe_server_tick(self.min_y(), pos[1], &mut p.health);
+            if hit {
+                p.death_view.hurt_duration = 10;
+                p.death_view.hurt_dir = 0.;
+            }
+            if hit || prior_hurt > 0 {
+                p.death_view.hurt_time = p.void_damage.hurt as u8;
+            }
+            if hit && p.health <= 0. {
+                p.death_cause = crate::death_rule::Cause::Void;
+                p.death_view.death_time = 1;
+                p.death_camera_previous_position = Some(pos);
+            }
+        }
         // Source LivingEntity.aiStep isImmobile zeros movement axes and jump on the same lethal pre-tick.
-        let (forward,side,jump)=if p.health<=0.{(0.,0.,false)}else{(forward,side,jump)};
+        let (forward, side, jump) = if p.health <= 0. {
+            (0., 0., false)
+        } else {
+            (forward, side, jump)
+        };
         let mut state = crate::travel::Travel {
             pos,
             velocity: p.motion_velocity.unwrap_or([0.; 3]),
@@ -2860,7 +3630,16 @@ impl World {
         };
         let pre = crate::travel::immersion_pose(self, pos, state.velocity, p.pose);
         // Original base fluid update dispatch precedes current application; initial wet construction is silent.
-        if let Some(event)=p.water_entry.update(crate::water_motion_effects::WaterActor::Player,pos,state.velocity,pre,p.water_effect_random.get_or_insert_with(crate::wet_effects::independent_effect_rng)){fluid_effects.water_entries.push(event);}
+        if let Some(event) = p.water_entry.update(
+            crate::water_motion_effects::WaterActor::Player,
+            pos,
+            state.velocity,
+            pre,
+            p.water_effect_random
+                .get_or_insert_with(crate::wet_effects::independent_effect_rng),
+        ) {
+            fluid_effects.water_entries.push(event);
+        }
         p.water_entry.finish_first_tick();
         p.eye_water = pre.eye_water;
 
@@ -2878,7 +3657,7 @@ impl World {
         } else {
             0.
         };
-        let (wet,movement_velocity) = crate::travel::fluid_or_air_with_motion(
+        let (wet, movement_velocity) = crate::travel::fluid_or_air_with_motion(
             self,
             &mut state,
             (p.yaw + 180.).rem_euclid(360.),
@@ -2895,12 +3674,30 @@ impl World {
             p.exhaustion = (p.exhaustion + crate::travel::jump_exhaustion(sprint)).min(40.);
         }
         let after = crate::travel::immersion_pose(self, state.pos, state.velocity, state.pose);
-        let displacement=std::array::from_fn(|i|state.pos[i]-pos[i]);
-        let on=crate::water_motion_effects::on_block(self,state.pos,state.pose,state.grounded);
-        let climb=crate::decorators::vine(on).is_some()||crate::cave_vines::decode(on).is_some();
-        let can_step=!state.swimming&&(state.grounded||climb||(shift&&displacement[1]==0.));
-        let stroke=p.water_entry.stroke.observe(state.pos,displacement,movement_velocity,!state.grounded||!shift,on==AIR,climb,can_step,wet.water,on==STONE,p.water_effect_random.as_mut().unwrap());
-        if let Some(cue)=stroke.water{fluid_effects.swim_cues.push(cue);}if let Some(cue)=stroke.wet_stone{fluid_effects.swim_cues.push(cue);}
+        let displacement = std::array::from_fn(|i| state.pos[i] - pos[i]);
+        let on = crate::water_motion_effects::on_block(self, state.pos, state.pose, state.grounded);
+        let climb =
+            crate::decorators::vine(on).is_some() || crate::cave_vines::decode(on).is_some();
+        let can_step =
+            !state.swimming && (state.grounded || climb || (shift && displacement[1] == 0.));
+        let stroke = p.water_entry.stroke.observe(
+            state.pos,
+            displacement,
+            movement_velocity,
+            !state.grounded || !shift,
+            on == AIR,
+            climb,
+            can_step,
+            wet.water,
+            on == STONE,
+            p.water_effect_random.as_mut().unwrap(),
+        );
+        if let Some(cue) = stroke.water {
+            fluid_effects.swim_cues.push(cue);
+        }
+        if let Some(cue) = stroke.wet_stone {
+            fluid_effects.swim_cues.push(cue);
+        }
         let multiplier = if wet.water || after.water {
             0.
         } else if wet.lava || after.lava {
@@ -2921,9 +3718,14 @@ impl World {
                 state.pos[2].floor() as i32,
             );
             if below != POWDER_SNOW {
-                let hp=p.health;p.health =
+                let hp = p.health;
+                p.health =
                     (p.health - crate::travel::fall_damage(distance, 1.).max(0) as f32).max(0.);
-                if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::ordinary_fall(distance);p.death_view.mark_lethal_fall();p.death_camera_previous_position=Some(pos);}
+                if hp > 0. && p.health <= 0. {
+                    p.death_cause = crate::death_rule::Cause::ordinary_fall(distance);
+                    p.death_view.mark_lethal_fall();
+                    p.death_camera_previous_position = Some(pos);
+                }
             }
         }
         p.fall_distance = crate::travel::accumulate_fall(
@@ -2935,7 +3737,17 @@ impl World {
         // ServerPlayer doTick observes the resolved movement position, before
         // movement-inside lava/water effects. Client-only prediction keeps air
         // presentation without invoking a second server damage path.
-        if authoritative {let events=crate::fluid_survival::base_tick(p,after,pos);fluid_effects.drown_events=events.iter().filter(|a|a.kind==crate::fluid_survival::Kind::Drown).count();fluid_effects.attempts.extend(events);}else{p.eye_water=after.eye_water;p.air=crate::travel::air_tick(p.air,after.eye_water).0;}
+        if authoritative {
+            let events = crate::fluid_survival::base_tick(p, after, pos);
+            fluid_effects.drown_events = events
+                .iter()
+                .filter(|a| a.kind == crate::fluid_survival::Kind::Drown)
+                .count();
+            fluid_effects.attempts.extend(events);
+        } else {
+            p.eye_water = after.eye_water;
+            p.air = crate::travel::air_tick(p.air, after.eye_water).0;
+        }
         state.snow.clock = state.snow.clock.wrapping_add(1);
         let snow_steps = crate::powder::contact_steps(
             self,
@@ -2959,12 +3771,47 @@ impl World {
         }
         state.snow.frozen =
             crate::powder::freeze_steps(state.snow.frozen, snow_steps, !state.snow.walks);
-        let hp=p.health;p.health = (p.health
+        let hp = p.health;
+        p.health = (p.health
             - crate::powder::freeze_damage(state.snow.frozen, state.snow.clock, !state.snow.walks))
         .max(0.);
-        if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Freeze;}
+        if hp > 0. && p.health <= 0. {
+            p.death_cause = crate::death_rule::Cause::Freeze;
+        }
         p.snow = state.snow;
-        if authoritative {let d=[state.pos[0]-pos[0],state.pos[1]-pos[1],state.pos[2]-pos[2]];let outcome=crate::fluid_survival::apply_movement_with_rain(self,p,pos,state.pos,state.pose,d[0].abs()<d[2].abs(),||match weather{Some((runtime,light))=>runtime.entity_in_rain(self,light,state.pos,state.pose),None=>Ok(false)})?;fluid_effects.extinguished=outcome.extinguished;fluid_effects.extinguish_cue=outcome.extinguish_cue;fluid_effects.attempts.extend(outcome.attempts);if p.health>0.{crate::cactus::apply_player_contact(self,p,pos,state.pos,d[0].abs()<d[2].abs());}}
+        if authoritative {
+            let d = [
+                state.pos[0] - pos[0],
+                state.pos[1] - pos[1],
+                state.pos[2] - pos[2],
+            ];
+            let outcome = crate::fluid_survival::apply_movement_with_rain(
+                self,
+                p,
+                pos,
+                state.pos,
+                state.pose,
+                d[0].abs() < d[2].abs(),
+                || match weather {
+                    Some((runtime, light)) => {
+                        runtime.entity_in_rain(self, light, state.pos, state.pose)
+                    }
+                    None => Ok(false),
+                },
+            )?;
+            fluid_effects.extinguished = outcome.extinguished;
+            fluid_effects.extinguish_cue = outcome.extinguish_cue;
+            fluid_effects.attempts.extend(outcome.attempts);
+            if p.health > 0. {
+                crate::cactus::apply_player_contact(
+                    self,
+                    p,
+                    pos,
+                    state.pos,
+                    d[0].abs() < d[2].abs(),
+                );
+            }
+        }
         state.pose = crate::travel::choose_pose(self, state.pos, state.pose, state.swimming, shift);
         p.motion_position = Some(state.pos);
         p.motion_velocity = Some(state.velocity);
@@ -2997,12 +3844,16 @@ impl World {
             timer: p.food_timer,
             health: p.health,
         };
-        food.tick_with_regen("NORMAL",regen);
+        food.tick_with_regen("NORMAL", regen);
         p.food = food.food;
         p.saturation = food.saturation;
         p.exhaustion = food.exhaustion;
         p.food_timer = food.timer;
-        let hp=p.health;p.health = food.health;if hp>0.&&p.health<=0.{p.death_cause=crate::death_rule::Cause::Starve;}
+        let hp = p.health;
+        p.health = food.health;
+        if hp > 0. && p.health <= 0. {
+            p.death_cause = crate::death_rule::Cause::Starve;
+        }
         // Source Entity.checkBelowWorld pre-movement no teleport.
         Ok(fluid_effects)
     }
@@ -3011,17 +3862,64 @@ impl World {
     // generic Player.die rebound. This tick never re-enters death/drop processing.
     pub fn tick_dead_player(&self, p: &mut Player) {
         assert!(p.health <= 0.);
-        p.extinguish_sound_cooldown=p.extinguish_sound_cooldown.wrapping_sub(1);p.death_view.tick_dead();
-        let pos=p.physical_position();p.death_camera_previous_position=Some(pos);if p.death_cause==crate::death_rule::Cause::Void||crate::void_source::IsolatedVoidDamage::below(self.min_y(),pos[1]){assert!(!p.void_damage.observe_server_tick(self.min_y(),pos[1],&mut p.health));}else if matches!(p.death_cause,crate::death_rule::Cause::Lava|crate::death_rule::Cause::OnFire|crate::death_rule::Cause::Drown){assert!(!p.void_damage.observe_server_tick(self.min_y(),pos[1],&mut p.health));p.death_view.hurt_time=p.void_damage.hurt as u8;}
-        let mut state=crate::travel::Travel{pos,velocity:p.motion_velocity.unwrap_or([0.;3]),grounded:p.grounded,pose:p.pose,swimming:p.swimming,fall_distance:p.fall_distance,snow:p.snow};
-        let pre=crate::travel::immersion_pose(self,pos,state.velocity,p.pose);
-        state.swimming=crate::travel::swim_transition(self,pos,pre,p.swimming,false);
-        let _=crate::travel::fluid_or_air(self,&mut state,(p.yaw+180.).rem_euclid(360.),[0.;2],false,false,false,true,p.pitch,false);
-        state.pose=crate::travel::choose_pose(self,state.pos,state.pose,state.swimming,false);
-        p.motion_position=Some(state.pos);p.motion_velocity=Some(state.velocity);
-        p.x=state.pos[0] as f32;p.y=state.pos[1] as f32;p.z=state.pos[2] as f32;p.vy=state.velocity[1] as f32;
-        p.grounded=state.grounded;p.pose=state.pose;p.swimming=state.swimming;
-        p.eye_water=crate::travel::immersion_pose(self,state.pos,state.velocity,state.pose).eye_water;
+        p.extinguish_sound_cooldown = p.extinguish_sound_cooldown.wrapping_sub(1);
+        p.death_view.tick_dead();
+        let pos = p.physical_position();
+        p.death_camera_previous_position = Some(pos);
+        if p.death_cause == crate::death_rule::Cause::Void
+            || crate::void_source::IsolatedVoidDamage::below(self.min_y(), pos[1])
+        {
+            assert!(
+                !p.void_damage
+                    .observe_server_tick(self.min_y(), pos[1], &mut p.health)
+            );
+        } else if matches!(
+            p.death_cause,
+            crate::death_rule::Cause::Lava
+                | crate::death_rule::Cause::OnFire
+                | crate::death_rule::Cause::Drown
+        ) {
+            assert!(
+                !p.void_damage
+                    .observe_server_tick(self.min_y(), pos[1], &mut p.health)
+            );
+            p.death_view.hurt_time = p.void_damage.hurt as u8;
+        }
+        let mut state = crate::travel::Travel {
+            pos,
+            velocity: p.motion_velocity.unwrap_or([0.; 3]),
+            grounded: p.grounded,
+            pose: p.pose,
+            swimming: p.swimming,
+            fall_distance: p.fall_distance,
+            snow: p.snow,
+        };
+        let pre = crate::travel::immersion_pose(self, pos, state.velocity, p.pose);
+        state.swimming = crate::travel::swim_transition(self, pos, pre, p.swimming, false);
+        let _ = crate::travel::fluid_or_air(
+            self,
+            &mut state,
+            (p.yaw + 180.).rem_euclid(360.),
+            [0.; 2],
+            false,
+            false,
+            false,
+            true,
+            p.pitch,
+            false,
+        );
+        state.pose = crate::travel::choose_pose(self, state.pos, state.pose, state.swimming, false);
+        p.motion_position = Some(state.pos);
+        p.motion_velocity = Some(state.velocity);
+        p.x = state.pos[0] as f32;
+        p.y = state.pos[1] as f32;
+        p.z = state.pos[2] as f32;
+        p.vy = state.velocity[1] as f32;
+        p.grounded = state.grounded;
+        p.pose = state.pose;
+        p.swimming = state.swimming;
+        p.eye_water =
+            crate::travel::immersion_pose(self, state.pos, state.velocity, state.pose).eye_water;
     }
     pub fn respawn(&self, p: &mut Player) {
         let items = p.hotbar;
@@ -3066,14 +3964,27 @@ impl World {
         distance: f32,
         sources: bool,
     ) -> Option<Hit> {
-        self.hit_with_sources_precise(origin.map(f64::from),dir.map(f64::from),f64::from(distance),sources)
+        self.hit_with_sources_precise(
+            origin.map(f64::from),
+            dir.map(f64::from),
+            f64::from(distance),
+            sources,
+        )
     }
     // Original VoxelShape.clip tests a point .001 along the full ray before
     // AABB entrance faces. Apply this inside case to fluid-cell independent
     // block shapes and eligible SOURCE_ONLY fluid shape only. The ordinary
     // exterior selection and traversal remain unchanged.
-    fn hit_with_sources_precise(&self, precise_origin:[f64;3], precise_dir:[f64;3], precise_distance:f64, sources:bool) -> Option<Hit> {
-        let origin=precise_origin.map(|v|v as f32);let dir=precise_dir.map(|v|v as f32);let distance=precise_distance as f32;
+    fn hit_with_sources_precise(
+        &self,
+        precise_origin: [f64; 3],
+        precise_dir: [f64; 3],
+        precise_distance: f64,
+        sources: bool,
+    ) -> Option<Hit> {
+        let origin = precise_origin.map(|v| v as f32);
+        let dir = precise_dir.map(|v| v as f32);
+        let distance = precise_distance as f32;
         let mut pos = (
             precise_origin[0].floor() as i32,
             precise_origin[1].floor() as i32,
@@ -3113,18 +4024,39 @@ impl World {
                     shapes[7] = Some(([0.; 3], [1., top, 1.]));
                 }
             }
-            if contained_fluid(self.get(pos.0,pos.1,pos.2)).is_some() {
-                let delta=precise_dir.map(|d|d*precise_distance);
-                if delta.iter().map(|d|d*d).sum::<f64>()>=1.0e-7 {
-                    let probe=std::array::from_fn::<_,3,_>(|i|precise_origin[i]+delta[i]*0.001-[pos.0,pos.1,pos.2][i]as f64);
+            if contained_fluid(self.get(pos.0, pos.1, pos.2)).is_some() {
+                let delta = precise_dir.map(|d| d * precise_distance);
+                if delta.iter().map(|d| d * d).sum::<f64>() >= 1.0e-7 {
+                    let probe = std::array::from_fn::<_, 3, _>(|i| {
+                        precise_origin[i] + delta[i] * 0.001 - [pos.0, pos.1, pos.2][i] as f64
+                    });
                     // Block/eligible-fluid occupancy is a half-open discrete source shape.
                     // If both include the probe their source hit location and face coincide.
-                    if shapes.iter().flatten().any(|(a,b)|(0..3).all(|i|probe[i]>=f64::from(a[i])&&probe[i]<f64::from(b[i]))) {
+                    if shapes.iter().flatten().any(|(a, b)| {
+                        (0..3).all(|i| probe[i] >= f64::from(a[i]) && probe[i] < f64::from(b[i]))
+                    }) {
                         // Original Direction enum order DOWN,UP,NORTH,SOUTH,WEST,EAST.
                         // Strict comparison retains the first equal dominant component.
-                        let mut score=f64::NEG_INFINITY;let mut face=(0,1,0);
-                        for (v,f) in [(-delta[1],(0,1,0)),(delta[1],(0,-1,0)),(-delta[2],(0,0,1)),(delta[2],(0,0,-1)),(-delta[0],(1,0,0)),(delta[0],(-1,0,0))] {if v>score{score=v;face=f;}}
-                        return Some(Hit{block:pos,face,local_y:probe[1] as f32});
+                        let mut score = f64::NEG_INFINITY;
+                        let mut face = (0, 1, 0);
+                        for (v, f) in [
+                            (-delta[1], (0, 1, 0)),
+                            (delta[1], (0, -1, 0)),
+                            (-delta[2], (0, 0, 1)),
+                            (delta[2], (0, 0, -1)),
+                            (-delta[0], (1, 0, 0)),
+                            (delta[0], (-1, 0, 0)),
+                        ] {
+                            if v > score {
+                                score = v;
+                                face = f;
+                            }
+                        }
+                        return Some(Hit {
+                            block: pos,
+                            face,
+                            local_y: probe[1] as f32,
+                        });
                     }
                 }
             }
@@ -3296,7 +4228,14 @@ impl World {
                                     | crate::spruce_tree::LEAF_END
                                     | crate::azalea_leaf::END
                                     | crate::azalea_leaf::FLOWER_END
-                                    | crate::spruce_tree::SAPLING_ITEM|crate::acacia_tree::LOG_Y|crate::acacia_tree::LEAF_END|crate::acacia_tree::SAPLING_ITEM
+                                    | crate::spruce_tree::SAPLING_ITEM
+                                    | crate::acacia_tree::LOG_Y
+                                    | crate::acacia_tree::LEAF_END
+                                    | crate::acacia_tree::SAPLING_ITEM
+                                    | crate::jungle_tree::LOG_Y
+                                    | crate::jungle_tree::LEAF_END
+                                    | crate::jungle_tree::SAPLING_ITEM
+                                    | crate::cocoa::BEANS
                                     | OAK_SAPLING_ITEM
                                     | ICE_CRYSTAL_ITEM
                                     | crate::lichen::LICHEN_ITEM
@@ -3375,7 +4314,18 @@ impl World {
                 return false;
             };
             let target = self.get(h.block.0, h.block.1, h.block.2);
-            if crate::dry_vegetation::is(target){if !crate::dry_vegetation::fertilize(self,h.block){return false;}} else if crate::forest_flower::is_tall(target) {
+            if let Some(state) = crate::cocoa::Cocoa::decode(target) {
+                let Some(next) = state.meal() else {
+                    return false;
+                };
+                if !self.set(h.block, next.encode()) {
+                    return false;
+                }
+            } else if crate::dry_vegetation::is(target) {
+                if !crate::dry_vegetation::fertilize(self, h.block) {
+                    return false;
+                }
+            } else if crate::forest_flower::is_tall(target) {
                 if !crate::forest_flower::bonemeal(self, h.block, target) {
                     return false;
                 }
@@ -3384,8 +4334,14 @@ impl World {
                     return false;
                 }
             } else if crate::azalea_tree::is_bush(target) {
-                if !crate::azalea_tree::fertilize(self, h.block) { return false; }
-            } else if crate::dripleaf_runtime::is(target){if !crate::dripleaf_runtime::fertilize(self,h.block){return false}} else if target == crate::hanging_roots::DIRT {
+                if !crate::azalea_tree::fertilize(self, h.block) {
+                    return false;
+                }
+            } else if crate::dripleaf_runtime::is(target) {
+                if !crate::dripleaf_runtime::fertilize(self, h.block) {
+                    return false;
+                }
+            } else if target == crate::hanging_roots::DIRT {
                 if !crate::hanging_roots::fertilize(self, h.block) {
                     return false;
                 }
@@ -3416,7 +4372,13 @@ impl World {
             p.set_inventory_stack(27 + p.selected, stack.with_count(stack.count - 1));
             return true;
         }
-        if item==crate::cracking_ice::BRITTLE_ITEM {let Some(h)=self.hit(p.eye(),p.direction(),5.)else{return lit_changed};return crate::cracking_ice::place_brittle_survival(self,p,h.block,h.face)||lit_changed}
+        if item == crate::cracking_ice::BRITTLE_ITEM {
+            let Some(h) = self.hit(p.eye(), p.direction(), 5.) else {
+                return lit_changed;
+            };
+            return crate::cracking_ice::place_brittle_survival(self, p, h.block, h.face)
+                || lit_changed;
+        }
         if !bucket_item(item) {
             if p.hotbar_counts[p.selected] == 0 {
                 return false;
@@ -3430,22 +4392,36 @@ impl World {
         }
         // Original Item.getPlayerPOVHitResult uses a double-precision eye;
         // preserve the source surface and +/-1e-5 boundary distinction.
-        let mut eye=p.physical_position();eye[1]+=f64::from(p.camera_eye_override.unwrap_or(p.pose.eye()));
-        let Some(h) = self.hit_with_sources_precise(eye,p.direction().map(f64::from),4.5,item == BUCKET) else {
+        let mut eye = p.physical_position();
+        eye[1] += f64::from(p.camera_eye_override.unwrap_or(p.pose.eye()));
+        let Some(h) =
+            self.hit_with_sources_precise(eye, p.direction().map(f64::from), 4.5, item == BUCKET)
+        else {
             return false;
         };
         if item == BUCKET {
             let b = self.get(h.block.0, h.block.1, h.block.2);
-            if b!=POWDER_SNOW{let e=crate::manual_bucket::eligibility(crate::fluid_runtime::runtime_block(self,h.block,b));if !e.pickup||!e.source{return false}}
+            if b != POWDER_SNOW {
+                let e = crate::manual_bucket::eligibility(crate::fluid_runtime::runtime_block(
+                    self, h.block, b,
+                ));
+                if !e.pickup || !e.source {
+                    return false;
+                }
+            }
             let Some(filled) = crate::fluid::bucket_pickup(b) else {
                 return false;
             };
-            let destination=p.filled_bucket_destination();
+            let destination = p.filled_bucket_destination();
             if self.set(
                 h.block,
-                if crate::wet_fence_stairs::is_wet(b){crate::wet_fence_stairs::with_water(b,false).unwrap()} else if wet_slab(b) {
+                if crate::wet_fence_stairs::is_wet(b) {
+                    crate::wet_fence_stairs::with_water(b, false).unwrap()
+                } else if wet_slab(b) {
                     dry_slab(b)
-                } else if let Some((face,true))=crystal_state(b){crystal_id(face,false)} else if let Some(l) = crate::lichen::profile(b) {
+                } else if let Some((face, true)) = crystal_state(b) {
+                    crystal_id(face, false)
+                } else if let Some(l) = crate::lichen::profile(b) {
                     crate::lichen_interactions::pickup_water(
                         b,
                         crate::lichen_interactions::support_all(self, h.block, l.mask),
@@ -3454,7 +4430,9 @@ impl World {
                 } else if let Some(s) = crate::pointed::profile(b) {
                     crate::pointed::pickup_water(b, crate::pointed::supported(self, h.block, s.up))
                         .unwrap_or(b)
-                } else if crate::dripleaf_runtime::is(b){crate::dripleaf_runtime::with_water(b,false).unwrap()} else if crate::hanging_roots::is_root(b) {
+                } else if crate::dripleaf_runtime::is(b) {
+                    crate::dripleaf_runtime::with_water(b, false).unwrap()
+                } else if crate::hanging_roots::is_root(b) {
                     crate::hanging_roots::DRY
                 } else if crate::oak_leaves::is_leaf(b) {
                     crate::oak_leaves::with_water(b, false).unwrap()
@@ -3462,42 +4440,107 @@ impl World {
                     AIR
                 },
             ) {
-                if let Some(destination)=destination{p.exchange_bucket(filled,destination)}else{let before=p.inventory_stack(27+p.selected);debug_assert!(before.count>1);p.set_inventory_stack(27+p.selected,before.with_count(before.count-1));self.throw_stack(p,ItemStack::new(filled,1));}
+                if let Some(destination) = destination {
+                    p.exchange_bucket(filled, destination)
+                } else {
+                    let before = p.inventory_stack(27 + p.selected);
+                    debug_assert!(before.count > 1);
+                    p.set_inventory_stack(27 + p.selected, before.with_count(before.count - 1));
+                    self.throw_stack(p, ItemStack::new(filled, 1));
+                }
                 return true;
             }
             return false;
         }
-        let adjacent=(h.block.0+h.face.0,h.block.1+h.face.1,h.block.2+h.face.2);
-        if item==POWDER_SNOW_BUCKET{
-            let old=self.get(adjacent.0,adjacent.1,adjacent.2);let Some(target)=crate::fluid::bucket_empty(item,old,false)else{return false};
-            if target==old||self.set(adjacent,target){p.set_inventory_stack(27+p.selected,ItemStack::new(BUCKET,1));return true}return false
+        let adjacent = (
+            h.block.0 + h.face.0,
+            h.block.1 + h.face.1,
+            h.block.2 + h.face.2,
+        );
+        if item == POWDER_SNOW_BUCKET {
+            let old = self.get(adjacent.0, adjacent.1, adjacent.2);
+            let Some(target) = crate::fluid::bucket_empty(item, old, false) else {
+                return false;
+            };
+            if target == old || self.set(adjacent, target) {
+                p.set_inventory_stack(27 + p.selected, ItemStack::new(BUCKET, 1));
+                return true;
+            }
+            return false;
         }
-        let kind=if item==WATER_BUCKET{crate::fluid::FluidKind::Water}else if item==LAVA_BUCKET{crate::fluid::FluidKind::Lava}else{return false};
-        let clicked=crate::fluid_runtime::runtime_block(self,h.block,self.get(h.block.0,h.block.1,h.block.2));
-        let selected=if kind==crate::fluid::FluidKind::Water&&crate::manual_bucket::eligibility(clicked).container&&p.pose!=PlayerPose::Crouching{h.block}else{adjacent};
-        if self.empty_liquid_bucket(selected,kind)||(selected!=adjacent&&self.empty_liquid_bucket(adjacent,kind)){p.set_inventory_stack(27+p.selected,ItemStack::new(BUCKET,1));true}else{false}
+        let kind = if item == WATER_BUCKET {
+            crate::fluid::FluidKind::Water
+        } else if item == LAVA_BUCKET {
+            crate::fluid::FluidKind::Lava
+        } else {
+            return false;
+        };
+        let clicked = crate::fluid_runtime::runtime_block(
+            self,
+            h.block,
+            self.get(h.block.0, h.block.1, h.block.2),
+        );
+        let selected = if kind == crate::fluid::FluidKind::Water
+            && crate::manual_bucket::eligibility(clicked).container
+            && p.pose != PlayerPose::Crouching
+        {
+            h.block
+        } else {
+            adjacent
+        };
+        if self.empty_liquid_bucket(selected, kind)
+            || (selected != adjacent && self.empty_liquid_bucket(adjacent, kind))
+        {
+            p.set_inventory_stack(27 + p.selected, ItemStack::new(BUCKET, 1));
+            true
+        } else {
+            false
+        }
     }
-    fn empty_liquid_bucket(&mut self,q:Pos,kind:crate::fluid::FluidKind)->bool{
-        if q.1<self.min_y()+1||q.1>=self.max_y(){return false}
-        let old=self.get(q.0,q.1,q.2);let state=crate::fluid_runtime::runtime_block(self,q,old);
-        let rule=crate::manual_bucket::eligibility(state);
-        if kind==crate::fluid::FluidKind::Water&&rule.can_fill(kind){
-            let Some(target)=state.with_source_water()else{return false};
-            if target!=old&&self.set_with_fluid_schedule(q,target,false){self.schedule_fluid(q,kind);}
-            return true
+    fn empty_liquid_bucket(&mut self, q: Pos, kind: crate::fluid::FluidKind) -> bool {
+        if q.1 < self.min_y() + 1 || q.1 >= self.max_y() {
+            return false;
         }
-        if !rule.air&&!rule.can_replace(kind){return false}
-        if !rule.air&&!rule.liquid{
-            self.fluid_destroy_loot(q,old);
-            let intermediate=contained_fluid(old).map_or(AIR,|(k,l)|fluid_id(k,l));
-            if self.get(q.0,q.1,q.2)!=intermediate{self.set(q,intermediate);}
+        let old = self.get(q.0, q.1, q.2);
+        let state = crate::fluid_runtime::runtime_block(self, q, old);
+        let rule = crate::manual_bucket::eligibility(state);
+        if kind == crate::fluid::FluidKind::Water && rule.can_fill(kind) {
+            let Some(target) = state.with_source_water() else {
+                return false;
+            };
+            if target != old && self.set_with_fluid_schedule(q, target, false) {
+                self.schedule_fluid(q, kind);
+            }
+            return true;
+        }
+        if !rule.air && !rule.can_replace(kind) {
+            return false;
+        }
+        if !rule.air && !rule.liquid {
+            self.fluid_destroy_loot(q, old);
+            let intermediate = contained_fluid(old).map_or(AIR, |(k, l)| fluid_id(k, l));
+            if self.get(q.0, q.1, q.2) != intermediate {
+                self.set(q, intermediate);
+            }
             // Original FallingBlock.updateShape schedules a two-tick check even
             // when the newly notified sand/gravel support is presently stable.
-            for(dx,dy,dz)in [(-1,0,0),(1,0,0),(0,0,-1),(0,0,1),(0,-1,0),(0,1,0)]{
-                let p=(q.0+dx,q.1+dy,q.2+dz);let b=self.get(p.0,p.1,p.2);if crate::falling::gravity_block(b){self.falling.schedule(p,b);}
+            for (dx, dy, dz) in [
+                (-1, 0, 0),
+                (1, 0, 0),
+                (0, 0, -1),
+                (0, 0, 1),
+                (0, -1, 0),
+                (0, 1, 0),
+            ] {
+                let p = (q.0 + dx, q.1 + dy, q.2 + dz);
+                let b = self.get(p.0, p.1, p.2);
+                if crate::falling::gravity_block(b) {
+                    self.falling.schedule(p, b);
+                }
             }
         }
-        let target=fluid_id(kind,0);self.set(q,target)||rule.source
+        let target = fluid_id(kind, 0);
+        self.set(q, target) || rule.source
     }
     pub fn interact(&mut self, p: &Player, place: bool) -> bool {
         let Some(h) = self.hit(p.eye(), p.direction(), 5.) else {
@@ -3510,7 +4553,8 @@ impl World {
             }
             return self.set(
                 h.block,
-                if crate::wet_fence_stairs::is_wet(target)||wet_slab(self.get(h.block.0, h.block.1, h.block.2))
+                if crate::wet_fence_stairs::is_wet(target)
+                    || wet_slab(self.get(h.block.0, h.block.1, h.block.2))
                     || crystal_state(self.get(h.block.0, h.block.1, h.block.2))
                         .is_some_and(|(_, wet)| wet)
                     || crate::lichen::profile(self.get(h.block.0, h.block.1, h.block.2))
@@ -3519,7 +4563,8 @@ impl World {
                         .is_some_and(|p| p.wet)
                     || crate::oak_leaves::profile(self.get(h.block.0, h.block.1, h.block.2))
                         .is_some_and(|p| p.wet)
-                    || crate::hanging_roots::wet(self.get(h.block.0, h.block.1, h.block.2))||crate::dripleaf_runtime::wet(self.get(h.block.0,h.block.1,h.block.2))
+                    || crate::hanging_roots::wet(self.get(h.block.0, h.block.1, h.block.2))
+                    || crate::dripleaf_runtime::wet(self.get(h.block.0, h.block.1, h.block.2))
                 {
                     WATER_START
                 } else {
@@ -3528,9 +4573,30 @@ impl World {
             );
         }
         let held = p.hotbar[p.selected];
-        if held==FENCE||held==STAIR_START{return self.place_fence_stair(p,h,held)}
-        if crate::dry_vegetation::block(held).is_some(){return crate::dry_vegetation::place(self,h.block,h.face,held)}if held==crate::cactus::ITEM||held==crate::cactus::FLOWER_ITEM{return crate::cactus::place(self,p,h.block,h.face,held)}if held==crate::sugar_cane::ITEM{return crate::sugar_cane::place(self,h.block,h.face)}
-        if held==crate::small_dripleaf::ITEM||held==crate::big_dripleaf::ITEM{return crate::dripleaf_runtime::place(self,p,h.block,h.face,held==crate::small_dripleaf::ITEM)}
+        if held == FENCE || held == STAIR_START {
+            return self.place_fence_stair(p, h, held);
+        }
+        if held == crate::cocoa::BEANS {
+            return crate::cocoa::place(self, p, h.block, h.face);
+        }
+        if crate::dry_vegetation::block(held).is_some() {
+            return crate::dry_vegetation::place(self, h.block, h.face, held);
+        }
+        if held == crate::cactus::ITEM || held == crate::cactus::FLOWER_ITEM {
+            return crate::cactus::place(self, p, h.block, h.face, held);
+        }
+        if held == crate::sugar_cane::ITEM {
+            return crate::sugar_cane::place(self, h.block, h.face);
+        }
+        if held == crate::small_dripleaf::ITEM || held == crate::big_dripleaf::ITEM {
+            return crate::dripleaf_runtime::place(
+                self,
+                p,
+                h.block,
+                h.face,
+                held == crate::small_dripleaf::ITEM,
+            );
+        }
         if held == crate::hanging_roots::ITEM {
             return crate::hanging_roots::place(self, h.block, h.face);
         }
@@ -3564,13 +4630,17 @@ impl World {
         }
         if held == LEAVES
             || held == crate::birch_tree::LEAF_END
-            || held == crate::spruce_tree::LEAF_END||held==crate::acacia_tree::LEAF_END
+            || held == crate::spruce_tree::LEAF_END
+            || held == crate::acacia_tree::LEAF_END
+            || held == crate::jungle_tree::LEAF_END
             || held == crate::azalea_leaf::END
             || held == crate::azalea_leaf::FLOWER_END
         {
             return crate::oak_leaves::place_species(self, h.block, h.face, held);
         }
-        if held==crate::cracking_ice::BRITTLE_ITEM{return crate::cracking_ice::place_brittle(self,p,h.block,h.face);}
+        if held == crate::cracking_ice::BRITTLE_ITEM {
+            return crate::cracking_ice::place_brittle(self, p, h.block, h.face);
+        }
         if held == crate::ice_block::ITEM {
             return crate::ice_block::place(self, p, h.block, h.face);
         }
@@ -3616,7 +4686,11 @@ impl World {
             h.block.1 + h.face.1,
             h.block.2 + h.face.2,
         );
-        let mut target=if held==crate::acacia_tree::SAPLING_ITEM{crate::acacia_tree::SAPLING_0}else if held == crate::spruce_tree::SAPLING_ITEM {
+        let mut target = if held == crate::jungle_tree::SAPLING_ITEM {
+            crate::jungle_tree::SAPLING_0
+        } else if held == crate::acacia_tree::SAPLING_ITEM {
+            crate::acacia_tree::SAPLING_0
+        } else if held == crate::spruce_tree::SAPLING_ITEM {
             crate::spruce_tree::SAPLING_0
         } else if held == crate::birch_tree::SAPLING_ITEM {
             crate::birch_tree::SAPLING_0
@@ -3647,7 +4721,26 @@ impl World {
                 }
             }
         }
-        if held==crate::acacia_tree::LOG_Y{target=if h.face.0!=0{crate::acacia_tree::LOG_X}else if h.face.2!=0{crate::acacia_tree::LOG_Z}else{crate::acacia_tree::LOG_Y};}if held == crate::spruce_tree::LOG_Y {
+        if let Some((base, _, _)) = crate::jungle_tree::log_variant(held) {
+            target = base
+                + if h.face.0 != 0 {
+                    0
+                } else if h.face.2 != 0 {
+                    2
+                } else {
+                    1
+                };
+        }
+        if held == crate::acacia_tree::LOG_Y {
+            target = if h.face.0 != 0 {
+                crate::acacia_tree::LOG_X
+            } else if h.face.2 != 0 {
+                crate::acacia_tree::LOG_Z
+            } else {
+                crate::acacia_tree::LOG_Y
+            };
+        }
+        if held == crate::spruce_tree::LOG_Y {
             target = if h.face.0 != 0 {
                 crate::spruce_tree::LOG_X
             } else if h.face.2 != 0 {
@@ -3696,7 +4789,9 @@ impl World {
             return false;
         }
         let before = self.get(neighbor.0, neighbor.1, neighbor.2);
-        if let Some(wet)=crate::wet_fence_stairs::with_water(target,before==WATER_START){target=wet;}
+        if let Some(wet) = crate::wet_fence_stairs::with_water(target, before == WATER_START) {
+            target = wet;
+        }
         if held == SLAB_BOTTOM && fluid_state(before).is_some() {
             if before == WATER_START {
                 target = if target == SLAB_BOTTOM {
@@ -3706,7 +4801,8 @@ impl World {
                 };
             }
         }
-        if before != AIR && !crate::dry_vegetation::is(before)
+        if before != AIR
+            && !crate::dry_vegetation::is(before)
             && snow_layer(before) != Some(1)
             && !(fluid_state(before).is_some()
                 && bounds(target) == Some(([0.; 3], [1.; 3]))
@@ -3714,7 +4810,8 @@ impl World {
                 && target != FENCE
                 && stair_state(target).is_none())
             && !(held == SLAB_BOTTOM && fluid_state(before).is_some())
-            && !(crate::wet_fence_stairs::with_water(target,false).is_some()&&fluid_state(before).is_some())
+            && !(crate::wet_fence_stairs::with_water(target, false).is_some()
+                && fluid_state(before).is_some())
             && !(target == SLAB_DOUBLE && (slab_shape(before) != 0))
         {
             return false;
@@ -3723,8 +4820,13 @@ impl World {
         // placeBlock/Level.setBlock (flags11): do not transiently power and
         // reset adjacent tilted dripleaf, consume sound RNG, or notify ticks.
         // Narrow verified full redstone and ordinary stone routes; no broad placement change.
-        if (target==crate::redstone_power::BLOCK||target==STONE) &&
-            !crate::collision::full_block_placement_unobstructed(p.physical_position(),p.pose,neighbor){
+        if (target == crate::redstone_power::BLOCK || target == STONE)
+            && !crate::collision::full_block_placement_unobstructed(
+                p.physical_position(),
+                p.pose,
+                neighbor,
+            )
+        {
             return false;
         }
         if !self.set(
@@ -3739,59 +4841,114 @@ impl World {
         }
         true
     }
-    fn place_fence_stair(&mut self,p:&Player,h:Hit,held:NativeId)->bool{
-        let clicked=self.get(h.block.0,h.block.1,h.block.2);
-        let q=if snow_layer(clicked)==Some(1){h.block}else{(h.block.0+h.face.0,h.block.1+h.face.1,h.block.2+h.face.2)};
-        let old=self.get(q.0,q.1,q.2);if old!=AIR&&snow_layer(old)!=Some(1)&&fluid_state(old).is_none(){return false}
-        let desired=if held==FENCE{FENCE}else{let f=((p.yaw.rem_euclid(360.)/90.+0.5).floor()as usize)%4;stair_id(f,h.face.1==-1||h.face.1==0&&h.local_y>0.5)};
-        let target=crate::wet_fence_stairs::with_water(desired,old==WATER_START).unwrap();
-        let mut shapes=self.collision_boxes_query(q,|v|if v==q{target}else{self.get(v.0,v.1,v.2)}).into_iter().flatten().collect::<Vec<_>>();
-        if crate::wet_fence_stairs::is_fence(target){for shape in &mut shapes{shape.1[1]=1.5;}}
-        if !crate::collision::placement_shapes_unobstructed(p.physical_position(),p.pose,q,&shapes){return false}
+    fn place_fence_stair(&mut self, p: &Player, h: Hit, held: NativeId) -> bool {
+        let clicked = self.get(h.block.0, h.block.1, h.block.2);
+        let q = if snow_layer(clicked) == Some(1) {
+            h.block
+        } else {
+            (
+                h.block.0 + h.face.0,
+                h.block.1 + h.face.1,
+                h.block.2 + h.face.2,
+            )
+        };
+        let old = self.get(q.0, q.1, q.2);
+        if old != AIR && snow_layer(old) != Some(1) && fluid_state(old).is_none() {
+            return false;
+        }
+        let desired = if held == FENCE {
+            FENCE
+        } else {
+            let f = ((p.yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4;
+            stair_id(f, h.face.1 == -1 || h.face.1 == 0 && h.local_y > 0.5)
+        };
+        let target = crate::wet_fence_stairs::with_water(desired, old == WATER_START).unwrap();
+        let mut shapes = self
+            .collision_boxes_query(q, |v| {
+                if v == q {
+                    target
+                } else {
+                    self.get(v.0, v.1, v.2)
+                }
+            })
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        if crate::wet_fence_stairs::is_fence(target) {
+            for shape in &mut shapes {
+                shape.1[1] = 1.5;
+            }
+        }
+        if !crate::collision::placement_shapes_unobstructed(
+            p.physical_position(),
+            p.pose,
+            q,
+            &shapes,
+        ) {
+            return false;
+        }
         // Source BlockItem placement into pre-existing pure source has no own
         // water tick unless a separate neighbor callback schedules one.
-        self.set_with_fluid_schedule(q,target,false)
+        self.set_with_fluid_schedule(q, target, false)
     }
     pub fn spawn_drop(&mut self, pos: Pos, stack: ItemStack) {
         self.drop_sequence = self.drop_sequence.wrapping_add(1);
-        let mut entity=crate::drops::spawn_block(pos,stack,self.drop_sequence,self.seed);
-        if matches!(stack.id,crate::sugar_cane::ITEM|crate::cactus::ITEM|crate::cactus::FLOWER_ITEM) {
+        let mut entity = crate::drops::spawn_block(pos, stack, self.drop_sequence, self.seed);
+        if matches!(
+            stack.id,
+            crate::sugar_cane::ITEM | crate::cactus::ITEM | crate::cactus::FLOWER_ITEM
+        ) {
             // Original Block.popResource consumes Level.random three nextDouble
             // calls in XYZ order. ItemEntity has a separate RNG; existing
             // independent constructor seed remains Native-specific.
-            let offset=|rng:&mut crate::weather::LegacyWeatherRng|rng.next_double()*0.5-0.25;
-            let x=pos.0 as f64+0.5+offset(&mut self.weather_rng);
-            let y=pos.1 as f64+0.5+offset(&mut self.weather_rng)-0.125;
-            let z=pos.2 as f64+0.5+offset(&mut self.weather_rng);
-            entity.body.pos=[x,y,z];
+            let offset =
+                |rng: &mut crate::weather::LegacyWeatherRng| rng.next_double() * 0.5 - 0.25;
+            let x = pos.0 as f64 + 0.5 + offset(&mut self.weather_rng);
+            let y = pos.1 as f64 + 0.5 + offset(&mut self.weather_rng) - 0.125;
+            let z = pos.2 as f64 + 0.5 + offset(&mut self.weather_rng);
+            entity.body.pos = [x, y, z];
             // Match original per-entity LegacyRandomSource draw order, using
             // Native's distinct deterministic seed policy (not source entropy).
             use crate::ore_feature::OreRandom;
-            let mut random=crate::farm::FarmRandom::new(self.seed^self.drop_sequence.wrapping_mul(0x9e3779b97f4a7c15));
-            entity.bob=random.next_float()*std::f32::consts::PI*2.0;
-            let _source_yaw=random.next_float()*360.0;
-            entity.body.velocity=[random.next_double()*0.2-0.1,0.2,random.next_double()*0.2-0.1];
-            entity.body.escape_random=random;
+            let mut random = crate::farm::FarmRandom::new(
+                self.seed ^ self.drop_sequence.wrapping_mul(0x9e3779b97f4a7c15),
+            );
+            entity.bob = random.next_float() * std::f32::consts::PI * 2.0;
+            let _source_yaw = random.next_float() * 360.0;
+            entity.body.velocity = [
+                random.next_double() * 0.2 - 0.1,
+                0.2,
+                random.next_double() * 0.2 - 0.1,
+            ];
+            entity.body.escape_random = random;
         }
         self.drops.push(entity);
     }
-    pub(crate) fn spawn_dry_source_drop(&mut self,pos:Pos,stack:ItemStack){
-            let offset=|rng:&mut crate::weather::LegacyWeatherRng|rng.next_double()*0.5-0.25;
-            let x=pos.0 as f64+0.5+offset(&mut self.weather_rng);
-            let y=pos.1 as f64+0.5+offset(&mut self.weather_rng)-0.125;
-            let z=pos.2 as f64+0.5+offset(&mut self.weather_rng);
-        if stack.id==AIR||stack.count==0{return}
-        self.drop_sequence=self.drop_sequence.wrapping_add(1);
-        let mut entity=crate::drops::spawn_block(pos,stack,self.drop_sequence,self.seed);
-        entity.body.pos=[x,y,z];
-            // Match original per-entity LegacyRandomSource draw order, using
-            // Native's distinct deterministic seed policy (not source entropy).
-            use crate::ore_feature::OreRandom;
-            let mut random=crate::farm::FarmRandom::new(self.seed^self.drop_sequence.wrapping_mul(0x9e3779b97f4a7c15));
-            entity.bob=random.next_float()*std::f32::consts::PI*2.0;
-            let _source_yaw=random.next_float()*360.0;
-            entity.body.velocity=[random.next_double()*0.2-0.1,0.2,random.next_double()*0.2-0.1];
-            entity.body.escape_random=random;
+    pub(crate) fn spawn_dry_source_drop(&mut self, pos: Pos, stack: ItemStack) {
+        let offset = |rng: &mut crate::weather::LegacyWeatherRng| rng.next_double() * 0.5 - 0.25;
+        let x = pos.0 as f64 + 0.5 + offset(&mut self.weather_rng);
+        let y = pos.1 as f64 + 0.5 + offset(&mut self.weather_rng) - 0.125;
+        let z = pos.2 as f64 + 0.5 + offset(&mut self.weather_rng);
+        if stack.id == AIR || stack.count == 0 {
+            return;
+        }
+        self.drop_sequence = self.drop_sequence.wrapping_add(1);
+        let mut entity = crate::drops::spawn_block(pos, stack, self.drop_sequence, self.seed);
+        entity.body.pos = [x, y, z];
+        // Match original per-entity LegacyRandomSource draw order, using
+        // Native's distinct deterministic seed policy (not source entropy).
+        use crate::ore_feature::OreRandom;
+        let mut random = crate::farm::FarmRandom::new(
+            self.seed ^ self.drop_sequence.wrapping_mul(0x9e3779b97f4a7c15),
+        );
+        entity.bob = random.next_float() * std::f32::consts::PI * 2.0;
+        let _source_yaw = random.next_float() * 360.0;
+        entity.body.velocity = [
+            random.next_double() * 0.2 - 0.1,
+            0.2,
+            random.next_double() * 0.2 - 0.1,
+        ];
+        entity.body.escape_random = random;
         self.drops.push(entity);
     }
     fn spawn_falling_drop(&mut self, b: crate::falling::Body) {
@@ -3842,7 +4999,33 @@ impl World {
             return crate::azalea_leaf::loot_roll(flower, rng);
         }
 
-        if crate::acacia_tree::profile(b).is_some(){let seed=self.seed;let rng=self.random_loot.entry(crate::acacia_tree::LEAF_END).or_insert_with(||crate::worldgen::Xoroshiro::keyed_sequence(seed,"minecraft:blocks/acacia_leaves"));return crate::acacia_tree::loot_roll(rng);}if crate::spruce_tree::leaf_profile(b).is_some() {
+        if crate::jungle_tree::profile(b).is_some() {
+            let seed = self.seed;
+            let rng = self
+                .random_loot
+                .entry(crate::jungle_tree::LEAF_END)
+                .or_insert_with(|| {
+                    crate::worldgen::Xoroshiro::keyed_sequence(
+                        seed,
+                        "minecraft:blocks/jungle_leaves",
+                    )
+                });
+            return crate::jungle_tree::loot_roll(rng);
+        }
+        if crate::acacia_tree::profile(b).is_some() {
+            let seed = self.seed;
+            let rng = self
+                .random_loot
+                .entry(crate::acacia_tree::LEAF_END)
+                .or_insert_with(|| {
+                    crate::worldgen::Xoroshiro::keyed_sequence(
+                        seed,
+                        "minecraft:blocks/acacia_leaves",
+                    )
+                });
+            return crate::acacia_tree::loot_roll(rng);
+        }
+        if crate::spruce_tree::leaf_profile(b).is_some() {
             let seed = self.seed;
             let rng = self
                 .random_loot
@@ -3948,31 +5131,81 @@ impl World {
         }
         self.furnaces = states;
     }
-    pub fn has_cracking_ice_pending(&self)->bool{self.leaf_queue.has_kind(crate::cracking_ice::FROSTED)||self.leaf_queue.has_kind(crate::cracking_ice::BRITTLE)}
-    pub fn advance_leaf_tick(&mut self) {
-        self.advance_leaf_tick_with_light(None).expect("Original frost scheduled light context")
+    pub fn has_cracking_ice_pending(&self) -> bool {
+        self.leaf_queue.has_kind(crate::cracking_ice::FROSTED)
+            || self.leaf_queue.has_kind(crate::cracking_ice::BRITTLE)
     }
-    pub fn advance_leaf_tick_with_light(&mut self,light:Option<&crate::lightblocks::LocalBlockLight>)->Result<(),String> {
-        if self.leaf_queue.is_empty(){return Ok(())}
-        let mut brightness=BTreeMap::new();
-        let due=self.leaf_queue.next_due_kind_positions(crate::cracking_ice::FROSTED);
-        let mut dark=None;
-        for p in due{
-            if !self.chunks.contains_key(&Self::key(p.0,p.2)){continue}
-            if crate::cracking_ice::kind(self.get(p.0,p.1,p.2))!=Some(crate::cracking_ice::FROSTED){brightness.insert(p,0);continue}
-            let sampler=light.ok_or("Original source frost scheduled raw brightness missing")?;
-            let d=if let Some(d)=dark{d}else{let(rain,thunder)=self.weather.sample(1.);let v=crate::environment::installed_gameplay_sky()?.darken(0,self.gameplay_light_tick.unwrap_or(self.clock.total),rain,thunder)?;dark=Some(v);v};
+    pub fn advance_leaf_tick(&mut self) {
+        self.advance_leaf_tick_with_light(None)
+            .expect("Original frost scheduled light context")
+    }
+    pub fn advance_leaf_tick_with_light(
+        &mut self,
+        light: Option<&crate::lightblocks::LocalBlockLight>,
+    ) -> Result<(), String> {
+        if self.leaf_queue.is_empty() {
+            return Ok(());
+        }
+        let mut brightness = BTreeMap::new();
+        let due = self
+            .leaf_queue
+            .next_due_kind_positions(crate::cracking_ice::FROSTED);
+        let mut dark = None;
+        for p in due {
+            if !self.chunks.contains_key(&Self::key(p.0, p.2)) {
+                continue;
+            }
+            if crate::cracking_ice::kind(self.get(p.0, p.1, p.2))
+                != Some(crate::cracking_ice::FROSTED)
+            {
+                brightness.insert(p, 0);
+                continue;
+            }
+            let sampler = light.ok_or("Original source frost scheduled raw brightness missing")?;
+            let d = if let Some(d) = dark {
+                d
+            } else {
+                let (rain, thunder) = self.weather.sample(1.);
+                let v = crate::environment::installed_gameplay_sky()?.darken(
+                    0,
+                    self.gameplay_light_tick.unwrap_or(self.clock.total),
+                    rain,
+                    thunder,
+                )?;
+                dark = Some(v);
+                v
+            };
             // Preserve due sequence on incomplete native light halo, do not guess
             // brightness or consume source RNG on a deferred callback.
-            if let Some(raw)=sampler.raw_brightness(self,p,d)?{brightness.insert(p,raw);}
+            if let Some(raw) = sampler.raw_brightness(self, p, d)? {
+                brightness.insert(p, raw);
+            }
         }
-        let ready=self.leaf_queue.begin_tick_species_if(|p,k|self.chunks.contains_key(&Self::key(p.0,p.2))&&(k!=crate::cracking_ice::FROSTED||brightness.contains_key(&p)));
+        let ready = self.leaf_queue.begin_tick_species_if(|p, k| {
+            self.chunks.contains_key(&Self::key(p.0, p.2))
+                && (k != crate::cracking_ice::FROSTED || brightness.contains_key(&p))
+        });
         for (p, kind) in ready {
             let b = self.get(p.0, p.1, p.2);
-            if kind==crate::cracking_ice::FROSTED{crate::cracking_ice::scheduled_frost(self,p,brightness[&p]);continue;}
-            if kind==crate::cracking_ice::BRITTLE{continue;}
-            if kind==crate::cactus::START{crate::cactus::scheduled(self,p);continue;}if kind==crate::sugar_cane::START{crate::sugar_cane::scheduled(self,p);continue;}
-            if kind==crate::big_dripleaf::STEM||kind==crate::big_dripleaf::HEAD{crate::dripleaf_runtime::tick(self,p,kind);continue;}
+            if kind == crate::cracking_ice::FROSTED {
+                crate::cracking_ice::scheduled_frost(self, p, brightness[&p]);
+                continue;
+            }
+            if kind == crate::cracking_ice::BRITTLE {
+                continue;
+            }
+            if kind == crate::cactus::START {
+                crate::cactus::scheduled(self, p);
+                continue;
+            }
+            if kind == crate::sugar_cane::START {
+                crate::sugar_cane::scheduled(self, p);
+                continue;
+            }
+            if kind == crate::big_dripleaf::STEM || kind == crate::big_dripleaf::HEAD {
+                crate::dripleaf_runtime::tick(self, p, kind);
+                continue;
+            }
             if crate::cave_vines::kind(b) == Some(kind) {
                 if !crate::cave_vines::support(self.get(p.0, p.1 + 1, p.2))
                     .expect("Original vine support")
@@ -4172,7 +5405,11 @@ impl World {
     /// Current native subset does not claim full server RNG equivalence (other callbacks not yet ported).
     pub fn has_sapling_random_sections(&self) -> bool {
         self.edits.iter().any(|(&(x, _, z), &b)| {
-            (sapling(b) || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)||crate::sugar_cane::is(b)||crate::cactus::is_cactus(b))
+            (sapling(b)
+                || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)
+                || crate::sugar_cane::is(b)
+                || crate::cactus::is_cactus(b)
+                || crate::cocoa::Cocoa::decode(b).is_some_and(|s| s.age < 2))
                 && self.chunks.contains_key(&Self::key(x, z))
         })
     }
@@ -4193,7 +5430,23 @@ impl World {
             return Ok(None);
         };
         let base = |p: Pos| self.get(p.0, p.1, p.2);
-        let plan=if crate::acacia_tree::is_sapling(base(p)){crate::acacia_sapling::installed()?.random_growth(p,rng,&base,raw,self.min_y(),self.max_y())}else if crate::spruce_tree::is_sapling(base(p)) {
+        let plan = if crate::jungle_tree::is_sapling(base(p)) {
+            let mut source_rng=crate::farm::FarmRandom{selector:0,random:self.weather_rng.state};
+            let plan=crate::jungle_sapling::installed()?
+                .random_growth(p,&mut source_rng,&base,raw,self.min_y(),self.max_y())
+                .map(|m|(m,None));
+            self.weather_rng.state=source_rng.random;
+            plan
+        } else if crate::acacia_tree::is_sapling(base(p)) {
+            crate::acacia_sapling::installed()?.random_growth(
+                p,
+                rng,
+                &base,
+                raw,
+                self.min_y(),
+                self.max_y(),
+            )
+        } else if crate::spruce_tree::is_sapling(base(p)) {
             crate::spruce_tree::installed_sapling()?
                 .random_growth(p, rng, &base, raw, self.min_y(), self.max_y())
                 .map(|cells| (cells, None))
@@ -4246,7 +5499,10 @@ impl World {
                 || wheat(b)
                 || redstone_lit(b)
                 || sapling(b)
-                || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)||crate::sugar_cane::is(b)||crate::cactus::is_cactus(b)
+                || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)
+                || crate::sugar_cane::is(b)
+                || crate::cactus::is_cactus(b)
+                || crate::cocoa::Cocoa::decode(b).is_some_and(|s| s.age < 2)
             {
                 edited
                     .entry(Self::key(x, z))
@@ -4302,7 +5558,23 @@ impl World {
                     if self.leaf_queue.tracked.contains(&p) && self.decay_leaf_at(p) {
                         continue;
                     }
-                    if crate::cactus::is_cactus(state){crate::cactus::random_at(self,p,&mut rng);continue;}if crate::sugar_cane::is(state){crate::sugar_cane::random_at(self,p);continue;}
+                    if let Some(s) = crate::cocoa::Cocoa::decode(state) {
+                        if s.age < 2 {
+                            let next = s.random(&mut self.weather_rng);
+                            if next != s {
+                                self.set(p, next.encode());
+                            }
+                        }
+                        continue;
+                    }
+                    if crate::cactus::is_cactus(state) {
+                        crate::cactus::random_at(self, p, &mut rng);
+                        continue;
+                    }
+                    if crate::sugar_cane::is(state) {
+                        crate::sugar_cane::random_at(self, p);
+                        continue;
+                    }
                     if crate::cave_vines::decode(state).is_some() {
                         self.tick_cave_vine_at(p, &mut rng);
                         continue;
@@ -4362,7 +5634,10 @@ impl World {
                     || wheat(b)
                     || redstone_lit(b)
                     || sapling(b)
-                    || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)||crate::sugar_cane::is(b)||crate::cactus::is_cactus(b))
+                    || crate::cave_vines::decode(b).is_some_and(crate::cave_vines::ticking)
+                    || crate::sugar_cane::is(b)
+                    || crate::cactus::is_cactus(b)
+                    || crate::cocoa::Cocoa::decode(b).is_some_and(|s| s.age < 2))
                     && self.chunks.contains_key(&Self::key(x, z))
             })
             .map(|(&(x, y, z), _)| {
@@ -4412,7 +5687,23 @@ impl World {
                     changes += 1;
                     continue;
                 }
-                if crate::cactus::is_cactus(state){changes+=usize::from(crate::cactus::random_at(self,p,&mut rng));continue;}if crate::sugar_cane::is(state){changes+=usize::from(crate::sugar_cane::random_at(self,p));continue;}
+                if let Some(s) = crate::cocoa::Cocoa::decode(state) {
+                    if s.age < 2 {
+                        let next = s.random(&mut self.weather_rng);
+                        if next != s && self.set(p, next.encode()) {
+                            changes += 1;
+                        }
+                    }
+                    continue;
+                }
+                if crate::cactus::is_cactus(state) {
+                    changes += usize::from(crate::cactus::random_at(self, p, &mut rng));
+                    continue;
+                }
+                if crate::sugar_cane::is(state) {
+                    changes += usize::from(crate::sugar_cane::random_at(self, p));
+                    continue;
+                }
                 if crate::cave_vines::decode(state).is_some() {
                     changes += usize::from(self.tick_cave_vine_at(p, &mut rng));
                     continue;
@@ -4463,19 +5754,38 @@ impl World {
         bodies.retain(|ball| !ball.removed && ball.pos[1] >= self.min_y() as f64 - 64.);
         self.snowballs = bodies;
     }
-    pub fn tick_drops(&mut self,p:&mut Player){self.tick_drops_with_entries(p,&mut Vec::new())}
-    pub fn tick_drops_with_entries(&mut self,p:&mut Player,entries:&mut Vec<crate::water_motion_effects::EntryEvent>){self.tick_drops_with_weather(p,entries,None).expect("No-rain compatibility drop route")}
-    pub fn tick_drops_with_weather(&mut self,p:&mut Player,entries:&mut Vec<crate::water_motion_effects::EntryEvent>,weather:Option<(&crate::precipitation_tick::Runtime,&crate::lightblocks::LocalBlockLight)>)->Result<(),String>{
+    pub fn tick_drops(&mut self, p: &mut Player) {
+        self.tick_drops_with_entries(p, &mut Vec::new())
+    }
+    pub fn tick_drops_with_entries(
+        &mut self,
+        p: &mut Player,
+        entries: &mut Vec<crate::water_motion_effects::EntryEvent>,
+    ) {
+        self.tick_drops_with_weather(p, entries, None)
+            .expect("No-rain compatibility drop route")
+    }
+    pub fn tick_drops_with_weather(
+        &mut self,
+        p: &mut Player,
+        entries: &mut Vec<crate::water_motion_effects::EntryEvent>,
+        weather: Option<(
+            &crate::precipitation_tick::Runtime,
+            &crate::lightblocks::LocalBlockLight,
+        )>,
+    ) -> Result<(), String> {
         let mut entities = std::mem::take(&mut self.drops);
-        if let Err(e)=crate::drops::tick_entities_with_weather(self,&mut entities,entries,weather){self.drops=entities;return Err(e)}
+        if let Err(e) =
+            crate::drops::tick_entities_with_weather(self, &mut entities, entries, weather)
+        {
+            self.drops = entities;
+            return Err(e);
+        }
         for mut item in entities {
             if item.health > 0 && item.stack.id != AIR {
                 item.stack = crate::drops::try_pickup(item.body, p, item.stack);
             }
-            if item.health > 0
-                && item.stack.id != AIR
-                && item.body.age < 6000
-            {
+            if item.health > 0 && item.stack.id != AIR && item.body.age < 6000 {
                 self.drops.push(item);
             }
         }
@@ -4505,13 +5815,35 @@ impl World {
                 .filter(|&i| i != 41)
                 .any(|i| tool_item(p.inventory_stack(i).id))
             || tool_item(p.carried.id);
-        let with_death_cause=p.death_cause!=crate::death_rule::Cause::Unknown||p.death_view.death_time>0||p.death_view.hurt_time>0;
+        let with_death_cause = p.death_cause != crate::death_rule::Cause::Unknown
+            || p.death_view.death_time > 0
+            || p.death_view.hurt_time > 0;
         // An explicitly active, cleared initial fluid scheduler is a valid source state even at time zero.
-        let explicit_empty_initial_fluid=self.water_running&&self.water_tick==0&&self.water_queue.sequence==0&&self.lava_queue.sequence==0&&self.water_queue.pending.is_empty()&&self.lava_queue.pending.is_empty()&&self.edits.values().any(|&b|contained_fluid(b).is_some());
-        let with_mixed_fluid=self.water_running&&self.pending_water_ticks()>0;
-        let packed_fluid=if with_mixed_fluid{Some(self.packed_fluid_save()?)}else{None};
-        let with_player_fire=p.fire_ticks!=0;let y=p.physical_position()[1];let with_void_state=with_player_fire||with_mixed_fluid||explicit_empty_initial_fluid||p.void_damage.hurt>0||y<self.min_y() as f64-5.||y>self.max_y() as f64+64.;
-        let with_source_drop_runtime=with_void_state||!self.drops.is_empty()||self.death_rule.is_some()||with_death_cause;
+        let explicit_empty_initial_fluid = self.water_running
+            && self.water_tick == 0
+            && self.water_queue.sequence == 0
+            && self.lava_queue.sequence == 0
+            && self.water_queue.pending.is_empty()
+            && self.lava_queue.pending.is_empty()
+            && self.edits.values().any(|&b| contained_fluid(b).is_some());
+        let with_mixed_fluid = self.water_running && self.pending_water_ticks() > 0;
+        let packed_fluid = if with_mixed_fluid {
+            Some(self.packed_fluid_save()?)
+        } else {
+            None
+        };
+        let with_player_fire = p.fire_ticks != 0;
+        let y = p.physical_position()[1];
+        let with_void_state = with_player_fire
+            || with_mixed_fluid
+            || explicit_empty_initial_fluid
+            || p.void_damage.hurt > 0
+            || y < self.min_y() as f64 - 5.
+            || y > self.max_y() as f64 + 64.;
+        let with_source_drop_runtime = with_void_state
+            || !self.drops.is_empty()
+            || self.death_rule.is_some()
+            || with_death_cause;
         let with_farmland = with_source_drop_runtime || self.leaf_queue.has_farmland_pending();
         let with_hive = with_farmland || !self.generated_hives.nests.is_empty();
         let with_leaf = with_hive || self.leaf_queue.active();
@@ -4535,7 +5867,16 @@ impl World {
                         | "overworld_source_forest_flowers_v29"
                         | "overworld_source_noise_flowers_v30"
                         | "overworld_source_moss_v31"
-                        | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                        | "overworld_source_ceiling_moss_v32"
+                        | "overworld_source_spore_blossom_v33"
+                        | "overworld_source_standalone_vines_v34"
+                        | "overworld_source_classic_vines_v35"
+                        | "overworld_source_rooted_azalea_v36"
+                        | "overworld_source_lush_clay_v37"
+                        | "overworld_source_sugar_cane_v38"
+                        | "overworld_source_cactus_v39"
+                        | "overworld_source_dry_vegetation_v40"
+                        | "overworld_source_savanna_trees_v41"
                 )
             })
             || self
@@ -4551,7 +5892,9 @@ impl World {
                 .iter()
                 .any(|d| d.stack.id >= crate::source_catalog::ITEM_BASE);
         let with_projectiles = with_wide || !self.snowballs.is_empty();
-        let with_weather = with_projectiles || self.weather != crate::weather::Weather::default() || self.weather_rng!=crate::weather::LegacyWeatherRng::seeded(self.seed);
+        let with_weather = with_projectiles
+            || self.weather != crate::weather::Weather::default()
+            || self.weather_rng != crate::weather::LegacyWeatherRng::seeded(self.seed);
         let with_clock = self.clock != crate::clock::Clock::default() || with_weather;
         let with_powder = p.snow.active() || with_clock;
         let has_tools = has_tools || with_powder;
@@ -4574,65 +5917,101 @@ impl World {
                 .any(|&b| matches!(b, CRAFTING_TABLE | COBBLED_DEEPSLATE))
             || p.hotbar.iter().any(|&b| b == COBBLED_DEEPSLATE)
             || p.hotbar_counts.iter().any(|&n| n > 1);
-        let base_version=if with_mixed_fluid{if self.flat.is_some(){95}else{94}} else if explicit_empty_initial_fluid{if self.flat.is_some(){93}else{92}} else if with_void_state{if self.flat.is_some(){91}else{90}} else if self.death_rule.is_some()||with_death_cause{if self.flat.is_some(){89}else{88}} else if with_source_drop_runtime {
-                if self.flat.is_some() {87}else{86}
-            } else if with_farmland {
-                if self.flat.is_some() { 85 } else { 84 }
-            } else if with_hive {
-                if self.flat.is_some() { 83 } else { 82 }
-            } else if with_leaf {
-                if self.flat.is_some() { 81 } else { 80 }
-            } else if with_wide {
-                if self.flat.is_some() { 79 } else { 78 }
-            } else if with_projectiles {
-                if self.flat.is_some() { 77 } else { 76 }
-            } else if with_weather {
-                if self.flat.is_some() { 75 } else { 74 }
-            } else if with_clock {
-                if self.flat.is_some() { 73 } else { 72 }
-            } else if with_powder {
-                if self.flat.is_some() { 71 } else { 70 }
-            } else if !self.furnaces.is_empty() {
-                if self.flat.is_some() { 69 } else { 68 }
-            } else if self.falling.active() {
-                if self.flat.is_some() { 59 } else { 58 }
-            } else if self.farm_random.is_some() {
-                if self.flat.is_some() { 57 } else { 56 }
-            } else if !self.random_loot.is_empty() {
-                if self.flat.is_some() { 55 } else { 54 }
-            } else if self.copper_rng.is_some() {
-                if self.flat.is_some() { 53 } else { 52 }
-            } else if has_extended {
-                if self.flat.is_some() { 51 } else { 50 }
-            } else if has_tools {
-                if self.flat.is_some() { 49 } else { 48 }
-            } else if self.drop_sequence != 0 || !self.drops.is_empty() {
-                if self.flat.is_some() { 47 } else { 46 }
-            } else if has_motion {
-                if self.flat.is_some() { 41 } else { 40 }
-            } else if self.edits.values().any(|&b| wet_slab(b)) {
-                if self.flat.is_some() { 19 } else { 18 }
-            } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
-                if self.flat.is_some() { 15 } else { 14 }
-            } else if self.water_running {
-                if self.flat.is_some() { 13 } else { 12 }
-            } else {
-                match (
-                    self.flat.is_some(),
-                    self.edits.values().any(|&b| fluid_state(b).is_some()),
-                ) {
-                    (true, true) => 9,
-                    (false, true) => 8,
-                    (true, false) => 7,
-                    _ => 6,
-                }
-            };
+        let base_version = if with_mixed_fluid {
+            if self.flat.is_some() { 95 } else { 94 }
+        } else if explicit_empty_initial_fluid {
+            if self.flat.is_some() { 93 } else { 92 }
+        } else if with_void_state {
+            if self.flat.is_some() { 91 } else { 90 }
+        } else if self.death_rule.is_some() || with_death_cause {
+            if self.flat.is_some() { 89 } else { 88 }
+        } else if with_source_drop_runtime {
+            if self.flat.is_some() { 87 } else { 86 }
+        } else if with_farmland {
+            if self.flat.is_some() { 85 } else { 84 }
+        } else if with_hive {
+            if self.flat.is_some() { 83 } else { 82 }
+        } else if with_leaf {
+            if self.flat.is_some() { 81 } else { 80 }
+        } else if with_wide {
+            if self.flat.is_some() { 79 } else { 78 }
+        } else if with_projectiles {
+            if self.flat.is_some() { 77 } else { 76 }
+        } else if with_weather {
+            if self.flat.is_some() { 75 } else { 74 }
+        } else if with_clock {
+            if self.flat.is_some() { 73 } else { 72 }
+        } else if with_powder {
+            if self.flat.is_some() { 71 } else { 70 }
+        } else if !self.furnaces.is_empty() {
+            if self.flat.is_some() { 69 } else { 68 }
+        } else if self.falling.active() {
+            if self.flat.is_some() { 59 } else { 58 }
+        } else if self.farm_random.is_some() {
+            if self.flat.is_some() { 57 } else { 56 }
+        } else if !self.random_loot.is_empty() {
+            if self.flat.is_some() { 55 } else { 54 }
+        } else if self.copper_rng.is_some() {
+            if self.flat.is_some() { 53 } else { 52 }
+        } else if has_extended {
+            if self.flat.is_some() { 51 } else { 50 }
+        } else if has_tools {
+            if self.flat.is_some() { 49 } else { 48 }
+        } else if self.drop_sequence != 0 || !self.drops.is_empty() {
+            if self.flat.is_some() { 47 } else { 46 }
+        } else if has_motion {
+            if self.flat.is_some() { 41 } else { 40 }
+        } else if self.edits.values().any(|&b| wet_slab(b)) {
+            if self.flat.is_some() { 19 } else { 18 }
+        } else if p.hotbar.iter().any(|&b| bucket_item(b)) {
+            if self.flat.is_some() { 15 } else { 14 }
+        } else if self.water_running {
+            if self.flat.is_some() { 13 } else { 12 }
+        } else {
+            match (
+                self.flat.is_some(),
+                self.edits.values().any(|&b| fluid_state(b).is_some()),
+            ) {
+                (true, true) => 9,
+                (false, true) => 8,
+                (true, false) => 7,
+                _ => 6,
+            }
+        };
         // v96/97 wraps exactly one original fluid storage schema (90..95), so
         // adding the signed source Fire tag never changes active/empty or mixed queue semantics.
-        let mut s=if with_player_fire{format!("XYO_VOXEL_WORLD {}\nfluid_survival_base {}\nseed {}\n",if self.flat.is_some(){97}else{96},base_version,self.seed)}else{format!("XYO_VOXEL_WORLD {}\nseed {}\n",base_version,self.seed)};
-        if let Some(rule)=self.death_rule {s.push_str(rule.encode().trim_end());s.push_str(&format!(" {} {} {}\n",p.death_cause.token(),p.death_view.death_time,p.death_view.hurt_time));}else if with_death_cause||with_void_state{s.push_str(&format!("death_rule none {} {} {}\n",p.death_cause.token(),p.death_view.death_time,p.death_view.hurt_time));}
-        if with_void_state{s.push_str(&format!("void_hurt {}\n",p.void_damage.hurt));}
-        if with_player_fire{s.push_str(&format!("player_fire {}\n",p.fire_ticks));}
+        let mut s = if with_player_fire {
+            format!(
+                "XYO_VOXEL_WORLD {}\nfluid_survival_base {}\nseed {}\n",
+                if self.flat.is_some() { 97 } else { 96 },
+                base_version,
+                self.seed
+            )
+        } else {
+            format!("XYO_VOXEL_WORLD {}\nseed {}\n", base_version, self.seed)
+        };
+        if let Some(rule) = self.death_rule {
+            s.push_str(rule.encode().trim_end());
+            s.push_str(&format!(
+                " {} {} {}\n",
+                p.death_cause.token(),
+                p.death_view.death_time,
+                p.death_view.hurt_time
+            ));
+        } else if with_death_cause || with_void_state {
+            s.push_str(&format!(
+                "death_rule none {} {} {}\n",
+                p.death_cause.token(),
+                p.death_view.death_time,
+                p.death_view.hurt_time
+            ));
+        }
+        if with_void_state {
+            s.push_str(&format!("void_hurt {}\n", p.void_damage.hurt));
+        }
+        if with_player_fire {
+            s.push_str(&format!("player_fire {}\n", p.fire_ticks));
+        }
         if let Some(flat) = self.flat.as_ref() {
             s.push_str(&format!(
                 "generator {}\n",
@@ -4748,7 +6127,10 @@ impl World {
                 self.water_queue.pending.len()
             ));
             for (&(due, order), &(x, y, z)) in &self.water_queue.pending {
-                let due=packed_fluid.as_ref().map_or(due,|(_,times)|times[&(false,(x,y,z))]);s.push_str(&format!("water_pending {due} {order} {x} {y} {z}\n"));
+                let due = packed_fluid
+                    .as_ref()
+                    .map_or(due, |(_, times)| times[&(false, (x, y, z))]);
+                s.push_str(&format!("water_pending {due} {order} {x} {y} {z}\n"));
             }
             s.push_str(&format!(
                 "lava_clock {} {} {}\n",
@@ -4757,12 +6139,30 @@ impl World {
                 self.lava_queue.pending.len()
             ));
             for (&(due, order), &(x, y, z)) in &self.lava_queue.pending {
-                let due=packed_fluid.as_ref().map_or(due,|(_,times)|times[&(true,(x,y,z))]);s.push_str(&format!("lava_pending {due} {order} {x} {y} {z}\n"));
+                let due = packed_fluid
+                    .as_ref()
+                    .map_or(due, |(_, times)| times[&(true, (x, y, z))]);
+                s.push_str(&format!("lava_pending {due} {order} {x} {y} {z}\n"));
             }
-            if let Some((lists,times))=&packed_fluid {
+            if let Some((lists, times)) = &packed_fluid {
                 // Same v94/95 format: due in each mirror row is relative to this save time. A parked row keeps its previous packed relative delay; do not age it while absent.
-                s.push_str(&format!("mixed_fluid {}\n",times.len()));for rows in lists.values(){for t in rows{let(kind,q)=if t.kind==crate::fluid::FluidKind::Water{("water",&self.water_queue)}else{("lava",&self.lava_queue)};let(_,local)=q.pending_key(t.pos).ok_or_else(||io::Error::new(io::ErrorKind::InvalidData,"Mixed fluid mirror missing"))?;s.push_str(&format!("mixed_fluid_pending {kind} {local} {}\n",t.priority.source_name()));}}
-
+                s.push_str(&format!("mixed_fluid {}\n", times.len()));
+                for rows in lists.values() {
+                    for t in rows {
+                        let (kind, q) = if t.kind == crate::fluid::FluidKind::Water {
+                            ("water", &self.water_queue)
+                        } else {
+                            ("lava", &self.lava_queue)
+                        };
+                        let (_, local) = q.pending_key(t.pos).ok_or_else(|| {
+                            io::Error::new(io::ErrorKind::InvalidData, "Mixed fluid mirror missing")
+                        })?;
+                        s.push_str(&format!(
+                            "mixed_fluid_pending {kind} {local} {}\n",
+                            t.priority.source_name()
+                        ));
+                    }
+                }
             }
         }
         if has_tools || self.drop_sequence != 0 || !self.drops.is_empty() {
@@ -4884,24 +6284,68 @@ impl World {
         let data = fs::read_to_string(path)?;
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid native world");
         let mut it = data.lines();
-        let actual_header=it.next();
-        let with_player_fire=matches!(actual_header,Some("XYO_VOXEL_WORLD 96")|Some("XYO_VOXEL_WORLD 97"));
-        let raw_header=if with_player_fire{match(actual_header,it.next()){
-            (Some("XYO_VOXEL_WORLD 96"),Some("fluid_survival_base 90"))=>Some("XYO_VOXEL_WORLD 90"),
-            (Some("XYO_VOXEL_WORLD 96"),Some("fluid_survival_base 92"))=>Some("XYO_VOXEL_WORLD 92"),
-            (Some("XYO_VOXEL_WORLD 96"),Some("fluid_survival_base 94"))=>Some("XYO_VOXEL_WORLD 94"),
-            (Some("XYO_VOXEL_WORLD 97"),Some("fluid_survival_base 91"))=>Some("XYO_VOXEL_WORLD 91"),
-            (Some("XYO_VOXEL_WORLD 97"),Some("fluid_survival_base 93"))=>Some("XYO_VOXEL_WORLD 93"),
-            (Some("XYO_VOXEL_WORLD 97"),Some("fluid_survival_base 95"))=>Some("XYO_VOXEL_WORLD 95"),_=>return Err(invalid())}}else{actual_header};
-        let explicit_empty_initial_fluid=matches!(raw_header,Some("XYO_VOXEL_WORLD 92")|Some("XYO_VOXEL_WORLD 93"));
-        let with_mixed_fluid=matches!(raw_header,Some("XYO_VOXEL_WORLD 94")|Some("XYO_VOXEL_WORLD 95"));
-        let with_void_state=with_mixed_fluid||explicit_empty_initial_fluid||matches!(raw_header,Some("XYO_VOXEL_WORLD 90")|Some("XYO_VOXEL_WORLD 91"));
-        let with_death_rule=with_void_state||matches!(raw_header,Some("XYO_VOXEL_WORLD 88")|Some("XYO_VOXEL_WORLD 89"));
-        let with_source_drop_runtime=with_death_rule||matches!(raw_header,Some("XYO_VOXEL_WORLD 86")|Some("XYO_VOXEL_WORLD 87"));
-        let with_farmland = with_death_rule||matches!(
-            raw_header,
-            Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 87")
+        let actual_header = it.next();
+        let with_player_fire = matches!(
+            actual_header,
+            Some("XYO_VOXEL_WORLD 96") | Some("XYO_VOXEL_WORLD 97")
         );
+        let raw_header = if with_player_fire {
+            match (actual_header, it.next()) {
+                (Some("XYO_VOXEL_WORLD 96"), Some("fluid_survival_base 90")) => {
+                    Some("XYO_VOXEL_WORLD 90")
+                }
+                (Some("XYO_VOXEL_WORLD 96"), Some("fluid_survival_base 92")) => {
+                    Some("XYO_VOXEL_WORLD 92")
+                }
+                (Some("XYO_VOXEL_WORLD 96"), Some("fluid_survival_base 94")) => {
+                    Some("XYO_VOXEL_WORLD 94")
+                }
+                (Some("XYO_VOXEL_WORLD 97"), Some("fluid_survival_base 91")) => {
+                    Some("XYO_VOXEL_WORLD 91")
+                }
+                (Some("XYO_VOXEL_WORLD 97"), Some("fluid_survival_base 93")) => {
+                    Some("XYO_VOXEL_WORLD 93")
+                }
+                (Some("XYO_VOXEL_WORLD 97"), Some("fluid_survival_base 95")) => {
+                    Some("XYO_VOXEL_WORLD 95")
+                }
+                _ => return Err(invalid()),
+            }
+        } else {
+            actual_header
+        };
+        let explicit_empty_initial_fluid = matches!(
+            raw_header,
+            Some("XYO_VOXEL_WORLD 92") | Some("XYO_VOXEL_WORLD 93")
+        );
+        let with_mixed_fluid = matches!(
+            raw_header,
+            Some("XYO_VOXEL_WORLD 94") | Some("XYO_VOXEL_WORLD 95")
+        );
+        let with_void_state = with_mixed_fluid
+            || explicit_empty_initial_fluid
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 90") | Some("XYO_VOXEL_WORLD 91")
+            );
+        let with_death_rule = with_void_state
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 88") | Some("XYO_VOXEL_WORLD 89")
+            );
+        let with_source_drop_runtime = with_death_rule
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 87")
+            );
+        let with_farmland = with_death_rule
+            || matches!(
+                raw_header,
+                Some("XYO_VOXEL_WORLD 84")
+                    | Some("XYO_VOXEL_WORLD 85")
+                    | Some("XYO_VOXEL_WORLD 86")
+                    | Some("XYO_VOXEL_WORLD 87")
+            );
         let with_hive = with_farmland
             || matches!(
                 raw_header,
@@ -5011,7 +6455,12 @@ impl World {
             | Some("XYO_VOXEL_WORLD 78")
             | Some("XYO_VOXEL_WORLD 80")
             | Some("XYO_VOXEL_WORLD 82")
-            | Some("XYO_VOXEL_WORLD 84") | Some("XYO_VOXEL_WORLD 86") | Some("XYO_VOXEL_WORLD 88") | Some("XYO_VOXEL_WORLD 90") | Some("XYO_VOXEL_WORLD 92") | Some("XYO_VOXEL_WORLD 94") => Some("XYO_VOXEL_WORLD 40"),
+            | Some("XYO_VOXEL_WORLD 84")
+            | Some("XYO_VOXEL_WORLD 86")
+            | Some("XYO_VOXEL_WORLD 88")
+            | Some("XYO_VOXEL_WORLD 90")
+            | Some("XYO_VOXEL_WORLD 92")
+            | Some("XYO_VOXEL_WORLD 94") => Some("XYO_VOXEL_WORLD 40"),
             Some("XYO_VOXEL_WORLD 43")
             | Some("XYO_VOXEL_WORLD 45")
             | Some("XYO_VOXEL_WORLD 47")
@@ -5033,7 +6482,12 @@ impl World {
             | Some("XYO_VOXEL_WORLD 79")
             | Some("XYO_VOXEL_WORLD 81")
             | Some("XYO_VOXEL_WORLD 83")
-            | Some("XYO_VOXEL_WORLD 85") | Some("XYO_VOXEL_WORLD 87") | Some("XYO_VOXEL_WORLD 89") | Some("XYO_VOXEL_WORLD 91") | Some("XYO_VOXEL_WORLD 93") | Some("XYO_VOXEL_WORLD 95") => Some("XYO_VOXEL_WORLD 41"),
+            | Some("XYO_VOXEL_WORLD 85")
+            | Some("XYO_VOXEL_WORLD 87")
+            | Some("XYO_VOXEL_WORLD 89")
+            | Some("XYO_VOXEL_WORLD 91")
+            | Some("XYO_VOXEL_WORLD 93")
+            | Some("XYO_VOXEL_WORLD 95") => Some("XYO_VOXEL_WORLD 41"),
             _ => raw_header,
         };
         let named = matches!(
@@ -5125,22 +6579,85 @@ impl World {
             .ok_or_else(invalid)?
             .parse::<u64>()
             .map_err(|_| invalid())?;
-        let (death_rule,death_cause,death_view)=if with_death_rule {
-            let row=it.next().ok_or_else(invalid)?;let fields=row.split_whitespace().collect::<Vec<_>>();
-            let (base,dt,ht)=if (fields.len()==9&&fields[0]=="death_rule"&&fields[1]!="none")||(fields.len()==5&&fields[0]=="death_rule"&&fields[1]=="none"){
-                let(dt,ht)=(fields[fields.len()-2].parse::<u32>().map_err(|_|invalid())?,fields[fields.len()-1].parse::<u8>().map_err(|_|invalid())?);
-                if dt>i32::MAX as u32||ht>10{return Err(invalid())}
-                (fields[..fields.len()-2].join(" "),dt,ht)
-            }else{(row.to_owned(),0,0)};
-            let fields=base.split_whitespace().collect::<Vec<_>>();
-            let (rule,cause)=if fields.len()==3&&fields[0]=="death_rule"&&fields[1]=="none"{(None,crate::death_rule::Cause::parse(fields[2]).ok_or_else(invalid)?)}
-            else if fields.len()==7{let (head,cause)=base.rsplit_once(' ').ok_or_else(invalid)?;(Some(crate::death_rule::DeathRule::decode(head).ok_or_else(invalid)?),crate::death_rule::Cause::parse(cause).ok_or_else(invalid)?)}
-            else{(Some(crate::death_rule::DeathRule::decode(&base).ok_or_else(invalid)?),crate::death_rule::Cause::Unknown)};
+        let (death_rule, death_cause, death_view) = if with_death_rule {
+            let row = it.next().ok_or_else(invalid)?;
+            let fields = row.split_whitespace().collect::<Vec<_>>();
+            let (base, dt, ht) =
+                if (fields.len() == 9 && fields[0] == "death_rule" && fields[1] != "none")
+                    || (fields.len() == 5 && fields[0] == "death_rule" && fields[1] == "none")
+                {
+                    let (dt, ht) = (
+                        fields[fields.len() - 2]
+                            .parse::<u32>()
+                            .map_err(|_| invalid())?,
+                        fields[fields.len() - 1]
+                            .parse::<u8>()
+                            .map_err(|_| invalid())?,
+                    );
+                    if dt > i32::MAX as u32 || ht > 10 {
+                        return Err(invalid());
+                    }
+                    (fields[..fields.len() - 2].join(" "), dt, ht)
+                } else {
+                    (row.to_owned(), 0, 0)
+                };
+            let fields = base.split_whitespace().collect::<Vec<_>>();
+            let (rule, cause) =
+                if fields.len() == 3 && fields[0] == "death_rule" && fields[1] == "none" {
+                    (
+                        None,
+                        crate::death_rule::Cause::parse(fields[2]).ok_or_else(invalid)?,
+                    )
+                } else if fields.len() == 7 {
+                    let (head, cause) = base.rsplit_once(' ').ok_or_else(invalid)?;
+                    (
+                        Some(crate::death_rule::DeathRule::decode(head).ok_or_else(invalid)?),
+                        crate::death_rule::Cause::parse(cause).ok_or_else(invalid)?,
+                    )
+                } else {
+                    (
+                        Some(crate::death_rule::DeathRule::decode(&base).ok_or_else(invalid)?),
+                        crate::death_rule::Cause::Unknown,
+                    )
+                };
             // Java NBT persists DeathTime and HurtTime; the animation direction/duration are transient.
-            (rule,cause,crate::death_camera::DeathView::from_persisted(dt,ht))
-        }else{(None,crate::death_rule::Cause::Unknown,crate::death_camera::DeathView::default())};
-        let void_hurt=if with_void_state{let n=it.next().ok_or_else(invalid)?.strip_prefix("void_hurt ").ok_or_else(invalid)?.parse::<u32>().map_err(|_|invalid())?;if n>10{return Err(invalid())}n}else{0};
-        let player_fire=if with_player_fire{it.next().ok_or_else(invalid)?.strip_prefix("player_fire ").ok_or_else(invalid)?.parse::<i16>().map_err(|_|invalid())?}else{0};
+            (
+                rule,
+                cause,
+                crate::death_camera::DeathView::from_persisted(dt, ht),
+            )
+        } else {
+            (
+                None,
+                crate::death_rule::Cause::Unknown,
+                crate::death_camera::DeathView::default(),
+            )
+        };
+        let void_hurt = if with_void_state {
+            let n = it
+                .next()
+                .ok_or_else(invalid)?
+                .strip_prefix("void_hurt ")
+                .ok_or_else(invalid)?
+                .parse::<u32>()
+                .map_err(|_| invalid())?;
+            if n > 10 {
+                return Err(invalid());
+            }
+            n
+        } else {
+            0
+        };
+        let player_fire = if with_player_fire {
+            it.next()
+                .ok_or_else(invalid)?
+                .strip_prefix("player_fire ")
+                .ok_or_else(invalid)?
+                .parse::<i16>()
+                .map_err(|_| invalid())?
+        } else {
+            0
+        };
         let mut w = if matches!(
             header,
             Some("XYO_VOXEL_WORLD 7")
@@ -5200,7 +6717,16 @@ impl World {
                     | "overworld_source_forest_flowers_v29"
                     | "overworld_source_noise_flowers_v30"
                     | "overworld_source_moss_v31"
-                    | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                    | "overworld_source_ceiling_moss_v32"
+                    | "overworld_source_spore_blossom_v33"
+                    | "overworld_source_standalone_vines_v34"
+                    | "overworld_source_classic_vines_v35"
+                    | "overworld_source_rooted_azalea_v36"
+                    | "overworld_source_lush_clay_v37"
+                    | "overworld_source_sugar_cane_v38"
+                    | "overworld_source_cactus_v39"
+                    | "overworld_source_dry_vegetation_v40"
+                    | "overworld_source_savanna_trees_v41"
             ) {
                 let mut terrain = open_source(seed)
                     .and_then(|t| t.enable_iron(g != "overworld_source_pre_extensions_v1"))
@@ -5236,7 +6762,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5270,7 +6805,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5303,7 +6847,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5335,7 +6888,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5366,7 +6928,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5396,7 +6967,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5425,7 +7005,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5453,7 +7042,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5480,7 +7078,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5506,7 +7113,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5531,7 +7147,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5555,7 +7180,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5578,7 +7212,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ))
                     })
                     .and_then(|t| {
@@ -5600,7 +7243,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_lichen()
                         } else {
@@ -5625,7 +7277,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_large()
                         } else {
@@ -5649,7 +7310,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_cluster()
                         } else {
@@ -5672,7 +7342,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_pointed()
                         } else {
@@ -5694,7 +7373,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_freeze()
                         } else {
@@ -5715,7 +7403,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_grass()
                         } else {
@@ -5735,7 +7432,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_tall_grass()
                         } else {
@@ -5754,7 +7460,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_fern_gen()
                         } else {
@@ -5772,7 +7487,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_plains_trees()
                         } else {
@@ -5789,7 +7513,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_birch_trees()
                         } else {
@@ -5805,7 +7538,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_spruce_trees()
                         } else {
@@ -5820,7 +7562,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_windswept_trees()
                         } else {
@@ -5834,7 +7585,16 @@ impl World {
                                 | "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_flower_forest_trees()
                         } else {
@@ -5847,7 +7607,16 @@ impl World {
                             "overworld_source_forest_flowers_v29"
                                 | "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_forest_flowers()
                         } else {
@@ -5859,7 +7628,16 @@ impl World {
                             g,
                             "overworld_source_noise_flowers_v30"
                                 | "overworld_source_moss_v31"
-                                | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_noise_flowers()
                         } else {
@@ -5869,7 +7647,17 @@ impl World {
                     .and_then(|t| {
                         if matches!(
                             g,
-                            "overworld_source_moss_v31" | "overworld_source_ceiling_moss_v32" | "overworld_source_spore_blossom_v33" | "overworld_source_standalone_vines_v34" | "overworld_source_classic_vines_v35" | "overworld_source_rooted_azalea_v36" | "overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"
+                            "overworld_source_moss_v31"
+                                | "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
                         ) {
                             t.enable_moss()
                         } else {
@@ -5877,19 +7665,147 @@ impl World {
                         }
                     })
                     .and_then(|t| {
-                        if matches!(g,"overworld_source_ceiling_moss_v32"|"overworld_source_spore_blossom_v33"|"overworld_source_standalone_vines_v34"|"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41") {
+                        if matches!(
+                            g,
+                            "overworld_source_ceiling_moss_v32"
+                                | "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
+                        ) {
                             t.enable_ceiling_moss()
                         } else {
                             Ok(t)
                         }
                     })
-                    .and_then(|t|if matches!(g,"overworld_source_spore_blossom_v33"|"overworld_source_standalone_vines_v34"|"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"){t.enable_spore_blossom()}else{Ok(t)})
-                    .and_then(|t|if matches!(g,"overworld_source_standalone_vines_v34"|"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"){t.enable_standalone_vines()}else{Ok(t)})
-                    .and_then(|t|if matches!(g,"overworld_source_classic_vines_v35"|"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"){t.enable_classic_vines()}else{Ok(t)})
-                    .and_then(|t|if matches!(g,"overworld_source_rooted_azalea_v36"|"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"){t.enable_rooted_azalea()}else{Ok(t)})
-                    .and_then(|t|if matches!(g,"overworld_source_lush_clay_v37"|"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"){t.enable_lush_clay()}else{Ok(t)})
-                    .and_then(|t|if matches!(g,"overworld_source_sugar_cane_v38"|"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"){t.enable_sugar_cane()}else{Ok(t)})
-                    .and_then(|t|if matches!(g,"overworld_source_cactus_v39"|"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"){t.enable_cactus()}else{Ok(t)}).and_then(|t|if matches!(g,"overworld_source_dry_vegetation_v40"|"overworld_source_savanna_trees_v41"){t.enable_dry_vegetation()}else{Ok(t)}).and_then(|t|if g=="overworld_source_savanna_trees_v41"{t.enable_savanna()}else{Ok(t)})
+                    .and_then(|t| {
+                        if matches!(
+                            g,
+                            "overworld_source_spore_blossom_v33"
+                                | "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
+                        ) {
+                            t.enable_spore_blossom()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if matches!(
+                            g,
+                            "overworld_source_standalone_vines_v34"
+                                | "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
+                        ) {
+                            t.enable_standalone_vines()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if matches!(
+                            g,
+                            "overworld_source_classic_vines_v35"
+                                | "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
+                        ) {
+                            t.enable_classic_vines()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if matches!(
+                            g,
+                            "overworld_source_rooted_azalea_v36"
+                                | "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
+                        ) {
+                            t.enable_rooted_azalea()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if matches!(
+                            g,
+                            "overworld_source_lush_clay_v37"
+                                | "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
+                        ) {
+                            t.enable_lush_clay()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if matches!(
+                            g,
+                            "overworld_source_sugar_cane_v38"
+                                | "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
+                        ) {
+                            t.enable_sugar_cane()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if matches!(
+                            g,
+                            "overworld_source_cactus_v39"
+                                | "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
+                        ) {
+                            t.enable_cactus()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if matches!(
+                            g,
+                            "overworld_source_dry_vegetation_v40"
+                                | "overworld_source_savanna_trees_v41"
+                        ) {
+                            t.enable_dry_vegetation()
+                        } else {
+                            Ok(t)
+                        }
+                    })
+                    .and_then(|t| {
+                        if g == "overworld_source_savanna_trees_v41" {
+                            t.enable_savanna()
+                        } else {
+                            Ok(t)
+                        }
+                    })
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 terrain
                     .decode_decoration(&mut it)
@@ -5924,12 +7840,15 @@ impl World {
         if selected >= HOTBAR.len()
             || vals[0].abs() > 30_000_000.0
             || vals[2].abs() > 30_000_000.0
-            || (!with_void_state&&(vals[1] < w.min_y() as f64 - 5.0 || vals[1] > w.max_y() as f64 + 64.0))
+            || (!with_void_state
+                && (vals[1] < w.min_y() as f64 - 5.0 || vals[1] > w.max_y() as f64 + 64.0))
             || vals[4].abs() > 90.0
         {
             return Err(invalid());
         }
-        if with_void_state{vals[1]=crate::void_source::source_loaded_y(vals[1]);}
+        if with_void_state {
+            vals[1] = crate::void_source::source_loaded_y(vals[1]);
+        }
         let (mut motion_velocity, mut grounded, mut jump_delay) = (None, false, 0u8);
         let mut pose = PlayerPose::Standing;
         let mut swimming = false;
@@ -6568,15 +8487,98 @@ impl World {
                 }
             }
         }
-        if w.water_tick>i64::MAX as u64||w.water_queue.pending.keys().chain(w.lava_queue.pending.keys()).any(|(due,_)|*due>i64::MAX as u64){return Err(invalid());}
+        if w.water_tick > i64::MAX as u64
+            || w.water_queue
+                .pending
+                .keys()
+                .chain(w.lava_queue.pending.keys())
+                .any(|(due, _)| *due > i64::MAX as u64)
+        {
+            return Err(invalid());
+        }
         if with_mixed_fluid {
-            use crate::{fluid::FluidKind,fluid_scheduler::{MixedFluidTicks,ChunkTicks,Saved,Priority,chunk_key}};
-            let row=it.next().ok_or_else(invalid)?.split_whitespace().collect::<Vec<_>>();if row.len()!=2||row[0]!="mixed_fluid"{return Err(invalid())}let count=row[1].parse::<usize>().map_err(|_|invalid())?;if count==0||count!=w.pending_water_ticks(){return Err(invalid())}
-            let mut refs=BTreeMap::new();for(kind,q)in [(0,&w.water_queue),(1,&w.lava_queue)]{for(&(due,local),&p)in &q.pending{refs.insert((kind,local),(due,p));}}
-            let mut by_chunk=BTreeMap::<u64,Vec<Saved>>::new();let now=w.water_tick as i64;let mut previous_key=None;
-            for _ in 0..count{let row=it.next().ok_or_else(invalid)?.split_whitespace().collect::<Vec<_>>();if row.len()!=4||row[0]!="mixed_fluid_pending"{return Err(invalid())}let(k,kind)=match row[1]{"water"=>(0,FluidKind::Water),"lava"=>(1,FluidKind::Lava),_=>return Err(invalid())};let local=row[2].parse::<u64>().map_err(|_|invalid())?;let priority=Priority::parse(row[3]).ok_or_else(invalid)?;let (due,pos)=refs.remove(&(k,local)).ok_or_else(invalid)?;let key=chunk_key(pos);if previous_key.is_some_and(|prev|prev>key){return Err(invalid())}previous_key=Some(key);let delay=i32::try_from(due as i64-now).map_err(|_|invalid())?;by_chunk.entry(key).or_default().push(Saved{kind,pos,delay,priority});}
-            if !refs.is_empty(){return Err(invalid())}for rows in by_chunk.values(){ChunkTicks::unpack(rows,now).map_err(|_|invalid())?;}w.parked_fluid=by_chunk;w.mixed_fluid=MixedFluidTicks::default();w.mixed_fluid_sequence=0;w.mixed_fluid_revisions=w.fluid_revisions();
-        }else{let(core,next)=w.legacy_fluid_core().map_err(|_|invalid())?;let now=w.water_tick as i64;for key in core.keys(){let ticks=core.drain_order(key).unwrap();if ticks.iter().any(|t|i32::try_from(t.due-now).is_err()){return Err(invalid())}let rows=core.pack(key,now).unwrap();if !rows.is_empty(){w.parked_fluid.insert(key,rows);}}w.mixed_fluid=Default::default();w.mixed_fluid_sequence=next;w.mixed_fluid_revisions=w.fluid_revisions();}
+            use crate::{
+                fluid::FluidKind,
+                fluid_scheduler::{ChunkTicks, MixedFluidTicks, Priority, Saved, chunk_key},
+            };
+            let row = it
+                .next()
+                .ok_or_else(invalid)?
+                .split_whitespace()
+                .collect::<Vec<_>>();
+            if row.len() != 2 || row[0] != "mixed_fluid" {
+                return Err(invalid());
+            }
+            let count = row[1].parse::<usize>().map_err(|_| invalid())?;
+            if count == 0 || count != w.pending_water_ticks() {
+                return Err(invalid());
+            }
+            let mut refs = BTreeMap::new();
+            for (kind, q) in [(0, &w.water_queue), (1, &w.lava_queue)] {
+                for (&(due, local), &p) in &q.pending {
+                    refs.insert((kind, local), (due, p));
+                }
+            }
+            let mut by_chunk = BTreeMap::<u64, Vec<Saved>>::new();
+            let now = w.water_tick as i64;
+            let mut previous_key = None;
+            for _ in 0..count {
+                let row = it
+                    .next()
+                    .ok_or_else(invalid)?
+                    .split_whitespace()
+                    .collect::<Vec<_>>();
+                if row.len() != 4 || row[0] != "mixed_fluid_pending" {
+                    return Err(invalid());
+                }
+                let (k, kind) = match row[1] {
+                    "water" => (0, FluidKind::Water),
+                    "lava" => (1, FluidKind::Lava),
+                    _ => return Err(invalid()),
+                };
+                let local = row[2].parse::<u64>().map_err(|_| invalid())?;
+                let priority = Priority::parse(row[3]).ok_or_else(invalid)?;
+                let (due, pos) = refs.remove(&(k, local)).ok_or_else(invalid)?;
+                let key = chunk_key(pos);
+                if previous_key.is_some_and(|prev| prev > key) {
+                    return Err(invalid());
+                }
+                previous_key = Some(key);
+                let delay = i32::try_from(due as i64 - now).map_err(|_| invalid())?;
+                by_chunk.entry(key).or_default().push(Saved {
+                    kind,
+                    pos,
+                    delay,
+                    priority,
+                });
+            }
+            if !refs.is_empty() {
+                return Err(invalid());
+            }
+            for rows in by_chunk.values() {
+                ChunkTicks::unpack(rows, now).map_err(|_| invalid())?;
+            }
+            w.parked_fluid = by_chunk;
+            w.mixed_fluid = MixedFluidTicks::default();
+            w.mixed_fluid_sequence = 0;
+            w.mixed_fluid_revisions = w.fluid_revisions();
+        } else {
+            let (core, next) = w.legacy_fluid_core().map_err(|_| invalid())?;
+            let now = w.water_tick as i64;
+            for key in core.keys() {
+                let ticks = core.drain_order(key).unwrap();
+                if ticks.iter().any(|t| i32::try_from(t.due - now).is_err()) {
+                    return Err(invalid());
+                }
+                let rows = core.pack(key, now).unwrap();
+                if !rows.is_empty() {
+                    w.parked_fluid.insert(key, rows);
+                }
+            }
+            w.mixed_fluid = Default::default();
+            w.mixed_fluid_sequence = next;
+            w.mixed_fluid_revisions = w.fluid_revisions();
+        }
         if with_drops {
             let row = it
                 .next()
@@ -6600,7 +8602,9 @@ impl World {
             // Original NBT does not persist transient runtime Entity ID or tickCount.
             // New native v86/v87 uses a fresh phase on load; older native saves
             // retain their legacy read policy, with no item/position/wear loss.
-            if with_source_drop_runtime{crate::drops::reset_reopened_runtime(&mut w.drops);}
+            if with_source_drop_runtime {
+                crate::drops::reset_reopened_runtime(&mut w.drops);
+            }
         }
         if with_projectiles {
             let row = it
@@ -6633,7 +8637,10 @@ impl World {
             }
             let n = row[1].parse::<usize>().map_err(|_| invalid())?;
             // Bound by every implemented distinct source random sequence, not a stale early-catalog count.
-            let allowed=playable_block_ids().filter(|&id|crate::mining::random_key(id).is_some()).chain([COPPER_ORE]).collect::<std::collections::BTreeSet<_>>();
+            let allowed = playable_block_ids()
+                .filter(|&id| crate::mining::random_key(id).is_some())
+                .chain([COPPER_ORE])
+                .collect::<std::collections::BTreeSet<_>>();
             if (n == 0 && !with_farm) || n > allowed.len() {
                 return Err(invalid());
             }
@@ -7014,8 +9021,19 @@ impl World {
         }
         // A save can be written before the first simulation frame. Its empty initial queues
         // must not suppress source fluid scheduling after reopening.
-        if explicit_empty_initial_fluid&&(!w.water_running||w.water_tick!=0||w.water_queue.sequence!=0||w.lava_queue.sequence!=0||!w.water_queue.pending.is_empty()||!w.lava_queue.pending.is_empty()||!w.edits.values().any(|&b|contained_fluid(b).is_some())){return Err(invalid());}
-        if !explicit_empty_initial_fluid && w.water_running
+        if explicit_empty_initial_fluid
+            && (!w.water_running
+                || w.water_tick != 0
+                || w.water_queue.sequence != 0
+                || w.lava_queue.sequence != 0
+                || !w.water_queue.pending.is_empty()
+                || !w.lava_queue.pending.is_empty()
+                || !w.edits.values().any(|&b| contained_fluid(b).is_some()))
+        {
+            return Err(invalid());
+        }
+        if !explicit_empty_initial_fluid
+            && w.water_running
             && w.water_tick == 0
             && w.water_queue.sequence == 0
             && w.lava_queue.sequence == 0
@@ -7023,13 +9041,18 @@ impl World {
             w.water_running = false;
             w.begin_water_clock();
         }
-        w.death_rule=death_rule;
+        w.death_rule = death_rule;
         Ok((
             w,
             Player {
-                death_view, death_camera_previous_position: None,
+                death_view,
+                death_camera_previous_position: None,
                 death_cause,
-                fire_ticks:player_fire,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::load_hurt_only(void_hurt),
+                fire_ticks: player_fire,
+                extinguish_sound_cooldown: 0,
+                water_effect_random: None,
+                water_entry: Default::default(),
+                void_damage: crate::void_source::IsolatedVoidCooldown::load_hurt_only(void_hurt),
                 motion_position: Some([vals[0], vals[1], vals[2]]),
                 motion_velocity,
                 jump_delay,
@@ -7041,7 +9064,7 @@ impl World {
                 food_timer,
                 air,
                 // Original fresh loaded entity fluid tracker is empty until its next update.
-                eye_water:if with_player_fire{false}else{eye_water},
+                eye_water: if with_player_fire { false } else { eye_water },
                 pose,
                 swimming,
                 snow,
@@ -7129,9 +9152,14 @@ mod tests {
             (-1, 1, 0)
         );
         let p = Player {
-            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_view: crate::death_camera::DeathView::default(),
+            death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks: 0,
+            extinguish_sound_cooldown: 0,
+            water_effect_random: None,
+            water_entry: Default::default(),
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7197,9 +9225,14 @@ mod tests {
             },
         );
         let mut p = Player {
-            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_view: crate::death_camera::DeathView::default(),
+            death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks: 0,
+            extinguish_sound_cooldown: 0,
+            water_effect_random: None,
+            water_entry: Default::default(),
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7278,9 +9311,14 @@ mod tests {
             },
         );
         let mut p = Player {
-            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_view: crate::death_camera::DeathView::default(),
+            death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks: 0,
+            extinguish_sound_cooldown: 0,
+            water_effect_random: None,
+            water_entry: Default::default(),
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7384,9 +9422,14 @@ mod tests {
             w.set((x, 46, 0), STONE);
         }
         let mut p = Player {
-            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_view: crate::death_camera::DeathView::default(),
+            death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks: 0,
+            extinguish_sound_cooldown: 0,
+            water_effect_random: None,
+            water_entry: Default::default(),
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -7478,9 +9521,14 @@ mod tests {
                 let anchor = (p.0 + dx, p.1, p.2 + dz);
                 w.set(anchor, STONE);
                 let actor = Player {
-                    death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+                    death_view: crate::death_camera::DeathView::default(),
+                    death_camera_previous_position: None,
                     death_cause: crate::death_rule::Cause::Unknown,
-                    fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+                    fire_ticks: 0,
+                    extinguish_sound_cooldown: 0,
+                    water_effect_random: None,
+                    water_entry: Default::default(),
+                    void_damage: crate::void_source::IsolatedVoidCooldown::default(),
                     motion_position: None,
                     motion_velocity: None,
                     jump_delay: 0,
@@ -7689,9 +9737,14 @@ mod tests {
         w.set((2, 1, 0), STONE);
         w.set((2, 2, 0), STONE);
         let mut p = Player {
-            death_view: crate::death_camera::DeathView::default(), death_camera_previous_position: None,
+            death_view: crate::death_camera::DeathView::default(),
+            death_camera_previous_position: None,
             death_cause: crate::death_rule::Cause::Unknown,
-            fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage: crate::void_source::IsolatedVoidCooldown::default(),
+            fire_ticks: 0,
+            extinguish_sound_cooldown: 0,
+            water_effect_random: None,
+            water_entry: Default::default(),
+            void_damage: crate::void_source::IsolatedVoidCooldown::default(),
             motion_position: None,
             motion_velocity: None,
             jump_delay: 0,
@@ -8136,7 +10189,39 @@ fn older_source_world_border_and_fluid_if_supplied() {
         } else {
             open(2641).unwrap().enable_v9().unwrap()
         };
-        let marker = old.generator_marker(); let legacy_dir=std::path::PathBuf::from(std::env::var("XYO_MIXED_LEGACY_WORLD_DIR").expect("Original historical v73 isolated QA fixtures required"));let legacy_file=legacy_dir.join(format!("original-v73-source-v{profile}-isolated.xyo"));let expected_sha=if profile==8{"9C269687269B884A2DC94A122C49197A98C42D6D2C4A5FD6A2B38AFF11FA84FD"}else{"3B6550BDABF769510C0B976F558FD3F5ADC7F0A4D179FC27380529E5FE2E9BC5"};use sha2::{Sha256,Digest};let legacy_bytes=std::fs::read(&legacy_file).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&legacy_bytes)),expected_sha);assert!(legacy_bytes.starts_with(b"XYO_VOXEL_WORLD 73\n"));let (mut legacy,legacy_actor)=World::restore_with_source(&legacy_file,|seed|open(seed)).unwrap();assert_eq!(legacy.source_generator_marker(),Some(marker));assert_eq!(legacy_actor.physical_position(),[13.5,151.,8.5]);assert_eq!(legacy.clock.total,24005);assert_eq!(legacy.water_tick,2);assert_eq!(legacy.water_queue.pending.iter().map(|(&k,&p)|(k,p)).collect::<Vec<_>>(),vec![((5,0),(12,150,8))]);assert!(legacy.lava_queue.pending.is_empty());assert!(!legacy.chunks.contains_key(&(1,0)));assert_eq!(legacy.get(14,151,8),PLANK);
+        let marker = old.generator_marker();
+        let legacy_dir = std::path::PathBuf::from(
+            std::env::var("XYO_MIXED_LEGACY_WORLD_DIR")
+                .expect("Original historical v73 isolated QA fixtures required"),
+        );
+        let legacy_file = legacy_dir.join(format!("original-v73-source-v{profile}-isolated.xyo"));
+        let expected_sha = if profile == 8 {
+            "9C269687269B884A2DC94A122C49197A98C42D6D2C4A5FD6A2B38AFF11FA84FD"
+        } else {
+            "3B6550BDABF769510C0B976F558FD3F5ADC7F0A4D179FC27380529E5FE2E9BC5"
+        };
+        use sha2::{Digest, Sha256};
+        let legacy_bytes = std::fs::read(&legacy_file).unwrap();
+        assert_eq!(format!("{:X}", Sha256::digest(&legacy_bytes)), expected_sha);
+        assert!(legacy_bytes.starts_with(b"XYO_VOXEL_WORLD 73\n"));
+        let (mut legacy, legacy_actor) =
+            World::restore_with_source(&legacy_file, |seed| open(seed)).unwrap();
+        assert_eq!(legacy.source_generator_marker(), Some(marker));
+        assert_eq!(legacy_actor.physical_position(), [13.5, 151., 8.5]);
+        assert_eq!(legacy.clock.total, 24005);
+        assert_eq!(legacy.water_tick, 2);
+        assert_eq!(
+            legacy
+                .water_queue
+                .pending
+                .iter()
+                .map(|(&k, &p)| (k, p))
+                .collect::<Vec<_>>(),
+            vec![((5, 0), (12, 150, 8))]
+        );
+        assert!(legacy.lava_queue.pending.is_empty());
+        assert!(!legacy.chunks.contains_key(&(1, 0)));
+        assert_eq!(legacy.get(14, 151, 8), PLANK);
         let mut original = World::new_source(old);
         original.stream(8., 8., 0);
         // One block inside the chunk boundary: keep the adjacent playable chunk unloaded.
@@ -8188,7 +10273,11 @@ fn older_source_world_border_and_fluid_if_supplied() {
         assert!(
             std::fs::read_to_string(&f)
                 .unwrap()
-                .starts_with(if resumed.flat.is_some(){"XYO_VOXEL_WORLD 95\n"}else{"XYO_VOXEL_WORLD 94\n"})
+                .starts_with(if resumed.flat.is_some() {
+                    "XYO_VOXEL_WORLD 95\n"
+                } else {
+                    "XYO_VOXEL_WORLD 94\n"
+                })
         );
         assert!(
             std::fs::read_to_string(&f)
@@ -8197,7 +10286,11 @@ fn older_source_world_border_and_fluid_if_supplied() {
         );
         let (restored, _) = World::restore_with_source(&f, |seed| open(seed)).unwrap();
         assert_eq!(restored.clock, resumed.clock);
-        assert_eq!(restored.edits, resumed.edits);assert_eq!(restored.clock,legacy.clock);assert_eq!(restored.edits,legacy.edits);assert_eq!(restored.water_queue.pending,legacy.water_queue.pending);assert_eq!(restored.lava_queue.pending,legacy.lava_queue.pending);
+        assert_eq!(restored.edits, resumed.edits);
+        assert_eq!(restored.clock, legacy.clock);
+        assert_eq!(restored.edits, legacy.edits);
+        assert_eq!(restored.water_queue.pending, legacy.water_queue.pending);
+        assert_eq!(restored.lava_queue.pending, legacy.lava_queue.pending);
         resumed = restored;
         assert_eq!(
             resumed.pending_water_ticks(),
@@ -8206,20 +10299,29 @@ fn older_source_world_border_and_fluid_if_supplied() {
         // Both paths stream the exact same neighboring chunks, comparing an uninterrupted old
         // generator to a reopened save after the new build has become the default.
         original.stream(8., 8., 0);
-        resumed.stream(8., 8., 0);legacy.stream(8.,8.,0);
+        resumed.stream(8., 8., 0);
+        legacy.stream(8., 8., 0);
         original.stream(16.5, 8.5, 1);
-        resumed.stream(16.5, 8.5, 1);legacy.stream(16.5,8.5,1);assert!(legacy.source_error().is_none());
+        resumed.stream(16.5, 8.5, 1);
+        legacy.stream(16.5, 8.5, 1);
+        assert!(legacy.source_error().is_none());
         assert!(original.source_error().is_none());
         assert!(resumed.source_error().is_none());
-        assert_eq!(snapshot(&original, (1, 0)), snapshot(&resumed, (1, 0)));assert_eq!(snapshot(&original,(1,0)),snapshot(&legacy,(1,0)));
-        assert_eq!(resumed.get(14, 151, 8), PLANK);assert_eq!(legacy.get(14,151,8),PLANK);
+        assert_eq!(snapshot(&original, (1, 0)), snapshot(&resumed, (1, 0)));
+        assert_eq!(snapshot(&original, (1, 0)), snapshot(&legacy, (1, 0)));
+        assert_eq!(resumed.get(14, 151, 8), PLANK);
+        assert_eq!(legacy.get(14, 151, 8), PLANK);
         for _ in 0..30 {
-            let events=original.advance_water_tick();assert_eq!(events,resumed.advance_water_tick());assert_eq!(events,legacy.advance_water_tick());
+            let events = original.advance_water_tick();
+            assert_eq!(events, resumed.advance_water_tick());
+            assert_eq!(events, legacy.advance_water_tick());
             assert_eq!(
                 original.pending_water_ticks(),
                 resumed.pending_water_ticks()
             );
-            assert_eq!(original.edits, resumed.edits);assert_eq!(original.edits,legacy.edits);assert_eq!(original.pending_water_ticks(),legacy.pending_water_ticks());
+            assert_eq!(original.edits, resumed.edits);
+            assert_eq!(original.edits, legacy.edits);
+            assert_eq!(original.pending_water_ticks(), legacy.pending_water_ticks());
         }
         assert_eq!(snapshot(&original, (1, 0)), snapshot(&resumed, (1, 0)));
         let mut fresh = World::new_source(open(2641).unwrap().enable_v11().unwrap());
@@ -10945,8 +13047,10 @@ fn source_acacia_native_leaf_lifecycle_when_supplied() {
     ));
     assert!(w.set(log, acacia::LOG_Y));
     let p = w.spawn();
-    let path =
-        std::env::temp_dir().join(format!("source-acacia-leaf-seam-{}.xyo", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "source-acacia-leaf-seam-{}.xyo",
+        std::process::id()
+    ));
     w.save(&path, &p).unwrap();
     let (mut w, mut p) = World::restore(&path).unwrap();
     w.load_chunk((0, 0));
@@ -10973,8 +13077,18 @@ fn source_acacia_native_leaf_lifecycle_when_supplied() {
     }
     // Original Acacia's source D/R table preserves the wet bit when distance
     // rises after support removal, and only random decay restores source water.
-    assert_eq!(acacia::profile(w.get(wet.0,wet.1,wet.2)),Some(leaf::Leaf{distance:7,persistent:false,wet:true}));
-    assert_eq!(contained_fluid(w.get(wet.0,wet.1,wet.2)),Some((crate::fluid::FluidKind::Water,0)));
+    assert_eq!(
+        acacia::profile(w.get(wet.0, wet.1, wet.2)),
+        Some(leaf::Leaf {
+            distance: 7,
+            persistent: false,
+            wet: true
+        })
+    );
+    assert_eq!(
+        contained_fluid(w.get(wet.0, wet.1, wet.2)),
+        Some((crate::fluid::FluidKind::Water, 0))
+    );
     assert!(w.decay_leaf_at(dry));
     assert!(w.decay_leaf_at(wet));
     assert_eq!(w.get(dry.0, dry.1, dry.2), AIR);
@@ -10983,7 +13097,10 @@ fn source_acacia_native_leaf_lifecycle_when_supplied() {
     assert!(!w.random_loot.contains_key(&LEAVES));
     w.save(&path, &p).unwrap();
     let (mut w, mut p) = World::restore(&path).unwrap();
-    assert_eq!(w.random_loot.get(&acacia::LEAF_END).unwrap().words(), before);
+    assert_eq!(
+        w.random_loot.get(&acacia::LEAF_END).unwrap().words(),
+        before
+    );
     w.load_chunk((0, 0));
     let pick = (8, 111, 8);
     w.set((8, 110, 8), STONE);
@@ -11033,10 +13150,158 @@ fn source_acacia_native_leaf_lifecycle_when_supplied() {
             .sum::<usize>(),
         1
     );
-    assert_eq!(w.random_loot.get(&acacia::LEAF_END).unwrap().words(), before);
+    assert_eq!(
+        w.random_loot.get(&acacia::LEAF_END).unwrap().words(),
+        before
+    );
     std::fs::remove_file(path).unwrap();
     println!(
         "acacia_native_cross_chunk_leaf_queue=true dry_decay_air=true wet_decay_water=true species_separate_loot_rng=true save_reopen_exact=true right_click_persistent=true shears_yield_acacia=true shears_damage=1 no_loot_rng_consumption=true"
+    );
+}
+#[test]
+fn source_jungle_native_leaf_lifecycle_when_supplied() {
+    let Ok(_) = std::env::var("XYO_JUNGLE_LEAF_REFERENCE") else {
+        return;
+    };
+    use crate::{jungle_tree as jungle, oak_leaves as leaf};
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut r = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+    let loot = crate::mining::Loot::load(&mut r);
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    let dry = (15, 111, 8);
+    let wet = (16, 111, 8);
+    let log = (14, 111, 8);
+    assert!(w.set(dry, jungle::LEAF_END));
+    assert!(w.set(
+        wet,
+        jungle::leaf_id(leaf::Leaf {
+            distance: 7,
+            persistent: false,
+            wet: true
+        })
+    ));
+    assert!(w.set(log, jungle::LOG_Y));
+    let p = w.spawn();
+    let path = std::env::temp_dir().join(format!(
+        "source-jungle-leaf-seam-{}.xyo",
+        std::process::id()
+    ));
+    w.save(&path, &p).unwrap();
+    let (mut w, mut p) = World::restore(&path).unwrap();
+    w.load_chunk((0, 0));
+    w.load_chunk((1, 0));
+    w.advance_leaf_tick();
+    assert_eq!(
+        jungle::profile(w.get(dry.0, dry.1, dry.2))
+            .unwrap()
+            .distance,
+        1
+    );
+    w.advance_leaf_tick();
+    assert_eq!(
+        jungle::profile(w.get(wet.0, wet.1, wet.2)).unwrap(),
+        leaf::Leaf {
+            distance: 2,
+            persistent: false,
+            wet: true
+        }
+    );
+    assert!(w.set(log, AIR));
+    for _ in 0..20 {
+        w.advance_leaf_tick()
+    }
+    // Original Jungle's source D/R table preserves the wet bit when distance
+    // rises after support removal, and only random decay restores source water.
+    assert_eq!(
+        jungle::profile(w.get(wet.0, wet.1, wet.2)),
+        Some(leaf::Leaf {
+            distance: 7,
+            persistent: false,
+            wet: true
+        })
+    );
+    assert_eq!(
+        contained_fluid(w.get(wet.0, wet.1, wet.2)),
+        Some((crate::fluid::FluidKind::Water, 0))
+    );
+    assert!(w.decay_leaf_at(dry));
+    assert!(w.decay_leaf_at(wet));
+    assert_eq!(w.get(dry.0, dry.1, dry.2), AIR);
+    assert_eq!(w.get(wet.0, wet.1, wet.2), WATER_START);
+    let before = w.random_loot.get(&jungle::LEAF_END).unwrap().words();
+    assert!(!w.random_loot.contains_key(&LEAVES));
+    w.save(&path, &p).unwrap();
+    let (mut w, mut p) = World::restore(&path).unwrap();
+    assert_eq!(
+        w.random_loot.get(&jungle::LEAF_END).unwrap().words(),
+        before
+    );
+    w.load_chunk((0, 0));
+    let pick = (8, 111, 8);
+    w.set((8, 110, 8), STONE);
+    w.set((9, 111, 8), jungle::LOG_Y);
+    p.selected = 0;
+    p.hotbar[0] = jungle::LEAF_END;
+    p.hotbar_counts[0] = 2;
+    p.x = 8.5;
+    p.y = 113.;
+    p.z = 8.5;
+    p.yaw = 0.;
+    p.pitch = -89.;
+    assert!(
+        w.interact_item(&mut p, true),
+        "Actual jungle leaf right click"
+    );
+    assert_eq!(p.hotbar_counts[0], 1);
+    assert_eq!(
+        jungle::profile(w.get(8, 111, 8)).unwrap(),
+        leaf::Leaf {
+            distance: 1,
+            persistent: true,
+            wet: false
+        }
+    );
+    w.set((9, 111, 8), AIR);
+    w.advance_leaf_tick();
+    assert!(!w.decay_leaf_at(pick));
+    w.drops.clear();
+    p.x = 8.5;
+    p.y = 111.5 - 1.62;
+    p.z = 12.;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    p.grounded = true;
+    p.set_inventory_stack(27, ItemStack::new(crate::lichen::SHEARS, 1));
+    let mut mining = crate::mining::Controller::default();
+    assert!(mining.tick(&mut w, &mut p, true, &loot));
+    assert_eq!(p.inventory_stack(27).damage, 1);
+    assert_eq!(
+        w.drops
+            .iter()
+            .map(|d| {
+                assert_eq!(d.stack.id, jungle::LEAF_END);
+                d.stack.count as usize
+            })
+            .sum::<usize>(),
+        1
+    );
+    assert_eq!(
+        w.random_loot.get(&jungle::LEAF_END).unwrap().words(),
+        before
+    );
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "jungle_native_cross_chunk_leaf_queue=true dry_decay_air=true wet_decay_water=true species_separate_loot_rng=true save_reopen_exact=true right_click_persistent=true shears_yield_jungle=true shears_damage=1 no_loot_rng_consumption=true"
     );
 }
 #[test]
@@ -12890,787 +15155,5581 @@ fn source_ceiling_moss_v32_migration_when_supplied() {
 }
 
 #[test]
-fn source_client_render_region_no_generation_when_supplied(){
- use sha2::{Digest,Sha256};use std::path::PathBuf;
- let Ok(dir)=std::env::var("XYO_MOSS_WORLDGEN_REFERENCE")else{return};let table=PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");let jar=PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
- let hash=|w:&World|format!("{:x}",Sha256::digest(w.source.as_ref().unwrap().borrow().encode_decoration().as_bytes()));
- let profiles=crate::lightblocks::installed_profiles().unwrap();
- let mut count=0;
- for (label,xyz,target) in [("pale",[-5748.8047f32,125.5,-6008.969],[-5752.5,-6010.5]),("lush",[7098.8433,-3.5,3401.1567],[7104.5,3395.5])] {
-  let mut prior=None;
-  for reverse in [false,true]{
-   let mut w=World::new_source(crate::worldgen::SourceTerrain::open(&jar,None,&table,2641).unwrap().enable_v31().unwrap());let mut p=w.spawn();p.x=xyz[0];p.y=xyz[1]-1.62;p.z=xyz[2];w.stream(target[0],target[1],2);w.stream(p.x,p.z,3);assert!(w.source_error().is_none());
-   let before=hash(&w);assert_eq!(before,if label=="pale"{"78698650285e2c5044a20a7b8aecf17867127208bd98c1cfdc802d667143b7a3"}else{"9783b5bec374643d2322c93572dbbad66ff081f0ea1aa25e8620a4572d48f889"},"pre-render original source generation unchanged");if let Some(prev)=prior.as_ref(){assert_eq!(&before,prev,"same explicit stream order {label}")};prior=Some(before.clone());
-   let mut keys=w.chunks.keys().copied().collect::<Vec<_>>();keys.sort_unstable();if reverse{keys.reverse()}
-   let cells=crate::render::Renderer::client_fluid_cells_in_order(&w,&p,&keys);assert!(!cells.is_empty());assert_eq!(hash(&w),before,"fluid read generated source terrain {label}/{reverse}");
-   let faces=crate::render::Renderer::client_fluid_face_probe(&cells,&w);assert!(faces>0);assert_eq!(hash(&w),before,"fluid mesh generated source terrain {label}/{reverse}");
-   let center=World::key(p.x.floor()as i32,p.z.floor()as i32);
-   let lighting=crate::lightblocks::ProofLighting::build(&w,&profiles,[[255;3];256],Some(&profiles),center).unwrap();assert!(lighting.levels((xyz[0].floor()as i32,xyz[1].floor()as i32,xyz[2].floor()as i32)).0<=15);assert_eq!(hash(&w),before,"client lighting/AO generated source terrain {label}/{reverse}");
-   println!("source_client_loaded_region_{label}_{reverse}_no_generation=true before_after_sha256={before} fluid_cells={} fluid_faces={faces}",cells.len());
-   if !reverse{
-    let border=((center.0+4)*16-1,310,center.1*16+8);let outer=(border.0+1,border.1,border.2);let adjacent=World::key(outer.0,outer.2);
-    assert!(w.chunks.contains_key(&World::key(border.0,border.2)));assert!(!w.chunks.contains_key(&adjacent));assert_eq!(w.client_render_get(outer.0,outer.1,outer.2),AIR);assert_eq!(hash(&w),before);
-    // Isolated synthetic border fixture, not the natural screenshot world.
-    for x in border.0-1..=border.0{for y in 309..=311 { for z in border.2-1..=border.2+1{let pos=(x,y,z);w.edits.insert(pos,AIR);let k=World::key(pos.0,pos.2);w.chunks.get_mut(&k).unwrap().set(pos.0.rem_euclid(16),pos.1,pos.2.rem_euclid(16),AIR);}}}
-    w.edits.insert(border,WATER_START);w.chunks.get_mut(&World::key(border.0,border.2)).unwrap().set(border.0.rem_euclid(16),border.1,border.2.rem_euclid(16),WATER_START);
-    let fence=(border.0,border.1+1,border.2);w.chunks.get_mut(&World::key(fence.0,fence.2)).unwrap().set(fence.0.rem_euclid(16),fence.1,fence.2.rem_euclid(16),FENCE);
-    let controlled=hash(&w);let cells=crate::render::Renderer::world_fluid_cells(&w,&p);assert!(cells.contains_key(&border));let faces1=crate::render::Renderer::client_fluid_border_face_probe(&cells,&w,border);assert_eq!(faces1,[1,1,1,1],"Both authored boundary sides and reverse faces before arrival");assert_eq!(hash(&w),controlled);
-    let state=crate::palette::client_effective_state(&w,fence,FENCE);assert_eq!(state.properties.get("east").map(String::as_str),Some("false"));assert_eq!(hash(&w),controlled);
-    let epoch=w.region_revision;w.load_chunk(adjacent);assert!(w.region_revision>epoch);assert!(w.chunks.contains_key(&adjacent));assert_eq!(w.client_render_get(outer.0,outer.1,outer.2),w.get(outer.0,outer.1,outer.2));
-    // Source chunk arrived, present known opaque boundary neighbor in the disposable fixture.
-    w.chunks.get_mut(&adjacent).unwrap().set(outer.0.rem_euclid(16),outer.1,outer.2.rem_euclid(16),STONE);let q2=(outer.0,outer.1+1,outer.2);w.chunks.get_mut(&adjacent).unwrap().set(q2.0.rem_euclid(16),q2.1,q2.2.rem_euclid(16),STONE);
-    let after_load=hash(&w);let state=crate::palette::client_effective_state(&w,fence,FENCE);assert_eq!(state.properties.get("east").map(String::as_str),Some("true"));let cells=crate::render::Renderer::world_fluid_cells(&w,&p);let faces2=crate::render::Renderer::client_fluid_border_face_probe(&cells,&w,border);assert_eq!(faces2,[0,0,1,1],"East authored forward/back pair must vanish and opposite West pair remain: {faces1:?}->{faces2:?}");assert_eq!(hash(&w),after_load);
-    println!("source_client_border_{label}_unloaded_empty_then_loaded_known=true region_epoch_invalidates=true east_west_forward_reverse_before={faces1:?} after={faces2:?} dynamic_fence_before_false_after_true=true renderer_no_generation=true");
-   }
-   count+=1;
-  }
- }
- assert_eq!(count,4);println!("source_client_read_regression_4_world_orders_exact=true");
+fn source_client_render_region_no_generation_when_supplied() {
+    use sha2::{Digest, Sha256};
+    use std::path::PathBuf;
+    let Ok(dir) = std::env::var("XYO_MOSS_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let table = PathBuf::from(dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let hash = |w: &World| {
+        format!(
+            "{:x}",
+            Sha256::digest(
+                w.source
+                    .as_ref()
+                    .unwrap()
+                    .borrow()
+                    .encode_decoration()
+                    .as_bytes()
+            )
+        )
+    };
+    let profiles = crate::lightblocks::installed_profiles().unwrap();
+    let mut count = 0;
+    for (label, xyz, target) in [
+        (
+            "pale",
+            [-5748.8047f32, 125.5, -6008.969],
+            [-5752.5, -6010.5],
+        ),
+        ("lush", [7098.8433, -3.5, 3401.1567], [7104.5, 3395.5]),
+    ] {
+        let mut prior = None;
+        for reverse in [false, true] {
+            let mut w = World::new_source(
+                crate::worldgen::SourceTerrain::open(&jar, None, &table, 2641)
+                    .unwrap()
+                    .enable_v31()
+                    .unwrap(),
+            );
+            let mut p = w.spawn();
+            p.x = xyz[0];
+            p.y = xyz[1] - 1.62;
+            p.z = xyz[2];
+            w.stream(target[0], target[1], 2);
+            w.stream(p.x, p.z, 3);
+            assert!(w.source_error().is_none());
+            let before = hash(&w);
+            assert_eq!(
+                before,
+                if label == "pale" {
+                    "78698650285e2c5044a20a7b8aecf17867127208bd98c1cfdc802d667143b7a3"
+                } else {
+                    "9783b5bec374643d2322c93572dbbad66ff081f0ea1aa25e8620a4572d48f889"
+                },
+                "pre-render original source generation unchanged"
+            );
+            if let Some(prev) = prior.as_ref() {
+                assert_eq!(&before, prev, "same explicit stream order {label}")
+            };
+            prior = Some(before.clone());
+            let mut keys = w.chunks.keys().copied().collect::<Vec<_>>();
+            keys.sort_unstable();
+            if reverse {
+                keys.reverse()
+            }
+            let cells = crate::render::Renderer::client_fluid_cells_in_order(&w, &p, &keys);
+            assert!(!cells.is_empty());
+            assert_eq!(
+                hash(&w),
+                before,
+                "fluid read generated source terrain {label}/{reverse}"
+            );
+            let faces = crate::render::Renderer::client_fluid_face_probe(&cells, &w);
+            assert!(faces > 0);
+            assert_eq!(
+                hash(&w),
+                before,
+                "fluid mesh generated source terrain {label}/{reverse}"
+            );
+            let center = World::key(p.x.floor() as i32, p.z.floor() as i32);
+            let lighting = crate::lightblocks::ProofLighting::build(
+                &w,
+                &profiles,
+                [[255; 3]; 256],
+                Some(&profiles),
+                center,
+            )
+            .unwrap();
+            assert!(
+                lighting
+                    .levels((
+                        xyz[0].floor() as i32,
+                        xyz[1].floor() as i32,
+                        xyz[2].floor() as i32
+                    ))
+                    .0
+                    <= 15
+            );
+            assert_eq!(
+                hash(&w),
+                before,
+                "client lighting/AO generated source terrain {label}/{reverse}"
+            );
+            println!(
+                "source_client_loaded_region_{label}_{reverse}_no_generation=true before_after_sha256={before} fluid_cells={} fluid_faces={faces}",
+                cells.len()
+            );
+            if !reverse {
+                let border = ((center.0 + 4) * 16 - 1, 310, center.1 * 16 + 8);
+                let outer = (border.0 + 1, border.1, border.2);
+                let adjacent = World::key(outer.0, outer.2);
+                assert!(w.chunks.contains_key(&World::key(border.0, border.2)));
+                assert!(!w.chunks.contains_key(&adjacent));
+                assert_eq!(w.client_render_get(outer.0, outer.1, outer.2), AIR);
+                assert_eq!(hash(&w), before);
+                // Isolated synthetic border fixture, not the natural screenshot world.
+                for x in border.0 - 1..=border.0 {
+                    for y in 309..=311 {
+                        for z in border.2 - 1..=border.2 + 1 {
+                            let pos = (x, y, z);
+                            w.edits.insert(pos, AIR);
+                            let k = World::key(pos.0, pos.2);
+                            w.chunks.get_mut(&k).unwrap().set(
+                                pos.0.rem_euclid(16),
+                                pos.1,
+                                pos.2.rem_euclid(16),
+                                AIR,
+                            );
+                        }
+                    }
+                }
+                w.edits.insert(border, WATER_START);
+                w.chunks
+                    .get_mut(&World::key(border.0, border.2))
+                    .unwrap()
+                    .set(
+                        border.0.rem_euclid(16),
+                        border.1,
+                        border.2.rem_euclid(16),
+                        WATER_START,
+                    );
+                let fence = (border.0, border.1 + 1, border.2);
+                w.chunks
+                    .get_mut(&World::key(fence.0, fence.2))
+                    .unwrap()
+                    .set(
+                        fence.0.rem_euclid(16),
+                        fence.1,
+                        fence.2.rem_euclid(16),
+                        FENCE,
+                    );
+                let controlled = hash(&w);
+                let cells = crate::render::Renderer::world_fluid_cells(&w, &p);
+                assert!(cells.contains_key(&border));
+                let faces1 =
+                    crate::render::Renderer::client_fluid_border_face_probe(&cells, &w, border);
+                assert_eq!(
+                    faces1,
+                    [1, 1, 1, 1],
+                    "Both authored boundary sides and reverse faces before arrival"
+                );
+                assert_eq!(hash(&w), controlled);
+                let state = crate::palette::client_effective_state(&w, fence, FENCE);
+                assert_eq!(
+                    state.properties.get("east").map(String::as_str),
+                    Some("false")
+                );
+                assert_eq!(hash(&w), controlled);
+                let epoch = w.region_revision;
+                w.load_chunk(adjacent);
+                assert!(w.region_revision > epoch);
+                assert!(w.chunks.contains_key(&adjacent));
+                assert_eq!(
+                    w.client_render_get(outer.0, outer.1, outer.2),
+                    w.get(outer.0, outer.1, outer.2)
+                );
+                // Source chunk arrived, present known opaque boundary neighbor in the disposable fixture.
+                w.chunks.get_mut(&adjacent).unwrap().set(
+                    outer.0.rem_euclid(16),
+                    outer.1,
+                    outer.2.rem_euclid(16),
+                    STONE,
+                );
+                let q2 = (outer.0, outer.1 + 1, outer.2);
+                w.chunks.get_mut(&adjacent).unwrap().set(
+                    q2.0.rem_euclid(16),
+                    q2.1,
+                    q2.2.rem_euclid(16),
+                    STONE,
+                );
+                let after_load = hash(&w);
+                let state = crate::palette::client_effective_state(&w, fence, FENCE);
+                assert_eq!(
+                    state.properties.get("east").map(String::as_str),
+                    Some("true")
+                );
+                let cells = crate::render::Renderer::world_fluid_cells(&w, &p);
+                let faces2 =
+                    crate::render::Renderer::client_fluid_border_face_probe(&cells, &w, border);
+                assert_eq!(
+                    faces2,
+                    [0, 0, 1, 1],
+                    "East authored forward/back pair must vanish and opposite West pair remain: {faces1:?}->{faces2:?}"
+                );
+                assert_eq!(hash(&w), after_load);
+                println!(
+                    "source_client_border_{label}_unloaded_empty_then_loaded_known=true region_epoch_invalidates=true east_west_forward_reverse_before={faces1:?} after={faces2:?} dynamic_fence_before_false_after_true=true renderer_no_generation=true"
+                );
+            }
+            count += 1;
+        }
+    }
+    assert_eq!(count, 4);
+    println!("source_client_read_regression_4_world_orders_exact=true");
 }
 
-
 #[test]
-fn source_native_drop_runtime_v87_migration_preserves_items_and_four_phases(){
- let mut w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;175]});let actor=w.spawn();
- let items=[ItemStack::new(DIRT,5),ItemStack::new(STONE,1),ItemStack::new(WOODEN_PICKAXE,1).with_damage(3),ItemStack::new(APPLE,2)];
- for (i,stack) in items.into_iter().enumerate(){let mut d=crate::drops::spawn_block((8+i as i32,115,8),stack,i as u64,2641);d.body.age=50+i as u16;d.body.delay=i as u16+1;d.body.phase=i as u8;d.tick_count=123+i as u32;d.body.velocity=[0.012*i as f64,-0.13,0.];d.body.grounded=i==1;w.drops.push(d);}
- let base=std::env::temp_dir().join(format!("source-drop-migration-{}-isolated.xyo",std::process::id()));let legacy_base=base.with_file_name(format!("source-drop-migration-{}-legacy.xyo",std::process::id()));
- w.save(&base,&actor).unwrap();let v87=std::fs::read_to_string(&base).unwrap();assert!(v87.starts_with("XYO_VOXEL_WORLD 87\n"));
- // Exact legacy v85 layout and legacy drop rows (fallDistance=0 records omit extension). Synthetic QA only.
- std::fs::write(&legacy_base,v87.replacen("XYO_VOXEL_WORLD 87\n","XYO_VOXEL_WORLD 85\n",1)).unwrap();let (mut legacy,actor)=World::restore(&legacy_base).unwrap();assert_eq!(legacy.drops.len(),4);for (a,b) in legacy.drops.iter().zip(&w.drops){assert_eq!((a.body.phase,a.tick_count),(b.body.phase,b.tick_count));assert_eq!(a.stack,b.stack);}
- for (i,d) in legacy.drops.iter_mut().enumerate(){d.body.fall_distance=[0.,1.25,2.75,3.5][i];d.body.powder_stuck=i==2;d.body.no_physics=i==2;d.body.escape_random=crate::farm::FarmRandom::new(1234+i as u64);}
- legacy.save(&base,&actor).unwrap();let (restored,_)=World::restore(&base).unwrap();assert_eq!(restored.drops.len(),4);let mut phases=std::collections::BTreeSet::new();for(a,b)in restored.drops.iter().zip(&legacy.drops){assert_eq!(a.stack,b.stack);assert_eq!(a.body.pos,b.body.pos);assert_eq!(a.body.velocity,b.body.velocity);assert_eq!(a.body.grounded,b.body.grounded);assert_eq!(a.body.age,b.body.age);assert_eq!(a.body.delay,b.body.delay);assert_eq!(a.body.fall_distance,b.body.fall_distance);assert_eq!(a.bob,b.bob);assert_eq!(a.health,b.health);assert_eq!(a.fire_ticks,b.fire_ticks);assert_eq!(a.tick_count,0);assert!(!a.body.powder_stuck);assert!(!a.body.no_physics);assert_ne!(a.body.escape_random.random,b.body.escape_random.random);phases.insert(a.body.phase);}assert_eq!(phases,std::collections::BTreeSet::from([0,1,2,3]));assert_eq!(restored.drops[2].stack.damage,3);
- std::fs::remove_file(base).unwrap();std::fs::remove_file(legacy_base).unwrap();println!("source_native_drop_runtime_v85_to_v87_four_preserved_items_all_phases_reset_tick_count_no_loss=true wear_preserved=3 global_entity_id_allocator_deferred=true");
+fn source_native_drop_runtime_v87_migration_preserves_items_and_four_phases() {
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 175],
+        },
+    );
+    let actor = w.spawn();
+    let items = [
+        ItemStack::new(DIRT, 5),
+        ItemStack::new(STONE, 1),
+        ItemStack::new(WOODEN_PICKAXE, 1).with_damage(3),
+        ItemStack::new(APPLE, 2),
+    ];
+    for (i, stack) in items.into_iter().enumerate() {
+        let mut d = crate::drops::spawn_block((8 + i as i32, 115, 8), stack, i as u64, 2641);
+        d.body.age = 50 + i as u16;
+        d.body.delay = i as u16 + 1;
+        d.body.phase = i as u8;
+        d.tick_count = 123 + i as u32;
+        d.body.velocity = [0.012 * i as f64, -0.13, 0.];
+        d.body.grounded = i == 1;
+        w.drops.push(d);
+    }
+    let base = std::env::temp_dir().join(format!(
+        "source-drop-migration-{}-isolated.xyo",
+        std::process::id()
+    ));
+    let legacy_base = base.with_file_name(format!(
+        "source-drop-migration-{}-legacy.xyo",
+        std::process::id()
+    ));
+    w.save(&base, &actor).unwrap();
+    let v87 = std::fs::read_to_string(&base).unwrap();
+    assert!(v87.starts_with("XYO_VOXEL_WORLD 87\n"));
+    // Exact legacy v85 layout and legacy drop rows (fallDistance=0 records omit extension). Synthetic QA only.
+    std::fs::write(
+        &legacy_base,
+        v87.replacen("XYO_VOXEL_WORLD 87\n", "XYO_VOXEL_WORLD 85\n", 1),
+    )
+    .unwrap();
+    let (mut legacy, actor) = World::restore(&legacy_base).unwrap();
+    assert_eq!(legacy.drops.len(), 4);
+    for (a, b) in legacy.drops.iter().zip(&w.drops) {
+        assert_eq!((a.body.phase, a.tick_count), (b.body.phase, b.tick_count));
+        assert_eq!(a.stack, b.stack);
+    }
+    for (i, d) in legacy.drops.iter_mut().enumerate() {
+        d.body.fall_distance = [0., 1.25, 2.75, 3.5][i];
+        d.body.powder_stuck = i == 2;
+        d.body.no_physics = i == 2;
+        d.body.escape_random = crate::farm::FarmRandom::new(1234 + i as u64);
+    }
+    legacy.save(&base, &actor).unwrap();
+    let (restored, _) = World::restore(&base).unwrap();
+    assert_eq!(restored.drops.len(), 4);
+    let mut phases = std::collections::BTreeSet::new();
+    for (a, b) in restored.drops.iter().zip(&legacy.drops) {
+        assert_eq!(a.stack, b.stack);
+        assert_eq!(a.body.pos, b.body.pos);
+        assert_eq!(a.body.velocity, b.body.velocity);
+        assert_eq!(a.body.grounded, b.body.grounded);
+        assert_eq!(a.body.age, b.body.age);
+        assert_eq!(a.body.delay, b.body.delay);
+        assert_eq!(a.body.fall_distance, b.body.fall_distance);
+        assert_eq!(a.bob, b.bob);
+        assert_eq!(a.health, b.health);
+        assert_eq!(a.fire_ticks, b.fire_ticks);
+        assert_eq!(a.tick_count, 0);
+        assert!(!a.body.powder_stuck);
+        assert!(!a.body.no_physics);
+        assert_ne!(a.body.escape_random.random, b.body.escape_random.random);
+        phases.insert(a.body.phase);
+    }
+    assert_eq!(phases, std::collections::BTreeSet::from([0, 1, 2, 3]));
+    assert_eq!(restored.drops[2].stack.damage, 3);
+    std::fs::remove_file(base).unwrap();
+    std::fs::remove_file(legacy_base).unwrap();
+    println!(
+        "source_native_drop_runtime_v85_to_v87_four_preserved_items_all_phases_reset_tick_count_no_loss=true wear_preserved=3 global_entity_id_allocator_deferred=true"
+    );
 }
 
-
 #[test]
-fn source_client_spore_collision_reads_never_generate_unloaded_chunks_when_supplied(){
-    use sha2::{Digest,Sha256};
-    let Ok(dir)=std::env::var("XYO_MOSS_WORLDGEN_REFERENCE")else{return};
-    let table=std::path::Path::new(&dir).with_file_name("milestone-39dev-biome-reference");
-    let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
-    let mut w=World::new_source(crate::worldgen::SourceTerrain::open(&jar,None,&table,2641).unwrap().enable_latest().unwrap());w.load_chunk((0,0));
-    let point=(15,111,8);w.set(point,STONE);assert!(!w.chunks.contains_key(&(1,0)));
-    let signature=|w:&World|{let mut chunks=w.chunks.keys().copied().collect::<Vec<_>>();chunks.sort_unstable();(format!("{:x}",Sha256::digest(w.source.as_ref().unwrap().borrow().encode_decoration().as_bytes())),chunks,w.edits.clone(),w.leaf_queue.clone())};
-    let before=signature(&w);
-    let min=[15.99,112.1,8.49];let max=[16.0,112.11,8.50];
-    assert!((crate::spore_particle::clip_down(&w,min,max,-0.5)-(-0.1)).abs()<1e-10);
-    assert!(w.client_collision_boxes((16,111,8)).iter().all(Option::is_none));
+fn source_client_spore_collision_reads_never_generate_unloaded_chunks_when_supplied() {
+    use sha2::{Digest, Sha256};
+    let Ok(dir) = std::env::var("XYO_MOSS_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let table = std::path::Path::new(&dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let mut w = World::new_source(
+        crate::worldgen::SourceTerrain::open(&jar, None, &table, 2641)
+            .unwrap()
+            .enable_latest()
+            .unwrap(),
+    );
+    w.load_chunk((0, 0));
+    let point = (15, 111, 8);
+    w.set(point, STONE);
+    assert!(!w.chunks.contains_key(&(1, 0)));
+    let signature = |w: &World| {
+        let mut chunks = w.chunks.keys().copied().collect::<Vec<_>>();
+        chunks.sort_unstable();
+        (
+            format!(
+                "{:x}",
+                Sha256::digest(
+                    w.source
+                        .as_ref()
+                        .unwrap()
+                        .borrow()
+                        .encode_decoration()
+                        .as_bytes()
+                )
+            ),
+            chunks,
+            w.edits.clone(),
+            w.leaf_queue.clone(),
+        )
+    };
+    let before = signature(&w);
+    let min = [15.99, 112.1, 8.49];
+    let max = [16.0, 112.11, 8.50];
+    assert!((crate::spore_particle::clip_down(&w, min, max, -0.5) - (-0.1)).abs() < 1e-10);
+    assert!(
+        w.client_collision_boxes((16, 111, 8))
+            .iter()
+            .all(Option::is_none)
+    );
     // Client fence and stair geometry must use the same loaded-state reads, not source-generation reads.
-    let _=w.client_collision_boxes(point);assert_eq!(signature(&w),before);
-    w.set(point,FENCE);let before=signature(&w);let _=w.client_collision_boxes(point);let _=crate::spore_particle::clip_down(&w,min,max,-0.5);assert_eq!(signature(&w),before);
-    w.set(point,STAIR_START);let before=signature(&w);let _=w.client_collision_boxes(point);let _=crate::spore_particle::clip_down(&w,min,max,-0.5);assert_eq!(signature(&w),before);
-    w.load_chunk((1,0));w.set((16,111,8),STONE);let loaded=signature(&w);assert_eq!(w.client_collision_boxes((16,111,8))[0],Some(([0.;3],[1.;3])));let _=crate::spore_particle::clip_down(&w,[16.0,112.1,8.49],[16.01,112.11,8.50],-0.5);assert_eq!(signature(&w),loaded);assert!(w.source_error().is_none());
-    println!("source_client_spore_collision_unloaded_neighbor_no_generation_fence_stair_and_loaded_transition_exact=true");
+    let _ = w.client_collision_boxes(point);
+    assert_eq!(signature(&w), before);
+    w.set(point, FENCE);
+    let before = signature(&w);
+    let _ = w.client_collision_boxes(point);
+    let _ = crate::spore_particle::clip_down(&w, min, max, -0.5);
+    assert_eq!(signature(&w), before);
+    w.set(point, STAIR_START);
+    let before = signature(&w);
+    let _ = w.client_collision_boxes(point);
+    let _ = crate::spore_particle::clip_down(&w, min, max, -0.5);
+    assert_eq!(signature(&w), before);
+    w.load_chunk((1, 0));
+    w.set((16, 111, 8), STONE);
+    let loaded = signature(&w);
+    assert_eq!(
+        w.client_collision_boxes((16, 111, 8))[0],
+        Some(([0.; 3], [1.; 3]))
+    );
+    let _ = crate::spore_particle::clip_down(&w, [16.0, 112.1, 8.49], [16.01, 112.11, 8.50], -0.5);
+    assert_eq!(signature(&w), loaded);
+    assert!(w.source_error().is_none());
+    println!(
+        "source_client_spore_collision_unloaded_neighbor_no_generation_fence_stair_and_loaded_transition_exact=true"
+    );
 }
 
 // Source-derived death equipment and menu drop helpers, used by shared runtime and isolated source fixtures.
 impl World {
-    fn source_death_drop_fixture(&mut self,p:&Player,item:ItemStack,velocity:[f64;3]){
-        assert!(item.id!=AIR&&crate::drops::supported_item(item.id));self.drop_sequence=self.drop_sequence.wrapping_add(1);
-        let [x,y,z]=p.physical_position();let mut d=crate::drops::spawn_block((x.floor() as i32,y.floor() as i32,z.floor() as i32),item,self.drop_sequence,self.seed);
-        d.body.pos=[x,y+p.pose.eye() as f64-0.30000001192092896,z];d.body.velocity=velocity;d.body.delay=40;self.drops.push(d);
+    fn source_death_drop_fixture(&mut self, p: &Player, item: ItemStack, velocity: [f64; 3]) {
+        assert!(item.id != AIR && crate::drops::supported_item(item.id));
+        self.drop_sequence = self.drop_sequence.wrapping_add(1);
+        let [x, y, z] = p.physical_position();
+        let mut d = crate::drops::spawn_block(
+            (x.floor() as i32, y.floor() as i32, z.floor() as i32),
+            item,
+            self.drop_sequence,
+            self.seed,
+        );
+        d.body.pos = [x, y + p.pose.eye() as f64 - 0.30000001192092896, z];
+        d.body.velocity = velocity;
+        d.body.delay = 40;
+        self.drops.push(d);
     }
-    pub(crate) fn source_fixture_death_equipment(&mut self,p:&mut Player,keep:bool,rng:&mut crate::farm::FarmRandom){
-        if keep{return}let slots=(27..36).chain(0..27).chain(std::iter::once(36)).collect::<Vec<_>>();
-        assert!(slots.iter().all(|&i|{let s=p.inventory_stack(i);s.id==AIR||crate::drops::supported_item(s.id)}));
-        for i in slots{let item=p.inventory_stack(i);if item.id==AIR{continue}let v=crate::death_source::source_death_scatter(rng);self.source_death_drop_fixture(p,item,v);p.set_inventory_stack(i,ItemStack::EMPTY);}
+    pub(crate) fn source_fixture_death_equipment(
+        &mut self,
+        p: &mut Player,
+        keep: bool,
+        rng: &mut crate::farm::FarmRandom,
+    ) {
+        if keep {
+            return;
+        }
+        let slots = (27..36)
+            .chain(0..27)
+            .chain(std::iter::once(36))
+            .collect::<Vec<_>>();
+        assert!(slots.iter().all(|&i| {
+            let s = p.inventory_stack(i);
+            s.id == AIR || crate::drops::supported_item(s.id)
+        }));
+        for i in slots {
+            let item = p.inventory_stack(i);
+            if item.id == AIR {
+                continue;
+            }
+            let v = crate::death_source::source_death_scatter(rng);
+            self.source_death_drop_fixture(p, item, v);
+            p.set_inventory_stack(i, ItemStack::EMPTY);
+        }
     }
-    pub(crate) fn source_fixture_death_menu_remove(&mut self,p:&mut Player,table:bool,rng:&mut crate::farm::FarmRandom,java_yaw:f32,java_pitch:f32){
-        let inputs=if table{p.table_crafting.to_vec()}else{p.crafting.to_vec()};let items=std::iter::once(p.carried).chain(inputs).collect::<Vec<_>>();assert!(items.iter().all(|s|s.id==AIR||crate::drops::supported_item(s.id)));
-        for item in items{if item.id==AIR{continue}let v=crate::death_source::source_menu_drop(rng,java_yaw,java_pitch);self.source_death_drop_fixture(p,item,v);}
-        p.carried=ItemStack::EMPTY;if table{p.table_crafting.fill(ItemStack::EMPTY)}else{p.crafting.fill(ItemStack::EMPTY)}
+    pub(crate) fn source_fixture_death_menu_remove(
+        &mut self,
+        p: &mut Player,
+        table: bool,
+        rng: &mut crate::farm::FarmRandom,
+        java_yaw: f32,
+        java_pitch: f32,
+    ) {
+        let inputs = if table {
+            p.table_crafting.to_vec()
+        } else {
+            p.crafting.to_vec()
+        };
+        let items = std::iter::once(p.carried).chain(inputs).collect::<Vec<_>>();
+        assert!(
+            items
+                .iter()
+                .all(|s| s.id == AIR || crate::drops::supported_item(s.id))
+        );
+        for item in items {
+            if item.id == AIR {
+                continue;
+            }
+            let v = crate::death_source::source_menu_drop(rng, java_yaw, java_pitch);
+            self.source_death_drop_fixture(p, item, v);
+        }
+        p.carried = ItemStack::EMPTY;
+        if table {
+            p.table_crafting.fill(ItemStack::EMPTY)
+        } else {
+            p.crafting.fill(ItemStack::EMPTY)
+        }
     }
-    pub(crate) fn source_fixture_respawn_equipment(&self,p:&mut Player,keep:bool){
-        let old=(0..37).map(|i|p.inventory_stack(i)).collect::<Vec<_>>();let selected=p.selected;*p=self.spawn_survival();if keep{for (i,s) in old.into_iter().enumerate(){p.set_inventory_stack(i,s)}p.selected=selected;}
+    pub(crate) fn source_fixture_respawn_equipment(&self, p: &mut Player, keep: bool) {
+        let old = (0..37).map(|i| p.inventory_stack(i)).collect::<Vec<_>>();
+        let selected = p.selected;
+        *p = self.spawn_survival();
+        if keep {
+            for (i, s) in old.into_iter().enumerate() {
+                p.set_inventory_stack(i, s)
+            }
+            p.selected = selected;
+        }
     }
 }
-impl World{
- pub(crate) fn source_fixture_process_death_rule(&mut self,p:&mut Player,menu:crate::death_rule::Menu)->bool{
-  use crate::death_rule::Phase;let Some(mut rule)=self.death_rule else{return false};if p.health>0.||rule.phase!=Phase::Alive{return false}self.source_fixture_death_equipment(p,rule.keep,&mut rule.rng);rule.phase=Phase::DeadEquipmentProcessed;rule.menu=menu;self.death_rule=Some(rule);true
- }
- pub(crate) fn source_fixture_respawn_death_rule(&mut self,p:&mut Player,java_yaw:f32,java_pitch:f32)->bool{
-  self.respawn_explicit_death(p,java_yaw,java_pitch).expect("Source death fixture preflight")
- }
+impl World {
+    pub(crate) fn source_fixture_process_death_rule(
+        &mut self,
+        p: &mut Player,
+        menu: crate::death_rule::Menu,
+    ) -> bool {
+        use crate::death_rule::Phase;
+        let Some(mut rule) = self.death_rule else {
+            return false;
+        };
+        if p.health > 0. || rule.phase != Phase::Alive {
+            return false;
+        }
+        self.source_fixture_death_equipment(p, rule.keep, &mut rule.rng);
+        rule.phase = Phase::DeadEquipmentProcessed;
+        rule.menu = menu;
+        self.death_rule = Some(rule);
+        true
+    }
+    pub(crate) fn source_fixture_respawn_death_rule(
+        &mut self,
+        p: &mut Player,
+        java_yaw: f32,
+        java_pitch: f32,
+    ) -> bool {
+        self.respawn_explicit_death(p, java_yaw, java_pitch)
+            .expect("Source death fixture preflight")
+    }
 }
 
 impl World {
     // Private staged runtime wiring: activate only on brand-new source Survival saves at final integration.
     pub(crate) fn initialize_source_death_rule(&mut self) {
         assert!(self.death_rule.is_none());
-        self.death_rule=Some(crate::death_rule::DeathRule::fresh(self.seed));
+        self.death_rule = Some(crate::death_rule::DeathRule::fresh(self.seed));
     }
-    fn preflight_death_stacks(&self,p:&Player)->Result<(),String>{
-        let supported=|s:ItemStack|s.id==AIR||crate::drops::supported_item(s.id);
-        if (0..37).map(|i|p.inventory_stack(i)).chain(std::iter::once(p.carried)).chain(p.crafting).chain(p.table_crafting).any(|s|!supported(s)){
-            return Err("Death inventory contains an unsupported item; no death inventory mutation performed".into())
+    fn preflight_death_stacks(&self, p: &Player) -> Result<(), String> {
+        let supported = |s: ItemStack| s.id == AIR || crate::drops::supported_item(s.id);
+        if (0..37)
+            .map(|i| p.inventory_stack(i))
+            .chain(std::iter::once(p.carried))
+            .chain(p.crafting)
+            .chain(p.table_crafting)
+            .any(|s| !supported(s))
+        {
+            return Err("Death inventory contains an unsupported item; no death inventory mutation performed".into());
         }
         Ok(())
     }
-    pub(crate) fn process_player_death(&mut self,p:&mut Player,menu:crate::death_rule::Menu)->Result<bool,String>{
-        if p.health>0.||self.death_rule.is_none_or(|r|r.phase!=crate::death_rule::Phase::Alive){return Ok(false)}
+    pub(crate) fn process_player_death(
+        &mut self,
+        p: &mut Player,
+        menu: crate::death_rule::Menu,
+    ) -> Result<bool, String> {
+        if p.health > 0.
+            || self
+                .death_rule
+                .is_none_or(|r| r.phase != crate::death_rule::Phase::Alive)
+        {
+            return Ok(false);
+        }
         self.preflight_death_stacks(p)?;
-        Ok(self.source_fixture_process_death_rule(p,menu))
+        Ok(self.source_fixture_process_death_rule(p, menu))
     }
-    fn respawn_explicit_death(&mut self,p:&mut Player,java_yaw:f32,java_pitch:f32)->Result<bool,String>{
-        use crate::death_rule::{Menu,Phase};
-        let Some(mut rule)=self.death_rule else{return Ok(false)};
-        if rule.phase!=Phase::DeadEquipmentProcessed||p.health>0.{return Ok(false)}
+    fn respawn_explicit_death(
+        &mut self,
+        p: &mut Player,
+        java_yaw: f32,
+        java_pitch: f32,
+    ) -> Result<bool, String> {
+        use crate::death_rule::{Menu, Phase};
+        let Some(mut rule) = self.death_rule else {
+            return Ok(false);
+        };
+        if rule.phase != Phase::DeadEquipmentProcessed || p.health > 0. {
+            return Ok(false);
+        }
         self.preflight_death_stacks(p)?;
         // Source Player.remove first removes inventoryMenu, then active external menu.
         // Native currently has one shared cursor: active table/furnace cursor belongs to external menu.
         // Any latent grid retained by older return_crafting when full is explicitly conserved.
-        let mut items=Vec::new();
-        if matches!(rule.menu,Menu::Table|Menu::Furnace){
+        let mut items = Vec::new();
+        if matches!(rule.menu, Menu::Table | Menu::Furnace) {
             items.extend(p.crafting);
             items.push(p.carried);
             items.extend(p.table_crafting);
-        }else{
+        } else {
             items.push(p.carried);
             items.extend(p.crafting);
             items.extend(p.table_crafting);
         }
         for item in items {
-            if item.id==AIR{continue}
-            let velocity=crate::death_source::source_menu_drop(&mut rule.rng,java_yaw,java_pitch);
-            self.source_death_drop_fixture(p,item,velocity);
+            if item.id == AIR {
+                continue;
+            }
+            let velocity =
+                crate::death_source::source_menu_drop(&mut rule.rng, java_yaw, java_pitch);
+            self.source_death_drop_fixture(p, item, velocity);
         }
-        p.carried=ItemStack::EMPTY;p.crafting.fill(ItemStack::EMPTY);p.table_crafting.fill(ItemStack::EMPTY);
-        self.source_fixture_respawn_equipment(p,rule.keep);
-        rule.phase=Phase::Alive;rule.menu=Menu::None;self.death_rule=Some(rule);
+        p.carried = ItemStack::EMPTY;
+        p.crafting.fill(ItemStack::EMPTY);
+        p.table_crafting.fill(ItemStack::EMPTY);
+        self.source_fixture_respawn_equipment(p, rule.keep);
+        rule.phase = Phase::Alive;
+        rule.menu = Menu::None;
+        self.death_rule = Some(rule);
         Ok(true)
     }
-    pub(crate) fn respawn_player_runtime(&mut self,p:&mut Player)->Result<bool,String>{
-        if p.health>0.{return Ok(false)}
-        if self.death_rule.is_none(){self.respawn(p);return Ok(true)}
+    pub(crate) fn respawn_player_runtime(&mut self, p: &mut Player) -> Result<bool, String> {
+        if p.health > 0. {
+            return Ok(false);
+        }
+        if self.death_rule.is_none() {
+            self.respawn(p);
+            return Ok(true);
+        }
         // Native yaw0 faces -Z; source Java yaw0 faces +Z; Native positive pitch looks up.
-        let yaw=p.yaw+180.;let pitch=-p.pitch;
-        self.respawn_explicit_death(p,yaw,pitch)
+        let yaw = p.yaw + 180.;
+        let pitch = -p.pitch;
+        self.respawn_explicit_death(p, yaw, pitch)
     }
 }
 
-#[test]fn source_spore_v33_migration_when_supplied(){
- let Ok(dir)=std::env::var("XYO_SPORE_WORLDGEN_REFERENCE")else{return};let table=std::path::PathBuf::from(&dir).with_file_name("milestone-39dev-biome-reference");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let open=|seed|crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
- let a=(444,213);let b=(445,213);let mut fresh=World::new_source(open(2641).unwrap().enable_v33().unwrap());fresh.load_chunk(a);fresh.load_chunk(b);assert_eq!(fresh.source_generator_marker(),Some("overworld_source_spore_blossom_v33"));let mut cells=std::collections::BTreeMap::new();
- for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=fresh.get(x,y,z);if id==crate::spore_blossom::BLOCK{cells.insert((x,y,z),id);assert!(crate::spore_blossom::support(fresh.get(x,y+1,z)).unwrap());}}}}}
- assert_eq!(cells.keys().copied().collect::<Vec<_>>(),vec![(7104,-2,3412),(7115,5,3414)]);let path=std::env::temp_dir().join(format!("spore-v33-{}-isolated.xyo",std::process::id()));let p=fresh.spawn();fresh.save(&path,&p).unwrap();let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);assert_eq!(reopened.source_generator_marker(),Some("overworld_source_spore_blossom_v33"));for (&(x,y,z),&id)in &cells{assert_eq!(reopened.get(x,y,z),id);}
- let txt=std::fs::read_to_string(&path).unwrap();std::fs::write(&path,txt.replace("overworld_source_spore_blossom_v33","overworld_source_ceiling_moss_v32")).unwrap();assert!(World::restore_with_source(&path,open).is_err(),"v32 marker must reject naturally generated spore state");
- let mut old=World::new_source(open(2641).unwrap().enable_v32().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_ceiling_moss_v32"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);let mut compared=0;for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(id,restored.get(x,y,z),"v32 border state mismatch");assert_ne!(id,crate::spore_blossom::BLOCK);compared+=1;}}}}
- assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);std::fs::remove_file(path).unwrap();println!("source_v33_natural_spore_states={} old_v32_border_cells_preserved={compared} source_generation_and_save_reopen_exact=true",cells.len());
-}
-
-#[test]fn source_standalone_v34_migration_when_supplied(){
- let Ok(dir)=std::env::var("XYO_STANDALONE_VINES_WORLDGEN_REFERENCE")else{return};let root=std::path::PathBuf::from(&dir);let table=root.with_file_name("milestone-39dev-biome-reference");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let open=|seed|crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
- let a=(444,213);let b=(445,213);let mut fresh=World::new_source(open(2641).unwrap().enable_v34().unwrap());fresh.load_chunk(a);fresh.load_chunk(b);assert_eq!(fresh.source_generator_marker(),Some("overworld_source_standalone_vines_v34"));let cat=crate::source_catalog::installed().unwrap();let mut expected=std::collections::BTreeMap::new();for l in std::fs::read_to_string(root.join("source-standalone-vines-lush-south-forward.tsv")).unwrap().lines(){let p=l.split('\t').collect::<Vec<_>>();if p[0]=="B"&&p[5].starts_with("Block{minecraft:cave_vines"){let name=p[5].strip_prefix("Block{").unwrap().replace('}',"");let state=crate::lightblocks::parse_state(&name).unwrap();expected.insert((p[1].parse().unwrap(),p[2].parse().unwrap(),p[3].parse().unwrap()),cat.source_block_id(&state).unwrap());}}
- let mut actual=std::collections::BTreeMap::new();for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=fresh.get(x,y,z);if crate::cave_vines::decode(id).is_some(){actual.insert((x,y,z),id);}}}}}assert_eq!(actual,expected);assert!(!actual.is_empty());
- let path=std::env::temp_dir().join(format!("standalone-v34-{}-isolated.xyo",std::process::id()));let p=fresh.spawn();fresh.save(&path,&p).unwrap();let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);assert_eq!(reopened.source_generator_marker(),Some("overworld_source_standalone_vines_v34"));for (&(x,y,z),&id)in &actual{assert_eq!(reopened.get(x,y,z),id);}
- let mut old=World::new_source(open(2641).unwrap().enable_v33().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_spore_blossom_v33"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);let(mut compared,mut delta)=(0,0);for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(id,restored.get(x,y,z),"v33 border state mismatch");if actual.get(&(x,y,z)).is_some_and(|&v|v!=id){delta+=1;}compared+=1;}}}}
- assert!(delta>0);assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);std::fs::remove_file(path).unwrap();println!("source_v34_natural_vine_states={} new_v34_states={delta} old_v33_border_cells_preserved={compared} source_generation_save_reopen_exact=true",actual.len());
-}
-
-#[test]fn source_classic_v35_migration_when_supplied(){
- let Ok(dir)=std::env::var("XYO_CLASSIC_VINES_WORLDGEN_REFERENCE")else{return};let root=std::path::PathBuf::from(&dir);let table=root.with_file_name("milestone-39dev-biome-reference");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let open=|seed|crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
- let a=(444,212);let b=(445,212);let mut fresh=World::new_source(open(2641).unwrap().enable_v35().unwrap());fresh.load_chunk(a);fresh.load_chunk(b);assert_eq!(fresh.source_generator_marker(),Some("overworld_source_classic_vines_v35"));let cat=crate::source_catalog::installed().unwrap();let mut expected=std::collections::BTreeMap::new();for l in std::fs::read_to_string(root.join("source-classic-vines-lush-forward.tsv")).unwrap().lines(){let p=l.split('\t').collect::<Vec<_>>();if p[0]=="B"&&p[5].starts_with("Block{minecraft:vine}"){let name=p[5].strip_prefix("Block{").unwrap().replace('}',"");let state=crate::lightblocks::parse_state(&name).unwrap();expected.insert((p[1].parse().unwrap(),p[2].parse().unwrap(),p[3].parse().unwrap()),cat.source_block_id(&state).unwrap());}}
- let mut actual=std::collections::BTreeMap::new();for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=fresh.get(x,y,z);if crate::decorators::vine(id).is_some(){actual.insert((x,y,z),id);}}}}}assert_eq!(actual,expected);assert_eq!(actual.len(),2);
- let path=std::env::temp_dir().join(format!("classic-v35-{}-isolated.xyo",std::process::id()));let p=fresh.spawn();fresh.save(&path,&p).unwrap();let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);assert_eq!(reopened.source_generator_marker(),Some("overworld_source_classic_vines_v35"));for (&(x,y,z),&id)in &actual{assert_eq!(reopened.get(x,y,z),id);}
- let mut old=World::new_source(open(2641).unwrap().enable_v34().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_standalone_vines_v34"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);let(mut compared,mut delta)=(0,0);for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(id,restored.get(x,y,z),"v34 border state mismatch");if actual.get(&(x,y,z)).is_some_and(|&v|v!=id){delta+=1;}compared+=1;}}}}assert!(delta>0);assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);std::fs::remove_file(path).unwrap();println!("source_v35_natural_classic_vine_states={} new_v35_states={delta} old_v34_border_cells_preserved={compared} source_generation_save_reopen_exact=true",actual.len());
-}
-
-#[test]fn all_current_source_loot_rng_save_reopen_no_stale_limit(){
-    let ids=playable_block_ids().filter(|&id|crate::mining::random_key(id).is_some()).collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(ids.len(),27);assert!(ids.contains(&crate::azalea_leaf::END)&&ids.contains(&crate::azalea_leaf::FLOWER_END));assert!(!ids.contains(&COPPER_ORE));
-    let mut w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});let player=w.spawn();
-    for (i,id) in ids.into_iter().enumerate(){let mut g=crate::worldgen::Xoroshiro::keyed_sequence(2641,crate::mining::random_key(id).unwrap());for _ in 0..=i{g.next_float();}w.random_loot.insert(id,g);}
-    w.copper_rng=Some(crate::worldgen::Xoroshiro::keyed_sequence(2641,"minecraft:blocks/copper_ore"));
-    let before=w.random_loot.iter().map(|(&id,r)|(id,r.words())).collect::<std::collections::BTreeMap<_,_>>();let copper=w.copper_rng.as_ref().unwrap().words();
-    let path=std::env::temp_dir().join(format!("all-source-loot-rng-{}-isolated.xyo",std::process::id()));w.save(&path,&player).unwrap();let text=std::fs::read_to_string(&path).unwrap();assert!(text.contains("loot_rngs 28\n"));let (reopened,_)=World::restore(&path).unwrap();assert_eq!(reopened.random_loot.iter().map(|(&id,r)|(id,r.words())).collect::<std::collections::BTreeMap<_,_>>(),before);assert_eq!(reopened.copper_rng.unwrap().words(),copper);
-    let line=text.lines().find(|x|x.starts_with("loot_rng ")).unwrap();let duplicate=text.replacen("loot_rngs 28\n",&format!("loot_rngs 29\n{line}\n"),1);std::fs::write(&path,duplicate).unwrap();assert!(World::restore(&path).is_err());
-    let id=line.split_whitespace().nth(1).unwrap();let unknown=line.replacen(&format!("loot_rng {id} "),"loot_rng 2147483647 ",1);std::fs::write(&path,text.replacen(line,&unknown,1)).unwrap();assert!(World::restore(&path).is_err());
-    let mut prior=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});prior.random_loot.insert(LEAVES,crate::worldgen::Xoroshiro::keyed_sequence(2641,"minecraft:blocks/oak_leaves"));prior.save(&path,&player).unwrap();let (prior_reopen,_)=World::restore(&path).unwrap();assert_eq!(prior_reopen.random_loot.len(),1);assert_eq!(prior.random_loot[&LEAVES].words(),prior_reopen.random_loot[&LEAVES].words());std::fs::remove_file(path).unwrap();println!("native_all_current_source_loot_rngs28_exact_save_reopen_legacy_one_valid_overflow_unknown_rejected=true");
+#[test]
+fn source_spore_v33_migration_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_SPORE_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let table = std::path::PathBuf::from(&dir).with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (444, 213);
+    let b = (445, 213);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v33().unwrap());
+    fresh.load_chunk(a);
+    fresh.load_chunk(b);
+    assert_eq!(
+        fresh.source_generator_marker(),
+        Some("overworld_source_spore_blossom_v33")
+    );
+    let mut cells = std::collections::BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = fresh.get(x, y, z);
+                    if id == crate::spore_blossom::BLOCK {
+                        cells.insert((x, y, z), id);
+                        assert!(crate::spore_blossom::support(fresh.get(x, y + 1, z)).unwrap());
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        cells.keys().copied().collect::<Vec<_>>(),
+        vec![(7104, -2, 3412), (7115, 5, 3414)]
+    );
+    let path = std::env::temp_dir().join(format!("spore-v33-{}-isolated.xyo", std::process::id()));
+    let p = fresh.spawn();
+    fresh.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(
+        reopened.source_generator_marker(),
+        Some("overworld_source_spore_blossom_v33")
+    );
+    for (&(x, y, z), &id) in &cells {
+        assert_eq!(reopened.get(x, y, z), id);
+    }
+    let txt = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        txt.replace(
+            "overworld_source_spore_blossom_v33",
+            "overworld_source_ceiling_moss_v32",
+        ),
+    )
+    .unwrap();
+    assert!(
+        World::restore_with_source(&path, open).is_err(),
+        "v32 marker must reject naturally generated spore state"
+    );
+    let mut old = World::new_source(open(2641).unwrap().enable_v32().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        restored.source_generator_marker(),
+        Some("overworld_source_ceiling_moss_v32")
+    );
+    old.load_chunk(b);
+    restored.load_chunk(a);
+    restored.load_chunk(b);
+    let mut compared = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = old.get(x, y, z);
+                    assert_eq!(id, restored.get(x, y, z), "v32 border state mismatch");
+                    assert_ne!(id, crate::spore_blossom::BLOCK);
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(restored.get(edit.0, edit.1, edit.2), PLANK);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v33_natural_spore_states={} old_v32_border_cells_preserved={compared} source_generation_and_save_reopen_exact=true",
+        cells.len()
+    );
 }
 
 #[test]
-fn source_actual_azalea_save_restore_original_one_mib_stack_when_supplied(){
-    let Ok(dir)=std::env::var("XYO_AZALEA_STACK_RESTORE_REFERENCE")else{return};
-    let p=std::path::PathBuf::from(dir).join("five-leaf-species-isolated.xyo");let bytes=std::fs::read(&p).unwrap();use sha2::{Digest,Sha256};assert_eq!(format!("{:x}",Sha256::digest(&bytes)),"4581bb1e2909ade4148ff1eadbb465f164830ae4456ea269a3a7d0005a444b23");
-    let jar=std::path::PathBuf::from(std::env::var_os("XYO_REFERENCE_JAR").unwrap());let table=std::path::PathBuf::from(std::env::var_os("XYO_AZALEA_STACK_BIOME_REFERENCE").unwrap());
+fn source_standalone_v34_migration_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_STANDALONE_VINES_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(&dir);
+    let table = root.with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (444, 213);
+    let b = (445, 213);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v34().unwrap());
+    fresh.load_chunk(a);
+    fresh.load_chunk(b);
+    assert_eq!(
+        fresh.source_generator_marker(),
+        Some("overworld_source_standalone_vines_v34")
+    );
+    let cat = crate::source_catalog::installed().unwrap();
+    let mut expected = std::collections::BTreeMap::new();
+    for l in std::fs::read_to_string(root.join("source-standalone-vines-lush-south-forward.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p[0] == "B" && p[5].starts_with("Block{minecraft:cave_vines") {
+            let name = p[5].strip_prefix("Block{").unwrap().replace('}', "");
+            let state = crate::lightblocks::parse_state(&name).unwrap();
+            expected.insert(
+                (
+                    p[1].parse().unwrap(),
+                    p[2].parse().unwrap(),
+                    p[3].parse().unwrap(),
+                ),
+                cat.source_block_id(&state).unwrap(),
+            );
+        }
+    }
+    let mut actual = std::collections::BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = fresh.get(x, y, z);
+                    if crate::cave_vines::decode(id).is_some() {
+                        actual.insert((x, y, z), id);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(actual, expected);
+    assert!(!actual.is_empty());
+    let path = std::env::temp_dir().join(format!(
+        "standalone-v34-{}-isolated.xyo",
+        std::process::id()
+    ));
+    let p = fresh.spawn();
+    fresh.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(
+        reopened.source_generator_marker(),
+        Some("overworld_source_standalone_vines_v34")
+    );
+    for (&(x, y, z), &id) in &actual {
+        assert_eq!(reopened.get(x, y, z), id);
+    }
+    let mut old = World::new_source(open(2641).unwrap().enable_v33().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        restored.source_generator_marker(),
+        Some("overworld_source_spore_blossom_v33")
+    );
+    old.load_chunk(b);
+    restored.load_chunk(a);
+    restored.load_chunk(b);
+    let (mut compared, mut delta) = (0, 0);
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = old.get(x, y, z);
+                    assert_eq!(id, restored.get(x, y, z), "v33 border state mismatch");
+                    if actual.get(&(x, y, z)).is_some_and(|&v| v != id) {
+                        delta += 1;
+                    }
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert!(delta > 0);
+    assert_eq!(restored.get(edit.0, edit.1, edit.2), PLANK);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v34_natural_vine_states={} new_v34_states={delta} old_v33_border_cells_preserved={compared} source_generation_save_reopen_exact=true",
+        actual.len()
+    );
+}
+
+#[test]
+fn source_classic_v35_migration_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_CLASSIC_VINES_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(&dir);
+    let table = root.with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (444, 212);
+    let b = (445, 212);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v35().unwrap());
+    fresh.load_chunk(a);
+    fresh.load_chunk(b);
+    assert_eq!(
+        fresh.source_generator_marker(),
+        Some("overworld_source_classic_vines_v35")
+    );
+    let cat = crate::source_catalog::installed().unwrap();
+    let mut expected = std::collections::BTreeMap::new();
+    for l in std::fs::read_to_string(root.join("source-classic-vines-lush-forward.tsv"))
+        .unwrap()
+        .lines()
+    {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p[0] == "B" && p[5].starts_with("Block{minecraft:vine}") {
+            let name = p[5].strip_prefix("Block{").unwrap().replace('}', "");
+            let state = crate::lightblocks::parse_state(&name).unwrap();
+            expected.insert(
+                (
+                    p[1].parse().unwrap(),
+                    p[2].parse().unwrap(),
+                    p[3].parse().unwrap(),
+                ),
+                cat.source_block_id(&state).unwrap(),
+            );
+        }
+    }
+    let mut actual = std::collections::BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = fresh.get(x, y, z);
+                    if crate::decorators::vine(id).is_some() {
+                        actual.insert((x, y, z), id);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(actual, expected);
+    assert_eq!(actual.len(), 2);
+    let path =
+        std::env::temp_dir().join(format!("classic-v35-{}-isolated.xyo", std::process::id()));
+    let p = fresh.spawn();
+    fresh.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(
+        reopened.source_generator_marker(),
+        Some("overworld_source_classic_vines_v35")
+    );
+    for (&(x, y, z), &id) in &actual {
+        assert_eq!(reopened.get(x, y, z), id);
+    }
+    let mut old = World::new_source(open(2641).unwrap().enable_v34().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        restored.source_generator_marker(),
+        Some("overworld_source_standalone_vines_v34")
+    );
+    old.load_chunk(b);
+    restored.load_chunk(a);
+    restored.load_chunk(b);
+    let (mut compared, mut delta) = (0, 0);
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = old.get(x, y, z);
+                    assert_eq!(id, restored.get(x, y, z), "v34 border state mismatch");
+                    if actual.get(&(x, y, z)).is_some_and(|&v| v != id) {
+                        delta += 1;
+                    }
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert!(delta > 0);
+    assert_eq!(restored.get(edit.0, edit.1, edit.2), PLANK);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v35_natural_classic_vine_states={} new_v35_states={delta} old_v34_border_cells_preserved={compared} source_generation_save_reopen_exact=true",
+        actual.len()
+    );
+}
+
+#[test]
+fn all_current_source_loot_rng_save_reopen_no_stale_limit() {
+    let ids = playable_block_ids()
+        .filter(|&id| crate::mining::random_key(id).is_some())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(ids.len(), 28);
+    assert!(
+        ids.contains(&crate::azalea_leaf::END) && ids.contains(&crate::azalea_leaf::FLOWER_END)
+    );
+    assert!(!ids.contains(&COPPER_ORE));
+    let mut w = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    let player = w.spawn();
+    for (i, id) in ids.into_iter().enumerate() {
+        let mut g = crate::worldgen::Xoroshiro::keyed_sequence(
+            2641,
+            crate::mining::random_key(id).unwrap(),
+        );
+        for _ in 0..=i {
+            g.next_float();
+        }
+        w.random_loot.insert(id, g);
+    }
+    w.copper_rng = Some(crate::worldgen::Xoroshiro::keyed_sequence(
+        2641,
+        "minecraft:blocks/copper_ore",
+    ));
+    let before = w
+        .random_loot
+        .iter()
+        .map(|(&id, r)| (id, r.words()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let copper = w.copper_rng.as_ref().unwrap().words();
+    let path = std::env::temp_dir().join(format!(
+        "all-source-loot-rng-{}-isolated.xyo",
+        std::process::id()
+    ));
+    w.save(&path, &player).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("loot_rngs 29\n"));
+    let (reopened, _) = World::restore(&path).unwrap();
+    assert_eq!(
+        reopened
+            .random_loot
+            .iter()
+            .map(|(&id, r)| (id, r.words()))
+            .collect::<std::collections::BTreeMap<_, _>>(),
+        before
+    );
+    assert_eq!(reopened.copper_rng.unwrap().words(), copper);
+    let line = text.lines().find(|x| x.starts_with("loot_rng ")).unwrap();
+    let duplicate = text.replacen("loot_rngs 29\n", &format!("loot_rngs 30\n{line}\n"), 1);
+    std::fs::write(&path, duplicate).unwrap();
+    assert!(World::restore(&path).is_err());
+    let id = line.split_whitespace().nth(1).unwrap();
+    let unknown = line.replacen(&format!("loot_rng {id} "), "loot_rng 2147483647 ", 1);
+    std::fs::write(&path, text.replacen(line, &unknown, 1)).unwrap();
+    assert!(World::restore(&path).is_err());
+    let mut prior = World::new_flat(
+        2641,
+        FlatSpec {
+            min: -64,
+            height: 384,
+            layers: vec![STONE; 65],
+        },
+    );
+    prior.random_loot.insert(
+        LEAVES,
+        crate::worldgen::Xoroshiro::keyed_sequence(2641, "minecraft:blocks/oak_leaves"),
+    );
+    prior.save(&path, &player).unwrap();
+    let (prior_reopen, _) = World::restore(&path).unwrap();
+    assert_eq!(prior_reopen.random_loot.len(), 1);
+    assert_eq!(
+        prior.random_loot[&LEAVES].words(),
+        prior_reopen.random_loot[&LEAVES].words()
+    );
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "native_all_current_source_loot_rngs29_exact_save_reopen_legacy_one_valid_overflow_unknown_rejected=true"
+    );
+}
+
+#[test]
+fn source_actual_azalea_save_restore_original_one_mib_stack_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_AZALEA_STACK_RESTORE_REFERENCE") else {
+        return;
+    };
+    let p = std::path::PathBuf::from(dir).join("five-leaf-species-isolated.xyo");
+    let bytes = std::fs::read(&p).unwrap();
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&bytes)),
+        "4581bb1e2909ade4148ff1eadbb465f164830ae4456ea269a3a7d0005a444b23"
+    );
+    let jar = std::path::PathBuf::from(std::env::var_os("XYO_REFERENCE_JAR").unwrap());
+    let table =
+        std::path::PathBuf::from(std::env::var_os("XYO_AZALEA_STACK_BIOME_REFERENCE").unwrap());
     // Original 64-bit executable reserve=1 MiB. This fixed caller pressure reflects the measured actual render/QA caller frames, without a larger stack or world changes.
-    #[inline(never)]fn restore_under_caller_pressure(p:&std::path::Path,jar:&std::path::Path,table:&std::path::Path)->(World,Player){let mut caller=[0u8;640*1024];std::hint::black_box(&mut caller);let result=World::restore_with_source(p,|seed|crate::worldgen::SourceTerrain::open(jar,None,table,seed)).unwrap();std::hint::black_box(&mut caller);result}
-    let (w,actor)=std::thread::Builder::new().name("source-restore-original-1MiB".into()).stack_size(1024*1024).spawn(move||restore_under_caller_pressure(&p,&jar,&table)).unwrap().join().unwrap();
-    let ids=[LEAVES,crate::birch_tree::LEAF_END,crate::spruce_tree::LEAF_END,crate::azalea_leaf::END,crate::azalea_leaf::FLOWER_END,PLANK];for(i,b) in ids.into_iter().enumerate(){assert_eq!(w.get(-6077+i as i32*2,150,-1480),b);}
-    let out=std::env::temp_dir().join(format!("azalea-stack-exact-{}-isolated.xyo",std::process::id()));w.save(&out,&actor).unwrap();let before=std::str::from_utf8(&bytes).unwrap();let after=std::fs::read_to_string(&out).unwrap();let selected=|s:&str|s.lines().filter(|l|l.starts_with("source_")||l.starts_with("generator ")||l.starts_with("block ")||l.starts_with("palette ")).map(str::to_owned).collect::<Vec<_>>();let old=selected(before);let new=selected(&after);assert!(old.len()>100_000);assert_eq!(old,new,"source save cells and source order unchanged");std::fs::remove_file(out).unwrap();println!("source_actual_azalea_save_original1048576_stack_caller_pressure655360_preserved_order_cells={} exact=true",old.len());
-}
-#[test]fn source_explicit_active_empty_initial_fluid_roundtrip_92_93_when_supplied(){
-    let Ok(dir)=std::env::var("XYO_AZALEA_EMPTY_QUEUE_REFERENCE")else{return};let dir=std::path::PathBuf::from(dir);use sha2::{Digest,Sha256};let source=std::fs::read(dir.join("source-azalea-empty-queue.tsv")).unwrap();assert_eq!(format!("{:x}",Sha256::digest(&source)),"cb641cbf20f475306ef56441ee2a472e4ae46446406cbbc5ab8bbbb74a83fd4f");let rows=std::str::from_utf8(&source).unwrap();assert_eq!(rows.lines().filter(|l|l.starts_with("F\t")).count(),3);assert_eq!(rows.lines().filter(|l|l.starts_with("Q\t")&&l.contains("\ttrue\t0\t0\t0\t0\tfalse\tBlock{minecraft:water}[level=0]")).count(),2);assert!(rows.starts_with("G\tinit\t0\t0"));
-    let old=std::path::PathBuf::from(std::env::var("XYO_AZALEA_OLD_EMPTY_NATIVE_REFERENCE").unwrap()).join("azalea-retry-8-isolated.xyo");let raw=std::fs::read(&old).unwrap();assert_eq!(format!("{:x}",Sha256::digest(&raw)),"f280c46ea4a8f294193b6c9e447333abd6bb7f4e0884c4b0ff56b15f6865be54");let(legacy,_)=World::restore(&old).unwrap();assert_eq!(legacy.water_queue.positions.iter().copied().collect::<std::collections::BTreeSet<_>>(),[(15,112,8),(16,115,8)].into_iter().collect());
-    let path=std::env::temp_dir().join(format!("source-empty-fluid-v92-v93-{}-isolated.xyo",std::process::id()));for flat in [false,true]{let mut w=if flat{World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]})}else{World::new(2641)};let mut p=w.spawn();p.motion_velocity=Some([0.,0.,0.]);let cells=if flat{[(15,112,8),(16,115,8)]}else{[(15,52,8),(16,55,8)]};for q in cells{assert!(q.1>w.min_y()&&q.1<w.max_y());assert_ne!(w.get(q.0,q.1,q.2),WATER_START);assert!(w.set(q,WATER_START));}w.water_running=true;w.water_tick=0;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();
-    w.save(&path,&p).unwrap();let text=std::fs::read_to_string(&path).unwrap();assert!(text.starts_with(if flat{"XYO_VOXEL_WORLD 93\n"}else{"XYO_VOXEL_WORLD 92\n"}));assert!(text.contains("water_clock 0 0 0\n"));let(r,rp)=World::restore(&path).unwrap();assert!(r.water_running);assert_eq!(r.water_tick,0);assert_eq!(r.water_queue.sequence,0);assert!(r.water_queue.pending.is_empty()&&r.lava_queue.pending.is_empty());for q in cells{assert_eq!(r.get(q.0,q.1,q.2),WATER_START);}assert_eq!(r.edits,w.edits);assert_eq!(rp.inventory_stack(27),p.inventory_stack(27));
-    let forged=text.replacen("water_clock 0 0 0\n","water_clock 1 0 0\n",1);std::fs::write(&path,forged).unwrap();assert!(World::restore(&path).is_err());
-    w.water_running=false;w.save(&path,&p).unwrap();let old=std::fs::read_to_string(&path).unwrap();assert!(!old.starts_with("XYO_VOXEL_WORLD 92\n")&&!old.starts_with("XYO_VOXEL_WORLD 93\n"));let(restored,_)=World::restore(&path).unwrap();assert_eq!(restored.water_queue.positions.iter().copied().collect::<std::collections::BTreeSet<_>>(),cells.into_iter().collect());
-    w.water_running=true;w.water_queue.schedule(cells[0],5);w.save(&path,&p).unwrap();let(nonempty,_)=World::restore(&path).unwrap();assert_eq!(nonempty.water_queue.pending,w.water_queue.pending);assert_eq!(nonempty.water_queue.sequence,w.water_queue.sequence);assert_eq!(nonempty.edits,w.edits);
-    }std::fs::remove_file(path).unwrap();println!("source_explicit_empty_active_time0_normal92_flat93_legacy79_and_inactive_init_preserved_nonempty_no_duplicate_malformed_rejected=true");
+    #[inline(never)]
+    fn restore_under_caller_pressure(
+        p: &std::path::Path,
+        jar: &std::path::Path,
+        table: &std::path::Path,
+    ) -> (World, Player) {
+        let mut caller = [0u8; 640 * 1024];
+        std::hint::black_box(&mut caller);
+        let result = World::restore_with_source(p, |seed| {
+            crate::worldgen::SourceTerrain::open(jar, None, table, seed)
+        })
+        .unwrap();
+        std::hint::black_box(&mut caller);
+        result
+    }
+    let (w, actor) = std::thread::Builder::new()
+        .name("source-restore-original-1MiB".into())
+        .stack_size(1024 * 1024)
+        .spawn(move || restore_under_caller_pressure(&p, &jar, &table))
+        .unwrap()
+        .join()
+        .unwrap();
+    let ids = [
+        LEAVES,
+        crate::birch_tree::LEAF_END,
+        crate::spruce_tree::LEAF_END,
+        crate::azalea_leaf::END,
+        crate::azalea_leaf::FLOWER_END,
+        PLANK,
+    ];
+    for (i, b) in ids.into_iter().enumerate() {
+        assert_eq!(w.get(-6077 + i as i32 * 2, 150, -1480), b);
+    }
+    let out = std::env::temp_dir().join(format!(
+        "azalea-stack-exact-{}-isolated.xyo",
+        std::process::id()
+    ));
+    w.save(&out, &actor).unwrap();
+    let before = std::str::from_utf8(&bytes).unwrap();
+    let after = std::fs::read_to_string(&out).unwrap();
+    let selected = |s: &str| {
+        s.lines()
+            .filter(|l| {
+                l.starts_with("source_")
+                    || l.starts_with("generator ")
+                    || l.starts_with("block ")
+                    || l.starts_with("palette ")
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let old = selected(before);
+    let new = selected(&after);
+    assert!(old.len() > 100_000);
+    assert_eq!(old, new, "source save cells and source order unchanged");
+    std::fs::remove_file(out).unwrap();
+    println!(
+        "source_actual_azalea_save_original1048576_stack_caller_pressure655360_preserved_order_cells={} exact=true",
+        old.len()
+    );
 }
 #[test]
-fn source_actual_weather_frozen_fresh_and_restore_original_one_mib_when_supplied(){
- let Ok(dir)=std::env::var("XYO_WEATHER_STACK_RESTORE_REFERENCE")else{return};let path=std::path::PathBuf::from(dir).join("native-weather-world.xyo");let before=std::fs::read(&path).unwrap();use sha2::{Digest,Sha256};assert_eq!(format!("{:x}",Sha256::digest(&before)),"f1f12b8aecfe8cc2853dd6c17fea122195b970248b6c52c7ade37e68ec4ccc9b");let jar=std::path::PathBuf::from(std::env::var_os("XYO_REFERENCE_JAR").unwrap());let table=std::path::PathBuf::from(std::env::var_os("XYO_AZALEA_STACK_BIOME_REFERENCE").unwrap());
- #[inline(never)]fn fresh(jar:&std::path::Path,table:&std::path::Path)->World{let mut caller=[0u8;640*1024];std::hint::black_box(&mut caller);let world=World::new_source(crate::worldgen::SourceTerrain::open(jar,None,table,2641).unwrap().enable_latest().unwrap());std::hint::black_box(&mut caller);world}
- #[inline(never)]fn reopen(p:&std::path::Path,jar:&std::path::Path,table:&std::path::Path)->(World,Player){let mut caller=[0u8;640*1024];std::hint::black_box(&mut caller);let result=World::restore_with_source(p,|seed|crate::worldgen::SourceTerrain::open(jar,None,table,seed)).unwrap();std::hint::black_box(&mut caller);result}
- let jt=jar.clone();let tb=table.clone();let mut snow=std::thread::Builder::new().name("source-frozen-latest-1MiB".into()).stack_size(1024*1024).spawn(move||fresh(&jt,&tb)).unwrap().join().unwrap();assert_eq!(snow.source_generator_marker(),Some(crate::worldgen::SourceTerrain::LATEST_GENERATOR));snow.stream(-2941.5,6940.5,2);let biome=snow.source_biome(-2942,64,6940).unwrap();assert!(biome.contains("frozen_ocean"),"original frozen scene biome {biome}");
- let (old,actor)=std::thread::Builder::new().name("source-weather-restore-1MiB".into()).stack_size(1024*1024).spawn(move||reopen(&path,&jar,&table)).unwrap().join().unwrap();assert_eq!(old.source_generator_marker(),Some("overworld_source_classic_vines_v35"));assert!(old.weather.raining&&old.weather.rain==1.0);let out=std::env::temp_dir().join(format!("weather-stack-exact-{}-isolated.xyo",std::process::id()));old.save(&out,&actor).unwrap();let after=std::fs::read_to_string(&out).unwrap();let old=std::str::from_utf8(&before).unwrap();let rows=|s:&str|s.lines().filter(|l|l.starts_with("source_")||l.starts_with("generator ")||l.starts_with("block ")||l.starts_with("palette ")||l.starts_with("weather_")||l.starts_with("clock ")).map(str::to_owned).collect::<Vec<_>>();let expected=rows(old);assert!(expected.len()>100_000);assert_eq!(expected,rows(&after));std::fs::remove_file(out).unwrap();println!("source_weather_frozen_latest_fresh_restore_original1048576_stack_caller_pressure655360_marker_and_weather_rows={} exact=true biome={biome}",expected.len());
+fn source_explicit_active_empty_initial_fluid_roundtrip_92_93_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_AZALEA_EMPTY_QUEUE_REFERENCE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    use sha2::{Digest, Sha256};
+    let source = std::fs::read(dir.join("source-azalea-empty-queue.tsv")).unwrap();
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&source)),
+        "cb641cbf20f475306ef56441ee2a472e4ae46446406cbbc5ab8bbbb74a83fd4f"
+    );
+    let rows = std::str::from_utf8(&source).unwrap();
+    assert_eq!(rows.lines().filter(|l| l.starts_with("F\t")).count(), 3);
+    assert_eq!(
+        rows.lines()
+            .filter(|l| l.starts_with("Q\t")
+                && l.contains("\ttrue\t0\t0\t0\t0\tfalse\tBlock{minecraft:water}[level=0]"))
+            .count(),
+        2
+    );
+    assert!(rows.starts_with("G\tinit\t0\t0"));
+    let old =
+        std::path::PathBuf::from(std::env::var("XYO_AZALEA_OLD_EMPTY_NATIVE_REFERENCE").unwrap())
+            .join("azalea-retry-8-isolated.xyo");
+    let raw = std::fs::read(&old).unwrap();
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&raw)),
+        "f280c46ea4a8f294193b6c9e447333abd6bb7f4e0884c4b0ff56b15f6865be54"
+    );
+    let (legacy, _) = World::restore(&old).unwrap();
+    assert_eq!(
+        legacy
+            .water_queue
+            .positions
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>(),
+        [(15, 112, 8), (16, 115, 8)].into_iter().collect()
+    );
+    let path = std::env::temp_dir().join(format!(
+        "source-empty-fluid-v92-v93-{}-isolated.xyo",
+        std::process::id()
+    ));
+    for flat in [false, true] {
+        let mut w = if flat {
+            World::new_flat(
+                2641,
+                FlatSpec {
+                    min: -64,
+                    height: 384,
+                    layers: vec![STONE; 65],
+                },
+            )
+        } else {
+            World::new(2641)
+        };
+        let mut p = w.spawn();
+        p.motion_velocity = Some([0., 0., 0.]);
+        let cells = if flat {
+            [(15, 112, 8), (16, 115, 8)]
+        } else {
+            [(15, 52, 8), (16, 55, 8)]
+        };
+        for q in cells {
+            assert!(q.1 > w.min_y() && q.1 < w.max_y());
+            assert_ne!(w.get(q.0, q.1, q.2), WATER_START);
+            assert!(w.set(q, WATER_START));
+        }
+        w.water_running = true;
+        w.water_tick = 0;
+        w.water_queue = crate::fluid::WaterQueue::new();
+        w.lava_queue = crate::fluid::WaterQueue::new();
+        w.save(&path, &p).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with(if flat {
+            "XYO_VOXEL_WORLD 93\n"
+        } else {
+            "XYO_VOXEL_WORLD 92\n"
+        }));
+        assert!(text.contains("water_clock 0 0 0\n"));
+        let (r, rp) = World::restore(&path).unwrap();
+        assert!(r.water_running);
+        assert_eq!(r.water_tick, 0);
+        assert_eq!(r.water_queue.sequence, 0);
+        assert!(r.water_queue.pending.is_empty() && r.lava_queue.pending.is_empty());
+        for q in cells {
+            assert_eq!(r.get(q.0, q.1, q.2), WATER_START);
+        }
+        assert_eq!(r.edits, w.edits);
+        assert_eq!(rp.inventory_stack(27), p.inventory_stack(27));
+        let forged = text.replacen("water_clock 0 0 0\n", "water_clock 1 0 0\n", 1);
+        std::fs::write(&path, forged).unwrap();
+        assert!(World::restore(&path).is_err());
+        w.water_running = false;
+        w.save(&path, &p).unwrap();
+        let old = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !old.starts_with("XYO_VOXEL_WORLD 92\n") && !old.starts_with("XYO_VOXEL_WORLD 93\n")
+        );
+        let (restored, _) = World::restore(&path).unwrap();
+        assert_eq!(
+            restored
+                .water_queue
+                .positions
+                .iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>(),
+            cells.into_iter().collect()
+        );
+        w.water_running = true;
+        w.water_queue.schedule(cells[0], 5);
+        w.save(&path, &p).unwrap();
+        let (nonempty, _) = World::restore(&path).unwrap();
+        assert_eq!(nonempty.water_queue.pending, w.water_queue.pending);
+        assert_eq!(nonempty.water_queue.sequence, w.water_queue.sequence);
+        assert_eq!(nonempty.edits, w.edits);
+    }
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_explicit_empty_active_time0_normal92_flat93_legacy79_and_inactive_init_preserved_nonempty_no_duplicate_malformed_rejected=true"
+    );
 }
-#[test]fn source_rooted_azalea_v36_migration_when_supplied(){
- let Ok(dir)=std::env::var("XYO_ROOTED_AZALEA_WORLDGEN_REFERENCE")else{return};let root=std::path::PathBuf::from(&dir);let table=root.with_file_name("milestone-39dev-biome-reference");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let open=|seed|crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
- let a=(-1420,995);let b=(-1419,995);let mut fresh=World::new_source(open(2641).unwrap().enable_v36().unwrap());fresh.load_chunk(a);fresh.load_chunk(b);assert_eq!(fresh.source_generator_marker(),Some("overworld_source_rooted_azalea_v36"));
- let txt=std::fs::read_to_string(root.join("source-rooted-azalea-positive--1420-995-forward.tsv")).unwrap();let mut expected=std::collections::BTreeMap::new();for l in txt.lines(){let p=l.split('\t').collect::<Vec<_>>();if p[0]!="B"{continue}let id=if p[5]=="rooted_dirt"{Some(crate::hanging_roots::DIRT)}else if p[5].starts_with("Block{minecraft:hanging_roots}")||p[5].starts_with("Block{minecraft:azalea_leaves}")||p[5].starts_with("Block{minecraft:flowering_azalea_leaves}"){let state=crate::lightblocks::parse_state(&p[5].strip_prefix("Block{").unwrap().replace('}',"")).unwrap();crate::palette::gameplay(&state)}else{None};if let Some(id)=id{expected.insert((p[1].parse().unwrap(),p[2].parse().unwrap(),p[3].parse().unwrap()),id);}}
- assert_eq!(expected.len(),556);let mut actual=std::collections::BTreeMap::new();for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=fresh.get(x,y,z);if id==crate::hanging_roots::DIRT||crate::hanging_roots::is_root(id)||crate::azalea_leaf::species(id).is_some(){actual.insert((x,y,z),id);}}}}}assert_eq!(actual,expected,"All natural root states");
- let queue=fresh.leaf_queue.encode();assert!(queue.contains(&format!(" {}",crate::azalea_leaf::END))||queue.contains(&format!(" {}",crate::azalea_leaf::FLOWER_END)));
- let path=std::env::temp_dir().join(format!("rooted-v36-{}-isolated.xyo",std::process::id()));let p=fresh.spawn();fresh.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();restored.load_chunk(a);restored.load_chunk(b);assert_eq!(restored.source_generator_marker(),Some("overworld_source_rooted_azalea_v36"));assert_eq!(restored.leaf_queue.encode(),queue,"Natural source leaf queue persistence");for (&(x,y,z),&id)in &actual{assert_eq!(restored.get(x,y,z),id);}
- let mut old=World::new_source(open(2641).unwrap().enable_v35().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut old_restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(old_restored.source_generator_marker(),Some("overworld_source_classic_vines_v35"));old.load_chunk(b);old_restored.load_chunk(a);old_restored.load_chunk(b);let(mut compared,mut delta)=(0,0);for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(old_restored.get(x,y,z),id,"Old v35 border migration");if actual.get(&(x,y,z)).is_some_and(|&b|b!=id){delta+=1;}compared+=1;}}}}assert_eq!(old_restored.get(edit.0,edit.1,edit.2),PLANK);assert!(delta>0);std::fs::remove_file(path).unwrap();println!("source_v36_natural_azalea_states={} old_v35_border_cells_preserved={compared} new_v36_states={delta} pending_leaf_queue_save_exact=true source_generation_save_reopen_exact=true",actual.len());
+#[test]
+fn source_actual_weather_frozen_fresh_and_restore_original_one_mib_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_WEATHER_STACK_RESTORE_REFERENCE") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(dir).join("native-weather-world.xyo");
+    let before = std::fs::read(&path).unwrap();
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&before)),
+        "f1f12b8aecfe8cc2853dd6c17fea122195b970248b6c52c7ade37e68ec4ccc9b"
+    );
+    let jar = std::path::PathBuf::from(std::env::var_os("XYO_REFERENCE_JAR").unwrap());
+    let table =
+        std::path::PathBuf::from(std::env::var_os("XYO_AZALEA_STACK_BIOME_REFERENCE").unwrap());
+    #[inline(never)]
+    fn fresh(jar: &std::path::Path, table: &std::path::Path) -> World {
+        let mut caller = [0u8; 640 * 1024];
+        std::hint::black_box(&mut caller);
+        let world = World::new_source(
+            crate::worldgen::SourceTerrain::open(jar, None, table, 2641)
+                .unwrap()
+                .enable_latest()
+                .unwrap(),
+        );
+        std::hint::black_box(&mut caller);
+        world
+    }
+    #[inline(never)]
+    fn reopen(
+        p: &std::path::Path,
+        jar: &std::path::Path,
+        table: &std::path::Path,
+    ) -> (World, Player) {
+        let mut caller = [0u8; 640 * 1024];
+        std::hint::black_box(&mut caller);
+        let result = World::restore_with_source(p, |seed| {
+            crate::worldgen::SourceTerrain::open(jar, None, table, seed)
+        })
+        .unwrap();
+        std::hint::black_box(&mut caller);
+        result
+    }
+    let jt = jar.clone();
+    let tb = table.clone();
+    let mut snow = std::thread::Builder::new()
+        .name("source-frozen-latest-1MiB".into())
+        .stack_size(1024 * 1024)
+        .spawn(move || fresh(&jt, &tb))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        snow.source_generator_marker(),
+        Some(crate::worldgen::SourceTerrain::LATEST_GENERATOR)
+    );
+    snow.stream(-2941.5, 6940.5, 2);
+    let biome = snow.source_biome(-2942, 64, 6940).unwrap();
+    assert!(
+        biome.contains("frozen_ocean"),
+        "original frozen scene biome {biome}"
+    );
+    let (old, actor) = std::thread::Builder::new()
+        .name("source-weather-restore-1MiB".into())
+        .stack_size(1024 * 1024)
+        .spawn(move || reopen(&path, &jar, &table))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        old.source_generator_marker(),
+        Some("overworld_source_classic_vines_v35")
+    );
+    assert!(old.weather.raining && old.weather.rain == 1.0);
+    let out = std::env::temp_dir().join(format!(
+        "weather-stack-exact-{}-isolated.xyo",
+        std::process::id()
+    ));
+    old.save(&out, &actor).unwrap();
+    let after = std::fs::read_to_string(&out).unwrap();
+    let old = std::str::from_utf8(&before).unwrap();
+    let rows = |s: &str| {
+        s.lines()
+            .filter(|l| {
+                l.starts_with("source_")
+                    || l.starts_with("generator ")
+                    || l.starts_with("block ")
+                    || l.starts_with("palette ")
+                    || l.starts_with("weather_")
+                    || l.starts_with("clock ")
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let expected = rows(old);
+    assert!(expected.len() > 100_000);
+    assert_eq!(expected, rows(&after));
+    std::fs::remove_file(out).unwrap();
+    println!(
+        "source_weather_frozen_latest_fresh_restore_original1048576_stack_caller_pressure655360_marker_and_weather_rows={} exact=true biome={biome}",
+        expected.len()
+    );
+}
+#[test]
+fn source_rooted_azalea_v36_migration_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_ROOTED_AZALEA_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(&dir);
+    let table = root.with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (-1420, 995);
+    let b = (-1419, 995);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v36().unwrap());
+    fresh.load_chunk(a);
+    fresh.load_chunk(b);
+    assert_eq!(
+        fresh.source_generator_marker(),
+        Some("overworld_source_rooted_azalea_v36")
+    );
+    let txt =
+        std::fs::read_to_string(root.join("source-rooted-azalea-positive--1420-995-forward.tsv"))
+            .unwrap();
+    let mut expected = std::collections::BTreeMap::new();
+    for l in txt.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p[0] != "B" {
+            continue;
+        }
+        let id = if p[5] == "rooted_dirt" {
+            Some(crate::hanging_roots::DIRT)
+        } else if p[5].starts_with("Block{minecraft:hanging_roots}")
+            || p[5].starts_with("Block{minecraft:azalea_leaves}")
+            || p[5].starts_with("Block{minecraft:flowering_azalea_leaves}")
+        {
+            let state = crate::lightblocks::parse_state(
+                &p[5].strip_prefix("Block{").unwrap().replace('}', ""),
+            )
+            .unwrap();
+            crate::palette::gameplay(&state)
+        } else {
+            None
+        };
+        if let Some(id) = id {
+            expected.insert(
+                (
+                    p[1].parse().unwrap(),
+                    p[2].parse().unwrap(),
+                    p[3].parse().unwrap(),
+                ),
+                id,
+            );
+        }
+    }
+    assert_eq!(expected.len(), 556);
+    let mut actual = std::collections::BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = fresh.get(x, y, z);
+                    if id == crate::hanging_roots::DIRT
+                        || crate::hanging_roots::is_root(id)
+                        || crate::azalea_leaf::species(id).is_some()
+                    {
+                        actual.insert((x, y, z), id);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(actual, expected, "All natural root states");
+    let queue = fresh.leaf_queue.encode();
+    assert!(
+        queue.contains(&format!(" {}", crate::azalea_leaf::END))
+            || queue.contains(&format!(" {}", crate::azalea_leaf::FLOWER_END))
+    );
+    let path = std::env::temp_dir().join(format!("rooted-v36-{}-isolated.xyo", std::process::id()));
+    let p = fresh.spawn();
+    fresh.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore_with_source(&path, open).unwrap();
+    restored.load_chunk(a);
+    restored.load_chunk(b);
+    assert_eq!(
+        restored.source_generator_marker(),
+        Some("overworld_source_rooted_azalea_v36")
+    );
+    assert_eq!(
+        restored.leaf_queue.encode(),
+        queue,
+        "Natural source leaf queue persistence"
+    );
+    for (&(x, y, z), &id) in &actual {
+        assert_eq!(restored.get(x, y, z), id);
+    }
+    let mut old = World::new_source(open(2641).unwrap().enable_v35().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut old_restored, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        old_restored.source_generator_marker(),
+        Some("overworld_source_classic_vines_v35")
+    );
+    old.load_chunk(b);
+    old_restored.load_chunk(a);
+    old_restored.load_chunk(b);
+    let (mut compared, mut delta) = (0, 0);
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = old.get(x, y, z);
+                    assert_eq!(old_restored.get(x, y, z), id, "Old v35 border migration");
+                    if actual.get(&(x, y, z)).is_some_and(|&b| b != id) {
+                        delta += 1;
+                    }
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(old_restored.get(edit.0, edit.1, edit.2), PLANK);
+    assert!(delta > 0);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v36_natural_azalea_states={} old_v35_border_cells_preserved={compared} new_v36_states={delta} pending_leaf_queue_save_exact=true source_generation_save_reopen_exact=true",
+        actual.len()
+    );
 }
 
-
-#[test]fn source_lush_clay_v37_migration_when_supplied(){
- let Ok(dir)=std::env::var("XYO_LUSH_CLAY_WORLDGEN_REFERENCE")else{return};let root=std::path::PathBuf::from(&dir);let table=root.with_file_name("milestone-39dev-biome-reference");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let open=|seed|crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
- let a=(444,213);let b=(445,213);let mut fresh=World::new_source(open(2641).unwrap().enable_v37().unwrap());fresh.load_chunk(a);fresh.load_chunk(b);assert_eq!(fresh.source_generator_marker(),Some("overworld_source_lush_clay_v37"));
- let txt=std::fs::read_to_string(root.join("source-lush-clay-v2-lush-south-forward.tsv")).unwrap();let mut expected=std::collections::BTreeMap::new();for l in txt.lines(){let p=l.split('\t').collect::<Vec<_>>();if p[0]!="B"||!p[5].contains("dripleaf"){continue}let state=crate::lightblocks::parse_state(&p[5].strip_prefix("Block{").unwrap().replace('}',"")).unwrap();let id=crate::source_catalog::installed().unwrap().source_block_id(&state).unwrap();expected.insert((p[1].parse().unwrap(),p[2].parse().unwrap(),p[3].parse().unwrap()),id);}
- assert!(!expected.is_empty());let mut actual=std::collections::BTreeMap::new();for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=fresh.get(x,y,z);if crate::dripleaf_runtime::is(id){actual.insert((x,y,z),id);}}}}}assert_eq!(actual,expected,"All natural Dripleaf states including waterlogged/facing/half");
- let queue=fresh.leaf_queue.encode();let path=std::env::temp_dir().join(format!("lush-clay-v37-{}-isolated.xyo",std::process::id()));let p=fresh.spawn();fresh.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();restored.load_chunk(a);restored.load_chunk(b);assert_eq!(restored.source_generator_marker(),Some("overworld_source_lush_clay_v37"));assert_eq!(restored.leaf_queue.encode(),queue,"Natural source queue persistence");for (&(x,y,z),&id)in &actual{assert_eq!(restored.get(x,y,z),id);}
- let mut old=World::new_source(open(2641).unwrap().enable_v36().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut old_restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(old_restored.source_generator_marker(),Some("overworld_source_rooted_azalea_v36"));old.load_chunk(b);old_restored.load_chunk(a);old_restored.load_chunk(b);let(mut compared,mut delta)=(0,0);for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(old_restored.get(x,y,z),id,"Old v36 border migration");if actual.get(&(x,y,z)).is_some_and(|&b|b!=id){delta+=1;}compared+=1;}}}}assert_eq!(old_restored.get(edit.0,edit.1,edit.2),PLANK);assert!(delta>0);std::fs::remove_file(path).unwrap();println!("source_v37_natural_dripleaf_states={} old_v36_border_cells_preserved={compared} new_v37_states={delta} pending_leaf_queue_save_exact=true source_generation_save_reopen_exact=true",actual.len());
+#[test]
+fn source_lush_clay_v37_migration_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_LUSH_CLAY_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(&dir);
+    let table = root.with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (444, 213);
+    let b = (445, 213);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v37().unwrap());
+    fresh.load_chunk(a);
+    fresh.load_chunk(b);
+    assert_eq!(
+        fresh.source_generator_marker(),
+        Some("overworld_source_lush_clay_v37")
+    );
+    let txt =
+        std::fs::read_to_string(root.join("source-lush-clay-v2-lush-south-forward.tsv")).unwrap();
+    let mut expected = std::collections::BTreeMap::new();
+    for l in txt.lines() {
+        let p = l.split('\t').collect::<Vec<_>>();
+        if p[0] != "B" || !p[5].contains("dripleaf") {
+            continue;
+        }
+        let state =
+            crate::lightblocks::parse_state(&p[5].strip_prefix("Block{").unwrap().replace('}', ""))
+                .unwrap();
+        let id = crate::source_catalog::installed()
+            .unwrap()
+            .source_block_id(&state)
+            .unwrap();
+        expected.insert(
+            (
+                p[1].parse().unwrap(),
+                p[2].parse().unwrap(),
+                p[3].parse().unwrap(),
+            ),
+            id,
+        );
+    }
+    assert!(!expected.is_empty());
+    let mut actual = std::collections::BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = fresh.get(x, y, z);
+                    if crate::dripleaf_runtime::is(id) {
+                        actual.insert((x, y, z), id);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        actual, expected,
+        "All natural Dripleaf states including waterlogged/facing/half"
+    );
+    let queue = fresh.leaf_queue.encode();
+    let path =
+        std::env::temp_dir().join(format!("lush-clay-v37-{}-isolated.xyo", std::process::id()));
+    let p = fresh.spawn();
+    fresh.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore_with_source(&path, open).unwrap();
+    restored.load_chunk(a);
+    restored.load_chunk(b);
+    assert_eq!(
+        restored.source_generator_marker(),
+        Some("overworld_source_lush_clay_v37")
+    );
+    assert_eq!(
+        restored.leaf_queue.encode(),
+        queue,
+        "Natural source queue persistence"
+    );
+    for (&(x, y, z), &id) in &actual {
+        assert_eq!(restored.get(x, y, z), id);
+    }
+    let mut old = World::new_source(open(2641).unwrap().enable_v36().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut old_restored, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        old_restored.source_generator_marker(),
+        Some("overworld_source_rooted_azalea_v36")
+    );
+    old.load_chunk(b);
+    old_restored.load_chunk(a);
+    old_restored.load_chunk(b);
+    let (mut compared, mut delta) = (0, 0);
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = old.get(x, y, z);
+                    assert_eq!(old_restored.get(x, y, z), id, "Old v36 border migration");
+                    if actual.get(&(x, y, z)).is_some_and(|&b| b != id) {
+                        delta += 1;
+                    }
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(old_restored.get(edit.0, edit.1, edit.2), PLANK);
+    assert!(delta > 0);
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v37_natural_dripleaf_states={} old_v36_border_cells_preserved={compared} new_v37_states={delta} pending_leaf_queue_save_exact=true source_generation_save_reopen_exact=true",
+        actual.len()
+    );
 }
 
-
-
-#[test]fn source_sugar_cane_v38_migration_when_supplied(){
- let Ok(dir)=std::env::var("XYO_SUGAR_CANE_WORLDGEN_REFERENCE")else{return};let root=std::path::PathBuf::from(&dir);let table=root.with_file_name("milestone-39dev-biome-reference");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let open=|seed|crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
- let a=(-384,-101);let b=(-383,-101);let expected=std::fs::read_to_string(root.join("source-sugar-cane-positive-v2--384--101-forward.tsv")).unwrap().lines().filter_map(|l|{let v=l.split('\t').collect::<Vec<_>>();if v[0]=="B"&&v[5]=="Block{minecraft:sugar_cane}[age=0]"{Some((v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap()))}else{None}}).collect::<Vec<_>>();assert_eq!(expected.len(),5);
- let mut new=World::new_source(open(2641).unwrap().enable_v38().unwrap());new.load_chunk(a);new.load_chunk(b);assert_eq!(new.source_generator_marker(),Some("overworld_source_sugar_cane_v38"));for &(x,y,z) in &expected{assert_eq!(new.get(x,y,z),crate::sugar_cane::START,"Natural original cane coordinate {x},{y},{z}");}let mut actual=std::collections::BTreeMap::new();for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=new.get(x,y,z);if crate::sugar_cane::is(id){actual.insert((x,y,z),id);}}}}}assert!(actual.len()>=5);
- let queue=new.leaf_queue.encode();let path=std::env::temp_dir().join(format!("sugar-v38-{}-isolated.xyo",std::process::id()));let p=new.spawn();new.save(&path,&p).unwrap();let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);assert_eq!(reopened.source_generator_marker(),Some("overworld_source_sugar_cane_v38"));assert_eq!(reopened.leaf_queue.encode(),queue);for (&(x,y,z),&id)in &actual{assert_eq!(reopened.get(x,y,z),id);}
- let mut old=World::new_source(open(2641).unwrap().enable_v37().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_lush_clay_v37"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);let mut compared=0;for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(restored.get(x,y,z),id,"Old v37 generator border");compared+=1;}}}}assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);for &(x,y,z)in &expected{assert!(!crate::sugar_cane::is(restored.get(x,y,z)));}std::fs::remove_file(path).unwrap();println!("source_v38_natural_cane_source_coordinates={} actual_sample={} old_v37_border_cells_preserved={compared} save_reopen_and_queue_exact=true",expected.len(),actual.len());
+#[test]
+fn source_sugar_cane_v38_migration_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_SUGAR_CANE_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(&dir);
+    let table = root.with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (-384, -101);
+    let b = (-383, -101);
+    let expected =
+        std::fs::read_to_string(root.join("source-sugar-cane-positive-v2--384--101-forward.tsv"))
+            .unwrap()
+            .lines()
+            .filter_map(|l| {
+                let v = l.split('\t').collect::<Vec<_>>();
+                if v[0] == "B" && v[5] == "Block{minecraft:sugar_cane}[age=0]" {
+                    Some((
+                        v[1].parse::<i32>().unwrap(),
+                        v[2].parse::<i32>().unwrap(),
+                        v[3].parse::<i32>().unwrap(),
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+    assert_eq!(expected.len(), 5);
+    let mut new = World::new_source(open(2641).unwrap().enable_v38().unwrap());
+    new.load_chunk(a);
+    new.load_chunk(b);
+    assert_eq!(
+        new.source_generator_marker(),
+        Some("overworld_source_sugar_cane_v38")
+    );
+    for &(x, y, z) in &expected {
+        assert_eq!(
+            new.get(x, y, z),
+            crate::sugar_cane::START,
+            "Natural original cane coordinate {x},{y},{z}"
+        );
+    }
+    let mut actual = std::collections::BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = new.get(x, y, z);
+                    if crate::sugar_cane::is(id) {
+                        actual.insert((x, y, z), id);
+                    }
+                }
+            }
+        }
+    }
+    assert!(actual.len() >= 5);
+    let queue = new.leaf_queue.encode();
+    let path = std::env::temp_dir().join(format!("sugar-v38-{}-isolated.xyo", std::process::id()));
+    let p = new.spawn();
+    new.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(
+        reopened.source_generator_marker(),
+        Some("overworld_source_sugar_cane_v38")
+    );
+    assert_eq!(reopened.leaf_queue.encode(), queue);
+    for (&(x, y, z), &id) in &actual {
+        assert_eq!(reopened.get(x, y, z), id);
+    }
+    let mut old = World::new_source(open(2641).unwrap().enable_v37().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        restored.source_generator_marker(),
+        Some("overworld_source_lush_clay_v37")
+    );
+    old.load_chunk(b);
+    restored.load_chunk(a);
+    restored.load_chunk(b);
+    let mut compared = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = old.get(x, y, z);
+                    assert_eq!(restored.get(x, y, z), id, "Old v37 generator border");
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(restored.get(edit.0, edit.1, edit.2), PLANK);
+    for &(x, y, z) in &expected {
+        assert!(!crate::sugar_cane::is(restored.get(x, y, z)));
+    }
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v38_natural_cane_source_coordinates={} actual_sample={} old_v37_border_cells_preserved={compared} save_reopen_and_queue_exact=true",
+        expected.len(),
+        actual.len()
+    );
 }
-
-
-
-
-
 
 /// Original actual one-event Java source, isolated raw setup mirrors the
 /// source LevelChunkSection fixture (not ordinary interactive placement).
 /// Initial current-runtime audit intentionally reports all mismatches before
 /// asserting; no source state or deferred event is silently substituted.
-#[test]fn source_supported_fluid_neighbor_runtime_when_supplied(){
- use sha2::{Digest,Sha256};use std::collections::BTreeMap;
- let Ok(path)=std::env::var("XYO_SOURCE_FLUID_SUPPORTED_NEIGHBOR")else{return};
- let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"E0078FD32D940ACDDBACDC7CC14DF76AFC28EE7CF51602ECD79832333F6F2B65");
- #[derive(Default)]struct Case{lava:bool,k:i32,dx:i32,base:u32,target:u32,d:BTreeMap<Pos,(u32,u32)>,q:Vec<(u64,Pos,bool)>,next:i64}
- let mut cases=BTreeMap::<usize,Case>::new();
- for row in std::str::from_utf8(&raw).unwrap().lines(){let v=row.split('\t').collect::<Vec<_>>();let n=|i:usize|v[i].parse::<usize>().unwrap();let coord=|i:usize|v[i].parse::<i32>().unwrap();let id=n(1);match v[0]{
- "C"=>{assert_eq!(v[7],"true");cases.insert(id,Case{lava:v[2]=="lava",k:coord(3),dx:coord(4),base:n(5)as u32,target:n(6)as u32,..Default::default()});},
- "D"=>{cases.get_mut(&id).unwrap().d.insert((coord(2),coord(3),coord(4)),(n(5)as u32,n(6)as u32));},
- "Q"=>{assert_eq!(v[2],"1");assert_eq!(v[3],"fluid");assert_eq!(v[10],"NORMAL");cases.get_mut(&id).unwrap().q.push((n(9)as u64,(coord(5),coord(6),coord(7)),v[8]=="minecraft:lava"));},
- "N"=>{},"R"=>{cases.get_mut(&id).unwrap().next=v[5].parse().unwrap();},_=>panic!("{row}")}}
- assert_eq!(cases.len(),42);let cat=crate::source_catalog::installed().unwrap();let to_native=|raw:u32|{let st=cat.source_block(crate::source_catalog::BLOCK_BASE+raw).unwrap();crate::palette::native_projection(st).unwrap_or_else(||panic!("Source fixture state not playable {raw} {st:?}"))};let to_raw=|b:NativeId|cat.source_block_id(crate::palette::game_state(b)).unwrap()-crate::source_catalog::BLOCK_BASE;
- let o=(15,160,8);let rel=|p:Pos|(p.0-o.0,p.1-o.1,p.2-o.2);let abs=|p:Pos|(p.0+o.0,p.1+o.1,p.2+o.2);
- let(mut bad_states,mut bad_queues,mut bad_rng,mut remote_bad,mut deferred_cases)=(0,0,0,0,0);let mut report=String::new();
- for(id,c)in cases{let mut w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});let mut initial=BTreeMap::new();
- for y in -1..=2{for z in -7..=7{for x in -7..=7{let p=(x,y,z);let raw=if p==(0,0,0){c.base}else if p==(c.dx,0,0)&&c.k!=0{c.target}else if y==-1&&z==0&&x==c.dx&&(c.k==1||c.k==2){10}else if y==-1{1}else{0};w.edits.insert(abs(p),to_native(raw));initial.insert(p,raw);}}}
- for cx in 0..=1{for cz in 0..=1{w.load_chunk((cx,cz));}}
- for(&p,&raw)in &initial{let q=abs(p);assert_eq!(to_raw(w.get(q.0,q.1,q.2)),raw,"Exact raw source fixture initial state {id}/{p:?}");}
- w.water_running=true;w.water_tick=100;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();w.weather_rng=crate::weather::LegacyWeatherRng::seeded(2641);w.water_deferred=0;
- let kind=if c.lava{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water};w.process_fluid_event(kind,o);
- let mut actual=BTreeMap::new();for(&p,&old)in &initial{let q=abs(p);let now=to_raw(w.get(q.0,q.1,q.2));if now!=old{actual.insert(p,(old,now));}}
- let mut queue=w.water_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),false)).chain(w.lava_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),true))).collect::<Vec<_>>();queue.sort_by_key(|&(due,seq,_,lava)|(due,seq,lava));let order=queue.into_iter().map(|(due,_,p,lava)|(due,p,lava)).collect::<Vec<_>>();
- let mut rng=w.weather_rng;let next=rng.next_long();let state_ok=actual==c.d;let queue_ok=order==c.q;let rng_ok=next==c.next;
- bad_states+=usize::from(!state_ok);bad_queues+=usize::from(!queue_ok);bad_rng+=usize::from(!rng_ok);remote_bad+=usize::from(c.dx>1&&!state_ok);deferred_cases+=usize::from(w.water_deferred!=0);
- let line=format!("C\t{id}\t{}\t{}\t{}\tstateExact={state_ok}\tqueueExact={queue_ok}\trngExact={rng_ok}\tdeferred={}\tactualWrites={}\tsourceWrites={}\tactualQueue={}\tsourceQueue={}\tactualDrops={}\n",if c.lava{"lava"}else{"water"},c.k,c.dx,w.water_deferred,actual.len(),c.d.len(),order.len(),c.q.len(),w.drops.len());print!("{line}");report+=&line;
- for(p,(old,new))in actual{report+=&format!("D\t{id}\t{:?}\t{old}\t{new}\n",p);}for(q,(due,p,lava))in order.into_iter().enumerate(){report+=&format!("Q\t{id}\t{q}\t{due}\t{:?}\t{}\n",p,if lava{"lava"}else{"water"});}report+=&format!("R\t{id}\t{next}\t{}\n",c.next);
- }
- let summary=format!("source_supported_neighbor_cases42 mismatched_states={bad_states} mismatched_queues={bad_queues} mismatched_rng={bad_rng} remote_state_mismatches={remote_bad} deferred_cases={deferred_cases}\n");print!("{summary}");report+=&summary;
- if let Ok(out)=std::env::var("XYO_FLUID_SUPPORTED_NEIGHBOR_REPORT"){std::fs::write(out,report).unwrap();}
- assert_eq!((bad_states,bad_queues,bad_rng,deferred_cases),(0,0,0,0),"Current native source fluid runtime mismatch; preserve all actual rows");
+#[test]
+fn source_supported_fluid_neighbor_runtime_when_supplied() {
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+    let Ok(path) = std::env::var("XYO_SOURCE_FLUID_SUPPORTED_NEIGHBOR") else {
+        return;
+    };
+    let raw = std::fs::read(path).unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&raw)),
+        "E0078FD32D940ACDDBACDC7CC14DF76AFC28EE7CF51602ECD79832333F6F2B65"
+    );
+    #[derive(Default)]
+    struct Case {
+        lava: bool,
+        k: i32,
+        dx: i32,
+        base: u32,
+        target: u32,
+        d: BTreeMap<Pos, (u32, u32)>,
+        q: Vec<(u64, Pos, bool)>,
+        next: i64,
+    }
+    let mut cases = BTreeMap::<usize, Case>::new();
+    for row in std::str::from_utf8(&raw).unwrap().lines() {
+        let v = row.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| v[i].parse::<usize>().unwrap();
+        let coord = |i: usize| v[i].parse::<i32>().unwrap();
+        let id = n(1);
+        match v[0] {
+            "C" => {
+                assert_eq!(v[7], "true");
+                cases.insert(
+                    id,
+                    Case {
+                        lava: v[2] == "lava",
+                        k: coord(3),
+                        dx: coord(4),
+                        base: n(5) as u32,
+                        target: n(6) as u32,
+                        ..Default::default()
+                    },
+                );
+            }
+            "D" => {
+                cases
+                    .get_mut(&id)
+                    .unwrap()
+                    .d
+                    .insert((coord(2), coord(3), coord(4)), (n(5) as u32, n(6) as u32));
+            }
+            "Q" => {
+                assert_eq!(v[2], "1");
+                assert_eq!(v[3], "fluid");
+                assert_eq!(v[10], "NORMAL");
+                cases.get_mut(&id).unwrap().q.push((
+                    n(9) as u64,
+                    (coord(5), coord(6), coord(7)),
+                    v[8] == "minecraft:lava",
+                ));
+            }
+            "N" => {}
+            "R" => {
+                cases.get_mut(&id).unwrap().next = v[5].parse().unwrap();
+            }
+            _ => panic!("{row}"),
+        }
+    }
+    assert_eq!(cases.len(), 42);
+    let cat = crate::source_catalog::installed().unwrap();
+    let to_native = |raw: u32| {
+        let st = cat
+            .source_block(crate::source_catalog::BLOCK_BASE + raw)
+            .unwrap();
+        crate::palette::native_projection(st)
+            .unwrap_or_else(|| panic!("Source fixture state not playable {raw} {st:?}"))
+    };
+    let to_raw = |b: NativeId| {
+        cat.source_block_id(crate::palette::game_state(b)).unwrap()
+            - crate::source_catalog::BLOCK_BASE
+    };
+    let o = (15, 160, 8);
+    let rel = |p: Pos| (p.0 - o.0, p.1 - o.1, p.2 - o.2);
+    let abs = |p: Pos| (p.0 + o.0, p.1 + o.1, p.2 + o.2);
+    let (mut bad_states, mut bad_queues, mut bad_rng, mut remote_bad, mut deferred_cases) =
+        (0, 0, 0, 0, 0);
+    let mut report = String::new();
+    for (id, c) in cases {
+        let mut w = World::new_flat(
+            0,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![STONE; 65],
+            },
+        );
+        let mut initial = BTreeMap::new();
+        for y in -1..=2 {
+            for z in -7..=7 {
+                for x in -7..=7 {
+                    let p = (x, y, z);
+                    let raw = if p == (0, 0, 0) {
+                        c.base
+                    } else if p == (c.dx, 0, 0) && c.k != 0 {
+                        c.target
+                    } else if y == -1 && z == 0 && x == c.dx && (c.k == 1 || c.k == 2) {
+                        10
+                    } else if y == -1 {
+                        1
+                    } else {
+                        0
+                    };
+                    w.edits.insert(abs(p), to_native(raw));
+                    initial.insert(p, raw);
+                }
+            }
+        }
+        for cx in 0..=1 {
+            for cz in 0..=1 {
+                w.load_chunk((cx, cz));
+            }
+        }
+        for (&p, &raw) in &initial {
+            let q = abs(p);
+            assert_eq!(
+                to_raw(w.get(q.0, q.1, q.2)),
+                raw,
+                "Exact raw source fixture initial state {id}/{p:?}"
+            );
+        }
+        w.water_running = true;
+        w.water_tick = 100;
+        w.water_queue = crate::fluid::WaterQueue::new();
+        w.lava_queue = crate::fluid::WaterQueue::new();
+        w.weather_rng = crate::weather::LegacyWeatherRng::seeded(2641);
+        w.water_deferred = 0;
+        let kind = if c.lava {
+            crate::fluid::FluidKind::Lava
+        } else {
+            crate::fluid::FluidKind::Water
+        };
+        w.process_fluid_event(kind, o);
+        let mut actual = BTreeMap::new();
+        for (&p, &old) in &initial {
+            let q = abs(p);
+            let now = to_raw(w.get(q.0, q.1, q.2));
+            if now != old {
+                actual.insert(p, (old, now));
+            }
+        }
+        let mut queue = w
+            .water_queue
+            .pending
+            .iter()
+            .map(|(&(due, seq), &p)| (due, seq, rel(p), false))
+            .chain(
+                w.lava_queue
+                    .pending
+                    .iter()
+                    .map(|(&(due, seq), &p)| (due, seq, rel(p), true)),
+            )
+            .collect::<Vec<_>>();
+        queue.sort_by_key(|&(due, seq, _, lava)| (due, seq, lava));
+        let order = queue
+            .into_iter()
+            .map(|(due, _, p, lava)| (due, p, lava))
+            .collect::<Vec<_>>();
+        let mut rng = w.weather_rng;
+        let next = rng.next_long();
+        let state_ok = actual == c.d;
+        let queue_ok = order == c.q;
+        let rng_ok = next == c.next;
+        bad_states += usize::from(!state_ok);
+        bad_queues += usize::from(!queue_ok);
+        bad_rng += usize::from(!rng_ok);
+        remote_bad += usize::from(c.dx > 1 && !state_ok);
+        deferred_cases += usize::from(w.water_deferred != 0);
+        let line = format!(
+            "C\t{id}\t{}\t{}\t{}\tstateExact={state_ok}\tqueueExact={queue_ok}\trngExact={rng_ok}\tdeferred={}\tactualWrites={}\tsourceWrites={}\tactualQueue={}\tsourceQueue={}\tactualDrops={}\n",
+            if c.lava { "lava" } else { "water" },
+            c.k,
+            c.dx,
+            w.water_deferred,
+            actual.len(),
+            c.d.len(),
+            order.len(),
+            c.q.len(),
+            w.drops.len()
+        );
+        print!("{line}");
+        report += &line;
+        for (p, (old, new)) in actual {
+            report += &format!("D\t{id}\t{:?}\t{old}\t{new}\n", p);
+        }
+        for (q, (due, p, lava)) in order.into_iter().enumerate() {
+            report += &format!(
+                "Q\t{id}\t{q}\t{due}\t{:?}\t{}\n",
+                p,
+                if lava { "lava" } else { "water" }
+            );
+        }
+        report += &format!("R\t{id}\t{next}\t{}\n", c.next);
+    }
+    let summary = format!(
+        "source_supported_neighbor_cases42 mismatched_states={bad_states} mismatched_queues={bad_queues} mismatched_rng={bad_rng} remote_state_mismatches={remote_bad} deferred_cases={deferred_cases}\n"
+    );
+    print!("{summary}");
+    report += &summary;
+    if let Ok(out) = std::env::var("XYO_FLUID_SUPPORTED_NEIGHBOR_REPORT") {
+        std::fs::write(out, report).unwrap();
+    }
+    assert_eq!(
+        (bad_states, bad_queues, bad_rng, deferred_cases),
+        (0, 0, 0, 0),
+        "Current native source fluid runtime mismatch; preserve all actual rows"
+    );
 }
 
-impl crate::fluid_runtime::Runtime for World{
-    type State=crate::fluid_runtime::RuntimeBlock;
-    fn state(&self,p:Pos)->Self::State{crate::fluid_runtime::runtime_block(self,p,self.get(p.0,p.1,p.2))}
-    fn liquid(&self,b:Self::State)->crate::fluid_runtime::Fluid{b.liquid()}
-    fn is_solid(&self,b:Self::State)->bool{crate::fluid_runtime::profile(b).solid}
-    fn may_hold(&self,b:Self::State)->bool{crate::fluid_runtime::profile(b).may_hold}
-    fn holds(&self,_p:Pos,b:Self::State,f:crate::fluid_runtime::Fluid)->bool{crate::fluid_runtime::profile(b).holds(f)}
-    fn replace(&self,p:Pos,b:Self::State,f:crate::fluid_runtime::Fluid,d:crate::fluid_runtime::Direction)->bool{
-        let old=b.liquid();let above=contained_fluid(self.get(p.0,p.1+1,p.2));
-        let above_same=old.is_some_and(|f|above.is_some_and(|a|a.0==f.kind));crate::fluid_runtime::profile(b).replace(f,d,above_same)
+impl crate::fluid_runtime::Runtime for World {
+    type State = crate::fluid_runtime::RuntimeBlock;
+    fn state(&self, p: Pos) -> Self::State {
+        crate::fluid_runtime::runtime_block(self, p, self.get(p.0, p.1, p.2))
     }
-    fn pass_wall(&self,p:Pos,a:Self::State,d:crate::fluid_runtime::Direction,q:Pos,b:Self::State)->bool{crate::fluid_runtime::wall(a,p,b,q,d)}
-    fn legacy_state(&self,f:crate::fluid_runtime::Fluid)->Self::State{crate::fluid_runtime::runtime_block(self,(0,0,0),f.map_or(AIR,|n|fluid_id(n.kind,n.level)))}
-    fn update_center(&mut self,p:Pos,old:crate::fluid_runtime::Liquid,new:crate::fluid_runtime::Fluid){
+    fn liquid(&self, b: Self::State) -> crate::fluid_runtime::Fluid {
+        b.liquid()
+    }
+    fn is_solid(&self, b: Self::State) -> bool {
+        crate::fluid_runtime::profile(b).solid
+    }
+    fn may_hold(&self, b: Self::State) -> bool {
+        crate::fluid_runtime::profile(b).may_hold
+    }
+    fn holds(&self, _p: Pos, b: Self::State, f: crate::fluid_runtime::Fluid) -> bool {
+        crate::fluid_runtime::profile(b).holds(f)
+    }
+    fn replace(
+        &self,
+        p: Pos,
+        b: Self::State,
+        f: crate::fluid_runtime::Fluid,
+        d: crate::fluid_runtime::Direction,
+    ) -> bool {
+        let old = b.liquid();
+        let above = contained_fluid(self.get(p.0, p.1 + 1, p.2));
+        let above_same = old.is_some_and(|f| above.is_some_and(|a| a.0 == f.kind));
+        crate::fluid_runtime::profile(b).replace(f, d, above_same)
+    }
+    fn pass_wall(
+        &self,
+        p: Pos,
+        a: Self::State,
+        d: crate::fluid_runtime::Direction,
+        q: Pos,
+        b: Self::State,
+    ) -> bool {
+        crate::fluid_runtime::wall(a, p, b, q, d)
+    }
+    fn legacy_state(&self, f: crate::fluid_runtime::Fluid) -> Self::State {
+        crate::fluid_runtime::runtime_block(
+            self,
+            (0, 0, 0),
+            f.map_or(AIR, |n| fluid_id(n.kind, n.level)),
+        )
+    }
+    fn update_center(
+        &mut self,
+        p: Pos,
+        old: crate::fluid_runtime::Liquid,
+        new: crate::fluid_runtime::Fluid,
+    ) {
         use crate::fluid::FluidKind;
-        let (base,_)=crate::fluid::delay_and_drop(old.kind,self.fast_lava);let mut delay=base as u64;
+        let (base, _) = crate::fluid::delay_and_drop(old.kind, self.fast_lava);
+        let mut delay = base as u64;
         // Original LavaFluid.getSpreadDelay is drawn before setBlock, even
         // when LiquidBlock.onPlace first enqueues the base delay.
-        if old.kind==FluidKind::Lava&&old.level<8&&new.is_some_and(|n|n.level<8&&crate::fluid::amount(n.level)>crate::fluid::amount(old.level))&&
-            !contained_fluid(self.get(p.0,p.1+1,p.2)).is_some_and(|(kind,_)|kind==old.kind){if self.weather_rng.bounded(4)!=0{delay*=4;}}
-        self.set(p,new.map_or(AIR,|n|fluid_id(n.kind,n.level)));if let Some(n)=new{self.schedule_fluid_delay(p,n.kind,delay);}
+        if old.kind == FluidKind::Lava
+            && old.level < 8
+            && new.is_some_and(|n| {
+                n.level < 8 && crate::fluid::amount(n.level) > crate::fluid::amount(old.level)
+            })
+            && !contained_fluid(self.get(p.0, p.1 + 1, p.2))
+                .is_some_and(|(kind, _)| kind == old.kind)
+        {
+            if self.weather_rng.bounded(4) != 0 {
+                delay *= 4;
+            }
+        }
+        self.set(p, new.map_or(AIR, |n| fluid_id(n.kind, n.level)));
+        if let Some(n) = new {
+            self.schedule_fluid_delay(p, n.kind, delay);
+        }
     }
-    fn spread_to(&mut self,p:Pos,d:crate::fluid_runtime::Direction,kind:crate::fluid::FluidKind,new:crate::fluid_runtime::Fluid){
-        use crate::fluid::FluidKind;use crate::fluid_runtime::Direction;
-        let old=self.get(p.0,p.1,p.2);let target=crate::fluid_runtime::runtime_block(self,p,old);
+    fn spread_to(
+        &mut self,
+        p: Pos,
+        d: crate::fluid_runtime::Direction,
+        kind: crate::fluid::FluidKind,
+        new: crate::fluid_runtime::Fluid,
+    ) {
+        use crate::fluid::FluidKind;
+        use crate::fluid_runtime::Direction;
+        let old = self.get(p.0, p.1, p.2);
+        let target = crate::fluid_runtime::runtime_block(self, p, old);
         // Original LavaFluid.spreadTo downward water reacts only pure LiquidBlock
         // to stone; a contained source is not destructively replaced.
-        if kind==FluidKind::Lava&&d==Direction::Down&&target.liquid().is_some_and(|f|f.kind==FluidKind::Water){if fluid_state(old).is_some(){self.set(p,STONE);}return}
-        let profile=crate::fluid_runtime::profile(target);
-        if profile.container{
-            if new.is_some_and(|n|n.kind==FluidKind::Water&&n.level==0)&&target.liquid().is_none(){
-                if let Some(id)=target.with_source_water(){if self.set_with_fluid_schedule(p,id,false){self.schedule_fluid(p,FluidKind::Water);}}
-                else{self.water_deferred+=1;if (std::env::var_os("XYO_MIXED_FLUID_ONLY_QA").is_some()||std::env::var_os("XYO_FLUID_UNLOAD_ONLY_QA").is_some()){eprintln!("MIXED_DEFER\tunsupported_container\t{}\t{}\t{}\t{}\t{}",p.0,p.1,p.2,old,self.water_deferred);}/* Explicit unsupported new wet block state; never replace its host with pure water. */}
-            }return
+        if kind == FluidKind::Lava
+            && d == Direction::Down
+            && target.liquid().is_some_and(|f| f.kind == FluidKind::Water)
+        {
+            if fluid_state(old).is_some() {
+                self.set(p, STONE);
+            }
+            return;
+        }
+        let profile = crate::fluid_runtime::profile(target);
+        if profile.container {
+            if new.is_some_and(|n| n.kind == FluidKind::Water && n.level == 0)
+                && target.liquid().is_none()
+            {
+                if let Some(id) = target.with_source_water() {
+                    if self.set_with_fluid_schedule(p, id, false) {
+                        self.schedule_fluid(p, FluidKind::Water);
+                    }
+                } else {
+                    self.water_deferred += 1;
+                    if (std::env::var_os("XYO_MIXED_FLUID_ONLY_QA").is_some()
+                        || std::env::var_os("XYO_FLUID_UNLOAD_ONLY_QA").is_some())
+                    {
+                        eprintln!(
+                            "MIXED_DEFER\tunsupported_container\t{}\t{}\t{}\t{}\t{}",
+                            p.0, p.1, p.2, old, self.water_deferred
+                        );
+                    } /* Explicit unsupported new wet block state; never replace its host with pure water. */
+                }
+            }
+            return;
         }
         // Source 26.4.1 FlowingFluid.spreadTo invokes beforeDestroyingBlock
         // and destroyBlock(pos,true) for BOTH water and lava before setting
         // the incoming state. destroyBlock first restores old contained fluid
         // (pure opposite fluid is retained for that intermediate write).
-        if old!=AIR{
-            self.fluid_destroy_loot(p,old);
-            let intermediate=contained_fluid(old).map_or(AIR,|(k,l)|fluid_id(k,l));self.set(p,intermediate);
+        if old != AIR {
+            self.fluid_destroy_loot(p, old);
+            let intermediate = contained_fluid(old).map_or(AIR, |(k, l)| fluid_id(k, l));
+            self.set(p, intermediate);
         }
-        self.set(p,new.map_or(AIR,|n|fluid_id(n.kind,n.level)));
+        self.set(p, new.map_or(AIR, |n| fluid_id(n.kind, n.level)));
     }
 }
-impl World{
-    fn fluid_destroy_loot(&mut self,p:Pos,b:NativeId){
-        let state=crate::palette::game_state(b);let name=state.name.strip_prefix("minecraft:").expect("Original source block namespace");
-        let mut items=Vec::new();let mut one=ItemStack::EMPTY;
-        match name{
-            "air"|"water"|"lava"|"powder_snow"|"snow"|"vine"=>{},
-            "sugar_cane"=>one=ItemStack::new(crate::sugar_cane::ITEM,1),
-            "glow_lichen"|"hanging_roots"|"small_dripleaf"=>{},
-            "ice_crystal"=>one=ItemStack::new(ICE_CRYSTAL_ITEM,1),
-            "big_dripleaf"|"big_dripleaf_stem"=>one=ItemStack::new(crate::big_dripleaf::ITEM,1),
-            "short_grass"|"fern"=>one=self.random_loot(b),
-            // Original dead bush returns a list containing even EMPTY, so popResource consumes position draws.
-            "dead_bush"=>items.push(self.random_loot(b)),
-            "short_dry_grass"|"tall_dry_grass"=>{},
-            "tall_grass"=>one=crate::tall_grass::drop_for_pair(self,p,b,false),
-            "large_fern"=>one=crate::fern::drop_for_pair(self,p,b,false),
-            "wheat"=>items=self.wheat_loot(b),
-            "cave_vines"|"cave_vines_plant"=>one=crate::cave_vines::loot(b),
-            "lilac"|"rose_bush"|"peony"=>one=crate::forest_flower::loot(b),
-            "pale_moss_carpet"=>if crate::pale_carpet::decode(b).is_some_and(|v|v.bottom){one=ItemStack::new(crate::pale_carpet::START,1)},
-            "acacia_sapling"|"allium"|"azalea"|"azure_bluet"|"birch_sapling"|"brown_mushroom"|"cactus_flower"|"cornflower"|"dandelion"|"flowering_azalea"|"lily_of_the_valley"|"moss_carpet"|"oak_sapling"|"orange_tulip"|"oxeye_daisy"|"pink_tulip"|"poppy"|"red_mushroom"|"red_tulip"|"spore_blossom"|"spruce_sapling"|"torch"|"white_tulip"=>{
-                one=ItemStack::new(fluid_washed_item(&state.name).unwrap_or_else(||panic!("Source fluid washed item missing {}",state.name)),1);
+impl World {
+    fn fluid_destroy_loot(&mut self, p: Pos, b: NativeId) {
+        let state = crate::palette::game_state(b);
+        let name = state
+            .name
+            .strip_prefix("minecraft:")
+            .expect("Original source block namespace");
+        let mut items = Vec::new();
+        let mut one = ItemStack::EMPTY;
+        match name {
+            "air" | "water" | "lava" | "powder_snow" | "snow" | "vine" => {}
+            "sugar_cane" => one = ItemStack::new(crate::sugar_cane::ITEM, 1),
+            "glow_lichen" | "hanging_roots" | "small_dripleaf" => {}
+            "ice_crystal" => one = ItemStack::new(ICE_CRYSTAL_ITEM, 1),
+            "big_dripleaf" | "big_dripleaf_stem" => {
+                one = ItemStack::new(crate::big_dripleaf::ITEM, 1)
             }
-            _=>panic!("Unverified source washed block loot: {}",state.name)
+            "short_grass" | "fern" => one = self.random_loot(b),
+            // Original dead bush returns a list containing even EMPTY, so popResource consumes position draws.
+            "dead_bush" => items.push(self.random_loot(b)),
+            "short_dry_grass" | "tall_dry_grass" => {}
+            "tall_grass" => one = crate::tall_grass::drop_for_pair(self, p, b, false),
+            "large_fern" => one = crate::fern::drop_for_pair(self, p, b, false),
+            "wheat" => items = self.wheat_loot(b),
+            "cave_vines" | "cave_vines_plant" => one = crate::cave_vines::loot(b),
+            "lilac" | "rose_bush" | "peony" => one = crate::forest_flower::loot(b),
+            "pale_moss_carpet" => {
+                if crate::pale_carpet::decode(b).is_some_and(|v| v.bottom) {
+                    one = ItemStack::new(crate::pale_carpet::START, 1)
+                }
+            }
+            "jungle_sapling"=>one=ItemStack::new(crate::jungle_tree::SAPLING_ITEM,1),
+            "cocoa"=>one=ItemStack::new(crate::cocoa::BEANS,crate::cocoa::Cocoa::decode(b).expect("Original cocoa wash state").beans()),
+            "acacia_sapling" | "allium" | "azalea" | "azure_bluet" | "birch_sapling"
+            | "brown_mushroom" | "cactus_flower" | "cornflower" | "dandelion"
+            | "flowering_azalea" | "lily_of_the_valley" | "moss_carpet" | "oak_sapling"
+            | "orange_tulip" | "oxeye_daisy" | "pink_tulip" | "poppy" | "red_mushroom"
+            | "red_tulip" | "spore_blossom" | "spruce_sapling" | "torch" | "white_tulip" => {
+                one = ItemStack::new(
+                    fluid_washed_item(&state.name).unwrap_or_else(|| {
+                        panic!("Source fluid washed item missing {}", state.name)
+                    }),
+                    1,
+                );
+            }
+            _ => panic!("Unverified source washed block loot: {}", state.name),
         }
-        if one.id!=AIR{items.push(one)}
-        for item in items{self.spawn_fluid_block_drop(p,item);}
+        if one.id != AIR {
+            items.push(one)
+        }
+        for item in items {
+            self.spawn_fluid_block_drop(p, item);
+        }
     }
-    pub(crate) fn spawn_fluid_block_drop(&mut self,pos:Pos,stack:ItemStack){
+    pub(crate) fn spawn_fluid_block_drop(&mut self, pos: Pos, stack: ItemStack) {
         // Block.popResource reads three Level.random doubles before spawning.
-        let offset=|rng:&mut crate::weather::LegacyWeatherRng|rng.next_double()*0.5-0.25;
-        let x=pos.0 as f64+0.5+offset(&mut self.weather_rng);let y=pos.1 as f64+0.5+offset(&mut self.weather_rng)-0.125;let z=pos.2 as f64+0.5+offset(&mut self.weather_rng);
-        if stack.id==AIR||stack.count==0{return}
-        self.drop_sequence=self.drop_sequence.wrapping_add(1);let mut entity=crate::drops::spawn_block(pos,stack,self.drop_sequence,self.seed);entity.body.pos=[x,y,z];
+        let offset = |rng: &mut crate::weather::LegacyWeatherRng| rng.next_double() * 0.5 - 0.25;
+        let x = pos.0 as f64 + 0.5 + offset(&mut self.weather_rng);
+        let y = pos.1 as f64 + 0.5 + offset(&mut self.weather_rng) - 0.125;
+        let z = pos.2 as f64 + 0.5 + offset(&mut self.weather_rng);
+        if stack.id == AIR || stack.count == 0 {
+            return;
+        }
+        self.drop_sequence = self.drop_sequence.wrapping_add(1);
+        let mut entity = crate::drops::spawn_block(pos, stack, self.drop_sequence, self.seed);
+        entity.body.pos = [x, y, z];
         // Original ItemEntity own independent RNG sequence; Native seed
         // policy deliberately distinct from the source's random entropy.
-        use crate::ore_feature::OreRandom;let mut random=crate::farm::FarmRandom::new(self.seed^self.drop_sequence.wrapping_mul(0x9e3779b97f4a7c15));
-        entity.bob=random.next_float()*std::f32::consts::PI*2.;let _source_yaw=random.next_float()*360.;entity.body.velocity=[random.next_double()*0.2-0.1,0.2,random.next_double()*0.2-0.1];entity.body.escape_random=random;self.drops.push(entity);
+        use crate::ore_feature::OreRandom;
+        let mut random = crate::farm::FarmRandom::new(
+            self.seed ^ self.drop_sequence.wrapping_mul(0x9e3779b97f4a7c15),
+        );
+        entity.bob = random.next_float() * std::f32::consts::PI * 2.;
+        let _source_yaw = random.next_float() * 360.;
+        entity.body.velocity = [
+            random.next_double() * 0.2 - 0.1,
+            0.2,
+            random.next_double() * 0.2 - 0.1,
+        ];
+        entity.body.escape_random = random;
+        self.drops.push(entity);
     }
 }
-#[cfg(test)]mod source_fluid_runtime_controls{
-    use super::*;use std::collections::BTreeMap;
-    const O:Pos=(15,160,8);
-    fn to_native(raw:u32)->Option<NativeId>{let cat=crate::source_catalog::installed().unwrap();crate::palette::native_projection(cat.source_block(crate::source_catalog::BLOCK_BASE+raw).unwrap())}
-    fn to_raw(b:NativeId)->u32{crate::source_catalog::installed().unwrap().source_block_id(crate::palette::game_state(b)).unwrap()-crate::source_catalog::BLOCK_BASE}
-    fn read(env:&str,sha:&str)->Option<String>{use sha2::{Digest,Sha256};let p=std::env::var_os(env)?;let bytes=std::fs::read(p).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&bytes)),sha);Some(String::from_utf8(bytes).unwrap())}
-    fn abs(p:Pos)->Pos{(p.0+O.0,p.1+O.1,p.2+O.2)}fn rel(p:Pos)->Pos{(p.0-O.0,p.1-O.1,p.2-O.2)}
-    fn new_world(seed:i64)->World{World::new_flat(seed as u64,FlatSpec{min:-64,height:384,layers:vec![STONE;65]})}
-    fn fixture(seed:i64,level_seed:i64,raw_at:impl Fn(Pos)->u32)->(World,BTreeMap<Pos,u32>){let mut w=new_world(seed);let mut before=BTreeMap::new();for y in -1..=2{for z in -7..=7{for x in -7..=7{let p=(x,y,z);let raw=raw_at(p);w.edits.insert(abs(p),to_native(raw).unwrap_or_else(||panic!("Unmapped original fixture raw {raw}")));before.insert(p,raw);}}}
-        for cx in 0..=1{for cz in 0..=1{w.load_chunk((cx,cz));}}
-        for(&p,&raw)in &before{let q=abs(p);assert_eq!(to_raw(w.get(q.0,q.1,q.2)),raw,"Source raw fixture initial");}
-        w.water_running=true;w.water_tick=100;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();w.leaf_queue=crate::oak_leaves::Queue::default();w.leaf_queue.tick=100;w.weather_rng=crate::weather::LegacyWeatherRng::seeded(level_seed as u64);w.water_deferred=0;(w,before)
+#[cfg(test)]
+mod source_fluid_runtime_controls {
+    use super::*;
+    use std::collections::BTreeMap;
+    const O: Pos = (15, 160, 8);
+    fn to_native(raw: u32) -> Option<NativeId> {
+        let cat = crate::source_catalog::installed().unwrap();
+        crate::palette::native_projection(
+            cat.source_block(crate::source_catalog::BLOCK_BASE + raw)
+                .unwrap(),
+        )
     }
-    fn changed(w:&World,before:&BTreeMap<Pos,u32>)->BTreeMap<Pos,(u32,u32)>{before.iter().filter_map(|(&p,&old)|{let q=abs(p);let now=crate::fluid_runtime::runtime_block(&w,q,w.get(q.0,q.1,q.2)).raw;(now!=old).then_some((p,(old,now)))}).collect()}
-    fn queue(w:&World)->Vec<(u64,Pos,bool)>{let mut q=w.water_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),false)).chain(w.lava_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),true))).collect::<Vec<_>>();q.sort_by_key(|&(due,seq,_,lava)|(due,seq,lava));q.into_iter().map(|(d,_,p,l)|(d,p,l)).collect()}
-    fn block_queue(w:&World)->Vec<(Pos,u64,String)>{w.leaf_queue.encode().lines().filter_map(|l|{let v=l.split_whitespace().collect::<Vec<_>>();(v[0]=="leaf_tick").then(||{let p=rel((v[1].parse().unwrap(),v[2].parse().unwrap(),v[3].parse().unwrap()));let kind=v.get(6).map(|v|v.parse::<NativeId>().unwrap()).unwrap_or(LEAVES);(p,v[4].parse().unwrap(),crate::palette::game_state(kind).name.clone())})}).collect()}
-    #[derive(Default)]struct Changes{d:BTreeMap<Pos,(u32,u32)>,q:Vec<(u64,Pos,bool)>,bq:Vec<(Pos,u64,String)>,next:i64}
-    impl Changes{fn parse(&mut self,v:&[&str]){let n=|i:usize|v[i].parse::<u32>().unwrap();let p=|i:usize|(v[i].parse().unwrap(),v[i+1].parse().unwrap(),v[i+2].parse().unwrap());match v[0]{"D"=>{self.d.insert(p(2),(n(5),n(6)));},"Q"=>{assert_eq!(v[2],"1");assert_eq!(v[10],"NORMAL");if v[3]=="fluid"{self.q.push((n(9)as u64,p(5),v[8]=="minecraft:lava"));}else{self.bq.push((p(5),n(9)as u64,v[8].to_string()));}},"N"=>{},_=>panic!("Unexpected source changes {v:?}")}}}
-    #[test]fn contained_source_events_when_supplied(){let Some(text)=read("XYO_SOURCE_FLUID_CONTAINED_EVENT","32F28D0FFDDAE06B43D6880D38016B04603907D47217FA5EA51B4EC35BDDFE93")else{return};
-        #[derive(Default)]struct Case{k:usize,wet:bool,scene:usize,dx:i32,center:u32,target:u32,c:Changes}let mut cases=BTreeMap::<usize,Case>::new();
-        for row in text.lines(){let v=row.split('\t').collect::<Vec<_>>();let i=v[1].parse::<usize>().unwrap();let n=|j:usize|v[j].parse::<u32>().unwrap();match v[0]{"C"=>{assert_eq!(v[8],"true");cases.insert(i,Case{k:n(2)as usize,wet:v[3]=="true",scene:n(4)as usize,dx:n(5)as i32,center:n(6),target:n(7),..Default::default()});},"R"=>cases.get_mut(&i).unwrap().c.next=v[5].parse().unwrap(),_=>cases.get_mut(&i).unwrap().c.parse(&v)}}
-        assert_eq!(cases.len(),72);let(mut supported,mut bad)=(0,0);let mut report=String::new();let cat=crate::source_catalog::installed().unwrap();let clay=cat.source_block_id(&crate::palette::State::new("minecraft:clay",BTreeMap::new()).unwrap()).unwrap()-crate::source_catalog::BLOCK_BASE;
-        for(i,c)in cases{
-            let upper=if c.k==7{let s=cat.source_block(crate::source_catalog::BLOCK_BASE+c.target).unwrap();let mut props=s.properties.clone();props.insert("half".into(),"upper".into());cat.source_block_id(&crate::palette::State::new(&s.name,props).unwrap()).unwrap()-crate::source_catalog::BLOCK_BASE}else{0};
-            let (mut w,before)=fixture(0,2641,|p|{let(x,y,z)=p;if p==(0,0,0){c.center}else if p==(c.dx,0,0){c.target}else if c.k==2&&p==(c.dx,1,0){1}else if (c.k==4||c.k==7)&&p==(c.dx,-1,0){clay}else if c.k==7&&p==(c.dx,1,0){upper}else if c.scene==1&&p==(c.dx+1,0,0){89}else if y==-1{1}else{0}});
-            w.process_fluid_event(if c.scene==2{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water},O);let a=changed(&w,&before);let q=queue(&w);let bq=block_queue(&w);let mut rng=w.weather_rng;let next=rng.next_long();
-            
-            let ok=a==c.c.d&&q==c.c.q&&bq==c.c.bq&&next==c.c.next&&w.water_deferred==0;bad+=usize::from(!ok);supported+=1;let l=format!("C\t{i}\tstate={}\tfluidQueue={}\tblockQueue={}\trng={}\tdeferred={}\n",a==c.c.d,q==c.c.q,bq==c.c.bq,next==c.c.next,w.water_deferred);report+=&l;print!("{l}");if !ok{report+=&format!("DIFF\t{i}\t{a:?}\t{:?}\t{q:?}\t{:?}\t{bq:?}\t{:?}\t{next}\t{}\n",c.c.d,c.c.q,c.c.bq,c.c.next)}
+    fn to_raw(b: NativeId) -> u32 {
+        crate::source_catalog::installed()
+            .unwrap()
+            .source_block_id(crate::palette::game_state(b))
+            .unwrap()
+            - crate::source_catalog::BLOCK_BASE
+    }
+    fn read(env: &str, sha: &str) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        let p = std::env::var_os(env)?;
+        let bytes = std::fs::read(p).unwrap();
+        assert_eq!(format!("{:X}", Sha256::digest(&bytes)), sha);
+        Some(String::from_utf8(bytes).unwrap())
+    }
+    fn abs(p: Pos) -> Pos {
+        (p.0 + O.0, p.1 + O.1, p.2 + O.2)
+    }
+    fn rel(p: Pos) -> Pos {
+        (p.0 - O.0, p.1 - O.1, p.2 - O.2)
+    }
+    fn new_world(seed: i64) -> World {
+        World::new_flat(
+            seed as u64,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![STONE; 65],
+            },
+        )
+    }
+    fn fixture(
+        seed: i64,
+        level_seed: i64,
+        raw_at: impl Fn(Pos) -> u32,
+    ) -> (World, BTreeMap<Pos, u32>) {
+        let mut w = new_world(seed);
+        let mut before = BTreeMap::new();
+        for y in -1..=2 {
+            for z in -7..=7 {
+                for x in -7..=7 {
+                    let p = (x, y, z);
+                    let raw = raw_at(p);
+                    w.edits.insert(
+                        abs(p),
+                        to_native(raw)
+                            .unwrap_or_else(|| panic!("Unmapped original fixture raw {raw}")),
+                    );
+                    before.insert(p, raw);
+                }
+            }
         }
-        if let Ok(p)=std::env::var("XYO_FLUID_CONTAINED_REPORT"){std::fs::write(p,&report).unwrap();}println!("source_contained_actual_supported={supported} wet_fence_stair_cases_now_adopted=12 mismatches={bad}");assert_eq!((supported,bad),(72,0));
-    }
-    #[test]fn pointed_source_fluid_events_when_supplied(){let Some(text)=read("XYO_SOURCE_FLUID_POINTED_EVENT","9D9689BB25D84FC7867A57F6E817DC0141E0A50A00D4AB850979D462FF00411F")else{return};
-        #[derive(Default)]struct Case{k:usize,scene:usize,dx:i32,center:u32,target:u32,origin:Pos,nibble:(u8,u8),c:Changes}let mut cases=BTreeMap::<usize,Case>::new();
-        for row in text.lines(){let v=row.split('\t').collect::<Vec<_>>();let i=v[1].parse::<usize>().unwrap();let n=|j:usize|v[j].parse::<u32>().unwrap();match v[0]{"C"=>{assert_eq!(v[8],"true");cases.insert(i,Case{k:n(2)as usize,scene:n(4)as usize,dx:n(5)as i32,center:n(6),target:n(7),..Default::default()});},"P"=>{let c=cases.get_mut(&i).unwrap();c.origin=(v[2].parse().unwrap(),v[3].parse().unwrap(),v[4].parse().unwrap());c.nibble=(n(5)as u8,n(6)as u8);},"R"=>cases.get_mut(&i).unwrap().c.next=v[5].parse().unwrap(),_=>cases.get_mut(&i).unwrap().c.parse(&v)}}
-        assert_eq!(cases.len(),72);let mut bad=0;let mut report=String::new();
-        for(i,c)in cases{let o=c.origin;let abs=|p:Pos|(p.0+o.0,p.1+o.1,p.2+o.2);let rel=|p:Pos|(p.0-o.0,p.1-o.1,p.2-o.2);let h=crate::render::block_render_seed((o.0+c.dx,0,o.2));assert_eq!(((h&15)as u8,((h>>8)&15)as u8),c.nibble);let mut w=new_world(0);let mut before=BTreeMap::new();
-            for y in -1..=2{for z in -7..=7{for x in -7..=7{let p=(x,y,z);let raw=if p==(0,0,0){c.center}else if p==(c.dx,0,0){c.target}else if c.k==1&&p==(c.dx,-1,0){0}else if c.k==1&&p==(c.dx,1,0){1}else if c.scene==1&&p==(c.dx+1,0,0){89}else if y==-1{1}else{0};w.edits.insert(abs(p),to_native(raw).unwrap());before.insert(p,raw);}}}
-            for cx in 0..=1{for cz in 0..=1{w.load_chunk((cx,cz));}}for(&p,&raw)in &before{let at=abs(p);assert_eq!(to_raw(w.get(at.0,at.1,at.2)),raw);}
-            w.water_running=true;w.water_tick=100;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();w.leaf_queue=crate::oak_leaves::Queue::default();w.leaf_queue.tick=100;w.weather_rng=crate::weather::LegacyWeatherRng::seeded(2641);w.water_deferred=0;
-            w.process_fluid_event(if c.scene==2{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water},o);let a=before.iter().filter_map(|(&p,&old)|{let q=abs(p);let now=crate::fluid_runtime::runtime_block(&w,q,w.get(q.0,q.1,q.2)).raw;(now!=old).then_some((p,(old,now)))}).collect::<BTreeMap<_,_>>();let mut q=w.water_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),false)).chain(w.lava_queue.pending.iter().map(|(&(due,seq),&p)|(due,seq,rel(p),true))).collect::<Vec<_>>();q.sort_by_key(|&(due,seq,_,lava)|(due,seq,lava));let q=q.into_iter().map(|(d,_,p,l)|(d,p,l)).collect::<Vec<_>>();let mut rng=w.weather_rng;let next=rng.next_long();let ok=a==c.c.d&&q==c.c.q&&next==c.c.next&&w.leaf_queue.is_empty()&&w.water_deferred==0;bad+=usize::from(!ok);report+=&format!("C\t{i}\t{:?}\t{:?}\tstate={}\tqueue={}\trng={}\tdeferred={}\n",o,c.nibble,a==c.c.d,q==c.c.q,next==c.c.next,w.water_deferred);if !ok{report+=&format!("DIFF\t{i}\t{a:?}\t{:?}\t{q:?}\t{:?}\n",c.c.d,c.c.q);}
+        for cx in 0..=1 {
+            for cz in 0..=1 {
+                w.load_chunk((cx, cz));
+            }
         }
-        if let Ok(p)=std::env::var("XYO_FLUID_POINTED_REPORT"){std::fs::write(p,&report).unwrap();}println!("source_pointed_direct_fluid_cases=72 exact_dynamic_offsets_and_waterlogged_state_queue mismatches={bad}");assert_eq!(bad,0);
+        for (&p, &raw) in &before {
+            let q = abs(p);
+            assert_eq!(
+                to_raw(w.get(q.0, q.1, q.2)),
+                raw,
+                "Source raw fixture initial"
+            );
+        }
+        w.water_running = true;
+        w.water_tick = 100;
+        w.water_queue = crate::fluid::WaterQueue::new();
+        w.lava_queue = crate::fluid::WaterQueue::new();
+        w.leaf_queue = crate::oak_leaves::Queue::default();
+        w.leaf_queue.tick = 100;
+        w.weather_rng = crate::weather::LegacyWeatherRng::seeded(level_seed as u64);
+        w.water_deferred = 0;
+        (w, before)
     }
-    #[derive(Debug)]struct Drop{item:Option<NativeId>,count:u8,pos:[f64;3],age:u16,delay:u16}
-    fn drop_row(v:&[&str])->Drop{let item=fluid_washed_item(v[3]);assert_eq!(crate::source_catalog::installed().unwrap().source_item_id(v[3]),Some(crate::source_catalog::ITEM_BASE+v[4].parse::<u32>().unwrap()));Drop{item,count:v[5].parse().unwrap(),pos:[v[6].parse().unwrap(),v[7].parse().unwrap(),v[8].parse().unwrap()],age:v[9].parse().unwrap(),delay:v[10].parse().unwrap()}}
-    fn drops_match(w:&World,source:&[Drop],origin:Pos)->bool{w.drops.len()==source.len()&&w.drops.iter().zip(source).all(|(a,b)|Some(a.stack.id)==b.item&&a.stack.count==b.count&&a.body.age==b.age&&a.body.delay==b.delay&&[origin.0,origin.1,origin.2].into_iter().enumerate().all(|(k,d)|(a.body.pos[k]-d as f64-b.pos[k]).abs()<=8e-13))}
-    fn keyed_next(w:&World,b:NativeId,key:&str)->i64{let k=if crate::tall_grass::is_tall(b){crate::tall_grass::LOWER}else if crate::fern::is_large(b){crate::fern::LOWER}else if wheat(b){WHEAT_END}else{b};let mut rng=w.random_loot.get(&k).copied().unwrap_or_else(||crate::worldgen::Xoroshiro::keyed_sequence(w.seed,key));rng.next_long()as i64}
-    #[test]fn washed_no_tool_loot_when_supplied(){let Some(text)=read("XYO_SOURCE_FLUID_WASHED_LOOT","46755042B77E8818D2B3360ACC429CF4589A03E9B570BF013CCFC4F25C9F9CED")else{return};
-        #[derive(Default)]struct Case{raw:u32,seed:i64,key:String,items:Vec<Drop>,drops:usize,rng:i64,keyed:Option<i64>}let mut cases=BTreeMap::<usize,Case>::new();let mut stacks=0;
-        for l in text.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="WORLD"{assert_eq!(v[1],"0");continue}let i=v[1].parse().unwrap();match v[0]{"C"=>{cases.insert(i,Case{raw:v[2].parse().unwrap(),seed:v[4].parse().unwrap(),key:v[6].into(),..Default::default()});},"G"=>stacks+=1,"I"=>cases.get_mut(&i).unwrap().items.push(drop_row(&v)),"R"=>{let c=cases.get_mut(&i).unwrap();c.drops=v[2].parse().unwrap();c.rng=v[3].parse().unwrap();c.keyed=v[4].parse().ok();},_=>panic!("{l}")}}
-        assert_eq!((cases.len(),stacks),(1238,584));let(mut bad,mut unsupported)=(0,0);let mut report=String::new();let origin=(16,160,8);
-        for(i,c)in cases{let Some(b)=to_native(c.raw)else{assert_eq!(c.raw,4926,"Unexpected unmapped source washed block");unsupported+=1;report+=&format!("C\t{i}\tSOURCE_ONLY_TORCH_UNADOPTED\n");continue};assert!(c.items.iter().all(|d|d.item.is_some()),"Currently adopted washed item must map");let mut w=new_world(c.seed);w.edits.insert(origin,b);w.edits.insert((origin.0,origin.1-1,origin.2),DIRT);w.edits.insert((origin.0,origin.1+1,origin.2),AIR);w.weather_rng=crate::weather::LegacyWeatherRng::seeded(c.seed as u64);w.fluid_destroy_loot(origin,b);let mut rng=w.weather_rng;let a=rng.next_long();let k=c.keyed.map(|_|keyed_next(&w,b,&c.key));let ok=drops_match(&w,&c.items,origin)&&a==c.rng&&k==c.keyed;bad+=usize::from(!ok);if !ok{report+=&format!("C\t{i}\t{}\t{}\tdrops={}/{}\tLevel={a}/{}\tkey={k:?}/{:?}\n",c.raw,c.seed,w.drops.len(),c.drops,c.rng,c.keyed);}}
-        if let Ok(p)=std::env::var("XYO_FLUID_WASHED_REPORT"){std::fs::write(p,&report).unwrap();}println!("source_washed_no_tool_cases=1234 original_adopted_item_stacks=580 source_only_torch={unsupported} mismatches={bad}");assert_eq!((unsupported,bad),(4,0),"{report}");
+    fn changed(w: &World, before: &BTreeMap<Pos, u32>) -> BTreeMap<Pos, (u32, u32)> {
+        before
+            .iter()
+            .filter_map(|(&p, &old)| {
+                let q = abs(p);
+                let now = crate::fluid_runtime::runtime_block(&w, q, w.get(q.0, q.1, q.2)).raw;
+                (now != old).then_some((p, (old, now)))
+            })
+            .collect()
     }
-    #[test]fn dry_plant_washed_loot_when_supplied(){let Some(text)=read("XYO_SOURCE_DRY_PLANT_WASHED_LOOT","8709DD136781F931221B11B3DF861A0F70581D2D2DE6A93B78AED1E7868AB661")else{return};
-        #[derive(Default)]struct Case{raw:u32,seed:i64,key:String,items:Vec<Drop>,drops:usize,rng:i64,keyed:i64}
-        let mut cases=BTreeMap::<usize,Case>::new();let mut g=Vec::new();
-        for l in text.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="WORLD"{assert_eq!(v[1],"0");continue}let i=v[1].parse().unwrap();match v[0]{"C"=>{cases.insert(i,Case{raw:v[2].parse().unwrap(),seed:v[4].parse().unwrap(),key:v[6].into(),..Default::default()});},"G"=>g.push((i,v[2],v[3],v[4])),"I"=>cases.get_mut(&i).unwrap().items.push(drop_row(&v)),"R"=>{let c=cases.get_mut(&i).unwrap();c.drops=v[2].parse().unwrap();c.rng=v[3].parse().unwrap();c.keyed=v[4].parse().unwrap();},_=>panic!("{l}")}}
-        assert_eq!(cases.len(),12);assert_eq!(g,[(0,"minecraft:air","0","0"),(1,"minecraft:stick","1083","2"),(2,"minecraft:air","0","0"),(3,"minecraft:air","0","0")]);
-        for(i,c)in cases{let b=to_native(c.raw).unwrap();let mut w=new_world(c.seed);w.weather_rng=crate::weather::LegacyWeatherRng::seeded(c.seed as u64);w.fluid_destroy_loot(O,b);let mut rng=w.weather_rng;assert!(drops_match(&w,&c.items,O),"dry loot {i}");assert_eq!(w.drops.len(),c.drops);assert_eq!(rng.next_long(),c.rng,"dry Level {i}");assert_eq!(keyed_next(&w,b,&c.key),c.keyed,"dry keyed {i}");}
-        println!("source_dry_plant_washed_loot=12 empty_dead_bush_stack_position_draws_exact=true short_tall_no_draw=true");
+    fn queue(w: &World) -> Vec<(u64, Pos, bool)> {
+        let mut q = w
+            .water_queue
+            .pending
+            .iter()
+            .map(|(&(due, seq), &p)| (due, seq, rel(p), false))
+            .chain(
+                w.lava_queue
+                    .pending
+                    .iter()
+                    .map(|(&(due, seq), &p)| (due, seq, rel(p), true)),
+            )
+            .collect::<Vec<_>>();
+        q.sort_by_key(|&(due, seq, _, lava)| (due, seq, lava));
+        q.into_iter().map(|(d, _, p, l)| (d, p, l)).collect()
     }
-    #[test]fn dry_plant_direct_fluid_when_supplied(){let Some(text)=read("XYO_SOURCE_DRY_PLANT_FLUID_WASH","77B3716709F13D493DCDA3F2A04F8348724B1413B213FD185F81132E591D8A92")else{return};
-        #[derive(Default)]struct Case{lava:bool,seed:i64,key_seed:i64,key:String,target:u32,after:u32,count:usize,c:Changes,items:Vec<Drop>,keyed:i64}let mut cases=BTreeMap::<usize,Case>::new();
-        for l in text.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="WORLD"{assert_eq!(v[1],"0");continue}let i=v[1].parse().unwrap();match v[0]{"C"=>{assert_eq!(v[8],"true");cases.insert(i,Case{lava:v[2]=="lava",seed:v[4].parse().unwrap(),key_seed:v[5].parse().unwrap(),key:v[6].into(),target:v[7].parse().unwrap(),..Default::default()});},"I"=>cases.get_mut(&i).unwrap().items.push(drop_row(&v)),"R"=>{let c=cases.get_mut(&i).unwrap();c.after=v[2].parse().unwrap();c.count=v[3].parse().unwrap();c.c.next=v[4].parse().unwrap();c.keyed=v[5].parse().unwrap();},_=>cases.get_mut(&i).unwrap().c.parse(&v)}}
-        assert_eq!(cases.len(),30);let sand=to_raw(SAND);
-        for(i,c)in cases{let(mut w,before)=fixture(c.key_seed,c.seed,|p|if p==(0,0,0){if c.lava{105}else{89}}else if p==(1,0,0){c.target}else if p==(1,-1,0){sand}else if p.1==-1{1}else{0});w.falling=crate::falling::Falling::default();w.falling.tick=100;
-          w.process_fluid_event(if c.lava{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water},O);
-          let bq=w.falling.pending.iter().map(|(&(due,_),&(p,b))|(rel(p),due,crate::palette::game_state(b).name.clone())).collect::<Vec<_>>();
-          assert_eq!(changed(&w,&before),c.c.d,"dry flow state {i}");assert_eq!(queue(&w),c.c.q,"dry flow queue {i}");assert_eq!(bq,c.c.bq,"dry flow block queue {i}");assert!(block_queue(&w).is_empty());assert_eq!(to_raw(w.get(O.0+1,O.1,O.2)),c.after);assert!(drops_match(&w,&c.items,O),"dry flow drops {i}");assert_eq!(w.drops.len(),c.count);let mut rng=w.weather_rng;assert_eq!(rng.next_long(),c.c.next,"dry flow Level {i}");assert_eq!(keyed_next(&w,to_native(c.target).unwrap(),&c.key),c.keyed,"dry flow keyed {i}");assert_eq!(w.water_deferred,0);}
-        println!("source_dry_plant_direct_fluid_wash=30 actual_state_queue_drops_Level_and_keyed_rng_exact=true");
+    fn block_queue(w: &World) -> Vec<(Pos, u64, String)> {
+        w.leaf_queue
+            .encode()
+            .lines()
+            .filter_map(|l| {
+                let v = l.split_whitespace().collect::<Vec<_>>();
+                (v[0] == "leaf_tick").then(|| {
+                    let p = rel((
+                        v[1].parse().unwrap(),
+                        v[2].parse().unwrap(),
+                        v[3].parse().unwrap(),
+                    ));
+                    let kind = v
+                        .get(6)
+                        .map(|v| v.parse::<NativeId>().unwrap())
+                        .unwrap_or(LEAVES);
+                    (
+                        p,
+                        v[4].parse().unwrap(),
+                        crate::palette::game_state(kind).name.clone(),
+                    )
+                })
+            })
+            .collect()
     }
-    #[test]fn acacia_sapling_direct_fluid_when_supplied(){let Some(text)=read("XYO_SOURCE_ACACIA_SAPLING_FLUID_WASH","AB03653719ED2D8F746F4159C9093B90C71D3F1F25158EE2D7810A11795570BC")else{return};
-        #[derive(Default)]struct Case{lava:bool,seed:i64,key_seed:i64,key:String,target:u32,after:u32,count:usize,c:Changes,items:Vec<Drop>,keyed:i64}let mut cases=BTreeMap::<usize,Case>::new();
-        for l in text.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="WORLD"{assert_eq!(v[1],"0");continue}let i=v[1].parse().unwrap();match v[0]{"C"=>{assert_eq!(v[8],"true");cases.insert(i,Case{lava:v[2]=="lava",seed:v[4].parse().unwrap(),key_seed:v[5].parse().unwrap(),key:v[6].into(),target:v[7].parse().unwrap(),..Default::default()});},"I"=>cases.get_mut(&i).unwrap().items.push(drop_row(&v)),"R"=>{let c=cases.get_mut(&i).unwrap();c.after=v[2].parse().unwrap();c.count=v[3].parse().unwrap();c.c.next=v[4].parse().unwrap();c.keyed=v[5].parse().unwrap();},_=>cases.get_mut(&i).unwrap().c.parse(&v)}}
-        assert_eq!(cases.len(),20);let dirt=to_raw(DIRT);
-        for(i,c)in cases{let(mut w,before)=fixture(c.key_seed,c.seed,|p|if p==(0,0,0){if c.lava{105}else{89}}else if p==(1,0,0){c.target}else if p==(1,-1,0){dirt}else if p.1==-1{1}else{0});w.falling=crate::falling::Falling::default();w.falling.tick=100;
-          w.process_fluid_event(if c.lava{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water},O);
-          let bq=w.falling.pending.iter().map(|(&(due,_),&(p,b))|(rel(p),due,crate::palette::game_state(b).name.clone())).collect::<Vec<_>>();
-          assert_eq!(changed(&w,&before),c.c.d,"acacia sapling flow state {i}");assert_eq!(queue(&w),c.c.q,"acacia sapling flow queue {i}");assert_eq!(bq,c.c.bq,"acacia sapling flow block queue {i}");assert!(block_queue(&w).is_empty());assert_eq!(to_raw(w.get(O.0+1,O.1,O.2)),c.after);assert!(drops_match(&w,&c.items,O),"acacia sapling flow drops {i}");assert_eq!(w.drops.len(),c.count);let mut rng=w.weather_rng;assert_eq!(rng.next_long(),c.c.next,"acacia sapling flow Level {i}");assert_eq!(keyed_next(&w,to_native(c.target).unwrap(),&c.key),c.keyed,"acacia sapling flow keyed {i}");assert_eq!(w.water_deferred,0);}
-        println!("source_acacia_sapling_direct_fluid_wash=20 actual_state_queue_drops_Level_and_keyed_rng_exact=true");
+    #[derive(Default)]
+    struct Changes {
+        d: BTreeMap<Pos, (u32, u32)>,
+        q: Vec<(u64, Pos, bool)>,
+        bq: Vec<(Pos, u64, String)>,
+        next: i64,
     }
-    #[test]fn direct_fluid_drop_and_lava_delay_when_supplied(){let Some(text)=read("XYO_SOURCE_FLUID_DROP_LAVA_DELAY","2CCC127BECCCA91A3B823D373F6D02693E235FB42412284DBC6DD0BA360FE670")else{return};
-        #[derive(Default)]struct Case{lava:bool,plant:bool,seed:i64,key_seed:i64,key:String,target:u32,center:u32,c:Changes,items:Vec<Drop>,keyed:Option<i64>,delay:usize}let mut cases=BTreeMap::<usize,Case>::new();
-        for l in text.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="WORLD"{assert_eq!(v[1],"0");continue}let i=v[1].parse().unwrap();match v[0]{"C"=>{assert_eq!(v[8],"true");let lava=v[2]=="lava";cases.insert(i,Case{lava,plant:true,seed:v[4].parse().unwrap(),key_seed:v[5].parse().unwrap(),key:v[6].into(),target:v[7].parse().unwrap(),center:if lava{105}else{89},..Default::default()});},"L"=>{cases.insert(i,Case{lava:true,seed:v[4].parse().unwrap(),center:105+v[2].parse::<u32>().unwrap(),target:105+v[3].parse::<u32>().unwrap(),delay:v[10].parse().unwrap(),..Default::default()});},"I"=>cases.get_mut(&i).unwrap().items.push(drop_row(&v)),"R"=>{let c=cases.get_mut(&i).unwrap();c.c.next=v[4].parse().unwrap();c.keyed=v[5].parse().ok();},"V"=>cases.get_mut(&i).unwrap().c.next=v[3].parse().unwrap(),_=>cases.get_mut(&i).unwrap().c.parse(&v)}}
-        assert_eq!(cases.len(),168);let(mut bad,mut delayed)=(0,0);let mut report=String::new();
-        for(i,c)in cases{let(mut w,before)=fixture(c.key_seed,c.seed,|p|if p==(0,0,0){c.center}else if p==(1,0,0){c.target}else if c.plant&&p==(1,-1,0){10}else if p.1==-1{1}else{0});w.process_fluid_event(if c.lava{crate::fluid::FluidKind::Lava}else{crate::fluid::FluidKind::Water},O);let a=changed(&w,&before);let q=queue(&w);let bq=block_queue(&w);let mut rng=w.weather_rng;let next=rng.next_long();let keyed=c.keyed.map(|_|keyed_next(&w,to_native(c.target).unwrap(),&c.key));let drop_ok=drops_match(&w,&c.items,O);let ok=a==c.c.d&&q==c.c.q&&bq==c.c.bq&&next==c.c.next&&keyed==c.keyed&&drop_ok&&w.water_deferred==0;bad+=usize::from(!ok);delayed+=usize::from(c.delay==120);report+=&format!("C\t{i}\tstate={}\tqueue={}\tblockQueue={}\tLevelRng={}\tkeyedRng={}\tdrops={}\tdeferred={}\n",a==c.c.d,q==c.c.q,bq==c.c.bq,next==c.c.next,keyed==c.keyed,drop_ok,w.water_deferred);if !ok{report+=&format!("DIFF\t{i}\t{a:?}\t{:?}\t{q:?}\t{:?}\t{next}\t{}\t{keyed:?}\t{:?}\n",c.c.d,c.c.q,c.c.next,c.keyed);}}
-        if let Ok(p)=std::env::var("XYO_FLUID_DROP_LAVA_REPORT"){std::fs::write(p,&report).unwrap();}println!("source_actual_direct_drop40_lava_delay128 delayed_source_cases={delayed} mismatches={bad}");assert_eq!((delayed,bad),(44,0));
+    impl Changes {
+        fn parse(&mut self, v: &[&str]) {
+            let n = |i: usize| v[i].parse::<u32>().unwrap();
+            let p = |i: usize| {
+                (
+                    v[i].parse().unwrap(),
+                    v[i + 1].parse().unwrap(),
+                    v[i + 2].parse().unwrap(),
+                )
+            };
+            match v[0] {
+                "D" => {
+                    self.d.insert(p(2), (n(5), n(6)));
+                }
+                "Q" => {
+                    assert_eq!(v[2], "1");
+                    assert_eq!(v[10], "NORMAL");
+                    if v[3] == "fluid" {
+                        self.q.push((n(9) as u64, p(5), v[8] == "minecraft:lava"));
+                    } else {
+                        self.bq.push((p(5), n(9) as u64, v[8].to_string()));
+                    }
+                }
+                "N" => {}
+                _ => panic!("Unexpected source changes {v:?}"),
+            }
+        }
+    }
+    #[test]
+    fn contained_source_events_when_supplied() {
+        let Some(text) = read(
+            "XYO_SOURCE_FLUID_CONTAINED_EVENT",
+            "32F28D0FFDDAE06B43D6880D38016B04603907D47217FA5EA51B4EC35BDDFE93",
+        ) else {
+            return;
+        };
+        #[derive(Default)]
+        struct Case {
+            k: usize,
+            wet: bool,
+            scene: usize,
+            dx: i32,
+            center: u32,
+            target: u32,
+            c: Changes,
+        }
+        let mut cases = BTreeMap::<usize, Case>::new();
+        for row in text.lines() {
+            let v = row.split('\t').collect::<Vec<_>>();
+            let i = v[1].parse::<usize>().unwrap();
+            let n = |j: usize| v[j].parse::<u32>().unwrap();
+            match v[0] {
+                "C" => {
+                    assert_eq!(v[8], "true");
+                    cases.insert(
+                        i,
+                        Case {
+                            k: n(2) as usize,
+                            wet: v[3] == "true",
+                            scene: n(4) as usize,
+                            dx: n(5) as i32,
+                            center: n(6),
+                            target: n(7),
+                            ..Default::default()
+                        },
+                    );
+                }
+                "R" => cases.get_mut(&i).unwrap().c.next = v[5].parse().unwrap(),
+                _ => cases.get_mut(&i).unwrap().c.parse(&v),
+            }
+        }
+        assert_eq!(cases.len(), 72);
+        let (mut supported, mut bad) = (0, 0);
+        let mut report = String::new();
+        let cat = crate::source_catalog::installed().unwrap();
+        let clay = cat
+            .source_block_id(
+                &crate::palette::State::new("minecraft:clay", BTreeMap::new()).unwrap(),
+            )
+            .unwrap()
+            - crate::source_catalog::BLOCK_BASE;
+        for (i, c) in cases {
+            let upper = if c.k == 7 {
+                let s = cat
+                    .source_block(crate::source_catalog::BLOCK_BASE + c.target)
+                    .unwrap();
+                let mut props = s.properties.clone();
+                props.insert("half".into(), "upper".into());
+                cat.source_block_id(&crate::palette::State::new(&s.name, props).unwrap())
+                    .unwrap()
+                    - crate::source_catalog::BLOCK_BASE
+            } else {
+                0
+            };
+            let (mut w, before) = fixture(0, 2641, |p| {
+                let (x, y, z) = p;
+                if p == (0, 0, 0) {
+                    c.center
+                } else if p == (c.dx, 0, 0) {
+                    c.target
+                } else if c.k == 2 && p == (c.dx, 1, 0) {
+                    1
+                } else if (c.k == 4 || c.k == 7) && p == (c.dx, -1, 0) {
+                    clay
+                } else if c.k == 7 && p == (c.dx, 1, 0) {
+                    upper
+                } else if c.scene == 1 && p == (c.dx + 1, 0, 0) {
+                    89
+                } else if y == -1 {
+                    1
+                } else {
+                    0
+                }
+            });
+            w.process_fluid_event(
+                if c.scene == 2 {
+                    crate::fluid::FluidKind::Lava
+                } else {
+                    crate::fluid::FluidKind::Water
+                },
+                O,
+            );
+            let a = changed(&w, &before);
+            let q = queue(&w);
+            let bq = block_queue(&w);
+            let mut rng = w.weather_rng;
+            let next = rng.next_long();
+
+            let ok = a == c.c.d
+                && q == c.c.q
+                && bq == c.c.bq
+                && next == c.c.next
+                && w.water_deferred == 0;
+            bad += usize::from(!ok);
+            supported += 1;
+            let l = format!(
+                "C\t{i}\tstate={}\tfluidQueue={}\tblockQueue={}\trng={}\tdeferred={}\n",
+                a == c.c.d,
+                q == c.c.q,
+                bq == c.c.bq,
+                next == c.c.next,
+                w.water_deferred
+            );
+            report += &l;
+            print!("{l}");
+            if !ok {
+                report += &format!(
+                    "DIFF\t{i}\t{a:?}\t{:?}\t{q:?}\t{:?}\t{bq:?}\t{:?}\t{next}\t{}\n",
+                    c.c.d, c.c.q, c.c.bq, c.c.next
+                )
+            }
+        }
+        if let Ok(p) = std::env::var("XYO_FLUID_CONTAINED_REPORT") {
+            std::fs::write(p, &report).unwrap();
+        }
+        println!(
+            "source_contained_actual_supported={supported} wet_fence_stair_cases_now_adopted=12 mismatches={bad}"
+        );
+        assert_eq!((supported, bad), (72, 0));
+    }
+    #[test]
+    fn pointed_source_fluid_events_when_supplied() {
+        let Some(text) = read(
+            "XYO_SOURCE_FLUID_POINTED_EVENT",
+            "9D9689BB25D84FC7867A57F6E817DC0141E0A50A00D4AB850979D462FF00411F",
+        ) else {
+            return;
+        };
+        #[derive(Default)]
+        struct Case {
+            k: usize,
+            scene: usize,
+            dx: i32,
+            center: u32,
+            target: u32,
+            origin: Pos,
+            nibble: (u8, u8),
+            c: Changes,
+        }
+        let mut cases = BTreeMap::<usize, Case>::new();
+        for row in text.lines() {
+            let v = row.split('\t').collect::<Vec<_>>();
+            let i = v[1].parse::<usize>().unwrap();
+            let n = |j: usize| v[j].parse::<u32>().unwrap();
+            match v[0] {
+                "C" => {
+                    assert_eq!(v[8], "true");
+                    cases.insert(
+                        i,
+                        Case {
+                            k: n(2) as usize,
+                            scene: n(4) as usize,
+                            dx: n(5) as i32,
+                            center: n(6),
+                            target: n(7),
+                            ..Default::default()
+                        },
+                    );
+                }
+                "P" => {
+                    let c = cases.get_mut(&i).unwrap();
+                    c.origin = (
+                        v[2].parse().unwrap(),
+                        v[3].parse().unwrap(),
+                        v[4].parse().unwrap(),
+                    );
+                    c.nibble = (n(5) as u8, n(6) as u8);
+                }
+                "R" => cases.get_mut(&i).unwrap().c.next = v[5].parse().unwrap(),
+                _ => cases.get_mut(&i).unwrap().c.parse(&v),
+            }
+        }
+        assert_eq!(cases.len(), 72);
+        let mut bad = 0;
+        let mut report = String::new();
+        for (i, c) in cases {
+            let o = c.origin;
+            let abs = |p: Pos| (p.0 + o.0, p.1 + o.1, p.2 + o.2);
+            let rel = |p: Pos| (p.0 - o.0, p.1 - o.1, p.2 - o.2);
+            let h = crate::render::block_render_seed((o.0 + c.dx, 0, o.2));
+            assert_eq!(((h & 15) as u8, ((h >> 8) & 15) as u8), c.nibble);
+            let mut w = new_world(0);
+            let mut before = BTreeMap::new();
+            for y in -1..=2 {
+                for z in -7..=7 {
+                    for x in -7..=7 {
+                        let p = (x, y, z);
+                        let raw = if p == (0, 0, 0) {
+                            c.center
+                        } else if p == (c.dx, 0, 0) {
+                            c.target
+                        } else if c.k == 1 && p == (c.dx, -1, 0) {
+                            0
+                        } else if c.k == 1 && p == (c.dx, 1, 0) {
+                            1
+                        } else if c.scene == 1 && p == (c.dx + 1, 0, 0) {
+                            89
+                        } else if y == -1 {
+                            1
+                        } else {
+                            0
+                        };
+                        w.edits.insert(abs(p), to_native(raw).unwrap());
+                        before.insert(p, raw);
+                    }
+                }
+            }
+            for cx in 0..=1 {
+                for cz in 0..=1 {
+                    w.load_chunk((cx, cz));
+                }
+            }
+            for (&p, &raw) in &before {
+                let at = abs(p);
+                assert_eq!(to_raw(w.get(at.0, at.1, at.2)), raw);
+            }
+            w.water_running = true;
+            w.water_tick = 100;
+            w.water_queue = crate::fluid::WaterQueue::new();
+            w.lava_queue = crate::fluid::WaterQueue::new();
+            w.leaf_queue = crate::oak_leaves::Queue::default();
+            w.leaf_queue.tick = 100;
+            w.weather_rng = crate::weather::LegacyWeatherRng::seeded(2641);
+            w.water_deferred = 0;
+            w.process_fluid_event(
+                if c.scene == 2 {
+                    crate::fluid::FluidKind::Lava
+                } else {
+                    crate::fluid::FluidKind::Water
+                },
+                o,
+            );
+            let a = before
+                .iter()
+                .filter_map(|(&p, &old)| {
+                    let q = abs(p);
+                    let now = crate::fluid_runtime::runtime_block(&w, q, w.get(q.0, q.1, q.2)).raw;
+                    (now != old).then_some((p, (old, now)))
+                })
+                .collect::<BTreeMap<_, _>>();
+            let mut q = w
+                .water_queue
+                .pending
+                .iter()
+                .map(|(&(due, seq), &p)| (due, seq, rel(p), false))
+                .chain(
+                    w.lava_queue
+                        .pending
+                        .iter()
+                        .map(|(&(due, seq), &p)| (due, seq, rel(p), true)),
+                )
+                .collect::<Vec<_>>();
+            q.sort_by_key(|&(due, seq, _, lava)| (due, seq, lava));
+            let q = q
+                .into_iter()
+                .map(|(d, _, p, l)| (d, p, l))
+                .collect::<Vec<_>>();
+            let mut rng = w.weather_rng;
+            let next = rng.next_long();
+            let ok = a == c.c.d
+                && q == c.c.q
+                && next == c.c.next
+                && w.leaf_queue.is_empty()
+                && w.water_deferred == 0;
+            bad += usize::from(!ok);
+            report += &format!(
+                "C\t{i}\t{:?}\t{:?}\tstate={}\tqueue={}\trng={}\tdeferred={}\n",
+                o,
+                c.nibble,
+                a == c.c.d,
+                q == c.c.q,
+                next == c.c.next,
+                w.water_deferred
+            );
+            if !ok {
+                report += &format!("DIFF\t{i}\t{a:?}\t{:?}\t{q:?}\t{:?}\n", c.c.d, c.c.q);
+            }
+        }
+        if let Ok(p) = std::env::var("XYO_FLUID_POINTED_REPORT") {
+            std::fs::write(p, &report).unwrap();
+        }
+        println!(
+            "source_pointed_direct_fluid_cases=72 exact_dynamic_offsets_and_waterlogged_state_queue mismatches={bad}"
+        );
+        assert_eq!(bad, 0);
+    }
+    #[derive(Debug)]
+    struct Drop {
+        item: Option<NativeId>,
+        count: u8,
+        pos: [f64; 3],
+        age: u16,
+        delay: u16,
+    }
+    fn drop_row(v: &[&str]) -> Drop {
+        let item = fluid_washed_item(v[3]);
+        assert_eq!(
+            crate::source_catalog::installed()
+                .unwrap()
+                .source_item_id(v[3]),
+            Some(crate::source_catalog::ITEM_BASE + v[4].parse::<u32>().unwrap())
+        );
+        Drop {
+            item,
+            count: v[5].parse().unwrap(),
+            pos: [
+                v[6].parse().unwrap(),
+                v[7].parse().unwrap(),
+                v[8].parse().unwrap(),
+            ],
+            age: v[9].parse().unwrap(),
+            delay: v[10].parse().unwrap(),
+        }
+    }
+    fn drops_match(w: &World, source: &[Drop], origin: Pos) -> bool {
+        w.drops.len() == source.len()
+            && w.drops.iter().zip(source).all(|(a, b)| {
+                Some(a.stack.id) == b.item
+                    && a.stack.count == b.count
+                    && a.body.age == b.age
+                    && a.body.delay == b.delay
+                    && [origin.0, origin.1, origin.2]
+                        .into_iter()
+                        .enumerate()
+                        .all(|(k, d)| (a.body.pos[k] - d as f64 - b.pos[k]).abs() <= 8e-13)
+            })
+    }
+    fn keyed_next(w: &World, b: NativeId, key: &str) -> i64 {
+        let k = if crate::tall_grass::is_tall(b) {
+            crate::tall_grass::LOWER
+        } else if crate::fern::is_large(b) {
+            crate::fern::LOWER
+        } else if wheat(b) {
+            WHEAT_END
+        } else {
+            b
+        };
+        let mut rng = w
+            .random_loot
+            .get(&k)
+            .copied()
+            .unwrap_or_else(|| crate::worldgen::Xoroshiro::keyed_sequence(w.seed, key));
+        rng.next_long() as i64
+    }
+    #[test]
+    fn washed_no_tool_loot_when_supplied() {
+        let Some(text) = read(
+            "XYO_SOURCE_FLUID_WASHED_LOOT",
+            "46755042B77E8818D2B3360ACC429CF4589A03E9B570BF013CCFC4F25C9F9CED",
+        ) else {
+            return;
+        };
+        #[derive(Default)]
+        struct Case {
+            raw: u32,
+            seed: i64,
+            key: String,
+            items: Vec<Drop>,
+            drops: usize,
+            rng: i64,
+            keyed: Option<i64>,
+        }
+        let mut cases = BTreeMap::<usize, Case>::new();
+        let mut stacks = 0;
+        for l in text.lines() {
+            let v = l.split('\t').collect::<Vec<_>>();
+            if v[0] == "WORLD" {
+                assert_eq!(v[1], "0");
+                continue;
+            }
+            let i = v[1].parse().unwrap();
+            match v[0] {
+                "C" => {
+                    cases.insert(
+                        i,
+                        Case {
+                            raw: v[2].parse().unwrap(),
+                            seed: v[4].parse().unwrap(),
+                            key: v[6].into(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                "G" => stacks += 1,
+                "I" => cases.get_mut(&i).unwrap().items.push(drop_row(&v)),
+                "R" => {
+                    let c = cases.get_mut(&i).unwrap();
+                    c.drops = v[2].parse().unwrap();
+                    c.rng = v[3].parse().unwrap();
+                    c.keyed = v[4].parse().ok();
+                }
+                _ => panic!("{l}"),
+            }
+        }
+        assert_eq!((cases.len(), stacks), (1238, 584));
+        let (mut bad, mut unsupported) = (0, 0);
+        let mut report = String::new();
+        let origin = (16, 160, 8);
+        for (i, c) in cases {
+            let Some(b) = to_native(c.raw) else {
+                assert_eq!(c.raw, 4926, "Unexpected unmapped source washed block");
+                unsupported += 1;
+                report += &format!("C\t{i}\tSOURCE_ONLY_TORCH_UNADOPTED\n");
+                continue;
+            };
+            assert!(
+                c.items.iter().all(|d| d.item.is_some()),
+                "Currently adopted washed item must map"
+            );
+            let mut w = new_world(c.seed);
+            w.edits.insert(origin, b);
+            w.edits.insert((origin.0, origin.1 - 1, origin.2), DIRT);
+            w.edits.insert((origin.0, origin.1 + 1, origin.2), AIR);
+            w.weather_rng = crate::weather::LegacyWeatherRng::seeded(c.seed as u64);
+            w.fluid_destroy_loot(origin, b);
+            let mut rng = w.weather_rng;
+            let a = rng.next_long();
+            let k = c.keyed.map(|_| keyed_next(&w, b, &c.key));
+            let ok = drops_match(&w, &c.items, origin) && a == c.rng && k == c.keyed;
+            bad += usize::from(!ok);
+            if !ok {
+                report += &format!(
+                    "C\t{i}\t{}\t{}\tdrops={}/{}\tLevel={a}/{}\tkey={k:?}/{:?}\n",
+                    c.raw,
+                    c.seed,
+                    w.drops.len(),
+                    c.drops,
+                    c.rng,
+                    c.keyed
+                );
+            }
+        }
+        if let Ok(p) = std::env::var("XYO_FLUID_WASHED_REPORT") {
+            std::fs::write(p, &report).unwrap();
+        }
+        println!(
+            "source_washed_no_tool_cases=1234 original_adopted_item_stacks=580 source_only_torch={unsupported} mismatches={bad}"
+        );
+        assert_eq!((unsupported, bad), (4, 0), "{report}");
+    }
+    #[test]
+    fn dry_plant_washed_loot_when_supplied() {
+        let Some(text) = read(
+            "XYO_SOURCE_DRY_PLANT_WASHED_LOOT",
+            "8709DD136781F931221B11B3DF861A0F70581D2D2DE6A93B78AED1E7868AB661",
+        ) else {
+            return;
+        };
+        #[derive(Default)]
+        struct Case {
+            raw: u32,
+            seed: i64,
+            key: String,
+            items: Vec<Drop>,
+            drops: usize,
+            rng: i64,
+            keyed: i64,
+        }
+        let mut cases = BTreeMap::<usize, Case>::new();
+        let mut g = Vec::new();
+        for l in text.lines() {
+            let v = l.split('\t').collect::<Vec<_>>();
+            if v[0] == "WORLD" {
+                assert_eq!(v[1], "0");
+                continue;
+            }
+            let i = v[1].parse().unwrap();
+            match v[0] {
+                "C" => {
+                    cases.insert(
+                        i,
+                        Case {
+                            raw: v[2].parse().unwrap(),
+                            seed: v[4].parse().unwrap(),
+                            key: v[6].into(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                "G" => g.push((i, v[2], v[3], v[4])),
+                "I" => cases.get_mut(&i).unwrap().items.push(drop_row(&v)),
+                "R" => {
+                    let c = cases.get_mut(&i).unwrap();
+                    c.drops = v[2].parse().unwrap();
+                    c.rng = v[3].parse().unwrap();
+                    c.keyed = v[4].parse().unwrap();
+                }
+                _ => panic!("{l}"),
+            }
+        }
+        assert_eq!(cases.len(), 12);
+        assert_eq!(
+            g,
+            [
+                (0, "minecraft:air", "0", "0"),
+                (1, "minecraft:stick", "1083", "2"),
+                (2, "minecraft:air", "0", "0"),
+                (3, "minecraft:air", "0", "0")
+            ]
+        );
+        for (i, c) in cases {
+            let b = to_native(c.raw).unwrap();
+            let mut w = new_world(c.seed);
+            w.weather_rng = crate::weather::LegacyWeatherRng::seeded(c.seed as u64);
+            w.fluid_destroy_loot(O, b);
+            let mut rng = w.weather_rng;
+            assert!(drops_match(&w, &c.items, O), "dry loot {i}");
+            assert_eq!(w.drops.len(), c.drops);
+            assert_eq!(rng.next_long(), c.rng, "dry Level {i}");
+            assert_eq!(keyed_next(&w, b, &c.key), c.keyed, "dry keyed {i}");
+        }
+        println!(
+            "source_dry_plant_washed_loot=12 empty_dead_bush_stack_position_draws_exact=true short_tall_no_draw=true"
+        );
+    }
+    #[test]
+    fn dry_plant_direct_fluid_when_supplied() {
+        let Some(text) = read(
+            "XYO_SOURCE_DRY_PLANT_FLUID_WASH",
+            "77B3716709F13D493DCDA3F2A04F8348724B1413B213FD185F81132E591D8A92",
+        ) else {
+            return;
+        };
+        #[derive(Default)]
+        struct Case {
+            lava: bool,
+            seed: i64,
+            key_seed: i64,
+            key: String,
+            target: u32,
+            after: u32,
+            count: usize,
+            c: Changes,
+            items: Vec<Drop>,
+            keyed: i64,
+        }
+        let mut cases = BTreeMap::<usize, Case>::new();
+        for l in text.lines() {
+            let v = l.split('\t').collect::<Vec<_>>();
+            if v[0] == "WORLD" {
+                assert_eq!(v[1], "0");
+                continue;
+            }
+            let i = v[1].parse().unwrap();
+            match v[0] {
+                "C" => {
+                    assert_eq!(v[8], "true");
+                    cases.insert(
+                        i,
+                        Case {
+                            lava: v[2] == "lava",
+                            seed: v[4].parse().unwrap(),
+                            key_seed: v[5].parse().unwrap(),
+                            key: v[6].into(),
+                            target: v[7].parse().unwrap(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                "I" => cases.get_mut(&i).unwrap().items.push(drop_row(&v)),
+                "R" => {
+                    let c = cases.get_mut(&i).unwrap();
+                    c.after = v[2].parse().unwrap();
+                    c.count = v[3].parse().unwrap();
+                    c.c.next = v[4].parse().unwrap();
+                    c.keyed = v[5].parse().unwrap();
+                }
+                _ => cases.get_mut(&i).unwrap().c.parse(&v),
+            }
+        }
+        assert_eq!(cases.len(), 30);
+        let sand = to_raw(SAND);
+        for (i, c) in cases {
+            let (mut w, before) = fixture(c.key_seed, c.seed, |p| {
+                if p == (0, 0, 0) {
+                    if c.lava { 105 } else { 89 }
+                } else if p == (1, 0, 0) {
+                    c.target
+                } else if p == (1, -1, 0) {
+                    sand
+                } else if p.1 == -1 {
+                    1
+                } else {
+                    0
+                }
+            });
+            w.falling = crate::falling::Falling::default();
+            w.falling.tick = 100;
+            w.process_fluid_event(
+                if c.lava {
+                    crate::fluid::FluidKind::Lava
+                } else {
+                    crate::fluid::FluidKind::Water
+                },
+                O,
+            );
+            let bq = w
+                .falling
+                .pending
+                .iter()
+                .map(|(&(due, _), &(p, b))| {
+                    (rel(p), due, crate::palette::game_state(b).name.clone())
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(changed(&w, &before), c.c.d, "dry flow state {i}");
+            assert_eq!(queue(&w), c.c.q, "dry flow queue {i}");
+            assert_eq!(bq, c.c.bq, "dry flow block queue {i}");
+            assert!(block_queue(&w).is_empty());
+            assert_eq!(to_raw(w.get(O.0 + 1, O.1, O.2)), c.after);
+            assert!(drops_match(&w, &c.items, O), "dry flow drops {i}");
+            assert_eq!(w.drops.len(), c.count);
+            let mut rng = w.weather_rng;
+            assert_eq!(rng.next_long(), c.c.next, "dry flow Level {i}");
+            assert_eq!(
+                keyed_next(&w, to_native(c.target).unwrap(), &c.key),
+                c.keyed,
+                "dry flow keyed {i}"
+            );
+            assert_eq!(w.water_deferred, 0);
+        }
+        println!(
+            "source_dry_plant_direct_fluid_wash=30 actual_state_queue_drops_Level_and_keyed_rng_exact=true"
+        );
+    }
+    #[test]
+    fn acacia_sapling_direct_fluid_when_supplied() {
+        let Some(text) = read(
+            "XYO_SOURCE_ACACIA_SAPLING_FLUID_WASH",
+            "AB03653719ED2D8F746F4159C9093B90C71D3F1F25158EE2D7810A11795570BC",
+        ) else {
+            return;
+        };
+        #[derive(Default)]
+        struct Case {
+            lava: bool,
+            seed: i64,
+            key_seed: i64,
+            key: String,
+            target: u32,
+            after: u32,
+            count: usize,
+            c: Changes,
+            items: Vec<Drop>,
+            keyed: i64,
+        }
+        let mut cases = BTreeMap::<usize, Case>::new();
+        for l in text.lines() {
+            let v = l.split('\t').collect::<Vec<_>>();
+            if v[0] == "WORLD" {
+                assert_eq!(v[1], "0");
+                continue;
+            }
+            let i = v[1].parse().unwrap();
+            match v[0] {
+                "C" => {
+                    assert_eq!(v[8], "true");
+                    cases.insert(
+                        i,
+                        Case {
+                            lava: v[2] == "lava",
+                            seed: v[4].parse().unwrap(),
+                            key_seed: v[5].parse().unwrap(),
+                            key: v[6].into(),
+                            target: v[7].parse().unwrap(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                "I" => cases.get_mut(&i).unwrap().items.push(drop_row(&v)),
+                "R" => {
+                    let c = cases.get_mut(&i).unwrap();
+                    c.after = v[2].parse().unwrap();
+                    c.count = v[3].parse().unwrap();
+                    c.c.next = v[4].parse().unwrap();
+                    c.keyed = v[5].parse().unwrap();
+                }
+                _ => cases.get_mut(&i).unwrap().c.parse(&v),
+            }
+        }
+        assert_eq!(cases.len(), 20);
+        let dirt = to_raw(DIRT);
+        for (i, c) in cases {
+            let (mut w, before) = fixture(c.key_seed, c.seed, |p| {
+                if p == (0, 0, 0) {
+                    if c.lava { 105 } else { 89 }
+                } else if p == (1, 0, 0) {
+                    c.target
+                } else if p == (1, -1, 0) {
+                    dirt
+                } else if p.1 == -1 {
+                    1
+                } else {
+                    0
+                }
+            });
+            w.falling = crate::falling::Falling::default();
+            w.falling.tick = 100;
+            w.process_fluid_event(
+                if c.lava {
+                    crate::fluid::FluidKind::Lava
+                } else {
+                    crate::fluid::FluidKind::Water
+                },
+                O,
+            );
+            let bq = w
+                .falling
+                .pending
+                .iter()
+                .map(|(&(due, _), &(p, b))| {
+                    (rel(p), due, crate::palette::game_state(b).name.clone())
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(changed(&w, &before), c.c.d, "acacia sapling flow state {i}");
+            assert_eq!(queue(&w), c.c.q, "acacia sapling flow queue {i}");
+            assert_eq!(bq, c.c.bq, "acacia sapling flow block queue {i}");
+            assert!(block_queue(&w).is_empty());
+            assert_eq!(to_raw(w.get(O.0 + 1, O.1, O.2)), c.after);
+            assert!(
+                drops_match(&w, &c.items, O),
+                "acacia sapling flow drops {i}"
+            );
+            assert_eq!(w.drops.len(), c.count);
+            let mut rng = w.weather_rng;
+            assert_eq!(rng.next_long(), c.c.next, "acacia sapling flow Level {i}");
+            assert_eq!(
+                keyed_next(&w, to_native(c.target).unwrap(), &c.key),
+                c.keyed,
+                "acacia sapling flow keyed {i}"
+            );
+            assert_eq!(w.water_deferred, 0);
+        }
+        println!(
+            "source_acacia_sapling_direct_fluid_wash=20 actual_state_queue_drops_Level_and_keyed_rng_exact=true"
+        );
+    }
+    #[test]
+    fn jungle_cocoa_direct_fluid_when_supplied() {
+        let Some(text) = read(
+            "XYO_SOURCE_JUNGLE_COCOA_FLUID_WASH",
+            "BE9926414927D6F6A7F8A228B22686DC5FD23214A6FF79F1F462200548EEFDDC",
+        ) else {
+            return;
+        };
+        #[derive(Default)]
+        struct Case {
+            lava: bool,
+            seed: i64,
+            key_seed: i64,
+            key: String,
+            target: u32,
+            after: u32,
+            count: usize,
+            c: Changes,
+            items: Vec<Drop>,
+            keyed: i64,
+        }
+        let mut cases = BTreeMap::<usize, Case>::new();
+        for l in text.lines() {
+            let v = l.split('\t').collect::<Vec<_>>();
+            if v[0] == "WORLD" {
+                assert_eq!(v[1], "0");
+                continue;
+            }
+            let i = v[1].parse().unwrap();
+            match v[0] {
+                "C" => {
+                    assert_eq!(v[8], "true");
+                    cases.insert(
+                        i,
+                        Case {
+                            lava: v[2] == "lava",
+                            seed: v[4].parse().unwrap(),
+                            key_seed: v[5].parse().unwrap(),
+                            key: v[6].into(),
+                            target: v[7].parse().unwrap(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                "I" => cases.get_mut(&i).unwrap().items.push(drop_row(&v)),
+                "R" => {
+                    let c = cases.get_mut(&i).unwrap();
+                    c.after = v[2].parse().unwrap();
+                    c.count = v[3].parse().unwrap();
+                    c.c.next = v[4].parse().unwrap();
+                    c.keyed = v[5].parse().unwrap();
+                }
+                _ => cases.get_mut(&i).unwrap().c.parse(&v),
+            }
+        }
+        assert_eq!(cases.len(), 44);
+        let dirt = to_raw(DIRT);
+        for (i, c) in cases {
+            let cocoa = crate::cocoa::Cocoa::decode(to_native(c.target).unwrap());
+            let dx=if cocoa.is_some_and(|v|v.facing==crate::cocoa::Dir::West){-1}else{1};
+            let support=cocoa.map(|v|{let d=v.facing.vector();(dx+d.0,d.1,d.2)});
+            let (mut w, before) = fixture(c.key_seed, c.seed, |p| {
+                if p == (0, 0, 0) {
+                    if c.lava { 105 } else { 89 }
+                } else if p == (dx, 0, 0) {
+                    c.target
+                } else if cocoa.is_none()&&p == (dx, -1, 0) {
+                    dirt
+                } else if Some(p)==support {
+                    149
+                } else if p.1 == -1 {
+                    1
+                } else {
+                    0
+                }
+            });
+            w.falling = crate::falling::Falling::default();
+            w.falling.tick = 100;
+            w.process_fluid_event(
+                if c.lava {
+                    crate::fluid::FluidKind::Lava
+                } else {
+                    crate::fluid::FluidKind::Water
+                },
+                O,
+            );
+            let bq = w
+                .falling
+                .pending
+                .iter()
+                .map(|(&(due, _), &(p, b))| {
+                    (rel(p), due, crate::palette::game_state(b).name.clone())
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(changed(&w, &before), c.c.d, "jungle cocoa flow state {i}");
+            assert_eq!(queue(&w), c.c.q, "jungle cocoa flow queue {i}");
+            assert_eq!(bq, c.c.bq, "jungle cocoa flow block queue {i}");
+            assert!(block_queue(&w).is_empty());
+            assert_eq!(to_raw(w.get(O.0 + dx, O.1, O.2)), c.after);
+            assert!(
+                drops_match(&w, &c.items, O),
+                "jungle cocoa flow drops {i}"
+            );
+            assert_eq!(w.drops.len(), c.count);
+            let mut rng = w.weather_rng;
+            assert_eq!(rng.next_long(), c.c.next, "jungle cocoa flow Level {i}");
+            assert_eq!(
+                keyed_next(&w, to_native(c.target).unwrap(), &c.key),
+                c.keyed,
+                "jungle cocoa flow keyed {i}"
+            );
+            assert_eq!(w.water_deferred, 0);
+        }
+        println!(
+            "source_jungle_cocoa_direct_fluid_wash=44 actual_state_queue_drops_Level_and_keyed_rng_exact=true"
+        );
+    }
+    #[test]
+    fn direct_fluid_drop_and_lava_delay_when_supplied() {
+        let Some(text) = read(
+            "XYO_SOURCE_FLUID_DROP_LAVA_DELAY",
+            "2CCC127BECCCA91A3B823D373F6D02693E235FB42412284DBC6DD0BA360FE670",
+        ) else {
+            return;
+        };
+        #[derive(Default)]
+        struct Case {
+            lava: bool,
+            plant: bool,
+            seed: i64,
+            key_seed: i64,
+            key: String,
+            target: u32,
+            center: u32,
+            c: Changes,
+            items: Vec<Drop>,
+            keyed: Option<i64>,
+            delay: usize,
+        }
+        let mut cases = BTreeMap::<usize, Case>::new();
+        for l in text.lines() {
+            let v = l.split('\t').collect::<Vec<_>>();
+            if v[0] == "WORLD" {
+                assert_eq!(v[1], "0");
+                continue;
+            }
+            let i = v[1].parse().unwrap();
+            match v[0] {
+                "C" => {
+                    assert_eq!(v[8], "true");
+                    let lava = v[2] == "lava";
+                    cases.insert(
+                        i,
+                        Case {
+                            lava,
+                            plant: true,
+                            seed: v[4].parse().unwrap(),
+                            key_seed: v[5].parse().unwrap(),
+                            key: v[6].into(),
+                            target: v[7].parse().unwrap(),
+                            center: if lava { 105 } else { 89 },
+                            ..Default::default()
+                        },
+                    );
+                }
+                "L" => {
+                    cases.insert(
+                        i,
+                        Case {
+                            lava: true,
+                            seed: v[4].parse().unwrap(),
+                            center: 105 + v[2].parse::<u32>().unwrap(),
+                            target: 105 + v[3].parse::<u32>().unwrap(),
+                            delay: v[10].parse().unwrap(),
+                            ..Default::default()
+                        },
+                    );
+                }
+                "I" => cases.get_mut(&i).unwrap().items.push(drop_row(&v)),
+                "R" => {
+                    let c = cases.get_mut(&i).unwrap();
+                    c.c.next = v[4].parse().unwrap();
+                    c.keyed = v[5].parse().ok();
+                }
+                "V" => cases.get_mut(&i).unwrap().c.next = v[3].parse().unwrap(),
+                _ => cases.get_mut(&i).unwrap().c.parse(&v),
+            }
+        }
+        assert_eq!(cases.len(), 168);
+        let (mut bad, mut delayed) = (0, 0);
+        let mut report = String::new();
+        for (i, c) in cases {
+            let (mut w, before) = fixture(c.key_seed, c.seed, |p| {
+                if p == (0, 0, 0) {
+                    c.center
+                } else if p == (1, 0, 0) {
+                    c.target
+                } else if c.plant && p == (1, -1, 0) {
+                    10
+                } else if p.1 == -1 {
+                    1
+                } else {
+                    0
+                }
+            });
+            w.process_fluid_event(
+                if c.lava {
+                    crate::fluid::FluidKind::Lava
+                } else {
+                    crate::fluid::FluidKind::Water
+                },
+                O,
+            );
+            let a = changed(&w, &before);
+            let q = queue(&w);
+            let bq = block_queue(&w);
+            let mut rng = w.weather_rng;
+            let next = rng.next_long();
+            let keyed = c
+                .keyed
+                .map(|_| keyed_next(&w, to_native(c.target).unwrap(), &c.key));
+            let drop_ok = drops_match(&w, &c.items, O);
+            let ok = a == c.c.d
+                && q == c.c.q
+                && bq == c.c.bq
+                && next == c.c.next
+                && keyed == c.keyed
+                && drop_ok
+                && w.water_deferred == 0;
+            bad += usize::from(!ok);
+            delayed += usize::from(c.delay == 120);
+            report += &format!(
+                "C\t{i}\tstate={}\tqueue={}\tblockQueue={}\tLevelRng={}\tkeyedRng={}\tdrops={}\tdeferred={}\n",
+                a == c.c.d,
+                q == c.c.q,
+                bq == c.c.bq,
+                next == c.c.next,
+                keyed == c.keyed,
+                drop_ok,
+                w.water_deferred
+            );
+            if !ok {
+                report += &format!(
+                    "DIFF\t{i}\t{a:?}\t{:?}\t{q:?}\t{:?}\t{next}\t{}\t{keyed:?}\t{:?}\n",
+                    c.c.d, c.c.q, c.c.next, c.keyed
+                );
+            }
+        }
+        if let Ok(p) = std::env::var("XYO_FLUID_DROP_LAVA_REPORT") {
+            std::fs::write(p, &report).unwrap();
+        }
+        println!(
+            "source_actual_direct_drop40_lava_delay128 delayed_source_cases={delayed} mismatches={bad}"
+        );
+        assert_eq!((delayed, bad), (44, 0));
     }
 }
 // Existing playable item aliases which have no recipe yet are not part of
 // craft::item_id's limited current recipe catalog. Use the genuine adopted
 // source item IDs for wash drops; never invent a torch item that is not adopted.
-fn fluid_washed_item(name:&str)->Option<NativeId>{match name{
-    "minecraft:stick"=>Some(STICK),
-    "minecraft:cactus_flower"=>Some(crate::cactus::FLOWER_ITEM),
-    "minecraft:glow_berries"=>Some(crate::cave_vines::BERRY_ITEM),
-    "minecraft:spore_blossom"=>Some(crate::spore_blossom::ITEM),
-    _=>crate::craft::item_id(name)
-}}
+fn fluid_washed_item(name: &str) -> Option<NativeId> {
+    match name {
+        "minecraft:stick" => Some(STICK),
+        "minecraft:cactus_flower" => Some(crate::cactus::FLOWER_ITEM),
+        "minecraft:glow_berries" => Some(crate::cave_vines::BERRY_ITEM),
+        "minecraft:spore_blossom" => Some(crate::spore_blossom::ITEM),
+        _ => crate::craft::item_id(name),
+    }
+}
 #[cfg(test)]
-mod source_manual_bucket_controls{
- use super::*;use std::collections::BTreeMap;
- const O:Pos=(16,160,8);
- fn at(q:Pos)->Pos{(q.0+O.0,q.1+O.1,q.2+O.2)}
- fn rel(q:Pos)->Pos{(q.0-O.0,q.1-O.1,q.2-O.2)}
- fn native(raw:u32)->NativeId{let c=crate::source_catalog::installed().unwrap();crate::palette::native_projection(c.source_block(crate::source_catalog::BLOCK_BASE+raw).unwrap()).unwrap()}
- fn raw(w:&World,p:Pos)->u32{let b=w.get(p.0,p.1,p.2);crate::source_catalog::installed().unwrap().source_block_id(&crate::palette::effective_state(w,p,b)).unwrap()-crate::source_catalog::BLOCK_BASE}
- fn player(item:NativeId,amount:u8)->Player{let mut p=Player{death_view:Default::default(),death_camera_previous_position:None,death_cause:crate::death_rule::Cause::Unknown,fire_ticks:0,extinguish_sound_cooldown:0,water_effect_random:None,water_entry:Default::default(),void_damage:Default::default(),motion_position:None,motion_velocity:None,jump_delay:0,fall_distance:0.,health:20.,food:20,air:300,saturation:5.,exhaustion:0.,food_timer:0,eye_water:false,pose:PlayerPose::Standing,swimming:false,snow:Default::default(),camera_eye_override:None,x:16.5,y:161.7,z:8.5,yaw:0.,pitch:-90.,vy:0.,grounded:false,selected:0,hotbar:[AIR;9],hotbar_counts:[0;9],hotbar_damage:[0;9],backpack:[ItemStack::EMPTY;27],carried:ItemStack::EMPTY,offhand:ItemStack::EMPTY,crafting:[ItemStack::EMPTY;4],table_crafting:[ItemStack::EMPTY;9]};p.set_inventory_stack(27,ItemStack::new(item,amount));p}
- fn fixture(center:u32,side:bool,ground:NativeId,cane:bool)->(World,BTreeMap<Pos,u32>){let mut w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![AIR]});let mut initial=BTreeMap::new();for y in -2..=4{for z in -2..=2{for x in -2..=2{let q=(x,y,z);let b=if q==(0,0,0){native(center)}else if side&&q==(-1,0,0){STONE}else if cane&&q==(1,-1,0){WATER_START}else if q==(0,-1,0){ground}else if y==-1{STONE}else{AIR};w.edits.insert(at(q),b);}}}for cx in 0..=1{w.load_chunk((cx,0));}for y in -2..=4{for z in -2..=2{for x in -2..=2{let p=at((x,y,z));initial.insert((x,y,z),raw(&w,p));}}}
- w.water_running=true;w.water_tick=100;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();w.leaf_queue=crate::oak_leaves::Queue::default();w.leaf_queue.tick=100;w.falling=crate::falling::Falling::default();w.falling.tick=100;w.weather_rng=crate::weather::LegacyWeatherRng::seeded(2641);(w,initial)}
- #[derive(Default,Debug)]struct Expected{row:String,changes:BTreeMap<Pos,(u32,u32)>,fluid:Vec<(u64,Pos,bool)>,block:Vec<(u64,Pos,String)>,drops:Vec<(String,u8,[f64;3])>,target:u32,rng:i64,item:String,count:u8,slots:BTreeMap<usize,(String,u8)>}
- fn parse(path:&str,hash:&str)->Option<BTreeMap<usize,Expected>>{use sha2::{Sha256,Digest};let file=std::env::var_os(path)?;let bytes=std::fs::read(file).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&bytes)),hash);let mut cases=BTreeMap::<usize,Expected>::new();let text=String::from_utf8(bytes).unwrap();for line in text.lines(){let v=line.split('\t').collect::<Vec<_>>();if matches!(v[0],"END"|"WORLD"){continue}let i=v[1].parse().unwrap();let n=|j:usize|v[j].parse::<u32>().unwrap();let p=|j:usize|(v[j].parse().unwrap(),v[j+1].parse().unwrap(),v[j+2].parse().unwrap());match v[0]{"P"|"B"|"K"|"C"=>{assert!(cases.insert(i,Expected{row:line.into(),..Default::default()}).is_none());},"D"=>{cases.get_mut(&i).unwrap().changes.insert(p(2),(n(5),n(6)));},"Q"=>{let c=cases.get_mut(&i).unwrap();assert_eq!(v[9],"NORMAL");if v[2]=="fluid"{c.fluid.push((n(8)as u64,p(4),v[7]=="minecraft:lava"))}else{c.block.push((n(8)as u64,p(4),v[7].into()))}},"I"=>{cases.get_mut(&i).unwrap().drops.push((v[2].into(),n(3)as u8,[v[4].parse().unwrap(),v[5].parse().unwrap(),v[6].parse().unwrap()]));},"V"=>{cases.get_mut(&i).unwrap().slots.insert(n(2)as usize,(v[3].into(),n(4)as u8));},"R"=>{let c=cases.get_mut(&i).unwrap();c.target=n(2);assert_eq!(c.fluid.len(),n(3)as usize);assert_eq!(c.block.len(),n(4)as usize);assert_eq!(c.drops.len(),n(5)as usize);c.rng=v[6].parse().unwrap();c.item=v[7].into();c.count=n(8)as u8},_=>panic!("Unexpected source row {line}")}}Some(cases)}
- fn item_key(id:NativeId)->String{if id==AIR{return "minecraft:air".into()}if id==BUCKET{return "minecraft:bucket".into()}if id==WATER_BUCKET{return "minecraft:water_bucket".into()}if id==LAVA_BUCKET{return "minecraft:lava_bucket".into()}if id==crate::sugar_cane::ITEM{return "minecraft:sugar_cane".into()}if id==ICE_CRYSTAL_ITEM{return "minecraft:ice_crystal".into()}if id==OAK_SAPLING_ITEM{return "minecraft:oak_sapling".into()}if id==STAIR_START{return "minecraft:oak_stairs".into()}if id==FENCE{return "minecraft:oak_fence".into()}if let Some(s)=crate::source_catalog::installed().unwrap().source_item(id){return s.to_string()}crate::palette::game_state(id).name.clone()}
- fn inventory(w:&World,p:&Player,c:&Expected,before:&BTreeMap<Pos,u32>)->Vec<String>{let mut fail=Vec::new();let d=before.iter().filter_map(|(&q,&old)|{let new=raw(w,at(q));(old!=new).then_some((q,(old,new)))}).collect::<BTreeMap<_,_>>();if d!=c.changes{fail.push(format!("changes {d:?} != {:?}",c.changes))}let mut q=w.water_queue.pending.iter().map(|(&(t,s),&p)|(t,s,rel(p),false)).chain(w.lava_queue.pending.iter().map(|(&(t,s),&p)|(t,s,rel(p),true))).collect::<Vec<_>>();q.sort_by_key(|x|(x.0,x.1,x.3));let q=q.into_iter().map(|(t,_,p,k)|(t,p,k)).collect::<Vec<_>>();if q!=c.fluid{fail.push(format!("fluid {q:?} != {:?}",c.fluid))}let mut bq=w.falling.pending.iter().map(|(&(t,_),&(p,b))|(t,rel(p),crate::palette::game_state(b).name.clone())).collect::<Vec<_>>();bq.extend(w.leaf_queue.encode().lines().filter_map(|l|{let v=l.split_whitespace().collect::<Vec<_>>();if v[0]!="leaf_tick"{return None}let p=rel((v[1].parse().unwrap(),v[2].parse().unwrap(),v[3].parse().unwrap()));let kind=v.get(6).map(|v|v.parse::<NativeId>().unwrap()).unwrap_or(LEAVES);Some((v[4].parse().unwrap(),p,crate::palette::game_state(kind).name.clone()))}));bq.sort_by_key(|x|x.0);if bq!=c.block{fail.push(format!("block {bq:?} != {:?}",c.block))}let mut rng=w.weather_rng;if rng.next_long()!=c.rng{fail.push("level RNG".into())}if raw(w,O)!=c.target{fail.push("target".into())}let stack=p.inventory_stack(27);if item_key(stack.id)!=c.item||stack.count!=c.count{fail.push(format!("held {} {} != {} {}",item_key(stack.id),stack.count,c.item,c.count))}if w.drops.len()!=c.drops.len()||!w.drops.iter().zip(&c.drops).all(|(a,b)|item_key(a.stack.id)==b.0&&a.stack.count==b.1&&[O.0,O.1,O.2].into_iter().enumerate().all(|(k,d)|(a.body.pos[k]-d as f64-b.2[k]).abs()<1e-12)){fail.push(format!("drops actual={:?} source={:?}",w.drops.iter().map(|d|(item_key(d.stack.id),d.stack.count,d.body.pos)).collect::<Vec<_>>(),c.drops))}fail}
- #[test]fn source_wet_fence_stair_placement_and_buckets_when_supplied(){let Some(cases)=parse("XYO_SOURCE_WET_FENCE_STAIR_BUCKET","BE76A0AA7B4319E5397EAF7D4231EFBBE5928B6BA9CF98E10F2ADCFB1D90E95C")else{return};assert_eq!(cases.len(),207);let mut bad=0;let mut report=String::new();for(i,c)in cases{let v=c.row.split('\t').collect::<Vec<_>>();let k=v[2].parse::<usize>().unwrap();let n=|j:usize|v[j].parse::<u32>().unwrap();let (mut w,before);let mut p;let success;match v[0]{"P"=>{(w,before)=fixture(n(5),true,STONE,false);p=player(if k==0{FENCE}else{STAIR_START},2);p.y=160.+if v[4]=="1"{0.35}else{2.};p.yaw=if k==0{0.}else{((k-1)%4)as f32*90.};let h=Hit{block:at((-1,0,0)),face:(1,0,0),local_y:if k>=5{0.75}else{0.25}};success=w.place_fence_stair(&p,h,p.hotbar[0]);if success{p.hotbar_counts[0]-=1;} },"B"=>{(w,before)=fixture(n(6),false,STONE,false);p=player([BUCKET,WATER_BUCKET,LAVA_BUCKET][n(4)as usize],1);if v[5]=="true"{p.pose=PlayerPose::Crouching}success=w.interact_item(&mut p,true);},_=>continue}
- let mut fail=inventory(&w,&p,&c,&before);if success!=v.last().unwrap().starts_with("Success"){fail.push(format!("result actual={success} source={}",v.last().unwrap()))}bad+=usize::from(!fail.is_empty());report+=&format!("{i}	{}	{fail:?}
-",v[0]);}
- if let Ok(path)=std::env::var("XYO_WET_FENCE_STAIR_BUCKET_REPORT"){std::fs::write(path,&report).unwrap()}println!("source_wet_fence_stair_placement=90 bucket=108 failures={bad}");assert_eq!(bad,0,"{report}")}
- #[test]fn source_manual_bucket_pure_plant_when_supplied(){let Some(cases)=parse("XYO_SOURCE_MANUAL_BUCKET","3D396BCBD5F2FDAF6BD483C63A0A36111DC18BD381821DB97DFE52787578ADDA")else{return};assert_eq!(cases.len(),180);let mut report=String::new();let mut bad=0;for(i,c)in cases{let v=c.row.split('\t').collect::<Vec<_>>();let n=|j:usize|v[j].parse::<usize>().unwrap();let k=n(2);let b=n(3);let(mut w,before)=fixture(n(6)as u32,false,if (7..=10).contains(&k){DIRT}else if k==11||k==12{SAND}else{STONE},k==12);let mut p=player([BUCKET,WATER_BUCKET,LAVA_BUCKET][b],1);if v[4]=="true"{p.pose=PlayerPose::Crouching}if n(5)==1{p.x=16.03;p.z=8.03;}let state=crate::fluid_runtime::runtime_block(&w,O,w.get(O.0,O.1,O.2));let e=crate::manual_bucket::eligibility(state);assert_eq!(e.can_replace(crate::fluid::FluidKind::Water),v[7]=="true");assert_eq!(e.can_replace(crate::fluid::FluidKind::Lava),v[8]=="true");
- let hit=w.hit_with_sources(p.eye(),p.direction(),4.5,b==0);let mut errors=Vec::new();let dest=(v[10].parse().unwrap(),v[11].parse().unwrap(),v[12].parse().unwrap());if !hit.is_some_and(|h|rel(h.block)==dest&&h.face==(0,1,0)){errors.push(format!("ray {hit:?} vs {dest:?}"))}
- let original=native(n(6)as u32);let result=w.interact_item(&mut p,true);errors.extend(inventory(&w,&p,&c,&before));if result!=v[14].starts_with("Success"){errors.push("result".into())}
- let key=v[15];let mut rng=w.random_loot.get(&original).copied().unwrap_or_else(||crate::worldgen::Xoroshiro::keyed_sequence(w.seed,key));if rng.next_long()as i64!=v[16].parse::<i64>().unwrap(){errors.push("keyed source RNG".into())}
- bad+=usize::from(!errors.is_empty());report+=&format!("{i}\t{errors:?}\n");}
- if let Ok(path)=std::env::var("XYO_MANUAL_BUCKET_REPORT"){std::fs::write(path,&report).unwrap()}println!("source_manual_bucket_pure_plant=180 failures={bad}");assert_eq!(bad,0,"{report}")}
+mod source_manual_bucket_controls {
+    use super::*;
+    use std::collections::BTreeMap;
+    const O: Pos = (16, 160, 8);
+    fn at(q: Pos) -> Pos {
+        (q.0 + O.0, q.1 + O.1, q.2 + O.2)
+    }
+    fn rel(q: Pos) -> Pos {
+        (q.0 - O.0, q.1 - O.1, q.2 - O.2)
+    }
+    fn native(raw: u32) -> NativeId {
+        let c = crate::source_catalog::installed().unwrap();
+        crate::palette::native_projection(
+            c.source_block(crate::source_catalog::BLOCK_BASE + raw)
+                .unwrap(),
+        )
+        .unwrap()
+    }
+    fn raw(w: &World, p: Pos) -> u32 {
+        let b = w.get(p.0, p.1, p.2);
+        crate::source_catalog::installed()
+            .unwrap()
+            .source_block_id(&crate::palette::effective_state(w, p, b))
+            .unwrap()
+            - crate::source_catalog::BLOCK_BASE
+    }
+    fn player(item: NativeId, amount: u8) -> Player {
+        let mut p = Player {
+            death_view: Default::default(),
+            death_camera_previous_position: None,
+            death_cause: crate::death_rule::Cause::Unknown,
+            fire_ticks: 0,
+            extinguish_sound_cooldown: 0,
+            water_effect_random: None,
+            water_entry: Default::default(),
+            void_damage: Default::default(),
+            motion_position: None,
+            motion_velocity: None,
+            jump_delay: 0,
+            fall_distance: 0.,
+            health: 20.,
+            food: 20,
+            air: 300,
+            saturation: 5.,
+            exhaustion: 0.,
+            food_timer: 0,
+            eye_water: false,
+            pose: PlayerPose::Standing,
+            swimming: false,
+            snow: Default::default(),
+            camera_eye_override: None,
+            x: 16.5,
+            y: 161.7,
+            z: 8.5,
+            yaw: 0.,
+            pitch: -90.,
+            vy: 0.,
+            grounded: false,
+            selected: 0,
+            hotbar: [AIR; 9],
+            hotbar_counts: [0; 9],
+            hotbar_damage: [0; 9],
+            backpack: [ItemStack::EMPTY; 27],
+            carried: ItemStack::EMPTY,
+            offhand: ItemStack::EMPTY,
+            crafting: [ItemStack::EMPTY; 4],
+            table_crafting: [ItemStack::EMPTY; 9],
+        };
+        p.set_inventory_stack(27, ItemStack::new(item, amount));
+        p
+    }
+    fn fixture(
+        center: u32,
+        side: bool,
+        ground: NativeId,
+        cane: bool,
+    ) -> (World, BTreeMap<Pos, u32>) {
+        let mut w = World::new_flat(
+            0,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        let mut initial = BTreeMap::new();
+        for y in -2..=4 {
+            for z in -2..=2 {
+                for x in -2..=2 {
+                    let q = (x, y, z);
+                    let b = if q == (0, 0, 0) {
+                        native(center)
+                    } else if side && q == (-1, 0, 0) {
+                        STONE
+                    } else if cane && q == (1, -1, 0) {
+                        WATER_START
+                    } else if q == (0, -1, 0) {
+                        ground
+                    } else if y == -1 {
+                        STONE
+                    } else {
+                        AIR
+                    };
+                    w.edits.insert(at(q), b);
+                }
+            }
+        }
+        for cx in 0..=1 {
+            w.load_chunk((cx, 0));
+        }
+        for y in -2..=4 {
+            for z in -2..=2 {
+                for x in -2..=2 {
+                    let p = at((x, y, z));
+                    initial.insert((x, y, z), raw(&w, p));
+                }
+            }
+        }
+        w.water_running = true;
+        w.water_tick = 100;
+        w.water_queue = crate::fluid::WaterQueue::new();
+        w.lava_queue = crate::fluid::WaterQueue::new();
+        w.leaf_queue = crate::oak_leaves::Queue::default();
+        w.leaf_queue.tick = 100;
+        w.falling = crate::falling::Falling::default();
+        w.falling.tick = 100;
+        w.weather_rng = crate::weather::LegacyWeatherRng::seeded(2641);
+        (w, initial)
+    }
+    #[derive(Default, Debug)]
+    struct Expected {
+        row: String,
+        changes: BTreeMap<Pos, (u32, u32)>,
+        fluid: Vec<(u64, Pos, bool)>,
+        block: Vec<(u64, Pos, String)>,
+        drops: Vec<(String, u8, [f64; 3])>,
+        target: u32,
+        rng: i64,
+        item: String,
+        count: u8,
+        slots: BTreeMap<usize, (String, u8)>,
+    }
+    fn parse(path: &str, hash: &str) -> Option<BTreeMap<usize, Expected>> {
+        use sha2::{Digest, Sha256};
+        let file = std::env::var_os(path)?;
+        let bytes = std::fs::read(file).unwrap();
+        assert_eq!(format!("{:X}", Sha256::digest(&bytes)), hash);
+        let mut cases = BTreeMap::<usize, Expected>::new();
+        let text = String::from_utf8(bytes).unwrap();
+        for line in text.lines() {
+            let v = line.split('\t').collect::<Vec<_>>();
+            if matches!(v[0], "END" | "WORLD") {
+                continue;
+            }
+            let i = v[1].parse().unwrap();
+            let n = |j: usize| v[j].parse::<u32>().unwrap();
+            let p = |j: usize| {
+                (
+                    v[j].parse().unwrap(),
+                    v[j + 1].parse().unwrap(),
+                    v[j + 2].parse().unwrap(),
+                )
+            };
+            match v[0] {
+                "P" | "B" | "K" | "C" => {
+                    assert!(
+                        cases
+                            .insert(
+                                i,
+                                Expected {
+                                    row: line.into(),
+                                    ..Default::default()
+                                }
+                            )
+                            .is_none()
+                    );
+                }
+                "D" => {
+                    cases
+                        .get_mut(&i)
+                        .unwrap()
+                        .changes
+                        .insert(p(2), (n(5), n(6)));
+                }
+                "Q" => {
+                    let c = cases.get_mut(&i).unwrap();
+                    assert_eq!(v[9], "NORMAL");
+                    if v[2] == "fluid" {
+                        c.fluid.push((n(8) as u64, p(4), v[7] == "minecraft:lava"))
+                    } else {
+                        c.block.push((n(8) as u64, p(4), v[7].into()))
+                    }
+                }
+                "I" => {
+                    cases.get_mut(&i).unwrap().drops.push((
+                        v[2].into(),
+                        n(3) as u8,
+                        [
+                            v[4].parse().unwrap(),
+                            v[5].parse().unwrap(),
+                            v[6].parse().unwrap(),
+                        ],
+                    ));
+                }
+                "V" => {
+                    cases
+                        .get_mut(&i)
+                        .unwrap()
+                        .slots
+                        .insert(n(2) as usize, (v[3].into(), n(4) as u8));
+                }
+                "R" => {
+                    let c = cases.get_mut(&i).unwrap();
+                    c.target = n(2);
+                    assert_eq!(c.fluid.len(), n(3) as usize);
+                    assert_eq!(c.block.len(), n(4) as usize);
+                    assert_eq!(c.drops.len(), n(5) as usize);
+                    c.rng = v[6].parse().unwrap();
+                    c.item = v[7].into();
+                    c.count = n(8) as u8
+                }
+                _ => panic!("Unexpected source row {line}"),
+            }
+        }
+        Some(cases)
+    }
+    fn item_key(id: NativeId) -> String {
+        if id == AIR {
+            return "minecraft:air".into();
+        }
+        if id == BUCKET {
+            return "minecraft:bucket".into();
+        }
+        if id == WATER_BUCKET {
+            return "minecraft:water_bucket".into();
+        }
+        if id == LAVA_BUCKET {
+            return "minecraft:lava_bucket".into();
+        }
+        if id == crate::sugar_cane::ITEM {
+            return "minecraft:sugar_cane".into();
+        }
+        if id == ICE_CRYSTAL_ITEM {
+            return "minecraft:ice_crystal".into();
+        }
+        if id == OAK_SAPLING_ITEM {
+            return "minecraft:oak_sapling".into();
+        }
+        if id == STAIR_START {
+            return "minecraft:oak_stairs".into();
+        }
+        if id == FENCE {
+            return "minecraft:oak_fence".into();
+        }
+        if let Some(s) = crate::source_catalog::installed().unwrap().source_item(id) {
+            return s.to_string();
+        }
+        crate::palette::game_state(id).name.clone()
+    }
+    fn inventory(w: &World, p: &Player, c: &Expected, before: &BTreeMap<Pos, u32>) -> Vec<String> {
+        let mut fail = Vec::new();
+        let d = before
+            .iter()
+            .filter_map(|(&q, &old)| {
+                let new = raw(w, at(q));
+                (old != new).then_some((q, (old, new)))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if d != c.changes {
+            fail.push(format!("changes {d:?} != {:?}", c.changes))
+        }
+        let mut q = w
+            .water_queue
+            .pending
+            .iter()
+            .map(|(&(t, s), &p)| (t, s, rel(p), false))
+            .chain(
+                w.lava_queue
+                    .pending
+                    .iter()
+                    .map(|(&(t, s), &p)| (t, s, rel(p), true)),
+            )
+            .collect::<Vec<_>>();
+        q.sort_by_key(|x| (x.0, x.1, x.3));
+        let q = q
+            .into_iter()
+            .map(|(t, _, p, k)| (t, p, k))
+            .collect::<Vec<_>>();
+        if q != c.fluid {
+            fail.push(format!("fluid {q:?} != {:?}", c.fluid))
+        }
+        let mut bq = w
+            .falling
+            .pending
+            .iter()
+            .map(|(&(t, _), &(p, b))| (t, rel(p), crate::palette::game_state(b).name.clone()))
+            .collect::<Vec<_>>();
+        bq.extend(w.leaf_queue.encode().lines().filter_map(|l| {
+            let v = l.split_whitespace().collect::<Vec<_>>();
+            if v[0] != "leaf_tick" {
+                return None;
+            }
+            let p = rel((
+                v[1].parse().unwrap(),
+                v[2].parse().unwrap(),
+                v[3].parse().unwrap(),
+            ));
+            let kind = v
+                .get(6)
+                .map(|v| v.parse::<NativeId>().unwrap())
+                .unwrap_or(LEAVES);
+            Some((
+                v[4].parse().unwrap(),
+                p,
+                crate::palette::game_state(kind).name.clone(),
+            ))
+        }));
+        bq.sort_by_key(|x| x.0);
+        if bq != c.block {
+            fail.push(format!("block {bq:?} != {:?}", c.block))
+        }
+        let mut rng = w.weather_rng;
+        if rng.next_long() != c.rng {
+            fail.push("level RNG".into())
+        }
+        if raw(w, O) != c.target {
+            fail.push("target".into())
+        }
+        let stack = p.inventory_stack(27);
+        if item_key(stack.id) != c.item || stack.count != c.count {
+            fail.push(format!(
+                "held {} {} != {} {}",
+                item_key(stack.id),
+                stack.count,
+                c.item,
+                c.count
+            ))
+        }
+        if w.drops.len() != c.drops.len()
+            || !w.drops.iter().zip(&c.drops).all(|(a, b)| {
+                item_key(a.stack.id) == b.0
+                    && a.stack.count == b.1
+                    && [O.0, O.1, O.2]
+                        .into_iter()
+                        .enumerate()
+                        .all(|(k, d)| (a.body.pos[k] - d as f64 - b.2[k]).abs() < 1e-12)
+            })
+        {
+            fail.push(format!(
+                "drops actual={:?} source={:?}",
+                w.drops
+                    .iter()
+                    .map(|d| (item_key(d.stack.id), d.stack.count, d.body.pos))
+                    .collect::<Vec<_>>(),
+                c.drops
+            ))
+        }
+        fail
+    }
+    #[test]
+    fn source_wet_fence_stair_placement_and_buckets_when_supplied() {
+        let Some(cases) = parse(
+            "XYO_SOURCE_WET_FENCE_STAIR_BUCKET",
+            "BE76A0AA7B4319E5397EAF7D4231EFBBE5928B6BA9CF98E10F2ADCFB1D90E95C",
+        ) else {
+            return;
+        };
+        assert_eq!(cases.len(), 207);
+        let mut bad = 0;
+        let mut report = String::new();
+        for (i, c) in cases {
+            let v = c.row.split('\t').collect::<Vec<_>>();
+            let k = v[2].parse::<usize>().unwrap();
+            let n = |j: usize| v[j].parse::<u32>().unwrap();
+            let (mut w, before);
+            let mut p;
+            let success;
+            match v[0] {
+                "P" => {
+                    (w, before) = fixture(n(5), true, STONE, false);
+                    p = player(if k == 0 { FENCE } else { STAIR_START }, 2);
+                    p.y = 160. + if v[4] == "1" { 0.35 } else { 2. };
+                    p.yaw = if k == 0 {
+                        0.
+                    } else {
+                        ((k - 1) % 4) as f32 * 90.
+                    };
+                    let h = Hit {
+                        block: at((-1, 0, 0)),
+                        face: (1, 0, 0),
+                        local_y: if k >= 5 { 0.75 } else { 0.25 },
+                    };
+                    success = w.place_fence_stair(&p, h, p.hotbar[0]);
+                    if success {
+                        p.hotbar_counts[0] -= 1;
+                    }
+                }
+                "B" => {
+                    (w, before) = fixture(n(6), false, STONE, false);
+                    p = player([BUCKET, WATER_BUCKET, LAVA_BUCKET][n(4) as usize], 1);
+                    if v[5] == "true" {
+                        p.pose = PlayerPose::Crouching
+                    }
+                    success = w.interact_item(&mut p, true);
+                }
+                _ => continue,
+            }
+            let mut fail = inventory(&w, &p, &c, &before);
+            if success != v.last().unwrap().starts_with("Success") {
+                fail.push(format!(
+                    "result actual={success} source={}",
+                    v.last().unwrap()
+                ))
+            }
+            bad += usize::from(!fail.is_empty());
+            report += &format!(
+                "{i}	{}	{fail:?}
+",
+                v[0]
+            );
+        }
+        if let Ok(path) = std::env::var("XYO_WET_FENCE_STAIR_BUCKET_REPORT") {
+            std::fs::write(path, &report).unwrap()
+        }
+        println!("source_wet_fence_stair_placement=90 bucket=108 failures={bad}");
+        assert_eq!(bad, 0, "{report}")
+    }
+    #[test]
+    fn source_manual_bucket_pure_plant_when_supplied() {
+        let Some(cases) = parse(
+            "XYO_SOURCE_MANUAL_BUCKET",
+            "3D396BCBD5F2FDAF6BD483C63A0A36111DC18BD381821DB97DFE52787578ADDA",
+        ) else {
+            return;
+        };
+        assert_eq!(cases.len(), 180);
+        let mut report = String::new();
+        let mut bad = 0;
+        for (i, c) in cases {
+            let v = c.row.split('\t').collect::<Vec<_>>();
+            let n = |j: usize| v[j].parse::<usize>().unwrap();
+            let k = n(2);
+            let b = n(3);
+            let (mut w, before) = fixture(
+                n(6) as u32,
+                false,
+                if (7..=10).contains(&k) {
+                    DIRT
+                } else if k == 11 || k == 12 {
+                    SAND
+                } else {
+                    STONE
+                },
+                k == 12,
+            );
+            let mut p = player([BUCKET, WATER_BUCKET, LAVA_BUCKET][b], 1);
+            if v[4] == "true" {
+                p.pose = PlayerPose::Crouching
+            }
+            if n(5) == 1 {
+                p.x = 16.03;
+                p.z = 8.03;
+            }
+            let state = crate::fluid_runtime::runtime_block(&w, O, w.get(O.0, O.1, O.2));
+            let e = crate::manual_bucket::eligibility(state);
+            assert_eq!(
+                e.can_replace(crate::fluid::FluidKind::Water),
+                v[7] == "true"
+            );
+            assert_eq!(e.can_replace(crate::fluid::FluidKind::Lava), v[8] == "true");
+            let hit = w.hit_with_sources(p.eye(), p.direction(), 4.5, b == 0);
+            let mut errors = Vec::new();
+            let dest = (
+                v[10].parse().unwrap(),
+                v[11].parse().unwrap(),
+                v[12].parse().unwrap(),
+            );
+            if !hit.is_some_and(|h| rel(h.block) == dest && h.face == (0, 1, 0)) {
+                errors.push(format!("ray {hit:?} vs {dest:?}"))
+            }
+            let original = native(n(6) as u32);
+            let result = w.interact_item(&mut p, true);
+            errors.extend(inventory(&w, &p, &c, &before));
+            if result != v[14].starts_with("Success") {
+                errors.push("result".into())
+            }
+            let key = v[15];
+            let mut rng = w
+                .random_loot
+                .get(&original)
+                .copied()
+                .unwrap_or_else(|| crate::worldgen::Xoroshiro::keyed_sequence(w.seed, key));
+            if rng.next_long() as i64 != v[16].parse::<i64>().unwrap() {
+                errors.push("keyed source RNG".into())
+            }
+            bad += usize::from(!errors.is_empty());
+            report += &format!("{i}\t{errors:?}\n");
+        }
+        if let Ok(path) = std::env::var("XYO_MANUAL_BUCKET_REPORT") {
+            std::fs::write(path, &report).unwrap()
+        }
+        println!("source_manual_bucket_pure_plant=180 failures={bad}");
+        assert_eq!(bad, 0, "{report}")
+    }
 
- #[test]fn source_dry_plant_manual_bucket_when_supplied(){let Some(cases)=parse("XYO_SOURCE_DRY_PLANT_MANUAL_BUCKET","BDE366B92B673BB6AD7AE743416CD288CCD98BE5590CC9AA71B2A705A6F46752")else{return};assert_eq!(cases.len(),36);let mut report=String::new();let mut bad=0;
- for(i,c)in cases{let v=c.row.split('\t').collect::<Vec<_>>();let n=|j:usize|v[j].parse::<usize>().unwrap();let b=n(3);let(mut w,before)=fixture(n(6)as u32,false,SAND,false);let mut p=player([BUCKET,WATER_BUCKET,LAVA_BUCKET][b],1);if v[4]=="true"{p.pose=PlayerPose::Crouching}if n(5)==1{p.x=16.03;p.z=8.03;}let state=crate::fluid_runtime::runtime_block(&w,O,w.get(O.0,O.1,O.2));let e=crate::manual_bucket::eligibility(state);assert_eq!(e.can_replace(crate::fluid::FluidKind::Water),v[7]=="true");assert_eq!(e.can_replace(crate::fluid::FluidKind::Lava),v[8]=="true");let hit=w.hit_with_sources(p.eye(),p.direction(),4.5,b==0);let mut errors=Vec::new();let dest=(v[10].parse().unwrap(),v[11].parse().unwrap(),v[12].parse().unwrap());if !hit.is_some_and(|h|rel(h.block)==dest&&h.face==(0,1,0)){errors.push(format!("ray {hit:?} vs {dest:?}"))}
- let original=native(n(6)as u32);let result=w.interact_item(&mut p,true);errors.extend(inventory(&w,&p,&c,&before));if result!=v[14].starts_with("Success"){errors.push("result".into())}let key=v[15];let mut rng=w.random_loot.get(&original).copied().unwrap_or_else(||crate::worldgen::Xoroshiro::keyed_sequence(w.seed,key));if rng.next_long()as i64!=v[16].parse::<i64>().unwrap(){errors.push("keyed source RNG".into())}bad+=usize::from(!errors.is_empty());report+=&format!("{i}\t{errors:?}\n");}
- println!("source_dry_plant_manual_bucket=36 failures={bad}");assert_eq!(bad,0,"{report}")}
- #[test]fn source_acacia_sapling_manual_bucket_when_supplied(){let Some(cases)=parse("XYO_SOURCE_ACACIA_SAPLING_MANUAL_BUCKET","E63FB746BE3BF70F7252119E571B77967918D7F10CC5A014717F028E32F5DF67")else{return};assert_eq!(cases.len(),24);let mut report=String::new();let mut bad=0;
- for(i,c)in cases{let v=c.row.split('\t').collect::<Vec<_>>();let n=|j:usize|v[j].parse::<usize>().unwrap();let b=n(3);let(mut w,before)=fixture(n(6)as u32,false,DIRT,false);let mut p=player([BUCKET,WATER_BUCKET,LAVA_BUCKET][b],1);if v[4]=="true"{p.pose=PlayerPose::Crouching}if n(5)==1{p.x=16.03;p.z=8.03;}let state=crate::fluid_runtime::runtime_block(&w,O,w.get(O.0,O.1,O.2));let e=crate::manual_bucket::eligibility(state);assert_eq!(e.can_replace(crate::fluid::FluidKind::Water),v[7]=="true");assert_eq!(e.can_replace(crate::fluid::FluidKind::Lava),v[8]=="true");let hit=w.hit_with_sources(p.eye(),p.direction(),4.5,b==0);let mut errors=Vec::new();let dest=(v[10].parse().unwrap(),v[11].parse().unwrap(),v[12].parse().unwrap());if !hit.is_some_and(|h|rel(h.block)==dest&&h.face==(0,1,0)){errors.push(format!("ray {hit:?} vs {dest:?}"))}
- let original=native(n(6)as u32);let result=w.interact_item(&mut p,true);errors.extend(inventory(&w,&p,&c,&before));if result!=v[14].starts_with("Success"){errors.push("result".into())}let key=v[15];let mut rng=w.random_loot.get(&original).copied().unwrap_or_else(||crate::worldgen::Xoroshiro::keyed_sequence(w.seed,key));if rng.next_long()as i64!=v[16].parse::<i64>().unwrap(){errors.push("keyed source RNG".into())}bad+=usize::from(!errors.is_empty());report+=&format!("{i}\t{errors:?}\n");}
- println!("source_acacia_sapling_manual_bucket=24 failures={bad}");assert_eq!(bad,0,"{report}")}
- #[test]fn source_inside_fluid_ray_when_supplied(){
-  use sha2::{Sha256,Digest};
-  let Ok(path)=std::env::var("XYO_SOURCE_INSIDE_FLUID_RAY")else{return};
-  let bytes=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&bytes)),"3B6AA6E67D475801D6AD03C27BF73E00D1B534D0213480E12E7C1E1B915E34DE");
-  let mut cases=BTreeMap::<usize,Expected>::new();let mut rays=BTreeMap::<usize,Vec<String>>::new();let mut results=BTreeMap::<usize,bool>::new();let mut count=[0;7];
-  for line in String::from_utf8(bytes).unwrap().lines(){let v=line.split('\t').collect::<Vec<_>>();if matches!(v[0],"WORLD"|"END"){continue}let id=v[1].parse::<usize>().unwrap();let pos=|j:usize|(v[j].parse().unwrap(),v[j+1].parse().unwrap(),v[j+2].parse().unwrap());let n=|j:usize|v[j].parse::<u32>().unwrap();match v[0]{
-   "C"=>{assert!(cases.insert(id,Expected{row:line.into(),..Default::default()}).is_none());count[0]+=1},
-   "H"=>{rays.entry(id).or_default().push(line.into());count[1]+=1},
-   "B"=>{assert!(results.insert(id,v[2].starts_with("Success")).is_none());count[2]+=1},
-   "D"=>{cases.get_mut(&id).unwrap().changes.insert(pos(2),(n(5),n(6)));count[3]+=1},
-   "Q"=>{let c=cases.get_mut(&id).unwrap();assert_eq!(v[9],"NORMAL");if v[2]=="fluid"{c.fluid.push((n(8)as u64,pos(4),v[7]=="minecraft:lava"))}else{c.block.push((n(8)as u64,pos(4),v[7].into()))}count[4]+=1},
-   "I"=>{cases.get_mut(&id).unwrap().drops.push((v[2].into(),n(3)as u8,[v[4].parse().unwrap(),v[5].parse().unwrap(),v[6].parse().unwrap()]));count[5]+=1},
-   "R"=>{let c=cases.get_mut(&id).unwrap();c.target=n(2);assert_eq!((c.fluid.len(),c.block.len(),c.drops.len()),(n(3)as usize,n(4)as usize,n(5)as usize));c.rng=v[6].parse().unwrap();c.item=v[7].into();c.count=n(8)as u8;count[6]+=1},
-   _=>panic!("{line}")}}
-  assert_eq!((count[0],count[1],count[2],count[3],count[4],count[6]),(243,1215,243,201,218,243));
-  let mut report=String::new();let(mut bad,mut clear,mut ray_bad,mut game_bad)=(0,0,0,0);
-  for(i,c)in cases{let v=c.row.split('\t').collect::<Vec<_>>();let b=v[4].parse::<usize>().unwrap();let(mut w,mut before)=fixture(v[5].parse().unwrap(),false,STONE,false);
-   for y in [-1,-2]{for x in -1..=1{for z in -1..=1{reset_raw(&mut w,&mut before,(x,y,z),AIR)}}}
-   for q in [(0,-3,0),(0,0,2),(0,0,-2),(0,2,0)]{reset_raw(&mut w,&mut before,q,STONE)}
-   let eye=[v[9].parse::<f64>().unwrap()+16.,v[10].parse::<f64>().unwrap()+160.,v[11].parse::<f64>().unwrap()+8.];
-   let end=[v[12].parse::<f64>().unwrap()+16.,v[13].parse::<f64>().unwrap()+160.,v[14].parse::<f64>().unwrap()+8.];
-   let reach=v[17].parse::<f64>().unwrap();let dir=std::array::from_fn::<_,3,_>(|k|(end[k]-eye[k])/reach);
-   let mut p=player([BUCKET,WATER_BUCKET,LAVA_BUCKET][b],1);p.yaw=v[15].parse::<f32>().unwrap()+180.;p.pitch=-v[16].parse::<f32>().unwrap();
-   let pos=[eye[0],eye[1]-p.pose.eye()as f64,eye[2]];p.x=pos[0]as f32;p.y=pos[1]as f32;p.z=pos[2]as f32;p.motion_position=Some(pos);
-   clear+=usize::from(v[8]=="true");
-   let mut errors=Vec::new();let mut rb=0;
-   for h in &rays[&i]{let h=h.split('\t').collect::<Vec<_>>();if !matches!(h[2],"SOURCE_ONLY"|"NONE"|"ITEM_POV"){continue}
-    let source=h[2]=="SOURCE_ONLY"||(h[2]=="ITEM_POV"&&b==0);
-    let actual=w.hit_with_sources_precise(eye,dir,reach,source);
-    let expected=if h[3]=="BLOCK"{Some(((h[4].parse().unwrap(),h[5].parse().unwrap(),h[6].parse().unwrap()),match h[7]{"north"=>(0,0,-1),"south"=>(0,0,1),"east"=>(1,0,0),"west"=>(-1,0,0),"up"=>(0,1,0),"down"=>(0,-1,0),_=>panic!("{h:?}")},h[9].parse::<f64>().unwrap()-h[5].parse::<f64>().unwrap()))}else{None};
-    let eq=match(actual,expected){(None,None)=>true,(Some(a),Some((p,f,y)))=>rel(a.block)==p&&a.face==f&&(f64::from(a.local_y)-y).abs()<0.000025,_=>false};
-    if !eq{rb+=1;errors.push(format!("{} ray {:?} expected {:?} inside={}",h[2],actual,expected,h[11]));}
-   }
-   ray_bad+=rb;
-   let result=w.interact_item(&mut p,true);let mut g=inventory(&w,&p,&c,&before);if result!=results[&i]{g.push(format!("result {result} != {}",results[&i]));}game_bad+=usize::from(!g.is_empty());errors.extend(g);
-   bad+=usize::from(!errors.is_empty());report+=&format!("{i}\tmode={}\ttest={}\tbucket={b}\tclear={}\t{errors:?}\n",v[2],v[3],v[8]);
-  }
-  assert_eq!(clear,198);if let Ok(out)=std::env::var("XYO_INSIDE_FLUID_RAY_REPORT"){std::fs::write(out,&report).unwrap()}
-  println!("source_inside_fluid_ray243_cases729_combined_rays198_clear201_changes218_ticks_exact ray_mismatches={ray_bad} gameplay_mismatches={game_bad} cases_failed={bad}");assert_eq!((bad,ray_bad,game_bad),(0,0,0),"{report}");
- }
- fn reset_raw(w:&mut World,before:&mut BTreeMap<Pos,u32>,q:Pos,b:NativeId){let p=at(q);w.edits.insert(p,b);w.chunks.get_mut(&World::key(p.0,p.2)).unwrap().set(p.0.rem_euclid(16),p.1,p.2.rem_euclid(16),b);before.insert(q,raw(w,p));}
- #[test]fn source_manual_contained_bucket_when_supplied(){let Some(cases)=parse("XYO_SOURCE_MANUAL_CONTAINED_BUCKET","6EA6003405CA66629893605CD65EDA766583EFF70772A30923B0FF12634436B4")else{return};assert_eq!(cases.len(),48);let mut bad=0;let mut report=String::new();for(i,c)in cases{let v=c.row.split('\t').collect::<Vec<_>>();let k=v[2].parse::<usize>().unwrap();let wet=v[3]=="true";let kind=if v[4]=="0"{crate::fluid::FluidKind::Water}else{crate::fluid::FluidKind::Lava};let source=native(v[6].parse().unwrap());let(mut w,mut before)=fixture(v[6].parse().unwrap(),k==0,if k>=3{CLAY}else{STONE},false);
- if k==1{reset_raw(&mut w,&mut before,(0,1,0),STONE)}if k==3{let mut s=crate::small_dripleaf::Small::decode(source).unwrap();s.upper=true;reset_raw(&mut w,&mut before,(0,1,0),s.encode());}if k==5{let mut s=crate::big_dripleaf::Big::decode(source).unwrap();s.wet=false;s.tilt=Some(crate::big_dripleaf::Tilt::None);reset_raw(&mut w,&mut before,(0,1,0),s.encode());}
- let mut p=player(if kind==crate::fluid::FluidKind::Water{WATER_BUCKET}else{LAVA_BUCKET},1);if v[5]=="true"{p.pose=PlayerPose::Crouching}let result=w.empty_liquid_bucket(O,kind);let mut errors=inventory(&w,&p,&c,&before);if result!=(v[7]=="true"){errors.push("emptyContents result".into())}let mut rng=w.random_loot.get(&source).copied().unwrap_or_else(||crate::worldgen::Xoroshiro::keyed_sequence(w.seed,v[8]));if rng.next_long()as i64!=v[9].parse::<i64>().unwrap(){errors.push("keyed source RNG".into())}
- bad+=usize::from(!errors.is_empty());report+=&format!("{i}\t{k}\t{wet}\t{errors:?}\n");}
- if let Ok(path)=std::env::var("XYO_MANUAL_CONTAINED_BUCKET_REPORT"){std::fs::write(path,&report).unwrap()}println!("source_manual_contained_bucket=48 failures={bad}");assert_eq!(bad,0,"{report}")}
- #[test]fn source_wet_break_and_bucket_stack_when_supplied(){let Some(cases)=parse("XYO_SOURCE_WET_HAND_BUCKET_STACK","596EDF3B2B89D3DE6971CAD825AAE5B448868424A23648DA1160429D8E40A945")else{return};assert_eq!(cases.len(),21);let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut reference=crate::assets::Reference::open(&jar,None,&[]).unwrap();let loot=crate::mining::Loot::load(&mut reference);let mut bad=0;let mut report=String::new();for(i,c)in cases{let v=c.row.split('\t').collect::<Vec<_>>();let (mut w,before);let mut p;let mut errors=Vec::new();if v[0]=="K"{(w,before)=fixture(v[3].parse().unwrap(),false,STONE,false);p=player(AIR,0);p.grounded=true;let name=crate::palette::game_state(w.get(O.0,O.1,O.2)).name.clone();assert_eq!(crate::mining::progress(&name,true,false),Some(v[5].parse::<f32>().unwrap()));let mut mining=crate::mining::Controller::default();let mut hit=false;for _ in 0..=62{if mining.tick(&mut w,&mut p,true,&loot){hit=true;break}}if !hit{errors.push("hand mining failed".into())}}
- else{let raw=if v[2]=="0"{89}else{105};(w,before)=fixture(raw,false,STONE,false);p=player(BUCKET,v[3].parse().unwrap());p.motion_position=Some([16.5,161.7,8.5]);if v[4]=="true"{for slot in 0..36{if slot!=27{p.set_inventory_stack(slot,ItemStack::new(STONE,64));}}}if !w.interact_item(&mut p,true){errors.push("bucket pickup failed".into())}let mut slots=BTreeMap::new();for slot in 0..36{let native=if slot<9{27+slot}else{slot-9};let stack=p.inventory_stack(native);if stack.count>0{slots.insert(slot,(item_key(stack.id),stack.count));}}if slots!=c.slots{errors.push(format!("inventory slots {slots:?} source {:?}",c.slots))}}
- errors.extend(inventory(&w,&p,&c,&before));bad+=usize::from(!errors.is_empty());report+=&format!("{i}\t{errors:?}\n");}
- if let Ok(path)=std::env::var("XYO_WET_HAND_BUCKET_STACK_REPORT"){std::fs::write(path,&report).unwrap()}println!("source_wet_hand_break=9 bucket_stack=12 failures={bad}");assert_eq!(bad,0,"{report}")}
- #[test]fn source_wet_fence_stair_state_models_save_reopen_when_supplied(){
- if std::env::var_os("XYO_SOURCE_WET_FENCE_STAIR_BUCKET").is_none(){return}
- let cat=crate::source_catalog::installed().unwrap();let mut count=[0,0];for raw in (5463..=5542).chain(9048..=9079){let st=cat.source_block(crate::source_catalog::BLOCK_BASE+raw).unwrap();if !matches!(st.name.as_str(),"minecraft:oak_fence"|"minecraft:oak_stairs")||st.properties.get("waterlogged").map(String::as_str)!=Some("true"){continue}let b=crate::palette::native_projection(st).unwrap();assert!(crate::wet_fence_stairs::is_wet(b));assert_eq!(contained_fluid(b),Some((crate::fluid::FluidKind::Water,0)));let dry=crate::wet_fence_stairs::with_water(b,false).unwrap();assert_eq!(contained_fluid(dry),None);assert_eq!(crate::wet_fence_stairs::with_water(dry,true),Some(b));count[usize::from(st.name=="minecraft:oak_stairs")]+=1;}assert_eq!(count,[16,40]);
- let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let mut reference=crate::assets::Reference::open(&jar,None,&[]).unwrap();for key in ["oak_fence","oak_stairs"]{let value=reference.base_json(&format!("assets/minecraft/blockstates/{key}.json")).unwrap();assert!(!value.to_string().contains("waterlogged"),"Original wet/dry same model predicate {key}");}
- let mut w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![AIR]});for x in 0..=1{w.load_chunk((x,0));}
- let mut states=Vec::new();for (i,b) in [crate::wet_fence_stairs::FENCE_WET].into_iter().chain(crate::wet_fence_stairs::STAIRS_WET).enumerate(){let q=(9+i as i32*2,160,8);assert!(w.set((q.0,q.1-1,q.2),STONE));assert!(w.set(q,b));states.push((q,b));}
- assert!(w.set((8,160,8),STONE));w.water_running=true;w.water_tick=100;w.water_queue=crate::fluid::WaterQueue::new();for &(q,_) in &states{w.schedule_fluid(q,crate::fluid::FluidKind::Water)}
- let pending=w.water_queue.pending.clone();let snapshot=states.iter().map(|&(q,b)|(raw(&w,q),w.boxes(q),w.collision_boxes(q),w.fence_mask(q),contained_fluid(b))).collect::<Vec<_>>();let mut p=player(BUCKET,1);p.pitch=-89.;let path=std::env::temp_dir().join(format!("source-wet-fence-stair-nine-{}-isolated.xyo",std::process::id()));assert!(!path.exists());w.save(&path,&p).unwrap();let(mut restored,rp)=World::restore(&path).unwrap();for x in 0..=1{restored.load_chunk((x,0));}assert_eq!(restored.water_tick,100);assert_eq!(restored.water_queue.pending,pending);assert_eq!(rp.inventory_stack(27),p.inventory_stack(27));for (i,&(q,b)) in states.iter().enumerate(){assert_eq!(restored.get(q.0,q.1,q.2),b);assert_eq!((raw(&restored,q),restored.boxes(q),restored.collision_boxes(q),restored.fence_mask(q),contained_fluid(b)),snapshot[i]);}std::fs::remove_file(path).unwrap();println!("source_wet_fence16_stair40_original_state_projection_model_key_nine_save_reopen_pending_exact=true");
- }
+    #[test]
+    fn source_dry_plant_manual_bucket_when_supplied() {
+        let Some(cases) = parse(
+            "XYO_SOURCE_DRY_PLANT_MANUAL_BUCKET",
+            "BDE366B92B673BB6AD7AE743416CD288CCD98BE5590CC9AA71B2A705A6F46752",
+        ) else {
+            return;
+        };
+        assert_eq!(cases.len(), 36);
+        let mut report = String::new();
+        let mut bad = 0;
+        for (i, c) in cases {
+            let v = c.row.split('\t').collect::<Vec<_>>();
+            let n = |j: usize| v[j].parse::<usize>().unwrap();
+            let b = n(3);
+            let (mut w, before) = fixture(n(6) as u32, false, SAND, false);
+            let mut p = player([BUCKET, WATER_BUCKET, LAVA_BUCKET][b], 1);
+            if v[4] == "true" {
+                p.pose = PlayerPose::Crouching
+            }
+            if n(5) == 1 {
+                p.x = 16.03;
+                p.z = 8.03;
+            }
+            let state = crate::fluid_runtime::runtime_block(&w, O, w.get(O.0, O.1, O.2));
+            let e = crate::manual_bucket::eligibility(state);
+            assert_eq!(
+                e.can_replace(crate::fluid::FluidKind::Water),
+                v[7] == "true"
+            );
+            assert_eq!(e.can_replace(crate::fluid::FluidKind::Lava), v[8] == "true");
+            let hit = w.hit_with_sources(p.eye(), p.direction(), 4.5, b == 0);
+            let mut errors = Vec::new();
+            let dest = (
+                v[10].parse().unwrap(),
+                v[11].parse().unwrap(),
+                v[12].parse().unwrap(),
+            );
+            if !hit.is_some_and(|h| rel(h.block) == dest && h.face == (0, 1, 0)) {
+                errors.push(format!("ray {hit:?} vs {dest:?}"))
+            }
+            let original = native(n(6) as u32);
+            let result = w.interact_item(&mut p, true);
+            errors.extend(inventory(&w, &p, &c, &before));
+            if result != v[14].starts_with("Success") {
+                errors.push("result".into())
+            }
+            let key = v[15];
+            let mut rng = w
+                .random_loot
+                .get(&original)
+                .copied()
+                .unwrap_or_else(|| crate::worldgen::Xoroshiro::keyed_sequence(w.seed, key));
+            if rng.next_long() as i64 != v[16].parse::<i64>().unwrap() {
+                errors.push("keyed source RNG".into())
+            }
+            bad += usize::from(!errors.is_empty());
+            report += &format!("{i}\t{errors:?}\n");
+        }
+        println!("source_dry_plant_manual_bucket=36 failures={bad}");
+        assert_eq!(bad, 0, "{report}")
+    }
+    #[test]
+    fn source_acacia_sapling_manual_bucket_when_supplied() {
+        let Some(cases) = parse(
+            "XYO_SOURCE_ACACIA_SAPLING_MANUAL_BUCKET",
+            "E63FB746BE3BF70F7252119E571B77967918D7F10CC5A014717F028E32F5DF67",
+        ) else {
+            return;
+        };
+        assert_eq!(cases.len(), 24);
+        let mut report = String::new();
+        let mut bad = 0;
+        for (i, c) in cases {
+            let v = c.row.split('\t').collect::<Vec<_>>();
+            let n = |j: usize| v[j].parse::<usize>().unwrap();
+            let b = n(3);
+            let (mut w, before) = fixture(n(6) as u32, false, DIRT, false);
+            let mut p = player([BUCKET, WATER_BUCKET, LAVA_BUCKET][b], 1);
+            if v[4] == "true" {
+                p.pose = PlayerPose::Crouching
+            }
+            if n(5) == 1 {
+                p.x = 16.03;
+                p.z = 8.03;
+            }
+            let state = crate::fluid_runtime::runtime_block(&w, O, w.get(O.0, O.1, O.2));
+            let e = crate::manual_bucket::eligibility(state);
+            assert_eq!(
+                e.can_replace(crate::fluid::FluidKind::Water),
+                v[7] == "true"
+            );
+            assert_eq!(e.can_replace(crate::fluid::FluidKind::Lava), v[8] == "true");
+            let hit = w.hit_with_sources(p.eye(), p.direction(), 4.5, b == 0);
+            let mut errors = Vec::new();
+            let dest = (
+                v[10].parse().unwrap(),
+                v[11].parse().unwrap(),
+                v[12].parse().unwrap(),
+            );
+            if !hit.is_some_and(|h| rel(h.block) == dest && h.face == (0, 1, 0)) {
+                errors.push(format!("ray {hit:?} vs {dest:?}"))
+            }
+            let original = native(n(6) as u32);
+            let result = w.interact_item(&mut p, true);
+            errors.extend(inventory(&w, &p, &c, &before));
+            if result != v[14].starts_with("Success") {
+                errors.push("result".into())
+            }
+            let key = v[15];
+            let mut rng = w
+                .random_loot
+                .get(&original)
+                .copied()
+                .unwrap_or_else(|| crate::worldgen::Xoroshiro::keyed_sequence(w.seed, key));
+            if rng.next_long() as i64 != v[16].parse::<i64>().unwrap() {
+                errors.push("keyed source RNG".into())
+            }
+            bad += usize::from(!errors.is_empty());
+            report += &format!("{i}\t{errors:?}\n");
+        }
+        println!("source_acacia_sapling_manual_bucket=24 failures={bad}");
+        assert_eq!(bad, 0, "{report}")
+    }
+    #[test]
+    fn source_jungle_cocoa_manual_bucket_when_supplied() {
+        let Some(cases) = parse(
+            "XYO_SOURCE_JUNGLE_COCOA_MANUAL_BUCKET",
+            "38AC87C12B101B4538ECF1C48321C89EE614E827C81C1B7F19E8A8898446518D",
+        ) else {
+            return;
+        };
+        assert_eq!(cases.len(), 168);
+        let mut report = String::new();
+        let mut bad = 0;
+        for (i, c) in cases {
+            let v = c.row.split('\t').collect::<Vec<_>>();
+            let n = |j: usize| v[j].parse::<usize>().unwrap();
+            let b = n(3);
+            let (mut w, mut before) = fixture(n(6) as u32, false, DIRT, false);
+            let cocoa=crate::cocoa::Cocoa::decode(native(n(6) as u32));
+            if let Some(c)=cocoa { let d=c.facing.vector();let pp=at(d);assert!(w.set(pp,crate::jungle_tree::LOG_Y));before.insert(d,raw(&w,pp)); }
+            let mut p = player([BUCKET, WATER_BUCKET, LAVA_BUCKET][b], 1);
+            if v[4] == "true" {
+                p.pose = PlayerPose::Crouching
+            }
+            if n(5) == 1 {
+                p.x = 16.03;
+                p.z = 8.03;
+            } else if let Some(c)=cocoa {let d=c.facing.vector();p.x+=d.0 as f32*0.3125;p.z+=d.2 as f32*0.3125;}
+            let state = crate::fluid_runtime::runtime_block(&w, O, w.get(O.0, O.1, O.2));
+            let e = crate::manual_bucket::eligibility(state);
+            assert_eq!(
+                e.can_replace(crate::fluid::FluidKind::Water),
+                v[7] == "true"
+            );
+            assert_eq!(e.can_replace(crate::fluid::FluidKind::Lava), v[8] == "true");
+            let hit = w.hit_with_sources(p.eye(), p.direction(), 4.5, b == 0);
+            let mut errors = Vec::new();
+            let dest = (
+                v[10].parse().unwrap(),
+                v[11].parse().unwrap(),
+                v[12].parse().unwrap(),
+            );
+            if !hit.is_some_and(|h| rel(h.block) == dest && h.face == (0, 1, 0)) {
+                errors.push(format!("ray {hit:?} vs {dest:?}"))
+            }
+            let original = native(n(6) as u32);
+            let result = w.interact_item(&mut p, true);
+            errors.extend(inventory(&w, &p, &c, &before));
+            if result != v[14].starts_with("Success") {
+                errors.push("result".into())
+            }
+            let key = v[15];
+            let mut rng = w
+                .random_loot
+                .get(&original)
+                .copied()
+                .unwrap_or_else(|| crate::worldgen::Xoroshiro::keyed_sequence(w.seed, key));
+            if rng.next_long() as i64 != v[16].parse::<i64>().unwrap() {
+                errors.push("keyed source RNG".into())
+            }
+            bad += usize::from(!errors.is_empty());
+            report += &format!("{i}\t{errors:?}\n");
+        }
+        println!("source_jungle_cocoa_manual_bucket=168 failures={bad}");
+        assert_eq!(bad, 0, "{report}")
+    }
+    #[test]
+    fn source_inside_fluid_ray_when_supplied() {
+        use sha2::{Digest, Sha256};
+        let Ok(path) = std::env::var("XYO_SOURCE_INSIDE_FLUID_RAY") else {
+            return;
+        };
+        let bytes = std::fs::read(path).unwrap();
+        assert_eq!(
+            format!("{:X}", Sha256::digest(&bytes)),
+            "3B6AA6E67D475801D6AD03C27BF73E00D1B534D0213480E12E7C1E1B915E34DE"
+        );
+        let mut cases = BTreeMap::<usize, Expected>::new();
+        let mut rays = BTreeMap::<usize, Vec<String>>::new();
+        let mut results = BTreeMap::<usize, bool>::new();
+        let mut count = [0; 7];
+        for line in String::from_utf8(bytes).unwrap().lines() {
+            let v = line.split('\t').collect::<Vec<_>>();
+            if matches!(v[0], "WORLD" | "END") {
+                continue;
+            }
+            let id = v[1].parse::<usize>().unwrap();
+            let pos = |j: usize| {
+                (
+                    v[j].parse().unwrap(),
+                    v[j + 1].parse().unwrap(),
+                    v[j + 2].parse().unwrap(),
+                )
+            };
+            let n = |j: usize| v[j].parse::<u32>().unwrap();
+            match v[0] {
+                "C" => {
+                    assert!(
+                        cases
+                            .insert(
+                                id,
+                                Expected {
+                                    row: line.into(),
+                                    ..Default::default()
+                                }
+                            )
+                            .is_none()
+                    );
+                    count[0] += 1
+                }
+                "H" => {
+                    rays.entry(id).or_default().push(line.into());
+                    count[1] += 1
+                }
+                "B" => {
+                    assert!(results.insert(id, v[2].starts_with("Success")).is_none());
+                    count[2] += 1
+                }
+                "D" => {
+                    cases
+                        .get_mut(&id)
+                        .unwrap()
+                        .changes
+                        .insert(pos(2), (n(5), n(6)));
+                    count[3] += 1
+                }
+                "Q" => {
+                    let c = cases.get_mut(&id).unwrap();
+                    assert_eq!(v[9], "NORMAL");
+                    if v[2] == "fluid" {
+                        c.fluid
+                            .push((n(8) as u64, pos(4), v[7] == "minecraft:lava"))
+                    } else {
+                        c.block.push((n(8) as u64, pos(4), v[7].into()))
+                    }
+                    count[4] += 1
+                }
+                "I" => {
+                    cases.get_mut(&id).unwrap().drops.push((
+                        v[2].into(),
+                        n(3) as u8,
+                        [
+                            v[4].parse().unwrap(),
+                            v[5].parse().unwrap(),
+                            v[6].parse().unwrap(),
+                        ],
+                    ));
+                    count[5] += 1
+                }
+                "R" => {
+                    let c = cases.get_mut(&id).unwrap();
+                    c.target = n(2);
+                    assert_eq!(
+                        (c.fluid.len(), c.block.len(), c.drops.len()),
+                        (n(3) as usize, n(4) as usize, n(5) as usize)
+                    );
+                    c.rng = v[6].parse().unwrap();
+                    c.item = v[7].into();
+                    c.count = n(8) as u8;
+                    count[6] += 1
+                }
+                _ => panic!("{line}"),
+            }
+        }
+        assert_eq!(
+            (count[0], count[1], count[2], count[3], count[4], count[6]),
+            (243, 1215, 243, 201, 218, 243)
+        );
+        let mut report = String::new();
+        let (mut bad, mut clear, mut ray_bad, mut game_bad) = (0, 0, 0, 0);
+        for (i, c) in cases {
+            let v = c.row.split('\t').collect::<Vec<_>>();
+            let b = v[4].parse::<usize>().unwrap();
+            let (mut w, mut before) = fixture(v[5].parse().unwrap(), false, STONE, false);
+            for y in [-1, -2] {
+                for x in -1..=1 {
+                    for z in -1..=1 {
+                        reset_raw(&mut w, &mut before, (x, y, z), AIR)
+                    }
+                }
+            }
+            for q in [(0, -3, 0), (0, 0, 2), (0, 0, -2), (0, 2, 0)] {
+                reset_raw(&mut w, &mut before, q, STONE)
+            }
+            let eye = [
+                v[9].parse::<f64>().unwrap() + 16.,
+                v[10].parse::<f64>().unwrap() + 160.,
+                v[11].parse::<f64>().unwrap() + 8.,
+            ];
+            let end = [
+                v[12].parse::<f64>().unwrap() + 16.,
+                v[13].parse::<f64>().unwrap() + 160.,
+                v[14].parse::<f64>().unwrap() + 8.,
+            ];
+            let reach = v[17].parse::<f64>().unwrap();
+            let dir = std::array::from_fn::<_, 3, _>(|k| (end[k] - eye[k]) / reach);
+            let mut p = player([BUCKET, WATER_BUCKET, LAVA_BUCKET][b], 1);
+            p.yaw = v[15].parse::<f32>().unwrap() + 180.;
+            p.pitch = -v[16].parse::<f32>().unwrap();
+            let pos = [eye[0], eye[1] - p.pose.eye() as f64, eye[2]];
+            p.x = pos[0] as f32;
+            p.y = pos[1] as f32;
+            p.z = pos[2] as f32;
+            p.motion_position = Some(pos);
+            clear += usize::from(v[8] == "true");
+            let mut errors = Vec::new();
+            let mut rb = 0;
+            for h in &rays[&i] {
+                let h = h.split('\t').collect::<Vec<_>>();
+                if !matches!(h[2], "SOURCE_ONLY" | "NONE" | "ITEM_POV") {
+                    continue;
+                }
+                let source = h[2] == "SOURCE_ONLY" || (h[2] == "ITEM_POV" && b == 0);
+                let actual = w.hit_with_sources_precise(eye, dir, reach, source);
+                let expected = if h[3] == "BLOCK" {
+                    Some((
+                        (
+                            h[4].parse().unwrap(),
+                            h[5].parse().unwrap(),
+                            h[6].parse().unwrap(),
+                        ),
+                        match h[7] {
+                            "north" => (0, 0, -1),
+                            "south" => (0, 0, 1),
+                            "east" => (1, 0, 0),
+                            "west" => (-1, 0, 0),
+                            "up" => (0, 1, 0),
+                            "down" => (0, -1, 0),
+                            _ => panic!("{h:?}"),
+                        },
+                        h[9].parse::<f64>().unwrap() - h[5].parse::<f64>().unwrap(),
+                    ))
+                } else {
+                    None
+                };
+                let eq = match (actual, expected) {
+                    (None, None) => true,
+                    (Some(a), Some((p, f, y))) => {
+                        rel(a.block) == p
+                            && a.face == f
+                            && (f64::from(a.local_y) - y).abs() < 0.000025
+                    }
+                    _ => false,
+                };
+                if !eq {
+                    rb += 1;
+                    errors.push(format!(
+                        "{} ray {:?} expected {:?} inside={}",
+                        h[2], actual, expected, h[11]
+                    ));
+                }
+            }
+            ray_bad += rb;
+            let result = w.interact_item(&mut p, true);
+            let mut g = inventory(&w, &p, &c, &before);
+            if result != results[&i] {
+                g.push(format!("result {result} != {}", results[&i]));
+            }
+            game_bad += usize::from(!g.is_empty());
+            errors.extend(g);
+            bad += usize::from(!errors.is_empty());
+            report += &format!(
+                "{i}\tmode={}\ttest={}\tbucket={b}\tclear={}\t{errors:?}\n",
+                v[2], v[3], v[8]
+            );
+        }
+        assert_eq!(clear, 198);
+        if let Ok(out) = std::env::var("XYO_INSIDE_FLUID_RAY_REPORT") {
+            std::fs::write(out, &report).unwrap()
+        }
+        println!(
+            "source_inside_fluid_ray243_cases729_combined_rays198_clear201_changes218_ticks_exact ray_mismatches={ray_bad} gameplay_mismatches={game_bad} cases_failed={bad}"
+        );
+        assert_eq!((bad, ray_bad, game_bad), (0, 0, 0), "{report}");
+    }
+    fn reset_raw(w: &mut World, before: &mut BTreeMap<Pos, u32>, q: Pos, b: NativeId) {
+        let p = at(q);
+        w.edits.insert(p, b);
+        w.chunks.get_mut(&World::key(p.0, p.2)).unwrap().set(
+            p.0.rem_euclid(16),
+            p.1,
+            p.2.rem_euclid(16),
+            b,
+        );
+        before.insert(q, raw(w, p));
+    }
+    #[test]
+    fn source_manual_contained_bucket_when_supplied() {
+        let Some(cases) = parse(
+            "XYO_SOURCE_MANUAL_CONTAINED_BUCKET",
+            "6EA6003405CA66629893605CD65EDA766583EFF70772A30923B0FF12634436B4",
+        ) else {
+            return;
+        };
+        assert_eq!(cases.len(), 48);
+        let mut bad = 0;
+        let mut report = String::new();
+        for (i, c) in cases {
+            let v = c.row.split('\t').collect::<Vec<_>>();
+            let k = v[2].parse::<usize>().unwrap();
+            let wet = v[3] == "true";
+            let kind = if v[4] == "0" {
+                crate::fluid::FluidKind::Water
+            } else {
+                crate::fluid::FluidKind::Lava
+            };
+            let source = native(v[6].parse().unwrap());
+            let (mut w, mut before) = fixture(
+                v[6].parse().unwrap(),
+                k == 0,
+                if k >= 3 { CLAY } else { STONE },
+                false,
+            );
+            if k == 1 {
+                reset_raw(&mut w, &mut before, (0, 1, 0), STONE)
+            }
+            if k == 3 {
+                let mut s = crate::small_dripleaf::Small::decode(source).unwrap();
+                s.upper = true;
+                reset_raw(&mut w, &mut before, (0, 1, 0), s.encode());
+            }
+            if k == 5 {
+                let mut s = crate::big_dripleaf::Big::decode(source).unwrap();
+                s.wet = false;
+                s.tilt = Some(crate::big_dripleaf::Tilt::None);
+                reset_raw(&mut w, &mut before, (0, 1, 0), s.encode());
+            }
+            let mut p = player(
+                if kind == crate::fluid::FluidKind::Water {
+                    WATER_BUCKET
+                } else {
+                    LAVA_BUCKET
+                },
+                1,
+            );
+            if v[5] == "true" {
+                p.pose = PlayerPose::Crouching
+            }
+            let result = w.empty_liquid_bucket(O, kind);
+            let mut errors = inventory(&w, &p, &c, &before);
+            if result != (v[7] == "true") {
+                errors.push("emptyContents result".into())
+            }
+            let mut rng = w
+                .random_loot
+                .get(&source)
+                .copied()
+                .unwrap_or_else(|| crate::worldgen::Xoroshiro::keyed_sequence(w.seed, v[8]));
+            if rng.next_long() as i64 != v[9].parse::<i64>().unwrap() {
+                errors.push("keyed source RNG".into())
+            }
+            bad += usize::from(!errors.is_empty());
+            report += &format!("{i}\t{k}\t{wet}\t{errors:?}\n");
+        }
+        if let Ok(path) = std::env::var("XYO_MANUAL_CONTAINED_BUCKET_REPORT") {
+            std::fs::write(path, &report).unwrap()
+        }
+        println!("source_manual_contained_bucket=48 failures={bad}");
+        assert_eq!(bad, 0, "{report}")
+    }
+    #[test]
+    fn source_wet_break_and_bucket_stack_when_supplied() {
+        let Some(cases) = parse(
+            "XYO_SOURCE_WET_HAND_BUCKET_STACK",
+            "596EDF3B2B89D3DE6971CAD825AAE5B448868424A23648DA1160429D8E40A945",
+        ) else {
+            return;
+        };
+        assert_eq!(cases.len(), 21);
+        let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+        let mut reference = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+        let loot = crate::mining::Loot::load(&mut reference);
+        let mut bad = 0;
+        let mut report = String::new();
+        for (i, c) in cases {
+            let v = c.row.split('\t').collect::<Vec<_>>();
+            let (mut w, before);
+            let mut p;
+            let mut errors = Vec::new();
+            if v[0] == "K" {
+                (w, before) = fixture(v[3].parse().unwrap(), false, STONE, false);
+                p = player(AIR, 0);
+                p.grounded = true;
+                let name = crate::palette::game_state(w.get(O.0, O.1, O.2))
+                    .name
+                    .clone();
+                assert_eq!(
+                    crate::mining::progress(&name, true, false),
+                    Some(v[5].parse::<f32>().unwrap())
+                );
+                let mut mining = crate::mining::Controller::default();
+                let mut hit = false;
+                for _ in 0..=62 {
+                    if mining.tick(&mut w, &mut p, true, &loot) {
+                        hit = true;
+                        break;
+                    }
+                }
+                if !hit {
+                    errors.push("hand mining failed".into())
+                }
+            } else {
+                let raw = if v[2] == "0" { 89 } else { 105 };
+                (w, before) = fixture(raw, false, STONE, false);
+                p = player(BUCKET, v[3].parse().unwrap());
+                p.motion_position = Some([16.5, 161.7, 8.5]);
+                if v[4] == "true" {
+                    for slot in 0..36 {
+                        if slot != 27 {
+                            p.set_inventory_stack(slot, ItemStack::new(STONE, 64));
+                        }
+                    }
+                }
+                if !w.interact_item(&mut p, true) {
+                    errors.push("bucket pickup failed".into())
+                }
+                let mut slots = BTreeMap::new();
+                for slot in 0..36 {
+                    let native = if slot < 9 { 27 + slot } else { slot - 9 };
+                    let stack = p.inventory_stack(native);
+                    if stack.count > 0 {
+                        slots.insert(slot, (item_key(stack.id), stack.count));
+                    }
+                }
+                if slots != c.slots {
+                    errors.push(format!("inventory slots {slots:?} source {:?}", c.slots))
+                }
+            }
+            errors.extend(inventory(&w, &p, &c, &before));
+            bad += usize::from(!errors.is_empty());
+            report += &format!("{i}\t{errors:?}\n");
+        }
+        if let Ok(path) = std::env::var("XYO_WET_HAND_BUCKET_STACK_REPORT") {
+            std::fs::write(path, &report).unwrap()
+        }
+        println!("source_wet_hand_break=9 bucket_stack=12 failures={bad}");
+        assert_eq!(bad, 0, "{report}")
+    }
+    #[test]
+    fn source_wet_fence_stair_state_models_save_reopen_when_supplied() {
+        if std::env::var_os("XYO_SOURCE_WET_FENCE_STAIR_BUCKET").is_none() {
+            return;
+        }
+        let cat = crate::source_catalog::installed().unwrap();
+        let mut count = [0, 0];
+        for raw in (5463..=5542).chain(9048..=9079) {
+            let st = cat
+                .source_block(crate::source_catalog::BLOCK_BASE + raw)
+                .unwrap();
+            if !matches!(
+                st.name.as_str(),
+                "minecraft:oak_fence" | "minecraft:oak_stairs"
+            ) || st.properties.get("waterlogged").map(String::as_str) != Some("true")
+            {
+                continue;
+            }
+            let b = crate::palette::native_projection(st).unwrap();
+            assert!(crate::wet_fence_stairs::is_wet(b));
+            assert_eq!(
+                contained_fluid(b),
+                Some((crate::fluid::FluidKind::Water, 0))
+            );
+            let dry = crate::wet_fence_stairs::with_water(b, false).unwrap();
+            assert_eq!(contained_fluid(dry), None);
+            assert_eq!(crate::wet_fence_stairs::with_water(dry, true), Some(b));
+            count[usize::from(st.name == "minecraft:oak_stairs")] += 1;
+        }
+        assert_eq!(count, [16, 40]);
+        let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+        let mut reference = crate::assets::Reference::open(&jar, None, &[]).unwrap();
+        for key in ["oak_fence", "oak_stairs"] {
+            let value = reference
+                .base_json(&format!("assets/minecraft/blockstates/{key}.json"))
+                .unwrap();
+            assert!(
+                !value.to_string().contains("waterlogged"),
+                "Original wet/dry same model predicate {key}"
+            );
+        }
+        let mut w = World::new_flat(
+            0,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        for x in 0..=1 {
+            w.load_chunk((x, 0));
+        }
+        let mut states = Vec::new();
+        for (i, b) in [crate::wet_fence_stairs::FENCE_WET]
+            .into_iter()
+            .chain(crate::wet_fence_stairs::STAIRS_WET)
+            .enumerate()
+        {
+            let q = (9 + i as i32 * 2, 160, 8);
+            assert!(w.set((q.0, q.1 - 1, q.2), STONE));
+            assert!(w.set(q, b));
+            states.push((q, b));
+        }
+        assert!(w.set((8, 160, 8), STONE));
+        w.water_running = true;
+        w.water_tick = 100;
+        w.water_queue = crate::fluid::WaterQueue::new();
+        for &(q, _) in &states {
+            w.schedule_fluid(q, crate::fluid::FluidKind::Water)
+        }
+        let pending = w.water_queue.pending.clone();
+        let snapshot = states
+            .iter()
+            .map(|&(q, b)| {
+                (
+                    raw(&w, q),
+                    w.boxes(q),
+                    w.collision_boxes(q),
+                    w.fence_mask(q),
+                    contained_fluid(b),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut p = player(BUCKET, 1);
+        p.pitch = -89.;
+        let path = std::env::temp_dir().join(format!(
+            "source-wet-fence-stair-nine-{}-isolated.xyo",
+            std::process::id()
+        ));
+        assert!(!path.exists());
+        w.save(&path, &p).unwrap();
+        let (mut restored, rp) = World::restore(&path).unwrap();
+        for x in 0..=1 {
+            restored.load_chunk((x, 0));
+        }
+        assert_eq!(restored.water_tick, 100);
+        assert_eq!(restored.water_queue.pending, pending);
+        assert_eq!(rp.inventory_stack(27), p.inventory_stack(27));
+        for (i, &(q, b)) in states.iter().enumerate() {
+            assert_eq!(restored.get(q.0, q.1, q.2), b);
+            assert_eq!(
+                (
+                    raw(&restored, q),
+                    restored.boxes(q),
+                    restored.collision_boxes(q),
+                    restored.fence_mask(q),
+                    contained_fluid(b)
+                ),
+                snapshot[i]
+            );
+        }
+        std::fs::remove_file(path).unwrap();
+        println!(
+            "source_wet_fence16_stair40_original_state_projection_model_key_nine_save_reopen_pending_exact=true"
+        );
+    }
 }
 
 #[cfg(test)]
-#[path="world_mixed_scheduler_tests.rs"] mod source_mixed_scheduler_tests;
+#[path = "world_mixed_scheduler_tests.rs"]
+mod source_mixed_scheduler_tests;
 
 #[cfg(test)]
-#[path="world_fluid_unload_tests.rs"] mod source_fluid_unload_tests;
-
-#[test]fn source_cactus_v39_migration_when_supplied(){
- let Ok(dir)=std::env::var("XYO_CACTUS_WORLDGEN_REFERENCE")else{return};let root=std::path::PathBuf::from(&dir);let table=root.with_file_name("milestone-39dev-biome-reference");let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());let open=|seed|crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
- let a=(89,144);let b=(90,144);let expected=std::fs::read_to_string(root.join("source-cactus-positive-89-144-forward.tsv")).unwrap().lines().filter_map(|l|{let v=l.split('\t').collect::<Vec<_>>();if v[0]=="B"&&v[5]=="Block{minecraft:cactus}[age=0]"{Some((v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap()))}else{None}}).collect::<Vec<_>>();assert_eq!(expected.len(),7);
- let mut new=World::new_source(open(2641).unwrap().enable_v39().unwrap());new.load_chunk(a);new.load_chunk(b);assert_eq!(new.source_generator_marker(),Some("overworld_source_cactus_v39"));for &(x,y,z) in &expected{assert_eq!(new.get(x,y,z),crate::cactus::START,"Natural original cactus coordinate {x},{y},{z}");}let mut actual=std::collections::BTreeMap::new();for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=new.get(x,y,z);if crate::cactus::is(id){actual.insert((x,y,z),id);}}}}}assert!(actual.len()>=7);
- let queue=new.leaf_queue.encode();let path=std::env::temp_dir().join(format!("cactus-v39-{}-isolated.xyo",std::process::id()));let p=new.spawn();new.save(&path,&p).unwrap();let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);assert_eq!(reopened.source_generator_marker(),Some("overworld_source_cactus_v39"));assert_eq!(reopened.leaf_queue.encode(),queue);for (&(x,y,z),&id)in &actual{assert_eq!(reopened.get(x,y,z),id);}
- let mut old=World::new_source(open(2641).unwrap().enable_v38().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_sugar_cane_v38"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);let mut compared=0;for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=old.get(x,y,z);assert_eq!(restored.get(x,y,z),id,"Old v38 generator border");compared+=1;}}}}assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);for &(x,y,z)in &expected{assert!(!crate::cactus::is(restored.get(x,y,z)));}std::fs::remove_file(path).unwrap();println!("source_v39_natural_cactus_source_coordinates={} actual_sample={} old_v38_border_cells_preserved={compared} save_reopen_and_queue_exact=true",expected.len(),actual.len());
-}
-
-
-
-
+#[path = "world_fluid_unload_tests.rs"]
+mod source_fluid_unload_tests;
 
 #[test]
-fn source_blue_ice_water_and_frost_neighbor_events_when_supplied(){
- use crate::cracking_ice as ice;
- use sha2::{Digest,Sha256};
- let Ok(file)=std::env::var("XYO_BLUE_ICE_WATER_SOURCE_FILE")else{return};let bytes=std::fs::read(file).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&bytes)),"FF638220BB2F77599C85C698F936896A97118E12C6002ACA8CC5C1127B75BB7D");
- let target=(16,112,8);let make=||{let mut w=World::new_flat(2641,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});w.load_chunk((0,0));w.load_chunk((1,0));w.begin_water_clock();w};
- // Source fixture explicitly writes Blue Ice with flags2|16|32 and no neighbor
- // event. Test-only raw setup represents that saved/static state; actual
- // gameplay positive and removal controls route through World::set.
- let suppress_blue=|w:&mut World,p:Pos|{assert_eq!(w.get(p.0,p.1,p.2),AIR);w.edits.insert(p,BLUE_ICE);let key=World::key(p.0,p.2);w.chunks.get_mut(&key).unwrap().set(p.0.rem_euclid(CHUNK),p.1,p.2.rem_euclid(CHUNK),BLUE_ICE);};
- let water_delay=|w:&World,p:Pos|w.water_queue.pending.iter().find_map(|(&(due,_),&at)|(at==p).then_some(due as i64-w.water_tick as i64)).unwrap_or(-1);
- let mut c=[0usize;3];let mut reopens=0;
- for line in std::str::from_utf8(&bytes).unwrap().lines(){let f=line.split('\t').collect::<Vec<_>>();let n=|i:usize|f[i].parse::<u32>().unwrap();
- match f[0]{
-  "B"=>{let(x,y,z)=ice::source_fixture_direction(f[1]);let adjacent=(target.0+x,target.1+y,target.2+z);let scene=n(3);let mut w=make();let water=WATER_START+n(2);w.weather_rng=crate::weather::LegacyWeatherRng::seeded(17);
-   if scene==0{suppress_blue(&mut w,adjacent);assert!(w.set(target,water));}
-   else{assert!(w.set(target,water));if scene==1||scene>=3{w.water_queue=crate::fluid::WaterQueue::new();}if scene==2{w.water_queue.schedule(target,w.water_tick+3);}
-    if scene<=2{assert!(w.set(adjacent,BLUE_ICE));}else{suppress_blue(&mut w,adjacent);if scene==4{assert!(w.set(adjacent,AIR));}}
-   }
-   assert_eq!(ice::source_raw_id(w.get(target.0,target.1,target.2)),n(4),"{line}");assert_eq!(ice::source_raw_id(w.get(adjacent.0,adjacent.1,adjacent.2)),n(5),"{line}");assert_eq!(water_delay(&w,target),f[6].parse::<i64>().unwrap(),"{line}");assert_eq!(ice::source_pending_delay(&w,target,ice::BRITTLE),f[7].parse::<i64>().unwrap(),"{line}");assert_eq!({let mut r=w.weather_rng;r.next_long()},f[8].parse::<i64>().unwrap(),"{line}");
-   if scene==2||scene==3{let save=std::env::temp_dir().join(format!("cracking-ice-blue-queue-{}-{}.xyo",std::process::id(),c[0]));assert!(!save.exists());let p=w.spawn_survival();let old=w.get(target.0,target.1,target.2);let queue=(w.water_queue.pending.clone(),w.water_queue.positions.clone(),w.water_queue.sequence);let blockq=w.leaf_queue.clone();w.save(&save,&p).unwrap();let(mut reopened,_)=World::restore(&save).unwrap();reopened.load_chunk((0,0));reopened.load_chunk((1,0));assert_eq!(reopened.get(target.0,target.1,target.2),old);assert_eq!((reopened.water_queue.pending,reopened.water_queue.positions,reopened.water_queue.sequence),queue);assert_eq!(reopened.leaf_queue,blockq);assert!(reopened.water_running);std::fs::remove_file(save).unwrap();reopens+=1;}
-   c[0]+=1;},
-  "R"=>{let mut w=make();assert!(w.set(target,ice::FROSTED+n(1)));let dirs=[(-1,0,0),(1,0,0),(0,0,-1)];for &(x,y,z)in dirs.iter().take(n(2)as usize){assert!(w.set((target.0+x,target.1+y,target.2+z),ice::FROSTED))}
-   let scene=n(3);if scene==1{assert!(w.set((target.0,target.1,target.2+1),STONE));}
-   w.leaf_queue=Default::default();w.water_queue=crate::fluid::WaterQueue::new();w.weather_rng=crate::weather::LegacyWeatherRng::seeded(17);
-   assert!(w.set(if scene==0{(target.0-1,target.1,target.2)}else{(target.0,target.1,target.2+1)},AIR));
-   for(p,col)in [(target,4),((target.0+1,target.1,target.2),5),((target.0,target.1,target.2-1),6)]{assert_eq!(ice::source_raw_id(w.get(p.0,p.1,p.2)),n(col),"{line}");}
-   assert_eq!(ice::source_pending_delay(&w,target,ice::FROSTED),f[7].parse::<i64>().unwrap(),"{line}");assert_eq!(water_delay(&w,target),f[8].parse::<i64>().unwrap(),"{line}");assert_eq!({let mut r=w.weather_rng;r.next_long()},f[9].parse::<i64>().unwrap(),"{line}");c[1]+=1;},
-  "M"=>{let raw=n(1);if !ice::is(crate::source_catalog::BLOCK_BASE+raw){continue}let b=crate::source_catalog::BLOCK_BASE+raw;let src=crate::palette::game_state(b);let(h,hand)=crate::mining::hardness(&src.name).unwrap();assert_eq!(h,f[4].parse::<f32>().unwrap(),"{line}");assert_eq!(block_friction(b),f[5].parse::<f32>().unwrap());assert_eq!(hand,f[7]=="false");assert_eq!(f[6],"false");assert_eq!(f[8],"1");c[2]+=1;},
-  _=>panic!("{line}")
- }}
- assert_eq!(c,[150,24,8]);assert_eq!(reopens,60);
- println!("source_blue_ice_actual_native_events150_frost_neighbor24_metadata8_pending_water60_save_reopen_exact=true");
+fn source_cactus_v39_migration_when_supplied() {
+    let Ok(dir) = std::env::var("XYO_CACTUS_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(&dir);
+    let table = root.with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
+    let a = (89, 144);
+    let b = (90, 144);
+    let expected = std::fs::read_to_string(root.join("source-cactus-positive-89-144-forward.tsv"))
+        .unwrap()
+        .lines()
+        .filter_map(|l| {
+            let v = l.split('\t').collect::<Vec<_>>();
+            if v[0] == "B" && v[5] == "Block{minecraft:cactus}[age=0]" {
+                Some((
+                    v[1].parse::<i32>().unwrap(),
+                    v[2].parse::<i32>().unwrap(),
+                    v[3].parse::<i32>().unwrap(),
+                ))
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(expected.len(), 7);
+    let mut new = World::new_source(open(2641).unwrap().enable_v39().unwrap());
+    new.load_chunk(a);
+    new.load_chunk(b);
+    assert_eq!(
+        new.source_generator_marker(),
+        Some("overworld_source_cactus_v39")
+    );
+    for &(x, y, z) in &expected {
+        assert_eq!(
+            new.get(x, y, z),
+            crate::cactus::START,
+            "Natural original cactus coordinate {x},{y},{z}"
+        );
+    }
+    let mut actual = std::collections::BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = new.get(x, y, z);
+                    if crate::cactus::is(id) {
+                        actual.insert((x, y, z), id);
+                    }
+                }
+            }
+        }
+    }
+    assert!(actual.len() >= 7);
+    let queue = new.leaf_queue.encode();
+    let path = std::env::temp_dir().join(format!("cactus-v39-{}-isolated.xyo", std::process::id()));
+    let p = new.spawn();
+    new.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(
+        reopened.source_generator_marker(),
+        Some("overworld_source_cactus_v39")
+    );
+    assert_eq!(reopened.leaf_queue.encode(), queue);
+    for (&(x, y, z), &id) in &actual {
+        assert_eq!(reopened.get(x, y, z), id);
+    }
+    let mut old = World::new_source(open(2641).unwrap().enable_v38().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        restored.source_generator_marker(),
+        Some("overworld_source_sugar_cane_v38")
+    );
+    old.load_chunk(b);
+    restored.load_chunk(a);
+    restored.load_chunk(b);
+    let mut compared = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = old.get(x, y, z);
+                    assert_eq!(restored.get(x, y, z), id, "Old v38 generator border");
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(restored.get(edit.0, edit.1, edit.2), PLANK);
+    for &(x, y, z) in &expected {
+        assert!(!crate::cactus::is(restored.get(x, y, z)));
+    }
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v39_natural_cactus_source_coordinates={} actual_sample={} old_v38_border_cells_preserved={compared} save_reopen_and_queue_exact=true",
+        expected.len(),
+        actual.len()
+    );
 }
 
 #[test]
-fn source_ice_melt_first_fluid_tick_bridge_when_supplied(){
- use sha2::{Digest,Sha256};
- let Ok(path)=std::env::var("XYO_SOURCE_ICE_MELT_FLUID_BRIDGE")else{return};let bytes=std::fs::read(path).unwrap();
- assert_eq!(format!("{:X}",Sha256::digest(&bytes)),"B45CC10A9A75AE209AEB8CDFBF67E02C427809A4FA31B51917692270E4145CD5");
- let text=std::str::from_utf8(&bytes).unwrap();let origin=(16,160,8);let at=|p:Pos|(p.0+origin.0,p.1+origin.1,p.2+origin.2);let rel=|p:Pos|(p.0-origin.0,p.1-origin.1,p.2-origin.2);
- let cat=crate::source_catalog::installed().unwrap();
- let raw=|w:&World,p:Pos|cat.source_block_id(&crate::palette::effective_state(w,p,w.get(p.0,p.1,p.2))).unwrap()-crate::source_catalog::BLOCK_BASE;
- let rows=|tag:&str,id:usize,t:i32|text.lines().filter(move|line|{let mut v=line.split('\t');v.next()==Some(tag)&&v.next().and_then(|i|i.parse::<usize>().ok())==Some(id)&&v.next().and_then(|i|i.parse::<i32>().ok())==Some(t)}).collect::<Vec<_>>();
- let mut report=String::new();let mut counts=[0;5];let mut failures=0;
- for line in text.lines().filter(|l|l.starts_with("C\t")){
-  let c=line.split('\t').collect::<Vec<_>>();let id=c[1].parse::<usize>().unwrap();let kind=c[2].parse::<u8>().unwrap();let light=c[3].parse::<u8>().unwrap();let seed=c[4].parse::<u64>().unwrap();let source_raw=c[5].parse::<u32>().unwrap();let start=c[6].parse::<u64>().unwrap();let due=c[7].parse::<u64>().unwrap();counts[0]+=1;
-  let mut w=World::new_flat(0,FlatSpec{min:-64,height:384,layers:vec![AIR]});let mut before=BTreeMap::new();
-  for y in -2i32..=4{for z in -2i32..=2{for x in -2i32..=2{let q=(x,y,z);let b=if y==-1||(y==0&&(x.abs()==2||z.abs()==2)){STONE}else{AIR};w.edits.insert(at(q),b);}}}
-  for cx in 0..=1{w.load_chunk((cx,0));}
-  w.water_running=true;w.water_tick=start;w.water_queue=crate::fluid::WaterQueue::new();w.lava_queue=crate::fluid::WaterQueue::new();w.leaf_queue=crate::oak_leaves::Queue::default();w.leaf_queue.tick=start;w.weather_rng=crate::weather::LegacyWeatherRng::seeded(seed);
-  let b=crate::palette::native_projection(cat.source_block(crate::source_catalog::BLOCK_BASE+source_raw).unwrap()).unwrap();assert!(w.set(origin,b));
-  for y in -2..=4{for z in -2..=2{for x in -2..=2{let q=(x,y,z);before.insert(q,raw(&w,at(q)));}}}
-  // Source LevelTicks fixture jumps its gameTime to the original scheduled due.
-  // The raw light is an explicit source oracle input, as in the Java light-layer
-  // control, not a claim of natural-world equivalent lighting for this fixture.
-  for t in -1..=6i32{
-   let mut events=Vec::<(char,Pos,String)>::new();let now=if t<0{start}else{due+t as u64};
-   if t>=0{
-    w.water_tick=now;w.leaf_queue.tick=now-1;
-    if t==0&&kind==1&&crate::ice_block::random_melt(light){assert!(w.set(origin,WATER_START));}
-    let ready=w.leaf_queue.begin_tick_species_if(|p,_|w.chunks.contains_key(&World::key(p.0,p.2)));
-    for(p,k)in ready{let name=crate::palette::game_state(k).name.clone();events.push(('B',rel(p),name));if k==crate::cracking_ice::FROSTED{crate::cracking_ice::scheduled_frost(&mut w,p,light)}else{assert_eq!(k,crate::cracking_ice::BRITTLE);}}
-    if t==0&&kind==2{assert!(crate::cracking_ice::brittle_step(&mut w,origin));}
-    w.dispatch_mixed_fluid_current(None,|_,event|{events.push(('F',rel(event.pos),if event.kind==crate::fluid::FluidKind::Water{"minecraft:water".into()}else{"minecraft:lava".into()}));});
-   }
-   let ts=rows("T",id,t);assert_eq!(ts.len(),1);let v=ts[0].split('\t').collect::<Vec<_>>();assert_eq!(v[5].parse::<u8>().unwrap(),light);assert_eq!(v[6].parse::<u8>().unwrap(),light);counts[1]+=1;
-   let ds=rows("D",id,t);counts[2]+=ds.len();let want=ds.into_iter().map(|l|{let v=l.split('\t').collect::<Vec<_>>();((v[3].parse().unwrap(),v[4].parse().unwrap(),v[5].parse().unwrap()),(v[6].parse().unwrap(),v[7].parse().unwrap()))}).collect::<BTreeMap<Pos,(u32,u32)>>();
-   let actual=before.iter().filter_map(|(&q,&old)|{let new=raw(&w,at(q));(old!=new).then_some((q,(old,new)))}).collect::<BTreeMap<_,_>>();
-   let qs=rows("Q",id,t);counts[3]+=qs.len();let want_q=qs.into_iter().map(|l|{let v=l.split('\t').collect::<Vec<_>>();assert_eq!(v[10],"NORMAL");(v[3].chars().next().unwrap(),(v[5].parse().unwrap(),v[6].parse().unwrap(),v[7].parse().unwrap()),v[8].to_owned(),v[9].parse::<u64>().unwrap())}).collect::<Vec<_>>();
-   let mut actual_q=w.water_queue.pending.iter().map(|(&(d,s),&p)|(d,s,rel(p),"minecraft:water".to_owned())).chain(w.lava_queue.pending.iter().map(|(&(d,s),&p)|(d,s,rel(p),"minecraft:lava".to_owned()))).collect::<Vec<_>>();actual_q.sort_by_key(|v|(v.0,v.1));let mut q=actual_q.into_iter().map(|(d,_,p,name)|('F',p,name,d)).collect::<Vec<_>>();
-   q.extend(w.leaf_queue.encode().lines().filter_map(|l|{let v=l.split_whitespace().collect::<Vec<_>>();if v[0]!="leaf_tick"{return None}let k=v.get(6).map(|v|v.parse::<NativeId>().unwrap()).unwrap_or(LEAVES);Some(('B',rel((v[1].parse().unwrap(),v[2].parse().unwrap(),v[3].parse().unwrap())),crate::palette::game_state(k).name.clone(),v[4].parse().unwrap()))}));
-   let es=rows("E",id,t);counts[4]+=es.len();let want_events=es.into_iter().map(|l|{let v=l.split('\t').collect::<Vec<_>>();(v[3].chars().next().unwrap(),(v[4].parse().unwrap(),v[5].parse().unwrap(),v[6].parse().unwrap()),v[7].to_owned())}).collect::<Vec<_>>();
-   let mut rng=w.weather_rng;let state=(w.water_tick,raw(&w,origin),rng.next_long());let expected=(v[3].parse().unwrap(),v[4].parse().unwrap(),v[7].parse().unwrap());let ok=state==expected&&actual==want&&q==want_q&&events==want_events&&w.water_deferred==0;
-   if !ok{failures+=1;}report+=&format!("{id}\t{t}\tok={ok}\tstate={state:?}/{expected:?}\tdelta={actual:?}/{want:?}\tqueues={q:?}/{want_q:?}\tevents={events:?}/{want_events:?}\tdeferred={}\n",w.water_deferred);
-  }
- }
- assert_eq!(counts,[12,96,88,106,8]);if let Ok(out)=std::env::var("XYO_ICE_MELT_BRIDGE_REPORT"){std::fs::write(out,&report).unwrap();}
- println!("source_ice_melt_fluid_bridge12_cases96_states88_deltas106_queues8_callbacks_exact failures={failures}");assert_eq!(failures,0,"{report}");
+fn source_blue_ice_water_and_frost_neighbor_events_when_supplied() {
+    use crate::cracking_ice as ice;
+    use sha2::{Digest, Sha256};
+    let Ok(file) = std::env::var("XYO_BLUE_ICE_WATER_SOURCE_FILE") else {
+        return;
+    };
+    let bytes = std::fs::read(file).unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&bytes)),
+        "FF638220BB2F77599C85C698F936896A97118E12C6002ACA8CC5C1127B75BB7D"
+    );
+    let target = (16, 112, 8);
+    let make = || {
+        let mut w = World::new_flat(
+            2641,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![STONE; 65],
+            },
+        );
+        w.load_chunk((0, 0));
+        w.load_chunk((1, 0));
+        w.begin_water_clock();
+        w
+    };
+    // Source fixture explicitly writes Blue Ice with flags2|16|32 and no neighbor
+    // event. Test-only raw setup represents that saved/static state; actual
+    // gameplay positive and removal controls route through World::set.
+    let suppress_blue = |w: &mut World, p: Pos| {
+        assert_eq!(w.get(p.0, p.1, p.2), AIR);
+        w.edits.insert(p, BLUE_ICE);
+        let key = World::key(p.0, p.2);
+        w.chunks.get_mut(&key).unwrap().set(
+            p.0.rem_euclid(CHUNK),
+            p.1,
+            p.2.rem_euclid(CHUNK),
+            BLUE_ICE,
+        );
+    };
+    let water_delay = |w: &World, p: Pos| {
+        w.water_queue
+            .pending
+            .iter()
+            .find_map(|(&(due, _), &at)| (at == p).then_some(due as i64 - w.water_tick as i64))
+            .unwrap_or(-1)
+    };
+    let mut c = [0usize; 3];
+    let mut reopens = 0;
+    for line in std::str::from_utf8(&bytes).unwrap().lines() {
+        let f = line.split('\t').collect::<Vec<_>>();
+        let n = |i: usize| f[i].parse::<u32>().unwrap();
+        match f[0] {
+            "B" => {
+                let (x, y, z) = ice::source_fixture_direction(f[1]);
+                let adjacent = (target.0 + x, target.1 + y, target.2 + z);
+                let scene = n(3);
+                let mut w = make();
+                let water = WATER_START + n(2);
+                w.weather_rng = crate::weather::LegacyWeatherRng::seeded(17);
+                if scene == 0 {
+                    suppress_blue(&mut w, adjacent);
+                    assert!(w.set(target, water));
+                } else {
+                    assert!(w.set(target, water));
+                    if scene == 1 || scene >= 3 {
+                        w.water_queue = crate::fluid::WaterQueue::new();
+                    }
+                    if scene == 2 {
+                        w.water_queue.schedule(target, w.water_tick + 3);
+                    }
+                    if scene <= 2 {
+                        assert!(w.set(adjacent, BLUE_ICE));
+                    } else {
+                        suppress_blue(&mut w, adjacent);
+                        if scene == 4 {
+                            assert!(w.set(adjacent, AIR));
+                        }
+                    }
+                }
+                assert_eq!(
+                    ice::source_raw_id(w.get(target.0, target.1, target.2)),
+                    n(4),
+                    "{line}"
+                );
+                assert_eq!(
+                    ice::source_raw_id(w.get(adjacent.0, adjacent.1, adjacent.2)),
+                    n(5),
+                    "{line}"
+                );
+                assert_eq!(
+                    water_delay(&w, target),
+                    f[6].parse::<i64>().unwrap(),
+                    "{line}"
+                );
+                assert_eq!(
+                    ice::source_pending_delay(&w, target, ice::BRITTLE),
+                    f[7].parse::<i64>().unwrap(),
+                    "{line}"
+                );
+                assert_eq!(
+                    {
+                        let mut r = w.weather_rng;
+                        r.next_long()
+                    },
+                    f[8].parse::<i64>().unwrap(),
+                    "{line}"
+                );
+                if scene == 2 || scene == 3 {
+                    let save = std::env::temp_dir().join(format!(
+                        "cracking-ice-blue-queue-{}-{}.xyo",
+                        std::process::id(),
+                        c[0]
+                    ));
+                    assert!(!save.exists());
+                    let p = w.spawn_survival();
+                    let old = w.get(target.0, target.1, target.2);
+                    let queue = (
+                        w.water_queue.pending.clone(),
+                        w.water_queue.positions.clone(),
+                        w.water_queue.sequence,
+                    );
+                    let blockq = w.leaf_queue.clone();
+                    w.save(&save, &p).unwrap();
+                    let (mut reopened, _) = World::restore(&save).unwrap();
+                    reopened.load_chunk((0, 0));
+                    reopened.load_chunk((1, 0));
+                    assert_eq!(reopened.get(target.0, target.1, target.2), old);
+                    assert_eq!(
+                        (
+                            reopened.water_queue.pending,
+                            reopened.water_queue.positions,
+                            reopened.water_queue.sequence
+                        ),
+                        queue
+                    );
+                    assert_eq!(reopened.leaf_queue, blockq);
+                    assert!(reopened.water_running);
+                    std::fs::remove_file(save).unwrap();
+                    reopens += 1;
+                }
+                c[0] += 1;
+            }
+            "R" => {
+                let mut w = make();
+                assert!(w.set(target, ice::FROSTED + n(1)));
+                let dirs = [(-1, 0, 0), (1, 0, 0), (0, 0, -1)];
+                for &(x, y, z) in dirs.iter().take(n(2) as usize) {
+                    assert!(w.set((target.0 + x, target.1 + y, target.2 + z), ice::FROSTED))
+                }
+                let scene = n(3);
+                if scene == 1 {
+                    assert!(w.set((target.0, target.1, target.2 + 1), STONE));
+                }
+                w.leaf_queue = Default::default();
+                w.water_queue = crate::fluid::WaterQueue::new();
+                w.weather_rng = crate::weather::LegacyWeatherRng::seeded(17);
+                assert!(w.set(
+                    if scene == 0 {
+                        (target.0 - 1, target.1, target.2)
+                    } else {
+                        (target.0, target.1, target.2 + 1)
+                    },
+                    AIR
+                ));
+                for (p, col) in [
+                    (target, 4),
+                    ((target.0 + 1, target.1, target.2), 5),
+                    ((target.0, target.1, target.2 - 1), 6),
+                ] {
+                    assert_eq!(ice::source_raw_id(w.get(p.0, p.1, p.2)), n(col), "{line}");
+                }
+                assert_eq!(
+                    ice::source_pending_delay(&w, target, ice::FROSTED),
+                    f[7].parse::<i64>().unwrap(),
+                    "{line}"
+                );
+                assert_eq!(
+                    water_delay(&w, target),
+                    f[8].parse::<i64>().unwrap(),
+                    "{line}"
+                );
+                assert_eq!(
+                    {
+                        let mut r = w.weather_rng;
+                        r.next_long()
+                    },
+                    f[9].parse::<i64>().unwrap(),
+                    "{line}"
+                );
+                c[1] += 1;
+            }
+            "M" => {
+                let raw = n(1);
+                if !ice::is(crate::source_catalog::BLOCK_BASE + raw) {
+                    continue;
+                }
+                let b = crate::source_catalog::BLOCK_BASE + raw;
+                let src = crate::palette::game_state(b);
+                let (h, hand) = crate::mining::hardness(&src.name).unwrap();
+                assert_eq!(h, f[4].parse::<f32>().unwrap(), "{line}");
+                assert_eq!(block_friction(b), f[5].parse::<f32>().unwrap());
+                assert_eq!(hand, f[7] == "false");
+                assert_eq!(f[6], "false");
+                assert_eq!(f[8], "1");
+                c[2] += 1;
+            }
+            _ => panic!("{line}"),
+        }
+    }
+    assert_eq!(c, [150, 24, 8]);
+    assert_eq!(reopens, 60);
+    println!(
+        "source_blue_ice_actual_native_events150_frost_neighbor24_metadata8_pending_water60_save_reopen_exact=true"
+    );
 }
-#[test]fn source_dry_vegetation_shared_rng_meal_and_source_drop_when_supplied(){
- use crate::dry_vegetation as dry;use sha2::{Digest,Sha256};
- let Ok(path)=std::env::var("XYO_DRY_MEAL_DROP_SOURCE_FILE")else{return};
- let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"B2444333DA93B131219BCE66A079FF07AD7E292D16213ED913C1C6938952FBE9");
- let rows=std::str::from_utf8(&raw).unwrap().lines().map(|l|l.split('\t').collect::<Vec<_>>()).collect::<Vec<_>>();
- let source_state=|s:&str|match s.parse::<u32>().unwrap(){0=>AIR,1=>STONE,n=>crate::source_catalog::BLOCK_BASE+n};
- let peek=|w:&World|{let mut r=w.weather_rng;r.next_long()as i64};
- let mut r=crate::assets::Reference::open(&std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),None,&[]).unwrap();
- let tables=crate::mining::Loot::load(&mut r);let mut counts=[0;3];
- let target=(15,112,8);let mut setup=|seed:u64,b:NativeId|{
- let mut w=World::new_flat(seed,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});w.load_chunk((0,0));w.load_chunk((1,0));w.set((15,111,8),SAND);w.set(target,b);
- let mut p=w.spawn();p.x=15.5;p.y=114.;p.z=8.5;p.yaw=0.;p.pitch=-89.;p.motion_position=None;p.motion_velocity=None;p.selected=0;(w,p)};
- for scene in 0..5{for seed in [0u64,17,2641]{
- let(mut w,mut p)=setup(seed,dry::SHORT);for(i,d)in dry::HORIZONTAL.into_iter().enumerate(){let q=(target.0+d.0,target.1,target.2+d.2);w.set((q.0,q.1-1,q.2),if scene==1{STONE}else{SAND});if scene==2||scene==3&&i!=1||scene==4&&i==0{w.set(q,STONE);}}
- p.set_inventory_stack(27,ItemStack::new(crate::lichen_interactions::BONE_MEAL,12));w.weather_rng=crate::weather::LegacyWeatherRng::seeded(seed);
- for v in rows.iter().filter(|v|v[0]=="G"&&v[1].parse::<usize>().unwrap()==scene&&v[2].parse::<u64>().unwrap()==seed){
- assert_eq!(w.get(15,112,8),source_state(v[4]));assert_eq!(peek(&w),v[8].parse::<i64>().unwrap());let ok=w.interact_item(&mut p,true);assert_eq!(ok,v[5]=="true","{v:?}");assert_eq!(p.inventory_stack(27).count,v[6].parse::<u8>().unwrap());assert_eq!(w.get(15,112,8),source_state(v[7]));assert_eq!(peek(&w),v[9].parse::<i64>().unwrap());
- for(i,d)in dry::HORIZONTAL.into_iter().enumerate(){assert_eq!(w.get(15+d.0,112,8+d.2),source_state(v[10+i]),"{v:?}");}counts[0]+=1;
- }
- }}
- for scene in 0..4{for seed in [0u64,17,2641,3901]{
- let(mut w,mut p)=setup(seed,dry::DEAD);w.weather_rng=crate::weather::LegacyWeatherRng::seeded(seed);
- let v=rows.iter().find(|v|v[0]=="D"&&v[1].parse::<usize>().unwrap()==scene&&v[2].parse::<u64>().unwrap()==seed).unwrap();assert_eq!(peek(&w),v[5].parse::<i64>().unwrap());
- if scene<=1{assert!(w.set((15,111,8),if scene==0{AIR}else{STONE}));}else{p.set_inventory_stack(27,ItemStack::new(if scene==2{AIR}else{crate::lichen::SHEARS},1));let mut mine=crate::mining::Controller::default();assert!(mine.tick(&mut w,&mut p,true,&tables));}
- assert_eq!(w.get(15,112,8),source_state(v[3]));assert_eq!(w.drops.len(),v[4].parse::<usize>().unwrap());assert_eq!(peek(&w),v[6].parse::<i64>().unwrap(),"{v:?}");
- let mut loot=w.random_loot.get(&dry::DEAD).cloned().unwrap_or_else(||crate::worldgen::Xoroshiro::keyed_sequence(seed,"minecraft:blocks/dead_bush"));assert_eq!(loot.next_long()as i64,v[7].parse::<i64>().unwrap(),"{v:?}");
- for(row,drop)in rows.iter().filter(|v|v[0]=="I"&&v[1].parse::<usize>().unwrap()==scene&&v[2].parse::<u64>().unwrap()==seed).zip(&w.drops){assert_eq!(drop.stack.id,crate::craft::item_id(row[3]).unwrap());assert_eq!(drop.stack.count,row[4].parse::<u8>().unwrap());for i in 0..3{assert!((drop.body.pos[i]-row[5+i].parse::<f64>().unwrap()).abs()<1e-12);}assert_eq!(drop.body.velocity[1],0.2);assert!(drop.body.velocity[0].abs()<=0.1&&drop.body.velocity[2].abs()<=0.1);counts[2]+=1;}counts[1]+=1;
- }}
- assert_eq!((counts[0],counts[1]),(105,16));assert_eq!(counts[2],rows.iter().filter(|v|v[0]=="I").count());
- println!("source_dry_vegetation actual shared_rng_meal={} drop_cases={} original_world_xyz={} empty_stack_draws_included=true separate_entity_rng_ranges=true",counts[0],counts[1],counts[2]);
+
+#[test]
+fn source_ice_melt_first_fluid_tick_bridge_when_supplied() {
+    use sha2::{Digest, Sha256};
+    let Ok(path) = std::env::var("XYO_SOURCE_ICE_MELT_FLUID_BRIDGE") else {
+        return;
+    };
+    let bytes = std::fs::read(path).unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&bytes)),
+        "B45CC10A9A75AE209AEB8CDFBF67E02C427809A4FA31B51917692270E4145CD5"
+    );
+    let text = std::str::from_utf8(&bytes).unwrap();
+    let origin = (16, 160, 8);
+    let at = |p: Pos| (p.0 + origin.0, p.1 + origin.1, p.2 + origin.2);
+    let rel = |p: Pos| (p.0 - origin.0, p.1 - origin.1, p.2 - origin.2);
+    let cat = crate::source_catalog::installed().unwrap();
+    let raw = |w: &World, p: Pos| {
+        cat.source_block_id(&crate::palette::effective_state(w, p, w.get(p.0, p.1, p.2)))
+            .unwrap()
+            - crate::source_catalog::BLOCK_BASE
+    };
+    let rows = |tag: &str, id: usize, t: i32| {
+        text.lines()
+            .filter(move |line| {
+                let mut v = line.split('\t');
+                v.next() == Some(tag)
+                    && v.next().and_then(|i| i.parse::<usize>().ok()) == Some(id)
+                    && v.next().and_then(|i| i.parse::<i32>().ok()) == Some(t)
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut report = String::new();
+    let mut counts = [0; 5];
+    let mut failures = 0;
+    for line in text.lines().filter(|l| l.starts_with("C\t")) {
+        let c = line.split('\t').collect::<Vec<_>>();
+        let id = c[1].parse::<usize>().unwrap();
+        let kind = c[2].parse::<u8>().unwrap();
+        let light = c[3].parse::<u8>().unwrap();
+        let seed = c[4].parse::<u64>().unwrap();
+        let source_raw = c[5].parse::<u32>().unwrap();
+        let start = c[6].parse::<u64>().unwrap();
+        let due = c[7].parse::<u64>().unwrap();
+        counts[0] += 1;
+        let mut w = World::new_flat(
+            0,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![AIR],
+            },
+        );
+        let mut before = BTreeMap::new();
+        for y in -2i32..=4 {
+            for z in -2i32..=2 {
+                for x in -2i32..=2 {
+                    let q = (x, y, z);
+                    let b = if y == -1 || (y == 0 && (x.abs() == 2 || z.abs() == 2)) {
+                        STONE
+                    } else {
+                        AIR
+                    };
+                    w.edits.insert(at(q), b);
+                }
+            }
+        }
+        for cx in 0..=1 {
+            w.load_chunk((cx, 0));
+        }
+        w.water_running = true;
+        w.water_tick = start;
+        w.water_queue = crate::fluid::WaterQueue::new();
+        w.lava_queue = crate::fluid::WaterQueue::new();
+        w.leaf_queue = crate::oak_leaves::Queue::default();
+        w.leaf_queue.tick = start;
+        w.weather_rng = crate::weather::LegacyWeatherRng::seeded(seed);
+        let b = crate::palette::native_projection(
+            cat.source_block(crate::source_catalog::BLOCK_BASE + source_raw)
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(w.set(origin, b));
+        for y in -2..=4 {
+            for z in -2..=2 {
+                for x in -2..=2 {
+                    let q = (x, y, z);
+                    before.insert(q, raw(&w, at(q)));
+                }
+            }
+        }
+        // Source LevelTicks fixture jumps its gameTime to the original scheduled due.
+        // The raw light is an explicit source oracle input, as in the Java light-layer
+        // control, not a claim of natural-world equivalent lighting for this fixture.
+        for t in -1..=6i32 {
+            let mut events = Vec::<(char, Pos, String)>::new();
+            let now = if t < 0 { start } else { due + t as u64 };
+            if t >= 0 {
+                w.water_tick = now;
+                w.leaf_queue.tick = now - 1;
+                if t == 0 && kind == 1 && crate::ice_block::random_melt(light) {
+                    assert!(w.set(origin, WATER_START));
+                }
+                let ready = w
+                    .leaf_queue
+                    .begin_tick_species_if(|p, _| w.chunks.contains_key(&World::key(p.0, p.2)));
+                for (p, k) in ready {
+                    let name = crate::palette::game_state(k).name.clone();
+                    events.push(('B', rel(p), name));
+                    if k == crate::cracking_ice::FROSTED {
+                        crate::cracking_ice::scheduled_frost(&mut w, p, light)
+                    } else {
+                        assert_eq!(k, crate::cracking_ice::BRITTLE);
+                    }
+                }
+                if t == 0 && kind == 2 {
+                    assert!(crate::cracking_ice::brittle_step(&mut w, origin));
+                }
+                w.dispatch_mixed_fluid_current(None, |_, event| {
+                    events.push((
+                        'F',
+                        rel(event.pos),
+                        if event.kind == crate::fluid::FluidKind::Water {
+                            "minecraft:water".into()
+                        } else {
+                            "minecraft:lava".into()
+                        },
+                    ));
+                });
+            }
+            let ts = rows("T", id, t);
+            assert_eq!(ts.len(), 1);
+            let v = ts[0].split('\t').collect::<Vec<_>>();
+            assert_eq!(v[5].parse::<u8>().unwrap(), light);
+            assert_eq!(v[6].parse::<u8>().unwrap(), light);
+            counts[1] += 1;
+            let ds = rows("D", id, t);
+            counts[2] += ds.len();
+            let want = ds
+                .into_iter()
+                .map(|l| {
+                    let v = l.split('\t').collect::<Vec<_>>();
+                    (
+                        (
+                            v[3].parse().unwrap(),
+                            v[4].parse().unwrap(),
+                            v[5].parse().unwrap(),
+                        ),
+                        (v[6].parse().unwrap(), v[7].parse().unwrap()),
+                    )
+                })
+                .collect::<BTreeMap<Pos, (u32, u32)>>();
+            let actual = before
+                .iter()
+                .filter_map(|(&q, &old)| {
+                    let new = raw(&w, at(q));
+                    (old != new).then_some((q, (old, new)))
+                })
+                .collect::<BTreeMap<_, _>>();
+            let qs = rows("Q", id, t);
+            counts[3] += qs.len();
+            let want_q = qs
+                .into_iter()
+                .map(|l| {
+                    let v = l.split('\t').collect::<Vec<_>>();
+                    assert_eq!(v[10], "NORMAL");
+                    (
+                        v[3].chars().next().unwrap(),
+                        (
+                            v[5].parse().unwrap(),
+                            v[6].parse().unwrap(),
+                            v[7].parse().unwrap(),
+                        ),
+                        v[8].to_owned(),
+                        v[9].parse::<u64>().unwrap(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let mut actual_q = w
+                .water_queue
+                .pending
+                .iter()
+                .map(|(&(d, s), &p)| (d, s, rel(p), "minecraft:water".to_owned()))
+                .chain(
+                    w.lava_queue
+                        .pending
+                        .iter()
+                        .map(|(&(d, s), &p)| (d, s, rel(p), "minecraft:lava".to_owned())),
+                )
+                .collect::<Vec<_>>();
+            actual_q.sort_by_key(|v| (v.0, v.1));
+            let mut q = actual_q
+                .into_iter()
+                .map(|(d, _, p, name)| ('F', p, name, d))
+                .collect::<Vec<_>>();
+            q.extend(w.leaf_queue.encode().lines().filter_map(|l| {
+                let v = l.split_whitespace().collect::<Vec<_>>();
+                if v[0] != "leaf_tick" {
+                    return None;
+                }
+                let k = v
+                    .get(6)
+                    .map(|v| v.parse::<NativeId>().unwrap())
+                    .unwrap_or(LEAVES);
+                Some((
+                    'B',
+                    rel((
+                        v[1].parse().unwrap(),
+                        v[2].parse().unwrap(),
+                        v[3].parse().unwrap(),
+                    )),
+                    crate::palette::game_state(k).name.clone(),
+                    v[4].parse().unwrap(),
+                ))
+            }));
+            let es = rows("E", id, t);
+            counts[4] += es.len();
+            let want_events = es
+                .into_iter()
+                .map(|l| {
+                    let v = l.split('\t').collect::<Vec<_>>();
+                    (
+                        v[3].chars().next().unwrap(),
+                        (
+                            v[4].parse().unwrap(),
+                            v[5].parse().unwrap(),
+                            v[6].parse().unwrap(),
+                        ),
+                        v[7].to_owned(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let mut rng = w.weather_rng;
+            let state = (w.water_tick, raw(&w, origin), rng.next_long());
+            let expected = (
+                v[3].parse().unwrap(),
+                v[4].parse().unwrap(),
+                v[7].parse().unwrap(),
+            );
+            let ok = state == expected
+                && actual == want
+                && q == want_q
+                && events == want_events
+                && w.water_deferred == 0;
+            if !ok {
+                failures += 1;
+            }
+            report += &format!(
+                "{id}\t{t}\tok={ok}\tstate={state:?}/{expected:?}\tdelta={actual:?}/{want:?}\tqueues={q:?}/{want_q:?}\tevents={events:?}/{want_events:?}\tdeferred={}\n",
+                w.water_deferred
+            );
+        }
+    }
+    assert_eq!(counts, [12, 96, 88, 106, 8]);
+    if let Ok(out) = std::env::var("XYO_ICE_MELT_BRIDGE_REPORT") {
+        std::fs::write(out, &report).unwrap();
+    }
+    println!(
+        "source_ice_melt_fluid_bridge12_cases96_states88_deltas106_queues8_callbacks_exact failures={failures}"
+    );
+    assert_eq!(failures, 0, "{report}");
 }
 #[test]
-fn source_dry_vegetation_runtime_when_supplied(){
- use crate::dry_vegetation as d;
- let Ok(dir)=std::env::var("XYO_DRY_VEGETATION_RUNTIME_REFERENCE")else{return;};
- let text=std::fs::read_to_string(std::path::Path::new(&dir).join("source-dry-vegetation-runtime.tsv")).unwrap();
- let mut w=None;let mut seed=0;let(mut rows,mut reopens)=(0,0);let pos=(15,111,8);
- for l in text.lines(){let v=l.split('\t').collect::<Vec<_>>();if v[0]=="H"{seed=v[1].parse::<u64>().unwrap();continue}
- if v[0]!="R"{continue;}let b=crate::source_catalog::BLOCK_BASE+v[1].parse::<u32>().unwrap();let scene=v[2].parse::<u32>().unwrap();
- if scene==0{let mut a=World::new_flat(seed,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});a.load_chunk((0,0));a.load_chunk((1,0));w=Some(a);}
- let a=w.as_mut().unwrap();a.set((15,110,8),SAND);a.set(pos,b);a.drops.clear();
- match scene%4{0=>{a.set((15,110,8),AIR);},1=>{a.set((15,110,8),STONE);},2=>{a.set((15,110,8),RED_SAND);},_=>{a.set((16,111,8),STONE);a.set((16,111,8),AIR);}}
- let exp=v[3].parse::<u32>().unwrap();assert_eq!(a.get(15,111,8),if exp==0{AIR}else{crate::source_catalog::BLOCK_BASE+exp},"{l} state");
- assert_eq!(a.drops.iter().filter(|e|e.stack.id==STICK).map(|e|e.stack.count as u32).sum::<u32>(),v[4].parse::<u32>().unwrap(),"{l} sticks");
- assert_eq!(a.drops.iter().filter(|e|e.stack.id==d::item(b).unwrap()).map(|e|e.stack.count as u32).sum::<u32>(),v[5].parse::<u32>().unwrap(),"{l} plant");
- let name=crate::mining::random_key(b).unwrap();let rng=a.random_loot.entry(b).or_insert_with(||crate::worldgen::Xoroshiro::keyed_sequence(seed,name));
- assert_eq!(rng.next_long()as i64,v[6].parse::<i64>().unwrap(),"{l} random sequence");
- if scene==31{let path=std::env::temp_dir().join(format!("dry-veg-{}-isolated.xyo",std::process::id()));let player=a.spawn();let expected=a.random_loot.clone();a.save(&path,&player).unwrap();let(mut restored,_)=World::restore(&path).unwrap();restored.load_chunk((0,0));restored.load_chunk((1,0));assert_eq!(restored.random_loot.iter().map(|(k,v)|(*k,v.words())).collect::<BTreeMap<_,_>>(),expected.iter().map(|(k,v)|(*k,v.words())).collect::<BTreeMap<_,_>>());*a=restored;std::fs::remove_file(path).unwrap();reopens+=1;}
- rows+=1;
- }
- assert_eq!((rows,reopens),(192,3));
- println!("source_dry_vegetation_runtime exact_support_loss_rows={rows} original_keyed_sequence_reopen={reopens} cross_chunk_side_and_valid_support_control=true");
+fn source_dry_vegetation_shared_rng_meal_and_source_drop_when_supplied() {
+    use crate::dry_vegetation as dry;
+    use sha2::{Digest, Sha256};
+    let Ok(path) = std::env::var("XYO_DRY_MEAL_DROP_SOURCE_FILE") else {
+        return;
+    };
+    let raw = std::fs::read(path).unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&raw)),
+        "B2444333DA93B131219BCE66A079FF07AD7E292D16213ED913C1C6938952FBE9"
+    );
+    let rows = std::str::from_utf8(&raw)
+        .unwrap()
+        .lines()
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    let source_state = |s: &str| match s.parse::<u32>().unwrap() {
+        0 => AIR,
+        1 => STONE,
+        n => crate::source_catalog::BLOCK_BASE + n,
+    };
+    let peek = |w: &World| {
+        let mut r = w.weather_rng;
+        r.next_long() as i64
+    };
+    let mut r = crate::assets::Reference::open(
+        &std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap()),
+        None,
+        &[],
+    )
+    .unwrap();
+    let tables = crate::mining::Loot::load(&mut r);
+    let mut counts = [0; 3];
+    let target = (15, 112, 8);
+    let mut setup = |seed: u64, b: NativeId| {
+        let mut w = World::new_flat(
+            seed,
+            FlatSpec {
+                min: -64,
+                height: 384,
+                layers: vec![STONE; 65],
+            },
+        );
+        w.load_chunk((0, 0));
+        w.load_chunk((1, 0));
+        w.set((15, 111, 8), SAND);
+        w.set(target, b);
+        let mut p = w.spawn();
+        p.x = 15.5;
+        p.y = 114.;
+        p.z = 8.5;
+        p.yaw = 0.;
+        p.pitch = -89.;
+        p.motion_position = None;
+        p.motion_velocity = None;
+        p.selected = 0;
+        (w, p)
+    };
+    for scene in 0..5 {
+        for seed in [0u64, 17, 2641] {
+            let (mut w, mut p) = setup(seed, dry::SHORT);
+            for (i, d) in dry::HORIZONTAL.into_iter().enumerate() {
+                let q = (target.0 + d.0, target.1, target.2 + d.2);
+                w.set((q.0, q.1 - 1, q.2), if scene == 1 { STONE } else { SAND });
+                if scene == 2 || scene == 3 && i != 1 || scene == 4 && i == 0 {
+                    w.set(q, STONE);
+                }
+            }
+            p.set_inventory_stack(
+                27,
+                ItemStack::new(crate::lichen_interactions::BONE_MEAL, 12),
+            );
+            w.weather_rng = crate::weather::LegacyWeatherRng::seeded(seed);
+            for v in rows.iter().filter(|v| {
+                v[0] == "G"
+                    && v[1].parse::<usize>().unwrap() == scene
+                    && v[2].parse::<u64>().unwrap() == seed
+            }) {
+                assert_eq!(w.get(15, 112, 8), source_state(v[4]));
+                assert_eq!(peek(&w), v[8].parse::<i64>().unwrap());
+                let ok = w.interact_item(&mut p, true);
+                assert_eq!(ok, v[5] == "true", "{v:?}");
+                assert_eq!(p.inventory_stack(27).count, v[6].parse::<u8>().unwrap());
+                assert_eq!(w.get(15, 112, 8), source_state(v[7]));
+                assert_eq!(peek(&w), v[9].parse::<i64>().unwrap());
+                for (i, d) in dry::HORIZONTAL.into_iter().enumerate() {
+                    assert_eq!(
+                        w.get(15 + d.0, 112, 8 + d.2),
+                        source_state(v[10 + i]),
+                        "{v:?}"
+                    );
+                }
+                counts[0] += 1;
+            }
+        }
+    }
+    for scene in 0..4 {
+        for seed in [0u64, 17, 2641, 3901] {
+            let (mut w, mut p) = setup(seed, dry::DEAD);
+            w.weather_rng = crate::weather::LegacyWeatherRng::seeded(seed);
+            let v = rows
+                .iter()
+                .find(|v| {
+                    v[0] == "D"
+                        && v[1].parse::<usize>().unwrap() == scene
+                        && v[2].parse::<u64>().unwrap() == seed
+                })
+                .unwrap();
+            assert_eq!(peek(&w), v[5].parse::<i64>().unwrap());
+            if scene <= 1 {
+                assert!(w.set((15, 111, 8), if scene == 0 { AIR } else { STONE }));
+            } else {
+                p.set_inventory_stack(
+                    27,
+                    ItemStack::new(
+                        if scene == 2 {
+                            AIR
+                        } else {
+                            crate::lichen::SHEARS
+                        },
+                        1,
+                    ),
+                );
+                let mut mine = crate::mining::Controller::default();
+                assert!(mine.tick(&mut w, &mut p, true, &tables));
+            }
+            assert_eq!(w.get(15, 112, 8), source_state(v[3]));
+            assert_eq!(w.drops.len(), v[4].parse::<usize>().unwrap());
+            assert_eq!(peek(&w), v[6].parse::<i64>().unwrap(), "{v:?}");
+            let mut loot = w.random_loot.get(&dry::DEAD).cloned().unwrap_or_else(|| {
+                crate::worldgen::Xoroshiro::keyed_sequence(seed, "minecraft:blocks/dead_bush")
+            });
+            assert_eq!(
+                loot.next_long() as i64,
+                v[7].parse::<i64>().unwrap(),
+                "{v:?}"
+            );
+            for (row, drop) in rows
+                .iter()
+                .filter(|v| {
+                    v[0] == "I"
+                        && v[1].parse::<usize>().unwrap() == scene
+                        && v[2].parse::<u64>().unwrap() == seed
+                })
+                .zip(&w.drops)
+            {
+                assert_eq!(drop.stack.id, crate::craft::item_id(row[3]).unwrap());
+                assert_eq!(drop.stack.count, row[4].parse::<u8>().unwrap());
+                for i in 0..3 {
+                    assert!((drop.body.pos[i] - row[5 + i].parse::<f64>().unwrap()).abs() < 1e-12);
+                }
+                assert_eq!(drop.body.velocity[1], 0.2);
+                assert!(drop.body.velocity[0].abs() <= 0.1 && drop.body.velocity[2].abs() <= 0.1);
+                counts[2] += 1;
+            }
+            counts[1] += 1;
+        }
+    }
+    assert_eq!((counts[0], counts[1]), (105, 16));
+    assert_eq!(counts[2], rows.iter().filter(|v| v[0] == "I").count());
+    println!(
+        "source_dry_vegetation actual shared_rng_meal={} drop_cases={} original_world_xyz={} empty_stack_draws_included=true separate_entity_rng_ranges=true",
+        counts[0], counts[1], counts[2]
+    );
+}
+#[test]
+fn source_dry_vegetation_runtime_when_supplied() {
+    use crate::dry_vegetation as d;
+    let Ok(dir) = std::env::var("XYO_DRY_VEGETATION_RUNTIME_REFERENCE") else {
+        return;
+    };
+    let text = std::fs::read_to_string(
+        std::path::Path::new(&dir).join("source-dry-vegetation-runtime.tsv"),
+    )
+    .unwrap();
+    let mut w = None;
+    let mut seed = 0;
+    let (mut rows, mut reopens) = (0, 0);
+    let pos = (15, 111, 8);
+    for l in text.lines() {
+        let v = l.split('\t').collect::<Vec<_>>();
+        if v[0] == "H" {
+            seed = v[1].parse::<u64>().unwrap();
+            continue;
+        }
+        if v[0] != "R" {
+            continue;
+        }
+        let b = crate::source_catalog::BLOCK_BASE + v[1].parse::<u32>().unwrap();
+        let scene = v[2].parse::<u32>().unwrap();
+        if scene == 0 {
+            let mut a = World::new_flat(
+                seed,
+                FlatSpec {
+                    min: -64,
+                    height: 384,
+                    layers: vec![STONE; 65],
+                },
+            );
+            a.load_chunk((0, 0));
+            a.load_chunk((1, 0));
+            w = Some(a);
+        }
+        let a = w.as_mut().unwrap();
+        a.set((15, 110, 8), SAND);
+        a.set(pos, b);
+        a.drops.clear();
+        match scene % 4 {
+            0 => {
+                a.set((15, 110, 8), AIR);
+            }
+            1 => {
+                a.set((15, 110, 8), STONE);
+            }
+            2 => {
+                a.set((15, 110, 8), RED_SAND);
+            }
+            _ => {
+                a.set((16, 111, 8), STONE);
+                a.set((16, 111, 8), AIR);
+            }
+        }
+        let exp = v[3].parse::<u32>().unwrap();
+        assert_eq!(
+            a.get(15, 111, 8),
+            if exp == 0 {
+                AIR
+            } else {
+                crate::source_catalog::BLOCK_BASE + exp
+            },
+            "{l} state"
+        );
+        assert_eq!(
+            a.drops
+                .iter()
+                .filter(|e| e.stack.id == STICK)
+                .map(|e| e.stack.count as u32)
+                .sum::<u32>(),
+            v[4].parse::<u32>().unwrap(),
+            "{l} sticks"
+        );
+        assert_eq!(
+            a.drops
+                .iter()
+                .filter(|e| e.stack.id == d::item(b).unwrap())
+                .map(|e| e.stack.count as u32)
+                .sum::<u32>(),
+            v[5].parse::<u32>().unwrap(),
+            "{l} plant"
+        );
+        let name = crate::mining::random_key(b).unwrap();
+        let rng = a
+            .random_loot
+            .entry(b)
+            .or_insert_with(|| crate::worldgen::Xoroshiro::keyed_sequence(seed, name));
+        assert_eq!(
+            rng.next_long() as i64,
+            v[6].parse::<i64>().unwrap(),
+            "{l} random sequence"
+        );
+        if scene == 31 {
+            let path =
+                std::env::temp_dir().join(format!("dry-veg-{}-isolated.xyo", std::process::id()));
+            let player = a.spawn();
+            let expected = a.random_loot.clone();
+            a.save(&path, &player).unwrap();
+            let (mut restored, _) = World::restore(&path).unwrap();
+            restored.load_chunk((0, 0));
+            restored.load_chunk((1, 0));
+            assert_eq!(
+                restored
+                    .random_loot
+                    .iter()
+                    .map(|(k, v)| (*k, v.words()))
+                    .collect::<BTreeMap<_, _>>(),
+                expected
+                    .iter()
+                    .map(|(k, v)| (*k, v.words()))
+                    .collect::<BTreeMap<_, _>>()
+            );
+            *a = restored;
+            std::fs::remove_file(path).unwrap();
+            reopens += 1;
+        }
+        rows += 1;
+    }
+    assert_eq!((rows, reopens), (192, 3));
+    println!(
+        "source_dry_vegetation_runtime exact_support_loss_rows={rows} original_keyed_sequence_reopen={reopens} cross_chunk_side_and_valid_support_control=true"
+    );
 }
 
 #[test]
 fn source_dry_vegetation_v40_migration_when_supplied() {
-    let Ok(dir)=std::env::var("XYO_DRY_VEGETATION_WORLDGEN_REFERENCE") else { return; };
-    let root=std::path::PathBuf::from(dir); let table=root.with_file_name("milestone-39dev-biome-reference");
-    let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
-    let open=|seed| crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
+    let Ok(dir) = std::env::var("XYO_DRY_VEGETATION_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(dir);
+    let table = root.with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
     use crate::dry_vegetation as d;
-    let a=(106,140);let b=(107,140);
-    let expected=std::fs::read_to_string(root.join("source-dry-positive-106-140-forward.tsv")).unwrap().lines().filter_map(|line| {
-        let v=line.split('\t').collect::<Vec<_>>();if v[0]!="B"{return None;}
-        let id=match v[5]{"dead_bush"=>d::DEAD,"short_dry_grass"=>d::SHORT,"tall_dry_grass"=>d::TALL,_=>return None};
-        Some(((v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap()),id))
-    }).collect::<BTreeMap<_,_>>();
-    assert_eq!(expected.len(),12);
-    assert_eq!(expected.values().filter(|&&id|id==d::DEAD).count(),1);
-    assert_eq!(expected.values().filter(|&&id|id==d::SHORT).count(),6);
-    assert_eq!(expected.values().filter(|&&id|id==d::TALL).count(),5);
-    let mut new=World::new_source(open(2641).unwrap().enable_v40().unwrap());new.load_chunk(a);new.load_chunk(b);
-    assert_eq!(new.source_generator_marker(),Some("overworld_source_dry_vegetation_v40"));
-    for (&(x,y,z),&id) in &expected{assert_eq!(new.get(x,y,z),id,"Original dry vegetation {x},{y},{z}");}
-    let mut actual=BTreeMap::new();
-    for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=new.get(x,y,z);if d::is(id){actual.insert((x,y,z),id);}}}}}
-    let queue=new.leaf_queue.encode();let path=std::env::temp_dir().join(format!("dry-v40-{}-isolated.xyo",std::process::id()));let player=new.spawn();new.save(&path,&player).unwrap();
-    let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);
-    assert_eq!(reopened.source_generator_marker(),Some("overworld_source_dry_vegetation_v40"));assert_eq!(reopened.leaf_queue.encode(),queue);
-    for (&(x,y,z),&id) in &actual{assert_eq!(reopened.get(x,y,z),id);}
-    let mut old=World::new_source(open(2641).unwrap().enable_v39().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();
-    let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_cactus_v39"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);
-    let mut compared=0;for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{assert_eq!(restored.get(x,y,z),old.get(x,y,z),"Old v39 border at {x},{y},{z}");compared+=1;}}}}
-    assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);for &(x,y,z) in expected.keys(){assert!(!d::is(restored.get(x,y,z)));}std::fs::remove_file(path).unwrap();
-    println!("source_v40_natural_dry_original_coordinates={} actual_sample={} old_v39_border_cells_preserved={compared} save_reopen_and_queue_exact=true",expected.len(),actual.len());
+    let a = (106, 140);
+    let b = (107, 140);
+    let expected = std::fs::read_to_string(root.join("source-dry-positive-106-140-forward.tsv"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            let v = line.split('\t').collect::<Vec<_>>();
+            if v[0] != "B" {
+                return None;
+            }
+            let id = match v[5] {
+                "dead_bush" => d::DEAD,
+                "short_dry_grass" => d::SHORT,
+                "tall_dry_grass" => d::TALL,
+                _ => return None,
+            };
+            Some((
+                (
+                    v[1].parse::<i32>().unwrap(),
+                    v[2].parse::<i32>().unwrap(),
+                    v[3].parse::<i32>().unwrap(),
+                ),
+                id,
+            ))
+        })
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(expected.len(), 12);
+    assert_eq!(expected.values().filter(|&&id| id == d::DEAD).count(), 1);
+    assert_eq!(expected.values().filter(|&&id| id == d::SHORT).count(), 6);
+    assert_eq!(expected.values().filter(|&&id| id == d::TALL).count(), 5);
+    let mut new = World::new_source(open(2641).unwrap().enable_v40().unwrap());
+    new.load_chunk(a);
+    new.load_chunk(b);
+    assert_eq!(
+        new.source_generator_marker(),
+        Some("overworld_source_dry_vegetation_v40")
+    );
+    for (&(x, y, z), &id) in &expected {
+        assert_eq!(new.get(x, y, z), id, "Original dry vegetation {x},{y},{z}");
+    }
+    let mut actual = BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = new.get(x, y, z);
+                    if d::is(id) {
+                        actual.insert((x, y, z), id);
+                    }
+                }
+            }
+        }
+    }
+    let queue = new.leaf_queue.encode();
+    let path = std::env::temp_dir().join(format!("dry-v40-{}-isolated.xyo", std::process::id()));
+    let player = new.spawn();
+    new.save(&path, &player).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(
+        reopened.source_generator_marker(),
+        Some("overworld_source_dry_vegetation_v40")
+    );
+    assert_eq!(reopened.leaf_queue.encode(), queue);
+    for (&(x, y, z), &id) in &actual {
+        assert_eq!(reopened.get(x, y, z), id);
+    }
+    let mut old = World::new_source(open(2641).unwrap().enable_v39().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        restored.source_generator_marker(),
+        Some("overworld_source_cactus_v39")
+    );
+    old.load_chunk(b);
+    restored.load_chunk(a);
+    restored.load_chunk(b);
+    let mut compared = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(
+                        restored.get(x, y, z),
+                        old.get(x, y, z),
+                        "Old v39 border at {x},{y},{z}"
+                    );
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(restored.get(edit.0, edit.1, edit.2), PLANK);
+    for &(x, y, z) in expected.keys() {
+        assert!(!d::is(restored.get(x, y, z)));
+    }
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v40_natural_dry_original_coordinates={} actual_sample={} old_v39_border_cells_preserved={compared} save_reopen_and_queue_exact=true",
+        expected.len(),
+        actual.len()
+    );
 }
 
-#[test]fn source_dry_vegetation_roof_single_cell_when_supplied(){
- use crate::dry_vegetation as d;use sha2::{Digest,Sha256};
- let Ok(path)=std::env::var("XYO_DRY_ROOF_MEAL_SOURCE_FILE")else{return};let raw=std::fs::read(path).unwrap();assert_eq!(format!("{:X}",Sha256::digest(&raw)),"CD55E3C0A0D8026BD3BE970F2B057CF8FB90C879EC089FDBA2CD32F6B7ADA0CD");let rows=std::str::from_utf8(&raw).unwrap().lines().map(|l|l.split('\t').collect::<Vec<_>>()).collect::<Vec<_>>();assert_eq!(rows.len(),27);
- let state=|s:&str|match s.parse::<u32>().unwrap(){0=>AIR,1=>STONE,n=>crate::source_catalog::BLOCK_BASE+n};
- let p0=(15,112,8);let mut matched=0;
- for mode in 0..2{for seed in [0u64,17,2641]{
- let mut w=World::new_flat(seed,FlatSpec{min:-64,height:384,layers:vec![STONE;65]});w.load_chunk((0,0));w.load_chunk((1,0));w.set((15,111,8),SAND);w.set(p0,d::SHORT);
- if mode==1{assert!(w.set((15,113,8),STONE));}
- for(i,off)in d::HORIZONTAL.into_iter().enumerate(){let q=(p0.0+off.0,p0.1,p0.2+off.2);w.set((q.0,q.1-1,q.2),SAND);if i!=1{assert!(w.set(q,STONE));}}
- let mut p=w.spawn();p.x=18.5;p.y=112.5;p.z=8.5;let eye=p.eye();let dx=15.5-eye[0];let dy=112.3-eye[1];let dz=8.5-eye[2];p.yaw=dx.atan2(-dz).to_degrees();p.pitch=dy.atan2((dx*dx+dz*dz).sqrt()).to_degrees();p.motion_position=None;p.motion_velocity=None;p.selected=0;p.set_inventory_stack(27,ItemStack::new(crate::lichen_interactions::BONE_MEAL,5));w.weather_rng=crate::weather::LegacyWeatherRng::seeded(seed);
- for r in rows.iter().filter(|r|r[1].parse::<usize>().unwrap()==mode&&r[2].parse::<u64>().unwrap()==seed){assert_eq!(w.get(15,112,8),state(r[4]));assert_eq!(w.get(15,113,8),state(r[5]));assert_eq!(p.inventory_stack(27).count,r[6].parse::<u8>().unwrap());let mut rng=w.weather_rng;assert_eq!(rng.next_long()as i64,r[11].parse::<i64>().unwrap());assert_eq!(w.hit(p.eye(),p.direction(),5.).unwrap().block,p0);assert_eq!(w.interact_item(&mut p,true),r[7]=="true","{r:?}");assert_eq!(w.get(15,112,8),state(r[8]));assert_eq!(w.get(15,113,8),state(r[9]));assert_eq!(p.inventory_stack(27).count,r[10].parse::<u8>().unwrap());let mut rng=w.weather_rng;assert_eq!(rng.next_long()as i64,r[12].parse::<i64>().unwrap());assert_eq!(w.get(16,112,8),state(r[13]));matched+=1;}
- }}
- // Original Java glass roof has identical source mechanics, but glass is not yet a playable Native block.
- let mut glass=0;for r in rows.iter().filter(|r|r[1]=="2"){let peer=rows.iter().find(|v|v[1]=="1"&&v[2]==r[2]&&v[3]==r[3]).unwrap();assert_eq!(r[5],"661");assert_eq!(r[9],"661");for i in [2,3,4,6,7,8,10,11,12,13]{assert_eq!(r[i],peer[i]);}glass+=1;}
- assert_eq!((matched,glass),(18,9));println!("source_dry_roof27_java_rows_actual_native18_air_stone_single_cell_roof_preserved_east_only_reject_exact_rng=true source_glass9_semantics_only_not_native_playable=true");
+#[test]
+fn source_dry_vegetation_roof_single_cell_when_supplied() {
+    use crate::dry_vegetation as d;
+    use sha2::{Digest, Sha256};
+    let Ok(path) = std::env::var("XYO_DRY_ROOF_MEAL_SOURCE_FILE") else {
+        return;
+    };
+    let raw = std::fs::read(path).unwrap();
+    assert_eq!(
+        format!("{:X}", Sha256::digest(&raw)),
+        "CD55E3C0A0D8026BD3BE970F2B057CF8FB90C879EC089FDBA2CD32F6B7ADA0CD"
+    );
+    let rows = std::str::from_utf8(&raw)
+        .unwrap()
+        .lines()
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 27);
+    let state = |s: &str| match s.parse::<u32>().unwrap() {
+        0 => AIR,
+        1 => STONE,
+        n => crate::source_catalog::BLOCK_BASE + n,
+    };
+    let p0 = (15, 112, 8);
+    let mut matched = 0;
+    for mode in 0..2 {
+        for seed in [0u64, 17, 2641] {
+            let mut w = World::new_flat(
+                seed,
+                FlatSpec {
+                    min: -64,
+                    height: 384,
+                    layers: vec![STONE; 65],
+                },
+            );
+            w.load_chunk((0, 0));
+            w.load_chunk((1, 0));
+            w.set((15, 111, 8), SAND);
+            w.set(p0, d::SHORT);
+            if mode == 1 {
+                assert!(w.set((15, 113, 8), STONE));
+            }
+            for (i, off) in d::HORIZONTAL.into_iter().enumerate() {
+                let q = (p0.0 + off.0, p0.1, p0.2 + off.2);
+                w.set((q.0, q.1 - 1, q.2), SAND);
+                if i != 1 {
+                    assert!(w.set(q, STONE));
+                }
+            }
+            let mut p = w.spawn();
+            p.x = 18.5;
+            p.y = 112.5;
+            p.z = 8.5;
+            let eye = p.eye();
+            let dx = 15.5 - eye[0];
+            let dy = 112.3 - eye[1];
+            let dz = 8.5 - eye[2];
+            p.yaw = dx.atan2(-dz).to_degrees();
+            p.pitch = dy.atan2((dx * dx + dz * dz).sqrt()).to_degrees();
+            p.motion_position = None;
+            p.motion_velocity = None;
+            p.selected = 0;
+            p.set_inventory_stack(27, ItemStack::new(crate::lichen_interactions::BONE_MEAL, 5));
+            w.weather_rng = crate::weather::LegacyWeatherRng::seeded(seed);
+            for r in rows.iter().filter(|r| {
+                r[1].parse::<usize>().unwrap() == mode && r[2].parse::<u64>().unwrap() == seed
+            }) {
+                assert_eq!(w.get(15, 112, 8), state(r[4]));
+                assert_eq!(w.get(15, 113, 8), state(r[5]));
+                assert_eq!(p.inventory_stack(27).count, r[6].parse::<u8>().unwrap());
+                let mut rng = w.weather_rng;
+                assert_eq!(rng.next_long() as i64, r[11].parse::<i64>().unwrap());
+                assert_eq!(w.hit(p.eye(), p.direction(), 5.).unwrap().block, p0);
+                assert_eq!(w.interact_item(&mut p, true), r[7] == "true", "{r:?}");
+                assert_eq!(w.get(15, 112, 8), state(r[8]));
+                assert_eq!(w.get(15, 113, 8), state(r[9]));
+                assert_eq!(p.inventory_stack(27).count, r[10].parse::<u8>().unwrap());
+                let mut rng = w.weather_rng;
+                assert_eq!(rng.next_long() as i64, r[12].parse::<i64>().unwrap());
+                assert_eq!(w.get(16, 112, 8), state(r[13]));
+                matched += 1;
+            }
+        }
+    }
+    // Original Java glass roof has identical source mechanics, but glass is not yet a playable Native block.
+    let mut glass = 0;
+    for r in rows.iter().filter(|r| r[1] == "2") {
+        let peer = rows
+            .iter()
+            .find(|v| v[1] == "1" && v[2] == r[2] && v[3] == r[3])
+            .unwrap();
+        assert_eq!(r[5], "661");
+        assert_eq!(r[9], "661");
+        for i in [2, 3, 4, 6, 7, 8, 10, 11, 12, 13] {
+            assert_eq!(r[i], peer[i]);
+        }
+        glass += 1;
+    }
+    assert_eq!((matched, glass), (18, 9));
+    println!(
+        "source_dry_roof27_java_rows_actual_native18_air_stone_single_cell_roof_preserved_east_only_reject_exact_rng=true source_glass9_semantics_only_not_native_playable=true"
+    );
 }
 #[test]
 fn source_acacia_sapling_native_runtime_when_supplied() {
@@ -13726,7 +20785,7 @@ fn source_acacia_sapling_native_runtime_when_supplied() {
         27,
         ItemStack::new(crate::lichen_interactions::BONE_MEAL, 20),
     );
-    w.weather_rng=crate::weather::LegacyWeatherRng::seeded(-31i64 as u64);
+    w.weather_rng = crate::weather::LegacyWeatherRng::seeded(-31i64 as u64);
     assert!(w.interact_item(&mut p, true));
     assert_eq!(p.inventory_stack(27).count, 19);
     assert_eq!(w.get(a.0, a.1, a.2), acacia::SAPLING_1);
@@ -13743,8 +20802,37 @@ fn source_acacia_sapling_native_runtime_when_supplied() {
     assert_eq!(p.inventory_stack(27).count, 18);
     assert_eq!(w.get(a.0, a.1, a.2), acacia::LOG_Y);
     assert_eq!(w.weather_rng.state, 33105364509212);
-    let source_dir=std::path::PathBuf::from(std::env::var("XYO_ACACIA_SAPLING_REFERENCE").unwrap());let rows=std::fs::read_to_string(source_dir.join("source-sapling-retry.tsv")).unwrap();let mut source_count=0;let mut source_started=false;for line in rows.lines(){let v=line.split('\t').collect::<Vec<_>>();if v[0]=="R"{if v[1]!="-31"{if source_started{break;}continue;}source_started=true;}else if source_started&&v[0]=="B"{let p=(a.0+v[1].parse::<i32>().unwrap(),a.1+v[2].parse::<i32>().unwrap(),a.2+v[3].parse::<i32>().unwrap());assert_eq!(w.get(p.0,p.1,p.2),crate::acacia_sapling::source_id(v[4]),"Original -31 real rightclick acacia {line}");source_count+=1;}}
-    assert!(source_count>30);println!("source_acacia_actual_right_click_tree_states={source_count}");
+    let source_dir =
+        std::path::PathBuf::from(std::env::var("XYO_ACACIA_SAPLING_REFERENCE").unwrap());
+    let rows = std::fs::read_to_string(source_dir.join("source-sapling-retry.tsv")).unwrap();
+    let mut source_count = 0;
+    let mut source_started = false;
+    for line in rows.lines() {
+        let v = line.split('\t').collect::<Vec<_>>();
+        if v[0] == "R" {
+            if v[1] != "-31" {
+                if source_started {
+                    break;
+                }
+                continue;
+            }
+            source_started = true;
+        } else if source_started && v[0] == "B" {
+            let p = (
+                a.0 + v[1].parse::<i32>().unwrap(),
+                a.1 + v[2].parse::<i32>().unwrap(),
+                a.2 + v[3].parse::<i32>().unwrap(),
+            );
+            assert_eq!(
+                w.get(p.0, p.1, p.2),
+                crate::acacia_sapling::source_id(v[4]),
+                "Original -31 real rightclick acacia {line}"
+            );
+            source_count += 1;
+        }
+    }
+    assert!(source_count > 30);
+    println!("source_acacia_actual_right_click_tree_states={source_count}");
 
     w.save(&path, &p).unwrap();
     let (r, _) = World::restore(&path).unwrap();
@@ -13788,33 +20876,142 @@ fn source_acacia_sapling_native_runtime_when_supplied() {
     );
 }
 
-
 #[test]
 fn source_savanna_v41_native_migration_when_supplied() {
-    let Ok(dir)=std::env::var("XYO_SAVANNA_WORLDGEN_REFERENCE") else {return;};
-    let root=std::path::PathBuf::from(dir);let table=root.with_file_name("milestone-39dev-biome-reference");
-    let jar=std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
-    let open=|seed| crate::worldgen::SourceTerrain::open(&jar,None,&table,seed);
+    let Ok(dir) = std::env::var("XYO_SAVANNA_WORLDGEN_REFERENCE") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(dir);
+    let table = root.with_file_name("milestone-39dev-biome-reference");
+    let jar = std::path::PathBuf::from(std::env::var("XYO_REFERENCE_JAR").unwrap());
+    let open = |seed| crate::worldgen::SourceTerrain::open(&jar, None, &table, seed);
     use crate::acacia_tree as ac;
-    let a=(-160,118);let b=(-159,118);
-    let expected=std::fs::read_to_string(root.join("source-savanna-160-118-forward.tsv")).unwrap().lines().filter_map(|line|{
-        let v=line.split('\t').collect::<Vec<_>>();if v[0]!="B"{return None;}
-        let id=if v[5].starts_with("Block{minecraft:acacia_log}") {if v[5].contains("axis=x"){ac::LOG_X}else if v[5].contains("axis=y"){ac::LOG_Y}else if v[5].contains("axis=z"){ac::LOG_Z}else{panic!("Unexpected log {}",v[5])}}
-        else if v[5].starts_with("Block{minecraft:acacia_leaves}") {let d=v[5].split("distance=").nth(1).unwrap().split(',').next().unwrap().parse::<u8>().unwrap();ac::leaf_id(crate::oak_leaves::Leaf{distance:d,persistent:v[5].contains("persistent=true"),wet:v[5].contains("waterlogged=true")})}else{return None};
-        Some(((v[1].parse::<i32>().unwrap(),v[2].parse::<i32>().unwrap(),v[3].parse::<i32>().unwrap()),id))
-    }).collect::<BTreeMap<_,_>>();
-    assert_eq!(expected.len(),88);
-    let mut fresh=World::new_source(open(2641).unwrap().enable_v41().unwrap());fresh.load_chunk(a);fresh.load_chunk(b);
-    assert_eq!(fresh.source_generator_marker(),Some("overworld_source_savanna_trees_v41"));
-    for (&(x,y,z),&id) in &expected{assert_eq!(fresh.get(x,y,z),id,"Source Savanna {x},{y},{z}");}
-    let mut actual=BTreeMap::new();for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{let id=fresh.get(x,y,z);if ac::is_playable(id){actual.insert((x,y,z),id);}}}}}
-    let queue=fresh.leaf_queue.encode();let path=std::env::temp_dir().join(format!("savanna-v41-{}-isolated.xyo",std::process::id()));let p=fresh.spawn();fresh.save(&path,&p).unwrap();
-    let(mut reopened,_)=World::restore_with_source(&path,open).unwrap();reopened.load_chunk(a);reopened.load_chunk(b);
-    assert_eq!(reopened.source_generator_marker(),Some("overworld_source_savanna_trees_v41"));assert_eq!(reopened.leaf_queue.encode(),queue);
-    for (&(x,y,z),&id) in &actual{assert_eq!(reopened.get(x,y,z),id);}
-    let mut old=World::new_source(open(2641).unwrap().enable_v40().unwrap());old.load_chunk(a);let edit=(a.0*16+15,110,a.1*16+8);assert!(old.set(edit,PLANK));assert!(!old.chunks.contains_key(&b));let p=old.spawn();old.save(&path,&p).unwrap();
-    let(mut restored,_)=World::restore_with_source(&path,open).unwrap();assert_eq!(restored.source_generator_marker(),Some("overworld_source_dry_vegetation_v40"));old.load_chunk(b);restored.load_chunk(a);restored.load_chunk(b);
-    let mut compared=0;for cx in a.0..=b.0{for x in cx*16..cx*16+16{for z in a.1*16..a.1*16+16{for y in -64..320{assert_eq!(restored.get(x,y,z),old.get(x,y,z),"Old v40 border at {x},{y},{z}");compared+=1;}}}}
-    assert_eq!(restored.get(edit.0,edit.1,edit.2),PLANK);for &(x,y,z) in expected.keys(){assert!(!ac::is_playable(restored.get(x,y,z)));}std::fs::remove_file(path).unwrap();
-    println!("source_v41_natural_acacia_original_coordinates={} actual_sample={} old_v40_border_cells_preserved={compared} save_reopen_and_queue_exact=true",expected.len(),actual.len());
+    let a = (-160, 118);
+    let b = (-159, 118);
+    let expected = std::fs::read_to_string(root.join("source-savanna-160-118-forward.tsv"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            let v = line.split('\t').collect::<Vec<_>>();
+            if v[0] != "B" {
+                return None;
+            }
+            let id = if v[5].starts_with("Block{minecraft:acacia_log}") {
+                if v[5].contains("axis=x") {
+                    ac::LOG_X
+                } else if v[5].contains("axis=y") {
+                    ac::LOG_Y
+                } else if v[5].contains("axis=z") {
+                    ac::LOG_Z
+                } else {
+                    panic!("Unexpected log {}", v[5])
+                }
+            } else if v[5].starts_with("Block{minecraft:acacia_leaves}") {
+                let d = v[5]
+                    .split("distance=")
+                    .nth(1)
+                    .unwrap()
+                    .split(',')
+                    .next()
+                    .unwrap()
+                    .parse::<u8>()
+                    .unwrap();
+                ac::leaf_id(crate::oak_leaves::Leaf {
+                    distance: d,
+                    persistent: v[5].contains("persistent=true"),
+                    wet: v[5].contains("waterlogged=true"),
+                })
+            } else {
+                return None;
+            };
+            Some((
+                (
+                    v[1].parse::<i32>().unwrap(),
+                    v[2].parse::<i32>().unwrap(),
+                    v[3].parse::<i32>().unwrap(),
+                ),
+                id,
+            ))
+        })
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(expected.len(), 88);
+    let mut fresh = World::new_source(open(2641).unwrap().enable_v41().unwrap());
+    fresh.load_chunk(a);
+    fresh.load_chunk(b);
+    assert_eq!(
+        fresh.source_generator_marker(),
+        Some("overworld_source_savanna_trees_v41")
+    );
+    for (&(x, y, z), &id) in &expected {
+        assert_eq!(fresh.get(x, y, z), id, "Source Savanna {x},{y},{z}");
+    }
+    let mut actual = BTreeMap::new();
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    let id = fresh.get(x, y, z);
+                    if ac::is_playable(id) {
+                        actual.insert((x, y, z), id);
+                    }
+                }
+            }
+        }
+    }
+    let queue = fresh.leaf_queue.encode();
+    let path =
+        std::env::temp_dir().join(format!("savanna-v41-{}-isolated.xyo", std::process::id()));
+    let p = fresh.spawn();
+    fresh.save(&path, &p).unwrap();
+    let (mut reopened, _) = World::restore_with_source(&path, open).unwrap();
+    reopened.load_chunk(a);
+    reopened.load_chunk(b);
+    assert_eq!(
+        reopened.source_generator_marker(),
+        Some("overworld_source_savanna_trees_v41")
+    );
+    assert_eq!(reopened.leaf_queue.encode(), queue);
+    for (&(x, y, z), &id) in &actual {
+        assert_eq!(reopened.get(x, y, z), id);
+    }
+    let mut old = World::new_source(open(2641).unwrap().enable_v40().unwrap());
+    old.load_chunk(a);
+    let edit = (a.0 * 16 + 15, 110, a.1 * 16 + 8);
+    assert!(old.set(edit, PLANK));
+    assert!(!old.chunks.contains_key(&b));
+    let p = old.spawn();
+    old.save(&path, &p).unwrap();
+    let (mut restored, _) = World::restore_with_source(&path, open).unwrap();
+    assert_eq!(
+        restored.source_generator_marker(),
+        Some("overworld_source_dry_vegetation_v40")
+    );
+    old.load_chunk(b);
+    restored.load_chunk(a);
+    restored.load_chunk(b);
+    let mut compared = 0;
+    for cx in a.0..=b.0 {
+        for x in cx * 16..cx * 16 + 16 {
+            for z in a.1 * 16..a.1 * 16 + 16 {
+                for y in -64..320 {
+                    assert_eq!(
+                        restored.get(x, y, z),
+                        old.get(x, y, z),
+                        "Old v40 border at {x},{y},{z}"
+                    );
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(restored.get(edit.0, edit.1, edit.2), PLANK);
+    for &(x, y, z) in expected.keys() {
+        assert!(!ac::is_playable(restored.get(x, y, z)));
+    }
+    std::fs::remove_file(path).unwrap();
+    println!(
+        "source_v41_natural_acacia_original_coordinates={} actual_sample={} old_v40_border_cells_preserved={compared} save_reopen_and_queue_exact=true",
+        expected.len(),
+        actual.len()
+    );
 }

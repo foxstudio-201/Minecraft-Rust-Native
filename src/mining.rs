@@ -26,9 +26,13 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         };
     }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
-        "big_dripleaf"|"big_dripleaf_stem"=>Some((0.1,true)),
-        "cactus"=>Some((0.4,true)),"cactus_flower"|"dead_bush"|"short_dry_grass"|"tall_dry_grass"=>Some((0.,true)),"sugar_cane"|"small_dripleaf"|"hanging_roots" | "spore_blossom" | "cave_vines" | "cave_vines_plant" => Some((0., true)),
-        "rooted_dirt"=>Some((0.5,true)),
+        "big_dripleaf" | "big_dripleaf_stem" => Some((0.1, true)),
+        "cactus" => Some((0.4, true)),
+        "cocoa" => Some((0.2, true)),
+        "cactus_flower" | "dead_bush" | "short_dry_grass" | "tall_dry_grass" => Some((0., true)),
+        "sugar_cane" | "small_dripleaf" | "hanging_roots" | "spore_blossom" | "cave_vines"
+        | "cave_vines_plant" => Some((0., true)),
+        "rooted_dirt" => Some((0.5, true)),
         "moss_block" | "pale_moss_block" | "moss_carpet" | "pale_moss_carpet" => Some((0.1, true)),
         "azalea" | "flowering_azalea" => Some((0., true)),
         "ice" | "frosted_ice" | "brittle_ice" => Some((0.5, true)),
@@ -44,8 +48,21 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "grass_block" => Some((0.600000024f32, true)),
         "dirt" => Some((0.500000000f32, true)),
         "stone" => Some((1.50000000f32, false)),
-        "oak_log" | "birch_log" | "spruce_log" | "acacia_log" => Some((2.00000000f32, true)),
-        "oak_leaves" | "birch_leaves" | "spruce_leaves" | "acacia_leaves" | "azalea_leaves" | "flowering_azalea_leaves" => Some((0.200000003f32, true)),
+        "oak_log"
+        | "birch_log"
+        | "spruce_log"
+        | "acacia_log"
+        | "jungle_log"
+        | "stripped_jungle_log"
+        | "jungle_wood"
+        | "stripped_jungle_wood" => Some((2.00000000f32, true)),
+        "oak_leaves"
+        | "birch_leaves"
+        | "spruce_leaves"
+        | "acacia_leaves"
+        | "jungle_leaves"
+        | "azalea_leaves"
+        | "flowering_azalea_leaves" => Some((0.200000003f32, true)),
         "vine" => Some((0.2, true)),
         "brown_mushroom" | "red_mushroom" => Some((0., true)),
         "sand" => Some((0.500000000f32, true)),
@@ -55,7 +72,8 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "oak_stairs" => Some((2.00000000f32, true)),
         "oak_fence" => Some((2.00000000f32, true)),
         "short_grass" | "tall_grass" | "fern" | "large_fern" => Some((0.00000000f32, true)),
-        "oak_sapling" | "birch_sapling" | "spruce_sapling" | "acacia_sapling" => Some((0., true)),
+        "oak_sapling" | "birch_sapling" | "spruce_sapling" | "acacia_sapling"
+        | "jungle_sapling" => Some((0., true)),
         "wheat" => Some((0., true)),
         "farmland" => Some((0.6, true)),
         "furnace" => Some((3.5, false)),
@@ -99,7 +117,7 @@ pub fn hardness(name: &str) -> Option<(f32, bool)> {
         "deepslate_coal_ore" => Some((4.5, false)),
         "iron_ore" => Some((3., false)),
         "deepslate_iron_ore" => Some((4.5, false)),
-        "redstone_block"=>Some((5.,false)),
+        "redstone_block" => Some((5., false)),
         "gold_ore" | "redstone_ore" | "diamond_ore" | "lapis_ore" => Some((3., false)),
         "deepslate_gold_ore"
         | "deepslate_redstone_ore"
@@ -142,7 +160,9 @@ pub struct Loot {
     leaf: bool,
     birch_leaf: bool,
     spruce_leaf: bool,
-    acacia_leaf:bool,
+    acacia_leaf: bool,
+    jungle_leaf: bool,
+    cocoa: bool,
     azalea_leaf: bool,
     tall_grass: bool,
     fern: bool,
@@ -151,10 +171,12 @@ pub struct Loot {
     forest_flower: bool,
     cave_vines: bool,
     spore_blossom: bool,
-    hanging_roots:bool,
-    dripleaf:bool,
-    sugar_cane:bool,
-    cactus:bool, cracking_ice:bool,dry_vegetation:bool,
+    hanging_roots: bool,
+    dripleaf: bool,
+    sugar_cane: bool,
+    cactus: bool,
+    cracking_ice: bool,
+    dry_vegetation: bool,
     wheat: bool,
     random: std::collections::BTreeSet<NativeId>,
     by_state: BTreeMap<NativeId, Option<Vec<ItemStack>>>,
@@ -256,12 +278,21 @@ fn entry(v: &Value, b: NativeId) -> Option<(bool, Vec<ItemStack>)> {
         _ => None,
     }
 }
-pub fn random_key(b: NativeId) -> Option<&'static str> {if crate::dry_vegetation::is(b){return match b{crate::dry_vegetation::DEAD=>Some("minecraft:blocks/dead_bush"),crate::dry_vegetation::SHORT=>Some("minecraft:blocks/short_dry_grass"),crate::dry_vegetation::TALL=>Some("minecraft:blocks/tall_dry_grass"),_=>None}}
+pub fn random_key(b: NativeId) -> Option<&'static str> {
+    if crate::dry_vegetation::is(b) {
+        return match b {
+            crate::dry_vegetation::DEAD => Some("minecraft:blocks/dead_bush"),
+            crate::dry_vegetation::SHORT => Some("minecraft:blocks/short_dry_grass"),
+            crate::dry_vegetation::TALL => Some("minecraft:blocks/tall_dry_grass"),
+            _ => None,
+        };
+    }
     match b {
         LEAVES => Some("minecraft:blocks/oak_leaves"),
         crate::birch_tree::LEAF_END => Some("minecraft:blocks/birch_leaves"),
         crate::spruce_tree::LEAF_END => Some("minecraft:blocks/spruce_leaves"),
-        crate::acacia_tree::LEAF_END=>Some("minecraft:blocks/acacia_leaves"),
+        crate::acacia_tree::LEAF_END => Some("minecraft:blocks/acacia_leaves"),
+        crate::jungle_tree::LEAF_END => Some("minecraft:blocks/jungle_leaves"),
         crate::azalea_leaf::END => Some("minecraft:blocks/azalea_leaves"),
         crate::azalea_leaf::FLOWER_END => Some("minecraft:blocks/flowering_azalea_leaves"),
         WHEAT_END => Some("minecraft:blocks/wheat"),
@@ -285,7 +316,10 @@ pub fn random_key(b: NativeId) -> Option<&'static str> {if crate::dry_vegetation
         _ => None,
     }
 }
-pub fn random_roll(b: NativeId, rng: &mut crate::worldgen::Xoroshiro) -> ItemStack {if crate::dry_vegetation::is(b){return crate::dry_vegetation::loot(b,false,false,rng).unwrap_or(ItemStack::EMPTY)}
+pub fn random_roll(b: NativeId, rng: &mut crate::worldgen::Xoroshiro) -> ItemStack {
+    if crate::dry_vegetation::is(b) {
+        return crate::dry_vegetation::loot(b, false, false, rng).unwrap_or(ItemStack::EMPTY);
+    }
     match b {
         DEEPSLATE_COPPER_ORE => ItemStack::new(RAW_COPPER, (rng.next_int(4) + 2) as u8),
         GOLD_ORE | DEEPSLATE_GOLD_ORE => ItemStack::new(RAW_GOLD, 1),
@@ -503,14 +537,18 @@ impl Loot {
         let mut by_stone = BTreeMap::new();
         let mut by_shovel = BTreeMap::new();
         for b in (1..=MAX_STATE)
-            .chain([crate::dripstone::BLOCK,crate::redstone_power::BLOCK])
+            .chain([crate::dripstone::BLOCK, crate::redstone_power::BLOCK])
             .chain(crate::pointed::START..=crate::pointed::END)
             .chain(crate::snowy::STATES)
             .chain([crate::ice_block::BLOCK, crate::oak_sapling::POPPY])
             .chain(crate::birch_tree::LOG_X..=crate::birch_tree::LOG_Z)
             .chain([crate::birch_tree::SAPLING_0, crate::birch_tree::SAPLING_1])
             .chain(crate::spruce_tree::LOG_X..=crate::spruce_tree::LOG_Z)
-            .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1]).chain(crate::acacia_tree::LOG_X..=crate::acacia_tree::LOG_Z).chain([crate::acacia_tree::SAPLING_0,crate::acacia_tree::SAPLING_1])
+            .chain([crate::spruce_tree::SAPLING_0, crate::spruce_tree::SAPLING_1])
+            .chain(crate::acacia_tree::LOG_X..=crate::acacia_tree::LOG_Z)
+            .chain([crate::acacia_tree::SAPLING_0, crate::acacia_tree::SAPLING_1])
+            .chain(crate::jungle_tree::log_ids())
+            .chain([crate::jungle_tree::SAPLING_0, crate::jungle_tree::SAPLING_1])
             .chain(crate::moss::BLOCKS)
             .chain(crate::moss_veg::BLOCKS)
             .chain(crate::pale_carpet::START..=crate::pale_carpet::END)
@@ -633,7 +671,9 @@ impl Loot {
             leaf: leaf_schema(r) == Some(true),
             birch_leaf: crate::birch_tree::leaf_loot_schema(r),
             spruce_leaf: crate::spruce_tree::leaf_loot_schema(r),
-            acacia_leaf:crate::acacia_tree::leaf_loot_schema(r),
+            acacia_leaf: crate::acacia_tree::leaf_loot_schema(r),
+            jungle_leaf: crate::jungle_tree::leaf_loot_schema(r),
+            cocoa: crate::cocoa::verify_loot(r),
             azalea_leaf: crate::azalea_leaf::verify_loot(r).is_ok(),
             tall_grass: crate::tall_grass::source_loot(r),
             fern: crate::fern::source_small_loot(r),
@@ -642,10 +682,12 @@ impl Loot {
             forest_flower: crate::forest_flower::source_loot(r),
             cave_vines: crate::cave_vines::verify_loot(r),
             spore_blossom: crate::spore_blossom::verify_loot(r),
-            hanging_roots:crate::hanging_roots::verify_loot(r),
-            dripleaf:crate::dripleaf_runtime::verify(r),
-            sugar_cane:crate::sugar_cane::verify(r),
-            cactus:crate::cactus::verify_loot(r), cracking_ice:crate::cracking_ice::verify_loot(r),dry_vegetation:crate::dry_vegetation::verify_loot(r),
+            hanging_roots: crate::hanging_roots::verify_loot(r),
+            dripleaf: crate::dripleaf_runtime::verify(r),
+            sugar_cane: crate::sugar_cane::verify(r),
+            cactus: crate::cactus::verify_loot(r),
+            cracking_ice: crate::cracking_ice::verify_loot(r),
+            dry_vegetation: crate::dry_vegetation::verify_loot(r),
             wheat: crate::farm::wheat_schema(r) == Some(true),
             copper,
             random,
@@ -815,7 +857,7 @@ impl Loot {
         ))
     }
     pub fn tool_drops_for(&self, b: NativeId, id: NativeId) -> Option<&[ItemStack]> {
-        let b=crate::wet_fence_stairs::with_water(b,false).unwrap_or(b);
+        let b = crate::wet_fence_stairs::with_water(b, false).unwrap_or(b);
         if let Some(p) = crate::lichen::profile(b) {
             return Some(if id == crate::lichen::SHEARS {
                 crate::lichen::loot(p.mask)
@@ -823,13 +865,20 @@ impl Loot {
                 &[]
             });
         }
-        if crate::cracking_ice::is(b){return self.drops(b)} if crate::pointed::profile(b).is_some() || b == crate::ice_block::BLOCK {
+        if crate::cracking_ice::is(b) {
+            return self.drops(b);
+        }
+        if crate::pointed::profile(b).is_some() || b == crate::ice_block::BLOCK {
             return self.drops(b);
         }
         if id == crate::lichen::SHEARS {
             return if matches!(
                 b,
-                crate::dripstone::BLOCK | crate::redstone_power::BLOCK | IRON_ORE | DIAMOND_ORE | DEEPSLATE_DIAMOND_ORE
+                crate::dripstone::BLOCK
+                    | crate::redstone_power::BLOCK
+                    | IRON_ORE
+                    | DIAMOND_ORE
+                    | DEEPSLATE_DIAMOND_ORE
             ) {
                 Some(&[])
             } else {
@@ -848,8 +897,11 @@ impl Loot {
             self.by_tool.get(&b)?.as_deref()
         }
     }
-    pub fn drops(&self, b: NativeId) -> Option<&[ItemStack]> { if crate::cracking_ice::is(b){return self.cracking_ice.then_some(&[][..])}
-        let b=crate::wet_fence_stairs::with_water(b,false).unwrap_or(b);
+    pub fn drops(&self, b: NativeId) -> Option<&[ItemStack]> {
+        if crate::cracking_ice::is(b) {
+            return self.cracking_ice.then_some(&[][..]);
+        }
+        let b = crate::wet_fence_stairs::with_water(b, false).unwrap_or(b);
         if crate::lichen::is_lichen(b) {
             return Some(&[]);
         }
@@ -959,8 +1011,36 @@ impl Controller {
             self.abort();
             return false;
         };
-        let dry=crate::dry_vegetation::is(state);if dry&&!loot.dry_vegetation{self.abort();return false}let cactus=crate::cactus::is(state);if cactus&&!loot.cactus{self.abort();return false}let cane=crate::sugar_cane::is(state);if cane&&!loot.sugar_cane{self.abort();return false}
-        let dripleaf=crate::dripleaf_runtime::is(state);if dripleaf&&!loot.dripleaf{self.abort();return false}let roots=crate::hanging_roots::is_root(state)||state==crate::hanging_roots::DIRT;if roots&&!loot.hanging_roots{self.abort();return false}
+        let cocoa = crate::cocoa::Cocoa::decode(state);
+        if cocoa.is_some() && !loot.cocoa {
+            self.abort();
+            return false;
+        }
+        let dry = crate::dry_vegetation::is(state);
+        if dry && !loot.dry_vegetation {
+            self.abort();
+            return false;
+        }
+        let cactus = crate::cactus::is(state);
+        if cactus && !loot.cactus {
+            self.abort();
+            return false;
+        }
+        let cane = crate::sugar_cane::is(state);
+        if cane && !loot.sugar_cane {
+            self.abort();
+            return false;
+        }
+        let dripleaf = crate::dripleaf_runtime::is(state);
+        if dripleaf && !loot.dripleaf {
+            self.abort();
+            return false;
+        }
+        let roots = crate::hanging_roots::is_root(state) || state == crate::hanging_roots::DIRT;
+        if roots && !loot.hanging_roots {
+            self.abort();
+            return false;
+        }
         let spore = state == crate::spore_blossom::BLOCK;
         if spore && !loot.spore_blossom {
             self.abort();
@@ -986,7 +1066,13 @@ impl Controller {
         let copper = loot.copper
             && name == "minecraft:copper_ore"
             && matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE);
-        let leaf = if crate::azalea_leaf::species(state).is_some(){loot.azalea_leaf} else if crate::acacia_tree::profile(state).is_some(){loot.acacia_leaf} else if crate::spruce_tree::leaf_profile(state).is_some() {
+        let leaf = if crate::azalea_leaf::species(state).is_some() {
+            loot.azalea_leaf
+        } else if crate::jungle_tree::profile(state).is_some() {
+            loot.jungle_leaf
+        } else if crate::acacia_tree::profile(state).is_some() {
+            loot.acacia_leaf
+        } else if crate::spruce_tree::leaf_profile(state).is_some() {
             loot.spruce_leaf
         } else if crate::birch_tree::leaf_profile(state).is_some() {
             loot.birch_leaf
@@ -1018,7 +1104,13 @@ impl Controller {
             } else {
                 state != DEEPSLATE_COPPER_ORE || matches!(selected.id, STONE_PICKAXE | IRON_PICKAXE)
             });
-        let Some(items) = (if dry || cactus || cane || dripleaf || roots || spore
+        let Some(items) = (if cocoa.is_some()
+            || dry
+            || cactus
+            || cane
+            || dripleaf
+            || roots
+            || spore
             || vine
             || flower
             || tall
@@ -1072,7 +1164,9 @@ impl Controller {
         } else {
             ItemStack::EMPTY
         };
-        let ice_out = if state == crate::ice_block::BLOCK || crate::cracking_ice::kind(state)==Some(crate::cracking_ice::FROSTED) {
+        let ice_out = if state == crate::ice_block::BLOCK
+            || crate::cracking_ice::kind(state) == Some(crate::cracking_ice::FROSTED)
+        {
             match crate::ice_block::break_result(w, pos) {
                 Ok(x) => Some(x),
                 Err(e) => {
@@ -1088,11 +1182,14 @@ impl Controller {
             pos,
             if let Some(b) = ice_out {
                 b
-            } else if crate::wet_fence_stairs::is_wet(state)||wet_slab(state)
+            } else if crate::wet_fence_stairs::is_wet(state)
+                || wet_slab(state)
                 || crystal_state(state).is_some_and(|(_, wet)| wet)
                 || crate::lichen::profile(state).is_some_and(|p| p.wet)
                 || crate::pointed::profile(state).is_some_and(|p| p.wet)
-                || crate::oak_leaves::profile(state).is_some_and(|p| p.wet)||crate::hanging_roots::wet(state)||crate::dripleaf_runtime::wet(state)
+                || crate::oak_leaves::profile(state).is_some_and(|p| p.wet)
+                || crate::hanging_roots::wet(state)
+                || crate::dripleaf_runtime::wet(state)
             {
                 WATER_START
             } else {
@@ -1103,9 +1200,42 @@ impl Controller {
             if short_sheared {
                 w.spawn_drop(pos, ItemStack::new(SHORT_GRASS, 1));
             }
-            if dry{let drop=crate::dry_vegetation::runtime_loot(w,state,selected.id==crate::lichen::SHEARS);if state==crate::dry_vegetation::DEAD||drop.id!=AIR{w.spawn_dry_source_drop(pos,drop);}}if cactus{w.spawn_drop(pos,ItemStack::new(crate::cactus::item(state),1));}if cane{w.spawn_drop(pos,ItemStack::new(crate::sugar_cane::ITEM,1));}
-            if dripleaf{let drop=crate::dripleaf_runtime::loot(state,selected.id==crate::lichen::SHEARS);if drop.id!=AIR{w.spawn_drop(pos,drop);}}
-            if roots{let drop=if state==crate::hanging_roots::DIRT{ItemStack::new(state,1)}else{crate::hanging_roots::loot(state,selected.id==crate::lichen::SHEARS)};if drop.id!=AIR{w.spawn_drop(pos,drop);}}
+            if let Some(s) = cocoa {
+                w.spawn_fluid_block_drop(pos, ItemStack::new(crate::cocoa::BEANS, s.beans()));
+            }
+            if dry {
+                let drop = crate::dry_vegetation::runtime_loot(
+                    w,
+                    state,
+                    selected.id == crate::lichen::SHEARS,
+                );
+                if state == crate::dry_vegetation::DEAD || drop.id != AIR {
+                    w.spawn_dry_source_drop(pos, drop);
+                }
+            }
+            if cactus {
+                w.spawn_drop(pos, ItemStack::new(crate::cactus::item(state), 1));
+            }
+            if cane {
+                w.spawn_drop(pos, ItemStack::new(crate::sugar_cane::ITEM, 1));
+            }
+            if dripleaf {
+                let drop =
+                    crate::dripleaf_runtime::loot(state, selected.id == crate::lichen::SHEARS);
+                if drop.id != AIR {
+                    w.spawn_drop(pos, drop);
+                }
+            }
+            if roots {
+                let drop = if state == crate::hanging_roots::DIRT {
+                    ItemStack::new(state, 1)
+                } else {
+                    crate::hanging_roots::loot(state, selected.id == crate::lichen::SHEARS)
+                };
+                if drop.id != AIR {
+                    w.spawn_drop(pos, drop);
+                }
+            }
             if spore {
                 w.spawn_drop(pos, ItemStack::new(crate::spore_blossom::ITEM, 1));
             }
@@ -1127,7 +1257,7 @@ impl Controller {
             if tool_item(selected.id) {
                 p.set_inventory_stack(
                     27 + p.selected,
-                    crate::tool::after_mining_for_block(selected,state,hardness(name).unwrap().0),
+                    crate::tool::after_mining_for_block(selected, state, hardness(name).unwrap().0),
                 );
             }
             if wheat {
@@ -1158,7 +1288,13 @@ impl Controller {
                 let count = w.next_copper();
                 w.spawn_drop(pos, ItemStack::new(RAW_COPPER, count));
             }
-            for item in items { if crate::wet_fence_stairs::is_wet(state){w.spawn_fluid_block_drop(pos,item)}else{w.spawn_drop(pos,item)} }
+            for item in items {
+                if crate::wet_fence_stairs::is_wet(state) {
+                    w.spawn_fluid_block_drop(pos, item)
+                } else {
+                    w.spawn_drop(pos, item)
+                }
+            }
             if self.amount >= 1. {
                 self.delay = 5;
             }
